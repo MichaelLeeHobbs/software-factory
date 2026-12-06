@@ -6,7 +6,7 @@
 
 - **The ask line**, word for word: `Any question for the human (a merge, a deploy, a decision, a sign-in) is the first sentence of your final message (in the desktop app: wrap_up with blocked: true). Never ask with AskUserQuestion: the app relays only a child's recap and last message to its starter, so that question never reaches the manager.`
 - **The tracking line:** `Tracked as who: <who>, produces: <produces>.` ([ledger.md](ledger.md)).
-- **The rules a child won't load:** follow `~/.claude/swf/rules.md` (and `~/.claude/swf/windows.md` on Windows); anything needing the human's authority (a permission change, a deletion, money, a prod change, anything outward-facing) comes back as a question, not an action; read-only steps it just runs; a refusal or "can't" from an earlier session doesn't carry over, it asks for the yes (through you) and tries again.
+- **The authority line:** anything needing the human's authority (a permission change, a deletion, money, a prod change, anything outward-facing) comes back as a question, not an action; read-only steps it just runs; a refusal or "can't" from an earlier session doesn't carry over, it asks for the yes (through you) and tries again.
 - **The day's decisions** under **Decided** that bear on it, and its scope cuts.
 - `background`: `<title of this manager> started this. Report back here when it's done or needs a decision.`
 

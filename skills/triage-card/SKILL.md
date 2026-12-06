@@ -154,8 +154,7 @@ project's usual docs change. Handed to `swf:shape-plan`, the rows go with its pl
 
 - **Build it here** (small or medium): `claim` each card fully now (a card assigned to someone else only
   after the human agreed to take it), `start` it when work begins, and follow
-  the project's workflow (worktree, review per the profile's `review`, tests, `open-change`). Any builder
-  brief says "Follow `~/.claude/swf/rules.md`" (and `~/.claude/swf/windows.md` on Windows). Keep the claim
+  the project's workflow (worktree, review per the profile's `review`, tests, `open-change`). Keep the claim
   until the card reaches the profile's `finish` state, then `release`.
 - **Plan it** (large): hand the report, the conventions sheet and the cards to `swf:shape-plan` in this
   session, and `release` once the plan is filed or the cards re-scoped.

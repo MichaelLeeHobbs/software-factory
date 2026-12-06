@@ -11,7 +11,7 @@ function markdownFiles(dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) {
-      if (relative(skills, p).split(sep).join('/').endsWith('assets/fixtures')) continue;
+      if (p.split(sep).join('/').endsWith('assets/fixtures')) continue;
       markdownFiles(p, out);
     } else if (e.name.endsWith('.md')) out.push(p);
   }
@@ -74,4 +74,33 @@ test('every relative link under skills/ resolves, anchors included', () => {
     }
   }
   assert.deepEqual(broken, []);
+});
+
+test('every installed file the rules, skills or README name is one install places', async () => {
+  const { plannedFiles } = await import('../scripts/install.mjs');
+  const installed = new Set(
+    plannedFiles({ sourceDir: root, claudeDir: '/c', platform: 'win32' }).map((f) => `~/.claude/${f.key}`),
+  );
+  const userFiles = new Set(['~/.claude/swf/config.json']);
+  const missing = [];
+  const files = [
+    ...markdownFiles(skills),
+    ...markdownFiles(join(root, 'rules')),
+    ...markdownFiles(join(root, 'scheduled-tasks')),
+    ...markdownFiles(join(root, 'docs')),
+    join(root, 'README.md'),
+    join(root, 'CLAUDE.md'),
+  ];
+  for (const file of files) {
+    for (const [path] of readFileSync(file, 'utf8').matchAll(/~\/\.claude\/swf\/[A-Za-z0-9_./-]*[A-Za-z0-9_]\.(md|mjs|ps1|json)/g)) {
+      if (!installed.has(path) && !userFiles.has(path)) missing.push(`${relative(root, file)}: ${path}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('the always-loaded rules stay under their size cap', () => {
+  const CAP = 9500;
+  const size = ['rules.md', 'windows.md'].reduce((n, f) => n + readFileSync(join(root, 'rules', f)).length, 0);
+  assert.ok(size <= CAP, `rules.md + windows.md are ${size} bytes, over the ${CAP} cap: trim, or move a rule to rules/on-demand/`);
 });

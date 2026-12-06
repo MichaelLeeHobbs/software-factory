@@ -62,7 +62,7 @@ Loop until:
 - you've re-checked the plan's key facts against the code;
 - a plan with a screen has a **sign-off list** the human agrees to: the tasks they'll do by hand to accept it, in their words, with click counts where they matter. For a replacement it covers every job in the inventory. There is no late "parity" slice.
 
-After the human's answers change the design, have a fresh subagent (strongest model, given the conventions sheet and `~/.claude/swf/rules.md`) review just the changed parts adversarially. Tell the human in a few lines what it changed. Don't rerun the whole debate.
+After the human's answers change the design, have a fresh subagent (strongest model, given the conventions sheet) review just the changed parts adversarially. Tell the human in a few lines what it changed. Don't rerun the whole debate.
 
 A real defect found on the way gets its own card at once (sensitive data reaching the wrong audience first). It isn't fixed here.
 

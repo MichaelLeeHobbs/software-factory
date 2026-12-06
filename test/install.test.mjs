@@ -28,6 +28,8 @@ beforeEach(() => {
   claudeDir = join(work, 'claude');
   writeSource('rules/rules.md', 'rules v1\n');
   writeSource('rules/windows.md', 'windows v1\n');
+  mkdirSync(claudeDir, { recursive: true });
+  writeFileSync(join(claudeDir, 'CLAUDE.md'), '# Mine\r\n\r\n@~/.claude/swf/rules.md\r\n  @~/.claude/swf/windows.md\r\n');
 });
 
 afterEach(() => rmSync(work, { recursive: true, force: true }));
@@ -38,6 +40,31 @@ test('first run installs rules.md, and windows.md only on Windows', () => {
   assert.equal(existsSync(join(claudeDir, 'swf', 'windows.md')), false);
 
   assert.equal(actions(install({ sourceDir, claudeDir, platform: 'win32' }))['windows.md'], 'installed');
+});
+
+test('a global CLAUDE.md that does not import the rules needs attention, naming each missing line', () => {
+  writeFileSync(join(claudeDir, 'CLAUDE.md'), '# Mine\n@~/.claude/swf/rules.md.bak\n');
+  const linux = install({ sourceDir, claudeDir, platform: 'linux' });
+  assert.deepEqual(linux.imports, ['@~/.claude/swf/rules.md']);
+  assert.equal(linux.needsAttention, true);
+  assert.deepEqual(install({ sourceDir, claudeDir, platform: 'win32' }).imports, ['@~/.claude/swf/rules.md', '@~/.claude/swf/windows.md']);
+
+  rmSync(join(claudeDir, 'CLAUDE.md'));
+  assert.deepEqual(install({ sourceDir, claudeDir, platform: 'linux' }).imports, ['@~/.claude/swf/rules.md']);
+});
+
+test('with the imports in place and nothing else pending, install needs no attention', () => {
+  const result = install({ sourceDir, claudeDir, platform: 'win32' });
+  assert.deepEqual(result.imports, []);
+  assert.equal(result.needsAttention, false);
+});
+
+test('on-demand rule files install on every platform, and only .md files', () => {
+  writeSource('rules/on-demand/deps.md', 'deps v1\n');
+  writeSource('rules/on-demand/notes.txt', 'not a rule\n');
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['on-demand/deps.md'], 'installed');
+  assert.equal(read('on-demand/deps.md'), 'deps v1\n');
+  assert.equal(existsSync(join(claudeDir, 'swf', 'on-demand', 'notes.txt')), false);
 });
 
 test('rerun with nothing changed leaves the installed files as they were', () => {
@@ -362,7 +389,7 @@ test('the global manager CLAUDE.md installs to swf/global when the manager skill
 test('the CLI tells the human which scheduled tasks to register and exits 3 until the on-by-default ones are', () => {
   const run = runCli(join(REPO_ROOT, 'scripts', 'install.mjs'), ['--claude-dir', claudeDir]);
   assert.equal(run.status, 3, run.stderr);
-  assert.match(run.stdout, /Something needs your attention \(see REGISTER/);
+  assert.match(run.stdout, /Something needs your attention \(see IMPORT, REGISTER/);
   assert.match(run.stdout, /REGISTER {3}swf-nightly-maintenance: not scheduled yet\. Register it with cron "30 23 \* \* \*"/);
   if (process.platform === 'win32') assert.match(run.stdout, /optional {3}swf-daily-stray-processes: off by default/);
   else assert.doesNotMatch(run.stdout, /swf-daily-stray-processes/);

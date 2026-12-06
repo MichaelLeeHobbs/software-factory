@@ -55,8 +55,7 @@ Give each parallel researcher everything it needs, because it sees nothing else:
 - The repository and the full pinned revision. It reads only at that revision and never changes the
   checkout.
 - "Read-only. No tracker writes, no repository changes, no installs."
-- "Follow `~/.claude/swf/rules.md`" (and `~/.claude/swf/windows.md` on Windows), and its own scratch
-  folder for throwaway scripts.
+- Its own scratch folder for throwaway scripts.
 - Steps 2 to 6 of the skill, the verdict table, and the claim labels.
 - The list of owning patterns from step 0 for the areas its cards touch.
 - What to return, per card: verdict, size, restatement, each claim with label and `path:line`,

@@ -97,7 +97,7 @@ authorize merging, deploying or pushing anything the human has not already appro
   human.
 - Remove this session's leftover working copies, test stacks, background jobs and temporary branches
   whose work is merged.
-- Leftover work follows the leftovers rule in `~/.claude/swf/rules.md`: do it now if it can be done now,
+- Leftover work follows `~/.claude/swf/on-demand/leftovers.md`: do it now if it can be done now,
   otherwise `file` at most one follow-up card with a checklist, `assign` it to the human, and `link` it
   to the card it came from.
 

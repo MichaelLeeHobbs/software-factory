@@ -37,7 +37,7 @@ The run brief is the plan: follow it, don't redesign it. Where it contradicts an
 
 A wave is the set of slices whose `Needs` are all merged into the integration (or batch) branch. For each wave:
 
-1. **Brief one builder per slice** with [references/builder-brief.md](references/builder-brief.md): the rules line, the shared-pieces note, the conventions sheet, the [isolated agent rules](references/isolated-agent-rules.md), and the slice's **Model** cell passed through.
+1. **Brief one builder per slice** with [references/builder-brief.md](references/builder-brief.md): the shared-pieces note, the conventions sheet, the [isolated agent rules](references/isolated-agent-rules.md), and the slice's **Model** cell passed through.
 2. **Run the wave's builders in parallel**, one slice each. Split a large slice only along file lines that don't overlap. Without parallel agents, build the slices one at a time in wave order with the same brief as your checklist.
 3. **Wait idle.** An interim notice that a builder is still running gets no turn of work: no status block, no re-check.
 4. **Integrate each result as it lands:** read the diff against the acceptance criteria and the sheet, then merge the slice branch (`--no-ff`). A wrong slice goes back to its builder. Don't rerun a builder's tests yourself: its report plus the review is the check, CI the backstop. The coordinator writes no slice's code; it owns claims, cards, merges, the review, the test run and the PRs.
@@ -51,17 +51,17 @@ Only for: the brief's **Stop and ask** items, an irreversible action (a data del
 
 ## 6. Review, test, verify, ship
 
-1. **Review** once per PR, after the last change: the profile's `review:` path when it names one, otherwise one fresh-context adversarial review (rules.md) on the strongest model, given the diff, the cards' goals and acceptance criteria, the sheet, the repo's CLAUDE.md and the rules line, never your reasoning. It checks correctness, the criteria, and that each owning pattern was used with no second way invented. Fix findings with regression tests (slow-CI mode: on the owning card's branch).
+1. **Review** once per PR, after the last change: the profile's `review:` path when it names one, otherwise one fresh-context adversarial review (rules.md) on the strongest model, given the diff, the cards' goals and acceptance criteria, the sheet, and the repo's CLAUDE.md, never your reasoning. It checks correctness, the criteria, and that each owning pattern was used with no second way invented. Fix findings with regression tests (slow-CI mode: on the owning card's branch).
 2. **One test run** on the final branch, per the project's policy and the brief's **Verify**: redirected to a file, exit status recorded, each package's result read. After merging the base in, rerun only the packages the incoming commits touched.
 3. **Verify** with the profile's `verify:` step, on data from `seed data:` (never a copy of real records), and check each card's acceptance in the running app. Keep the evidence for the PR. With `verify: none`, say so in the PR.
-4. **Ship:** clean up test stacks, push once, `open-change` each PR and `tie` its cards. Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them on the owning branch (slow-CI mode: or drop the card). A test that fails then passes on a rerun with no change is flaky: `file` it per rules.md unless an open card covers it.
+4. **Ship:** clean up test stacks, push once, `open-change` each PR and `tie` its cards. Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them on the owning branch (slow-CI mode: or drop the card). A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
 5. **Merge** only when the human's request or the brief grants it; otherwise stop at open PRs. With `main deploys: prod`, a merge is a production deploy: it needs the human's yes for that PR unless the brief's **Decided** list grants it in words. Merge with `merge-change` (a merge commit in slow-CI mode, never a squash). After a deploying merge, wait for the deploy and run the brief's live checks.
 
 ## 7. Close out
 
 - Move each card only once its PR is merged and, where `main deploys` is `prod` or `staging`, the deploy is verified with an evidence `comment`; then `close <key> done` (with `finish: review` that lands it in Review, which is finished), read it back, and `release` it. Until then it stays in progress, keeps its claim, and the report says what it waits on (an open PR, a merge yes, a deploy).
 - Close the epic only after every child is finished. A child the human agreed to drop is noted in the brief.
-- Leftovers follow rules.md: do it now if you can, otherwise `file` at most one follow-up with a checklist, `assign` it to the human, name the closing card and PR, and `link` it.
+- Leftovers follow `~/.claude/swf/on-demand/leftovers.md`: do it now if you can, otherwise `file` at most one follow-up with a checklist, `assign` it to the human, name the closing card and PR, and `link` it.
 - `unlabel plan-ready` only when the epic, or the single card, closes; until then it marks the plan as resumable.
 
 ## Resuming

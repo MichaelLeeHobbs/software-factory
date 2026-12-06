@@ -20,6 +20,6 @@ Two modes. Pick one from the request, say which in one line, then load its refer
 
 If it fits neither cleanly, ask once, with your pick. A brainstorm that narrows to two rival answers can switch to steelman; a steelman whose question turns out to have many answers switches to brainstorm. Say so when you switch.
 
-Both modes **build nothing**: no edits, commits or cards until the user says go. Agents you spawn get a scratch folder of their own (`<scratchpad>/thinking/<agent>/`) and the line "Follow `~/.claude/swf/rules.md`" (and `~/.claude/swf/windows.md` on Windows).
+Both modes **build nothing**: no edits, commits or cards until the user says go. Agents you spawn get a scratch folder of their own (`<scratchpad>/thinking/<agent>/`).
 
 Called from `swf:shape-plan` or `swf:debate-plan`: return the result to it in a few lines (the pick, the strongest losing point, what would change your mind) and let it carry on.

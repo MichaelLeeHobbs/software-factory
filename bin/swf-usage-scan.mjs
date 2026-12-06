@@ -1,39 +1,16 @@
 #!/usr/bin/env node
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
+import { basename, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, expandHome, readConfig } from './swf-config.mjs';
+import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
 // Relative weights from the API's pricing shape (cache read 0.1x, cache write 1.25x input, output 5x input).
 // They rank sessions; they are not a dollar figure.
 export const WEIGHTS = { input: 1, cacheWrite: 1.25, cacheRead: 0.1, output: 5 };
 const BIG_RESULT_CHARS = 15000;
 const IMAGE_CHARS = 6000;
-
-function walk(dir, since, acc) {
-  let names;
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return acc;
-  }
-  for (const name of names) {
-    const p = join(dir, name);
-    let st;
-    try {
-      st = statSync(p);
-    } catch {
-      continue;
-    }
-    if (st.isDirectory()) {
-      if (name !== 'tool-results') walk(p, since, acc);
-    } else if (name.endsWith('.jsonl') && st.mtimeMs >= since) acc.push(p);
-  }
-  return acc;
-}
 
 function resultSize(content) {
   if (typeof content === 'string') return content.length;
@@ -49,19 +26,10 @@ const weigh = (u) =>
   (u.cache_read_input_tokens ?? 0) * WEIGHTS.cacheRead +
   (u.output_tokens ?? 0) * WEIGHTS.output;
 
-// Layout: <projects>/<project>/<session>.jsonl, subagents at <projects>/<project>/<session>/subagents/*.jsonl.
-// The main transcript's file name is its session id, and the subagents folder is named the same,
-// so both sides key on file names; ids inside the entries can name the session that started it.
 async function scanTranscript(file, since) {
-  const parts = file.split(/[\\/]/);
-  const subIdx = parts.lastIndexOf('subagents');
-  const isSubagent = subIdx >= 2;
   const s = {
     file,
-    project: isSubagent ? parts[subIdx - 2] : basename(dirname(file)),
-    isSubagent,
-    parentSession: isSubagent ? parts[subIdx - 1] : null,
-    sessionId: isSubagent ? null : basename(file, '.jsonl'),
+    ...transcriptInfo(file),
     badLines: 0,
     cwd: null,
     models: {},
@@ -135,19 +103,7 @@ async function scanTranscript(file, since) {
       }
     }
   };
-  const fh = await open(file);
-  try {
-    for await (const line of createInterface({ input: fh.createReadStream({ encoding: 'utf8' }), crlfDelay: Infinity })) {
-      if (!line.trim()) continue;
-      try {
-        add(JSON.parse(line));
-      } catch {
-        s.badLines++;
-      }
-    }
-  } finally {
-    await fh.close().catch(() => {});
-  }
+  s.badLines = await forEachEntry(file, add);
   s.weighted = Math.round(
     s.input * WEIGHTS.input + s.cacheWrite * WEIGHTS.cacheWrite + s.cacheRead * WEIGHTS.cacheRead + s.output * WEIGHTS.output,
   );
@@ -158,20 +114,11 @@ async function scanTranscript(file, since) {
   return s;
 }
 
-function readTitle(projectsDir, projectDir, sessionId) {
-  try {
-    const j = JSON.parse(readFileSync(join(projectsDir, projectDir, sessionId ?? '', 'custom-title.json'), 'utf8'));
-    return j.title ?? j.customTitle ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), files }) {
   const since = now - hours * 3600_000;
   const scanned = [];
   const skipped = [];
-  for (const f of files ?? walk(projectsDir, since, [])) {
+  for (const f of files ?? transcriptFiles(projectsDir, since)) {
     try {
       scanned.push(await scanTranscript(f, since));
     } catch (e) {

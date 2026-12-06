@@ -48,6 +48,12 @@ export function plannedFiles({ sourceDir, claudeDir, platform }) {
 
   swf(join(sourceDir, 'rules', 'rules.md'), 'rules.md');
   if (platform === 'win32') swf(join(sourceDir, 'rules', 'windows.md'), 'windows.md');
+  const onDemandDir = join(sourceDir, 'rules', 'on-demand');
+  if (existsSync(onDemandDir)) {
+    for (const name of readdirSync(onDemandDir).sort()) {
+      if (name.endsWith('.md')) swf(join(onDemandDir, name), `on-demand/${name}`);
+    }
+  }
   const binDir = join(sourceDir, 'bin');
   if (existsSync(binDir)) {
     for (const name of readdirSync(binDir).sort()) {
@@ -172,6 +178,14 @@ function fromKey(key) {
  * exists): the file alone schedules nothing. For a task only the prompt body is tracked; its
  * frontmatter stays as the app wrote it.
  */
+export function missingImports({ claudeDir, platform }) {
+  const wanted = ['@~/.claude/swf/rules.md'];
+  if (platform === 'win32') wanted.push('@~/.claude/swf/windows.md');
+  const path = join(claudeDir, 'CLAUDE.md');
+  const lines = existsSync(path) ? readFileSync(path, 'utf8').split(/\r?\n/).map((l) => l.trim()) : [];
+  return wanted.filter((line) => !lines.includes(line));
+}
+
 export function install({
   sourceDir = REPO_ROOT,
   claudeDir = join(homedir(), '.claude'),
@@ -256,10 +270,11 @@ export function install({
   }
 
   writeState(swfDir, state);
-  const needsAttention = results.some(
+  const imports = missingImports({ claudeDir, platform });
+  const needsAttention = imports.length > 0 || results.some(
     (r) => r.action === 'kept-edited' || r.action === 'blocked' || (r.action === 'unregistered' && r.schedule.enabled !== false),
   );
-  return { swfDir, claudeDir, results, notices, needsAttention };
+  return { swfDir, claudeDir, results, notices, imports, needsAttention };
 }
 
 function parseArgs(argv) {
@@ -285,8 +300,9 @@ Safe to rerun. A file you edited is kept; the new version is written beside it a
 <file>.new. --force replaces edited files, saving your copy as <file>.bak-<time> first.
 
 Exit codes: 0 done, 1 failed, 2 bad arguments, 3 done but something needs your attention:
-a file was kept (KEPT) or is blocked (BLOCKED), or a scheduled task that is on by default
-isn't registered in the desktop app yet (REGISTER).`;
+a file was kept (KEPT) or is blocked (BLOCKED), a scheduled task that is on by default
+isn't registered in the desktop app yet (REGISTER), or <claude-dir>/CLAUDE.md doesn't
+import the rules yet (IMPORT).`;
 
 const MESSAGES = {
   installed: (r) => `installed  ${r.file}`,
@@ -328,10 +344,13 @@ if (isMain(import.meta.url)) {
     console.log(USAGE);
   } else {
     try {
-      const { swfDir, claudeDir, results, notices, needsAttention } = install(opts);
+      const { swfDir, claudeDir, results, notices, imports, needsAttention } = install(opts);
       console.log(`Software factory files in ${swfDir}`);
       for (const n of notices) console.log(`  NOTE       ${n}`);
       for (const r of results.filter((x) => x.root === 'swf')) console.log(`  ${MESSAGES[r.action](r)}`);
+      for (const line of imports) {
+        console.log(`  IMPORT     add the line ${line} to ${join(claudeDir, 'CLAUDE.md')}: sessions and subagents get the factory rules only through it.`);
+      }
       const tasks = results.filter((x) => x.root === 'claude');
       if (tasks.length) {
         console.log(`Scheduled task prompts in ${join(claudeDir, TASKS)} (a prompt file alone schedules nothing; the desktop app holds the schedule)`);
@@ -341,7 +360,7 @@ if (isMain(import.meta.url)) {
         }
       }
       if (needsAttention) {
-        console.log('Something needs your attention (see REGISTER, KEPT or BLOCKED above).');
+        console.log('Something needs your attention (see IMPORT, REGISTER, KEPT or BLOCKED above).');
         process.exitCode = EXIT_NEEDS_ATTENTION;
       }
     } catch (err) {

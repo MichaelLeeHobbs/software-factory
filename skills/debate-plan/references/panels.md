@@ -63,10 +63,9 @@ Every panel member gets the same skeleton:
 5. Your task for this round (opening, rebuttal, review), and what to return.
 6. Write your full output as a separate note in your own scratch folder (`<scratchpad>/debate/<member>/`).
    Return a summary within your word cap.
-7. Follow `~/.claude/swf/rules.md` (and `~/.claude/swf/windows.md` on Windows).
 
-Panel members do not inherit your context or load `CLAUDE.md`, so anything you know and they need goes in
-the brief. A guide several members must read goes into the shared brief once, digested, instead of each
+Panel members do not inherit your context or this skill, so anything you know and they need goes in the
+brief. A guide several members must read goes into the shared brief once, digested, instead of each
 member reading it.
 
 ## What each round returns

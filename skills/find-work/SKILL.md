@@ -46,8 +46,8 @@ sorted by how much of their attention each card needs.
 `read` each card's description, comments, links and parent, and give it a provisional tier, a size (S, M,
 L), a one-line reason and any open questions with defaults. With more than about ten cards, fan out
 read-only subagents on a cheaper model, about ten cards each. Each brief carries the tier table and risk
-flags below, the conventions sheet, "Read-only: no card writes, no repository changes", its own scratch
-folder, and "Follow `~/.claude/swf/rules.md`" (and `~/.claude/swf/windows.md` on Windows).
+flags below, the conventions sheet, "Read-only: no card writes, no repository changes", and its own scratch
+folder.
 
 Then **check the likely ones against the code.** Only cards headed for Easy or Quick questions, at the
 pinned default-branch revision (`git fetch origin`, then `git rev-parse origin/<default>`): is it still

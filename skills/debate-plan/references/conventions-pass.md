@@ -36,7 +36,7 @@ If the work touches an area with no written convention (a new kind of screen, a 
 
 ## 5. Pass it on
 
-- Every subagent brief (panel member, reviewer, builder) carries the sheet word for word, names the rows and skills to read for its part, and says: "Follow `~/.claude/swf/rules.md`" (and `~/.claude/swf/windows.md` on Windows), with a scratch folder of its own.
+- Every subagent brief (panel member, reviewer, builder) carries the sheet word for word, names the rows and skills to read for its part, and gives it a scratch folder of its own.
 - Every slice names the row of the sheet it follows.
 - Breaking a convention is a numbered decision for the human, with the reason. It never happens silently in a draft.
 - Every review checks the work against the sheet: does it use the owning pattern, or invent a second way?
