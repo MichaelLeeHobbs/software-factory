@@ -1,0 +1,54 @@
+---
+name: github-issues
+description: >-
+  The GitHub Issues tracker adapter: maps the factory's tracker verbs (search, read, file, edit, comment,
+  label, unlabel, assign, claim, release, link, nest, start, review, close, reopen, tie) onto the gh CLI,
+  with read-back, labels carrying status (no Projects board) and claims as assignee plus an in-progress
+  label plus a hidden session marker. Use when a skill does a card step "with the verbs" and the repo
+  profile says `tracker: github-issues`. NOT for pull requests, checks or merges (swf:github), GitHub
+  Projects boards or Actions, and not a task on its own.
+---
+
+# GitHub Issues tracker adapter
+
+The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this file says how to do them with `gh`. Claims, labels, limits and the public-repo rule are in [references/details.md](references/details.md): read it before the first write.
+
+## Before the first write
+
+1. **Profile:** run `node ~/.claude/swf/bin/swf-profile.mjs`. `tracker: github-issues` means issues live in the repo itself; `finish:` is always `closed`. A missing or bad line: follow `docs/profile.md` "When the block is missing or broken".
+2. **Repo:** `<owner>/<repo>` from the profile's `host: github <owner>/<repo>` line; if the line has no repo, `gh repo view --json nameWithOwner --jq .nameWithOwner`. Pass `--repo <owner>/<repo>` to every `gh issue` and `gh label` call and write it into every `gh api` path, so the checkout's remote never decides.
+3. **gh version:** `gh issue edit --help`. If it lists `--parent` and `--add-blocked-by`, use the native forms below; if not, use the fallbacks and say so in the report.
+4. **Visibility:** `gh repo view <owner>/<repo> --json visibility --jq .visibility`. On `PUBLIC`, follow the public tracker rule in `swf:verbs`.
+
+## Verb → command
+
+Write bodies and comments to a scratch file and pass `--body-file`: shell quoting mangles markdown. `R` below is `--repo <owner>/<repo>`.
+
+| Verb | Command | Read back |
+| --- | --- | --- |
+| `search` | `gh issue list R --state open --search "<words>" --json number,title,state,labels,assignees --limit 100`, then `--state closed --search "<words> closed:>=<six months ago>"`. By label or assignee: `--label <a>` / `--assignee <login>` | The output |
+| `search` claim | See details.md | The output |
+| `read` | `gh issue view <n> R --json number,title,body,state,stateReason,labels,assignees,comments,parent,subIssues,blockedBy,blocking,url` (old gh: drop the last four relation fields) | None |
+| `file` | `gh issue create R --title "..." --body-file <f> --assignee @me [--label a,b] [--parent <n>]`; the number is the URL's last segment | `read` it |
+| `edit` | `gh issue edit <n> R --title "..." --body-file <f>` | `title`, `body` |
+| `comment` | `gh issue comment <n> R --body-file <f>` | last of `comments` |
+| `label` | Create missing labels first (details.md), then `gh issue edit <n> R --add-label a,b` | `labels` |
+| `unlabel` | `gh issue edit <n> R --remove-label a,b`, only labels `read` shows | `labels` |
+| `assign` | `gh issue edit <n> R --remove-assignee <old> --add-assignee <login>` | `assignees` |
+| `claim` / `release` | See details.md: assignee + `in-progress` label + marker comment | assignee, label, marker |
+| `link relates` | `gh issue comment <n> R --body "Related: #<m>"` and the mirror comment on `#<m>` | both comments |
+| `link blocks` | `gh issue edit <blocked> R --add-blocked-by <blocker>`; fallback: blocked issue's body starts `Blocked by #<blocker>` | `blockedBy` or the line |
+| `nest` | `gh issue edit <child> R --parent <parent>`; fallback: `Parent: #<p>` in the child's body and `- [ ] #<child>` in the parent's | `parent` or both lines |
+| `start` | `label <n> in-progress` | `labels` |
+| `review` | **Refuse:** GitHub issues have no Review state; the open PR that says `Closes #<n>` is the review. Only if the human asks for a marker: `label <n> in-review` | `labels` |
+| `close done` | Prefer `tie` (the merge closes it). By hand: `gh issue close <n> R --reason completed --comment "<reason>"`. Either way then `unlabel in-progress` and `release` | `state` CLOSED, `stateReason` COMPLETED |
+| `close not-planned` | `gh issue close <n> R --reason "not planned" --comment "<reason>"` | `stateReason` NOT_PLANNED |
+| `close duplicate-of <m>` | `gh issue close <n> R --duplicate-of <m> --comment "<reason>"`; old gh: `--reason "not planned" --comment "Duplicate of #<m>"` | `stateReason` DUPLICATE |
+| `reopen` | `gh issue reopen <n> R --comment "<reason>"` | `state` OPEN |
+| `tie` | A line `Closes #<n>` in the PR body, one line per issue (`Closes #1, #2` closes only #1). Work that only touches the issue: `Part of #<n>` | `gh pr view <pr> R --json closingIssuesReferences` lists it |
+
+## Refusals and check
+
+- `gh` exits non-zero with the reason (`HTTP 403`/`404`, `Could not resolve to an issue`, a locked issue). Don't retry the same call; follow the refused-write rule in `swf:verbs` and quote the error.
+- A non-zero exit from a write is a failure even if a later read looks right.
+- After each write, run its read-back and compare with what you meant. Then the `swf:verbs` check.

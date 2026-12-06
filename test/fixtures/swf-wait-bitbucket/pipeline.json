@@ -1,0 +1,73 @@
+{
+  "uuid": "{00000000-0000-4000-8000-000000000001}",
+  "pipeline_request_uuid": "{00000000-0000-4000-8000-000000000001}",
+  "repository": {
+    "type": "repository",
+    "full_name": "acme/app",
+    "name": "app",
+    "uuid": "{00000000-0000-4000-8000-0000000000aa}"
+  },
+  "state": {
+    "name": "COMPLETED",
+    "type": "pipeline_state_completed",
+    "result": { "name": "FAILED", "type": "pipeline_state_completed_failed" }
+  },
+  "build_number": 101,
+  "creator": { "display_name": "Example User", "type": "user", "nickname": "example" },
+  "created_on": "2026-01-01T10:00:00.000Z",
+  "completed_on": "2026-01-01T10:05:00.000Z",
+  "target": {
+    "selector": { "type": "pull-requests", "pattern": "**" },
+    "commit": { "hash": "abc1234def5678900000000000000000000000aa", "type": "commit" },
+    "source": "app-1-example-change",
+    "destination": "main",
+    "destination_commit": { "hash": "def5678abc12", "type": "commit" },
+    "pullrequest": { "type": "pullrequest", "id": 7, "title": "APP-1 Example change", "draft": false },
+    "type": "pipeline_pullrequest_target"
+  },
+  "trigger": { "name": "PUSH", "type": "pipeline_trigger_push" },
+  "run_number": 1,
+  "duration_in_seconds": 300,
+  "first_successful": false,
+  "expired": false,
+  "type": "pipeline",
+  "steps": [
+    {
+      "uuid": "{00000000-0000-4000-8000-000000000011}",
+      "name": "Lint",
+      "trigger": { "type": "pipeline_step_trigger_automatic" },
+      "state": {
+        "name": "COMPLETED",
+        "type": "pipeline_step_state_completed",
+        "result": { "name": "SUCCESSFUL", "type": "pipeline_step_state_completed_successful" }
+      },
+      "type": "pipeline_step"
+    },
+    {
+      "uuid": "{00000000-0000-4000-8000-000000000012}",
+      "name": "Unit tests",
+      "trigger": { "type": "pipeline_step_trigger_automatic" },
+      "state": {
+        "name": "COMPLETED",
+        "type": "pipeline_step_state_completed",
+        "result": {
+          "name": "FAILED",
+          "type": "pipeline_step_state_completed_failed",
+          "error": { "type": "pipeline_step_error", "key": "example.error", "message": "Example step error.", "arguments": {} }
+        }
+      },
+      "type": "pipeline_step"
+    },
+    {
+      "uuid": "{00000000-0000-4000-8000-000000000013}",
+      "name": "Optional build",
+      "trigger": { "type": "pipeline_step_trigger_automatic" },
+      "state": {
+        "name": "COMPLETED",
+        "type": "pipeline_step_state_completed",
+        "result": { "name": "SKIPPED", "type": "pipeline_step_state_completed_skipped" }
+      },
+      "type": "pipeline_step"
+    }
+  ]
+}

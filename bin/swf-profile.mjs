@@ -1,0 +1,382 @@
+#!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { isMain } from './swf-cli.mjs';
+
+// Null until the shared Bitbucket waiter lands; setting it makes `ci wait` optional on Bitbucket.
+export { BITBUCKET_CI_WAIT_DEFAULT } from './swf-wait-bitbucket-logic.mjs';
+import { BITBUCKET_CI_WAIT_DEFAULT } from './swf-wait-bitbucket-logic.mjs';
+export const GITHUB_CI_WAIT_DEFAULT = 'gh pr checks <n> --watch';
+
+const HEADING = /^##\s+Factory profile\s*$/i;
+const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
+const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+const JIRA_KEY = /^[A-Z][A-Z0-9_]+$/;
+
+const KEYS = {
+  tracker: 'tracker',
+  host: 'host',
+  finish: 'finish',
+  'main deploys': 'mainDeploys',
+  'ci wait': 'ciWait',
+  review: 'review',
+  verify: 'verify',
+  'seed data': 'seedData',
+  benches: 'benches',
+};
+
+const PLACEHOLDER = {
+  tracker: 'tracker: jira <PROJECT>',
+  host: 'host: <bitbucket <workspace>/<repo> | github [<owner>/<repo>]>',
+  ciWait: 'ci wait: <command that waits for PR <n>\'s checks, or none>',
+};
+
+function normalizeKey(raw) {
+  return raw.trim().toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
+}
+
+function parseTracker(value) {
+  if (value === 'github-issues') return { tracker: { kind: 'github-issues', adapter: 'swf:github-issues' } };
+  const [kind, key, ...rest] = value.split(/\s+/);
+  if (kind === 'jira' && key && rest.length === 0) {
+    if (JIRA_KEY.test(key)) return { tracker: { kind: 'jira', project: key, adapter: 'swf:jira' } };
+    return {
+      error: `\`${key}\` is not a Jira project key (uppercase letters, digits, underscore; starts with a letter)`,
+      fix: JIRA_KEY.test(key.toUpperCase()) ? `tracker: jira ${key.toUpperCase()}` : PLACEHOLDER.tracker,
+    };
+  }
+  return { error: 'must be `jira <PROJECT>` or `github-issues`', fix: PLACEHOLDER.tracker };
+}
+
+function parseHost(value) {
+  const [kind, slug, ...rest] = value.split(/\s+/);
+  if (kind === 'bitbucket' && slug && SLUG.test(slug) && rest.length === 0) {
+    return { host: { kind: 'bitbucket', repo: slug, adapter: 'swf:bitbucket' } };
+  }
+  if (kind === 'github' && rest.length === 0 && (!slug || SLUG.test(slug))) {
+    return { host: { kind: 'github', repo: slug ?? null, adapter: 'swf:github' } };
+  }
+  return { error: 'must be `bitbucket <workspace>/<repo>` or `github [<owner>/<repo>]`', fix: PLACEHOLDER.host };
+}
+
+const FINISH = { jira: ['done', 'review'], 'github-issues': ['closed'] };
+const DEPLOYS = ['prod', 'staging', 'none'];
+
+function findBlock(lines) {
+  let fence = null;
+  let headingAt = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (fence) {
+      if (isClose(line, fence)) fence = null;
+      continue;
+    }
+    const open = FENCE_OPEN.exec(line);
+    if (open) {
+      if (headingAt >= 0) {
+        const start = i + 1;
+        for (let j = start; j < lines.length; j++) {
+          if (isClose(lines[j], open[1])) return { headingLine: headingAt + 1, start, end: j };
+        }
+        return { headingLine: headingAt + 1, error: { line: i + 1, message: 'the profile\'s fenced block is never closed' } };
+      }
+      fence = open[1];
+      continue;
+    }
+    if (headingAt >= 0 && /^#{1,2}\s/.test(line)) {
+      return { headingLine: headingAt + 1, error: { line: headingAt + 1, message: 'no fenced block under `## Factory profile`' } };
+    }
+    if (HEADING.test(line)) headingAt = i;
+  }
+  if (headingAt >= 0) {
+    return { headingLine: headingAt + 1, error: { line: headingAt + 1, message: 'no fenced block under `## Factory profile`' } };
+  }
+  return null;
+}
+
+function isClose(line, opener) {
+  const t = line.trim();
+  return t.length >= opener.length && t === opener[0].repeat(t.length);
+}
+
+// `firstLine` is the 1-based file line of the block's first line; `remoteUrl` only feeds proposals.
+export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
+  const lines = Array.isArray(text) ? text : text.split(/\r?\n/);
+  const errors = [];
+  const seen = new Map();
+  const values = {};
+  const fixes = new Map();
+  const kept = [];
+  const typos = new Map();
+  const missingFix = (key) => {
+    if (typos.has(key)) return typos.get(key);
+    if (key === 'host') return hostLineFromRemote(remoteUrl) ?? PLACEHOLDER.host;
+    if (key === 'tracker') return PLACEHOLDER.tracker;
+    if (key === 'ci wait') return PLACEHOLDER.ciWait;
+    return null;
+  };
+
+  lines.forEach((raw, idx) => {
+    const line = raw.trim();
+    const lineNo = firstLine + idx;
+    if (!line) return;
+    const colon = line.indexOf(':');
+    if (colon < 0) {
+      errors.push({ line: lineNo, message: `\`${line}\` is not a \`key: value\` line` });
+      return;
+    }
+    const rawKey = line.slice(0, colon).trim();
+    const value = line.slice(colon + 1).trim();
+    const known = Object.hasOwn(KEYS, rawKey) ? rawKey : null;
+    if (!known) {
+      const guess = normalizeKey(rawKey);
+      const msg = Object.hasOwn(KEYS, guess)
+        ? `unknown key \`${rawKey}\`; did you mean \`${guess}\`?`
+        : `unknown key \`${rawKey}\`; keys are ${Object.keys(KEYS).map((k) => `\`${k}\``).join(', ')}`;
+      errors.push({ line: lineNo, key: rawKey, message: msg });
+      if (Object.hasOwn(KEYS, guess) && value && !typos.has(guess)) typos.set(guess, `${guess}: ${value}`);
+      return;
+    }
+    if (seen.has(known)) {
+      errors.push({ line: lineNo, key: known, message: `\`${known}\` repeats line ${seen.get(known)}; keep one` });
+      return;
+    }
+    seen.set(known, lineNo);
+    if (!value) {
+      errors.push({ line: lineNo, key: known, message: `\`${known}\` has no value` });
+      kept.push({ key: known, text: null });
+      fixes.set(known, missingFix(known));
+      return;
+    }
+    values[known] = { value, line: lineNo };
+    kept.push({ key: known, text: `${known}: ${value}` });
+  });
+
+  for (const [key, text] of typos) {
+    if (!seen.has(key) && key !== 'tracker' && key !== 'host') kept.push({ key, text });
+  }
+
+  const profile = {};
+  const defaulted = [];
+  const notes = [];
+
+  if (values.tracker) {
+    const r = parseTracker(values.tracker.value);
+    if (r.error) {
+      errors.push({ line: values.tracker.line, key: 'tracker', message: r.error });
+      fixes.set('tracker', r.fix);
+    } else profile.tracker = r.tracker;
+  }
+  if (values.host) {
+    const r = parseHost(values.host.value);
+    if (r.error) {
+      errors.push({ line: values.host.line, key: 'host', message: r.error });
+      fixes.set('host', hostLineFromRemote(remoteUrl) ?? r.fix);
+    } else profile.host = r.host;
+  }
+  if (!seen.has('host')) {
+    if (!typos.has('host')) errors.push({ key: 'host', message: '`host` is required' });
+    fixes.set('host', missingFix('host'));
+  }
+  const hostKind = profile.host?.kind ?? parseRemote(remoteUrl)?.kind;
+  if (!seen.has('tracker')) {
+    if (!typos.has('tracker')) errors.push({ key: 'tracker', message: '`tracker` is required' });
+    fixes.set('tracker', typos.get('tracker') ?? (hostKind === 'github' ? 'tracker: github-issues' : PLACEHOLDER.tracker));
+  }
+  if (profile.tracker?.kind === 'github-issues' && profile.host && profile.host.kind !== 'github') {
+    errors.push({
+      line: values.tracker.line,
+      key: 'tracker',
+      message: '`github-issues` lives in a GitHub repo, so it needs `host: github`',
+    });
+    fixes.set('tracker', PLACEHOLDER.tracker);
+  }
+  if (profile.host?.kind === 'github' && profile.host.repo === null) {
+    notes.push('host repo not declared; adapters resolve it with `gh repo view`');
+  }
+
+  const trackerKind = profile.tracker?.kind;
+  if (values.finish) {
+    const v = values.finish.value;
+    const allowed = trackerKind ? FINISH[trackerKind] : [...FINISH.jira, ...FINISH['github-issues']];
+    if (allowed.includes(v)) profile.finish = v;
+    else {
+      const msg = trackerKind
+        ? `\`finish\` on ${trackerKind} must be ${allowed.map((a) => `\`${a}\``).join(' or ')}`
+        : '`finish` must be `done` or `review` (Jira) or `closed` (GitHub issues)';
+      errors.push({ line: values.finish.line, key: 'finish', message: msg });
+      fixes.set('finish', trackerKind ? `finish: ${allowed[0]}` : null);
+    }
+  } else if (trackerKind) {
+    profile.finish = FINISH[trackerKind][0];
+    defaulted.push('finish');
+  }
+
+  if (values['main deploys']) {
+    const v = values['main deploys'].value;
+    if (DEPLOYS.includes(v)) profile.mainDeploys = v;
+    else {
+      errors.push({ line: values['main deploys'].line, key: 'main deploys', message: '`main deploys` must be `prod`, `staging` or `none`' });
+      fixes.set('main deploys', 'main deploys: none');
+    }
+  } else {
+    profile.mainDeploys = 'none';
+    defaulted.push('main deploys');
+  }
+
+  if (values['ci wait']) profile.ciWait = values['ci wait'].value;
+  else if (!seen.has('ci wait')) {
+    const fallback = { github: GITHUB_CI_WAIT_DEFAULT, bitbucket: BITBUCKET_CI_WAIT_DEFAULT }[hostKind] ?? null;
+    if (fallback) {
+      profile.ciWait = fallback;
+      defaulted.push('ci wait');
+    } else if (hostKind === 'bitbucket') {
+      if (!typos.has('ci wait')) {
+        errors.push({ key: 'ci wait', message: '`ci wait` is required on Bitbucket (a command with `<n>` for the PR number, or `none`)' });
+        fixes.set('ci wait', PLACEHOLDER.ciWait);
+      }
+    }
+  }
+
+  if (values.review) profile.review = values.review.value;
+  else if (!seen.has('review')) {
+    profile.review = 'default';
+    defaulted.push('review');
+  }
+
+  for (const key of ['verify', 'seed data', 'benches']) {
+    if (values[key]) profile[KEYS[key]] = values[key].value;
+    else if (!seen.has(key)) profile[KEYS[key]] = null;
+  }
+
+  if (errors.length) {
+    return { ok: false, errors, proposal: buildProposal(kept, fixes) };
+  }
+  return { ok: true, profile: { ...profile, defaulted, notes } };
+}
+
+function buildProposal(kept, fixes) {
+  const order = ['tracker', 'host'];
+  const out = [];
+  const used = new Set();
+  for (const key of order) {
+    const fix = fixes.get(key);
+    const line = fix ?? kept.find((k) => k.key === key)?.text;
+    if (line) out.push(line);
+    used.add(key);
+  }
+  for (const k of kept) {
+    if (used.has(k.key)) continue;
+    used.add(k.key);
+    if (fixes.has(k.key)) {
+      if (fixes.get(k.key)) out.push(fixes.get(k.key));
+    } else if (k.text) out.push(k.text);
+  }
+  for (const [key, fix] of fixes) {
+    if (!used.has(key) && fix) out.push(fix);
+  }
+  return section(out);
+}
+
+function section(lines) {
+  return ['## Factory profile', '', '```', ...lines, '```', ''].join('\n');
+}
+
+export function parseRemote(url) {
+  if (!url) return null;
+  const m =
+    /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i.exec(url.trim()) ??
+    /^(?:[^@/]+@)?([^/:]+):(.+?)(?:\.git)?\/?$/.exec(url.trim());
+  if (!m) return null;
+  const host = m[1].toLowerCase();
+  const slug = m[2].replace(/^\/+/, '');
+  if (!SLUG.test(slug)) return null;
+  if (host === 'github.com' || host === 'ssh.github.com') return { kind: 'github', repo: slug };
+  if (['bitbucket.org', 'ssh.bitbucket.org', 'altssh.bitbucket.org'].includes(host)) return { kind: 'bitbucket', repo: slug };
+  return null;
+}
+
+function hostLineFromRemote(url) {
+  const r = parseRemote(url);
+  return r ? `host: ${r.kind} ${r.repo}` : null;
+}
+
+export function proposeProfile(remoteUrl) {
+  const r = parseRemote(remoteUrl);
+  const lines = [
+    r?.kind === 'github' ? 'tracker: github-issues' : PLACEHOLDER.tracker,
+    hostLineFromRemote(remoteUrl) ?? PLACEHOLDER.host,
+  ];
+  if (r?.kind === 'bitbucket' && !BITBUCKET_CI_WAIT_DEFAULT) lines.push(PLACEHOLDER.ciWait);
+  return section(lines);
+}
+
+export function parseProfile(text, { remoteUrl = null, fileName = 'CLAUDE.md' } = {}) {
+  const lines = text.split(/\r?\n/);
+  const block = findBlock(lines);
+  if (!block) {
+    return {
+      ok: false,
+      errors: [{ message: `no \`## Factory profile\` section in ${fileName}` }],
+      proposal: proposeProfile(remoteUrl),
+    };
+  }
+  if (block.error) return { ok: false, errors: [block.error], proposal: proposeProfile(remoteUrl) };
+  return parseBlock(lines.slice(block.start, block.end), { firstLine: block.start + 1, remoteUrl });
+}
+
+function git(dir, args) {
+  try {
+    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
+}
+
+const SOURCES = ['CLAUDE.md', 'AGENTS.md'];
+
+// Root is the git toplevel of repoDir (repoDir itself outside git). The first of SOURCES holding a
+// `## Factory profile` heading is read; with none, `source` is the file a proposal should go into.
+export function readProfile(repoDir = process.cwd()) {
+  const dir = resolve(repoDir);
+  const root = resolve(git(dir, ['rev-parse', '--show-toplevel']) ?? dir);
+  const remoteUrl = git(root, ['config', '--get', 'remote.origin.url']);
+  const present = SOURCES.filter((name) => existsSync(join(root, name)));
+  for (const source of present) {
+    const text = readFileSync(join(root, source), 'utf8');
+    if (findBlock(text.split(/\r?\n/))) {
+      return { root, source, file: join(root, source), ...parseProfile(text, { remoteUrl, fileName: source }) };
+    }
+  }
+  const source = present[0] ?? 'CLAUDE.md';
+  const message = present.length
+    ? `no \`## Factory profile\` section in ${present.join(' or ')}`
+    : `no CLAUDE.md or AGENTS.md at the repo root (${root})`;
+  return { root, source, file: join(root, source), ok: false, errors: [{ message }], proposal: proposeProfile(remoteUrl) };
+}
+
+function main(argv) {
+  let repo;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--repo' && argv[i + 1]) repo = argv[++i];
+    else if (argv[i] === '--help' || argv[i] === '-h') {
+      process.stdout.write('usage: swf-profile.mjs [--repo <dir>]\n');
+      return 0;
+    } else {
+      process.stderr.write(`swf-profile: unknown argument \`${argv[i]}\`\nusage: swf-profile.mjs [--repo <dir>]\n`);
+      return 2;
+    }
+  }
+  if (repo && !existsSync(repo)) {
+    process.stderr.write(`swf-profile: no such directory: ${repo}\n`);
+    return 2;
+  }
+  const result = readProfile(repo);
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  return result.ok ? 0 : 1;
+}
+
+if (isMain(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}

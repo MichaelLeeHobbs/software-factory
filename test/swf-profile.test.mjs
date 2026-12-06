@@ -1,0 +1,367 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  BITBUCKET_CI_WAIT_DEFAULT,
+  GITHUB_CI_WAIT_DEFAULT,
+  parseBlock,
+  parseProfile,
+  parseRemote,
+  proposeProfile,
+  readProfile,
+} from '../bin/swf-profile.mjs';
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const CLI = join(REPO_ROOT, 'bin', 'swf-profile.mjs');
+
+const doc = (block) => `# app\n\nIntro.\n\n## Factory profile\n\n\`\`\`\n${block}\n\`\`\`\n\n## Other\n`;
+const ok = (result) => {
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  return result.profile;
+};
+const errorKeys = (result) => result.errors.map((e) => e.key);
+
+function docExamples() {
+  const text = readFileSync(join(REPO_ROOT, 'docs', 'profile.md'), 'utf8');
+  const blocks = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] === '```' && lines[i + 1]?.startsWith('tracker:')) {
+      const end = lines.indexOf('```', i + 1);
+      blocks.push(lines.slice(i + 1, end).join('\n'));
+      i = end;
+    }
+  }
+  return blocks;
+}
+
+describe('docs/profile.md examples', () => {
+  const examples = docExamples();
+
+  test('the doc has the five example blocks', () => {
+    assert.equal(examples.length, 5);
+  });
+
+  for (const [i, block] of examples.entries()) {
+    test(`example ${i + 1} parses`, () => ok(parseProfile(doc(block))));
+  }
+
+  test('Jira and Bitbucket example maps every key', () => {
+    assert.deepEqual(ok(parseBlock(examples[1])), {
+      tracker: { kind: 'jira', project: 'APP', adapter: 'swf:jira' },
+      host: { kind: 'bitbucket', repo: 'acme/app', adapter: 'swf:bitbucket' },
+      finish: 'done',
+      mainDeploys: 'prod',
+      ciWait: 'node tools/wait-pipeline.mjs --pr <n>',
+      review: '.claude/skills/review/SKILL.md',
+      verify: 'pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)',
+      seedData: 'pnpm db:seed --synthetic (generated patients, never a prod copy)',
+      benches: 'pnpm bench:api, pnpm bench:ingest',
+      defaulted: [],
+      notes: [],
+    });
+  });
+
+  test('GitHub issues example takes defaults and leaves the repo to gh', () => {
+    const p = ok(parseBlock(examples[3]));
+    assert.deepEqual(p.tracker, { kind: 'github-issues', adapter: 'swf:github-issues' });
+    assert.deepEqual(p.host, { kind: 'github', repo: null, adapter: 'swf:github' });
+    assert.equal(p.finish, 'closed');
+    assert.equal(p.mainDeploys, 'none');
+    assert.equal(p.ciWait, GITHUB_CI_WAIT_DEFAULT);
+    assert.equal(p.review, 'default');
+    assert.equal(p.seedData, 'none');
+    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'ci wait', 'review']);
+    assert.match(p.notes[0], /gh repo view/);
+  });
+
+  test('Jira on GitHub example defaults finish to done', () => {
+    const p = ok(parseBlock(examples[4]));
+    assert.equal(p.finish, 'done');
+    assert.equal(p.host.repo, 'acme/web');
+    assert.equal(p.mainDeploys, 'staging');
+  });
+
+  test("this repo's own CLAUDE.md profile parses", () => {
+    const p = ok(parseProfile(readFileSync(join(REPO_ROOT, 'CLAUDE.md'), 'utf8')));
+    assert.equal(p.tracker.kind, 'github-issues');
+  });
+});
+
+describe('defaults', () => {
+  test('undeclared verify, seed data and benches are null; none stays none', () => {
+    const p = ok(parseBlock('tracker: github-issues\nhost: github\nbenches: none'));
+    assert.equal(p.verify, null);
+    assert.equal(p.seedData, null);
+    assert.equal(p.benches, 'none');
+  });
+
+  test('ci wait none means no CI', () => {
+    assert.equal(ok(parseBlock('tracker: jira APP\nhost: bitbucket acme/app\nci wait: none')).ciWait, 'none');
+  });
+
+  test('a value keeps colons after the first', () => {
+    assert.equal(ok(parseBlock('tracker: github-issues\nhost: github\nverify: open http://localhost:3000')).verify,
+      'open http://localhost:3000');
+  });
+
+  test('order does not matter and surrounding blank lines are ignored', () => {
+    ok(parseBlock('\nhost: github acme/app\n\ntracker: github-issues\n'));
+  });
+
+  test('bitbucket without ci wait defaults to the shared waiter', () => {
+    const p = ok(parseBlock('tracker: jira APP\nhost: bitbucket acme/app'));
+    assert.equal(p.ciWait, BITBUCKET_CI_WAIT_DEFAULT);
+    assert.match(BITBUCKET_CI_WAIT_DEFAULT, /swf-wait-bitbucket\.mjs --pr <n>$/);
+    assert.ok(p.defaulted.includes('ci wait'));
+  });
+});
+
+describe('errors', () => {
+  const cases = [
+    ['missing tracker', 'host: github', ['tracker'], /required/],
+    ['missing host', 'tracker: github-issues', ['host'], /required/],
+    ['bad tracker', 'tracker: linear\nhost: github', ['tracker'], /jira <PROJECT>/],
+    ['lowercase jira key', 'tracker: jira app\nhost: github', ['tracker'], /project key/],
+    ['jira without key', 'tracker: jira\nhost: github', ['tracker'], /jira <PROJECT>/],
+    ['bad host', 'tracker: github-issues\nhost: gitlab acme/app', ['host'], /bitbucket/],
+    ['bitbucket without repo', 'tracker: jira APP\nhost: bitbucket\nci wait: none', ['host'], /bitbucket/],
+    ['host slug without slash', 'tracker: github-issues\nhost: github acme', ['host'], /github/],
+    ['finish review on github-issues', 'tracker: github-issues\nhost: github\nfinish: review', ['finish'], /`closed`/],
+    ['finish closed on jira', 'tracker: jira APP\nhost: github\nfinish: closed', ['finish'], /`done` or `review`/],
+    ['bad main deploys', 'tracker: github-issues\nhost: github\nmain deploys: yes', ['main deploys'], /prod/],
+    ['github-issues on bitbucket', 'tracker: github-issues\nhost: bitbucket acme/app\nci wait: none', ['tracker'], /needs `host: github`/],
+    ['unknown key', 'tracker: github-issues\nhost: github\ncolour: blue', ['colour'], /unknown key/],
+    ['repeated key', 'tracker: github-issues\nhost: github\nhost: github acme/app', ['host'], /repeats line 2/],
+    ['empty value', 'tracker: github-issues\nhost: github\nverify:', ['verify'], /no value/],
+    ['not key: value', 'tracker: github-issues\nhost: github\njust words', [undefined], /not a `key: value`/],
+  ];
+  for (const [name, block, keys, message] of cases) {
+    test(name, () => {
+      const r = parseBlock(block);
+      assert.equal(r.ok, false);
+      assert.deepEqual(errorKeys(r), keys);
+      assert.match(r.errors[0].message, message);
+      assert.match(r.proposal, /^## Factory profile\n\n```\n[\s\S]*\n```\n$/);
+    });
+  }
+
+  test('a key in the wrong case is caught and its fix proposed', () => {
+    const r = parseBlock('Tracker: github-issues\nhost: github');
+    assert.deepEqual(errorKeys(r), ['Tracker']);
+    assert.match(r.errors[0].message, /did you mean `tracker`/);
+    assert.match(r.proposal, /^tracker: github-issues$/m);
+  });
+
+  test('a dashed key for an optional line is proposed with the right spelling', () => {
+    const r = parseBlock('tracker: jira APP\nhost: bitbucket acme/app\nci-wait: node w.mjs --pr <n>');
+    assert.deepEqual(errorKeys(r), ['ci-wait']);
+    assert.match(r.proposal, /^ci wait: node w\.mjs --pr <n>$/m);
+    assert.doesNotMatch(r.proposal, /ci-wait/);
+  });
+
+  test('error lines are numbered in the file, CRLF or not', () => {
+    const text = doc('tracker: github-issues\nhost: github\nbogus: 1').replace(/\n/g, '\r\n');
+    const r = parseProfile(text);
+    assert.equal(r.errors[0].line, 10);
+  });
+
+  test('the proposal keeps good lines, fixes bad ones and drops unknown ones', () => {
+    const r = parseBlock('tracker: jira app\nhost: bitbucket acme/app\nci wait: none\ncolour: blue\nverify: npm test');
+    assert.equal(r.proposal, '## Factory profile\n\n```\ntracker: jira APP\nhost: bitbucket acme/app\nci wait: none\nverify: npm test\n```\n');
+  });
+
+  test('a missing host is filled in from the remote', () => {
+    const r = parseBlock('tracker: github-issues', { remoteUrl: 'git@github.com:acme/app.git' });
+    assert.match(r.proposal, /^host: github acme\/app$/m);
+  });
+
+  test('a missing tracker on a github remote proposes github-issues', () => {
+    const r = parseBlock('host: github');
+    assert.match(r.proposal, /^tracker: github-issues$/m);
+  });
+
+  test('a missing tracker on bitbucket proposes a jira placeholder', () => {
+    const r = parseBlock('host: bitbucket acme/app\nci wait: none');
+    assert.match(r.proposal, /^tracker: jira <PROJECT>$/m);
+  });
+});
+
+describe('finding the block', () => {
+  test('CRLF input parses', () => {
+    ok(parseProfile(doc('tracker: jira APP\nhost: github acme/web').replace(/\n/g, '\r\n')));
+  });
+
+  test('prose between the heading and the block is fine; the first block wins', () => {
+    const text = '## Factory profile\n\nSee below.\n\n```text\ntracker: github-issues\nhost: github\n```\n\n```\ncolour: blue\n```\n';
+    ok(parseProfile(text));
+  });
+
+  test('tilde and longer fences work', () => {
+    ok(parseProfile('## Factory profile\n\n~~~~\ntracker: github-issues\nhost: github\n~~~~\n'));
+  });
+
+  test('a heading inside a code fence is not the profile', () => {
+    const text = '# x\n\n````markdown\n## Factory profile\n\n```\ntracker: github-issues\nhost: github\n```\n````\n';
+    const r = parseProfile(text);
+    assert.equal(r.ok, false);
+    assert.match(r.errors[0].message, /no `## Factory profile`/);
+  });
+
+  test('a heading with no block before the next heading is an error', () => {
+    const r = parseProfile('## Factory profile\n\nTBD\n\n## Other\n\n```\ntracker: github-issues\n```\n');
+    assert.equal(r.ok, false);
+    assert.match(r.errors[0].message, /no fenced block/);
+    assert.equal(r.errors[0].line, 1);
+  });
+
+  test('an unclosed block is an error', () => {
+    const r = parseProfile('## Factory profile\n\n```\ntracker: github-issues\nhost: github\n');
+    assert.match(r.errors[0].message, /never closed/);
+  });
+
+  test('no section proposes one from the remote', () => {
+    const r = parseProfile('# app\n', { remoteUrl: 'https://github.com/acme/app.git' });
+    assert.equal(r.ok, false);
+    assert.equal(r.proposal, '## Factory profile\n\n```\ntracker: github-issues\nhost: github acme/app\n```\n');
+  });
+});
+
+describe('remotes and proposals', () => {
+  const remotes = [
+    ['https://github.com/acme/app.git', { kind: 'github', repo: 'acme/app' }],
+    ['https://github.com/acme/app', { kind: 'github', repo: 'acme/app' }],
+    ['git@github.com:acme/app.git', { kind: 'github', repo: 'acme/app' }],
+    ['ssh://git@github.com/acme/app.git', { kind: 'github', repo: 'acme/app' }],
+    ['https://someone@bitbucket.org/acme/app.git', { kind: 'bitbucket', repo: 'acme/app' }],
+    ['git@bitbucket.org:acme/app.git', { kind: 'bitbucket', repo: 'acme/app' }],
+    ['ssh://git@bitbucket.org/acme/my.app.git', { kind: 'bitbucket', repo: 'acme/my.app' }],
+    ['git@ssh.bitbucket.org:acme/app.git', { kind: 'bitbucket', repo: 'acme/app' }],
+    ['ssh://git@ssh.github.com:443/acme/app.git', { kind: 'github', repo: 'acme/app' }],
+    ['https://gitlab.com/acme/app.git', null],
+    ['', null],
+  ];
+  for (const [url, expected] of remotes) {
+    test(`parseRemote(${JSON.stringify(url)})`, () => assert.deepEqual(parseRemote(url), expected));
+  }
+
+  test('github remote proposes github-issues and the repo', () => {
+    assert.equal(proposeProfile('git@github.com:acme/app.git'),
+      '## Factory profile\n\n```\ntracker: github-issues\nhost: github acme/app\n```\n');
+  });
+
+  test('bitbucket remote proposes a jira placeholder and no ci wait line', () => {
+    const p = proposeProfile('https://bitbucket.org/acme/app.git');
+    assert.match(p, /^tracker: jira <PROJECT>$/m);
+    assert.match(p, /^host: bitbucket acme\/app$/m);
+    assert.doesNotMatch(p, /^ci wait:/m);
+  });
+
+  test('unknown remote proposes placeholders', () => {
+    const p = proposeProfile(null);
+    assert.match(p, /^tracker: jira <PROJECT>$/m);
+    assert.match(p, /^host: </m);
+  });
+});
+
+describe('readProfile and the CLI', () => {
+  let work;
+  beforeEach(() => {
+    work = mkdtempSync(join(tmpdir(), 'swf-profile-'));
+  });
+  afterEach(() => rmSync(work, { recursive: true, force: true }));
+
+  const git = (...args) => execFileSync('git', ['-C', work, ...args], { stdio: 'ignore' });
+  const cli = (...args) => {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    return { status: r.status, json: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
+  };
+
+  test('reads CLAUDE.md at the git toplevel from a subfolder', () => {
+    git('init', '-q');
+    writeFileSync(join(work, 'CLAUDE.md'), doc('tracker: github-issues\nhost: github'));
+    mkdirSync(join(work, 'src', 'deep'), { recursive: true });
+    const r = readProfile(join(work, 'src', 'deep'));
+    assert.equal(r.ok, true);
+    assert.equal(r.file, join(r.root, 'CLAUDE.md'));
+  });
+
+  test('no CLAUDE.md proposes from the origin remote', () => {
+    git('init', '-q');
+    git('remote', 'add', 'origin', 'git@bitbucket.org:acme/app.git');
+    const r = readProfile(work);
+    assert.equal(r.ok, false);
+    assert.match(r.errors[0].message, /no CLAUDE\.md or AGENTS\.md/);
+    assert.equal(r.source, 'CLAUDE.md');
+    assert.match(r.proposal, /^host: bitbucket acme\/app$/m);
+  });
+
+  test('CLAUDE.md wins when both hold a profile', () => {
+    writeFileSync(join(work, 'CLAUDE.md'), doc('tracker: jira APP\nhost: github acme/web'));
+    writeFileSync(join(work, 'AGENTS.md'), doc('tracker: github-issues\nhost: github'));
+    const r = readProfile(work);
+    assert.equal(r.source, 'CLAUDE.md');
+    assert.equal(r.profile.tracker.kind, 'jira');
+  });
+
+  test('falls back to AGENTS.md when CLAUDE.md has no profile section', () => {
+    writeFileSync(join(work, 'CLAUDE.md'), '# app\n\n@AGENTS.md\n');
+    writeFileSync(join(work, 'AGENTS.md'), doc('tracker: github-issues\nhost: github'));
+    const r = readProfile(work);
+    assert.equal(r.ok, true);
+    assert.equal(r.source, 'AGENTS.md');
+    assert.equal(r.file, join(r.root, 'AGENTS.md'));
+  });
+
+  test('a broken profile in AGENTS.md reports errors from AGENTS.md', () => {
+    writeFileSync(join(work, 'AGENTS.md'), doc('host: github'));
+    const r = readProfile(work);
+    assert.equal(r.ok, false);
+    assert.equal(r.source, 'AGENTS.md');
+    assert.deepEqual(errorKeys(r), ['tracker']);
+  });
+
+  test('a broken CLAUDE.md profile is not masked by a good AGENTS.md one', () => {
+    writeFileSync(join(work, 'CLAUDE.md'), doc('host: github'));
+    writeFileSync(join(work, 'AGENTS.md'), doc('tracker: github-issues\nhost: github'));
+    const r = readProfile(work);
+    assert.equal(r.ok, false);
+    assert.equal(r.source, 'CLAUDE.md');
+  });
+
+  test('no profile anywhere proposes into whichever file exists, CLAUDE.md first', () => {
+    writeFileSync(join(work, 'AGENTS.md'), '# agents\n');
+    const onlyAgents = readProfile(work);
+    assert.equal(onlyAgents.source, 'AGENTS.md');
+    assert.match(onlyAgents.errors[0].message, /in AGENTS\.md$/);
+
+    writeFileSync(join(work, 'CLAUDE.md'), '# app\n');
+    const both = readProfile(work);
+    assert.equal(both.source, 'CLAUDE.md');
+    assert.match(both.errors[0].message, /in CLAUDE\.md or AGENTS\.md$/);
+  });
+
+  test('CLI prints the profile and exits 0', () => {
+    writeFileSync(join(work, 'CLAUDE.md'), doc('tracker: jira APP\nhost: github acme/web'));
+    const r = cli('--repo', work);
+    assert.equal(r.status, 0);
+    assert.equal(r.json.profile.tracker.project, 'APP');
+  });
+
+  test('CLI exits 1 with errors and a proposal', () => {
+    writeFileSync(join(work, 'CLAUDE.md'), doc('host: github acme/web'));
+    const r = cli('--repo', work);
+    assert.equal(r.status, 1);
+    assert.equal(r.json.ok, false);
+    assert.match(r.json.proposal, /tracker: github-issues/);
+  });
+
+  test('CLI exits 2 on a bad argument', () => {
+    assert.equal(cli('--bogus').status, 2);
+    assert.equal(cli('--repo', join(work, 'missing')).status, 2);
+  });
+});
