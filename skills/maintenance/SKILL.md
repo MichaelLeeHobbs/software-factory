@@ -1,15 +1,16 @@
 ---
 name: maintenance
-description: Machine housekeeping - the nightly maintenance run (token efficiency review, stray-process cleanup, worktree prune, each as a subagent, one report per night), or any one of those steps on demand. Use when the swf-nightly-maintenance scheduled task starts it, or when the human says "run maintenance", "run the nightly", "where did my tokens go this week?", "token efficiency review", "we have stray processes", "kill the leftovers from tests", "what's PID 1234?", "why is the machine hot/slow?", "prune worktrees", "clean up old worktrees". Kills processes and removes worktrees only on the human's yes when run interactively; the unattended run acts only on what clearly meets the rules. Not for one session's cleanup and archive (swf:sweep-sessions), a single session's usage chart (explain-usage), or code health (swf:upkeep).
+description: Machine housekeeping - the nightly maintenance run (token efficiency review, rules compliance, stray-process cleanup, worktree prune, each as a subagent, one report per night), or any one of those steps on demand. Use when the swf-nightly-maintenance scheduled task starts it, or when the human says "run maintenance", "run the nightly", "where did my tokens go this week?", "token efficiency review", "are agents reading the on-demand rules?", "we have stray processes", "kill the leftovers from tests", "what's PID 1234?", "why is the machine hot/slow?", "prune worktrees", "clean up old worktrees". Kills processes and removes worktrees only on the human's yes when run interactively; the unattended run acts only on what clearly meets the rules. Not for one session's cleanup and archive (swf:sweep-sessions), a single session's usage chart (explain-usage), or code health (swf:upkeep).
 ---
 
 # Maintenance
 
-Three steps keep a machine that runs many Claude Code sessions cheap and tidy. Each step's full instructions are a reference file:
+Four steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
 
 | Step | Reference | Acts on |
 |---|---|---|
 | Token efficiency review | [references/token-efficiency.md](references/token-efficiency.md) | writes a report only |
+| Rules compliance | [references/rules-compliance.md](references/rules-compliance.md) | writes a report only |
 | Stray-process cleanup | [references/stray-processes.md](references/stray-processes.md) | kills orphaned dev process trees (Windows) |
 | Worktree prune | [references/worktree-prune.md](references/worktree-prune.md) | removes finished Claude worktrees |
 
@@ -19,7 +20,7 @@ Read `~/.claude/swf/config.json` (`SWF_CONFIG` overrides the path; a missing fil
 
 | Key | Default | Meaning |
 |---|---|---|
-| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`) and the efficiency folder (`efficiency/`) |
+| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`) and rules scans (`rules/`) |
 | `maintenance.repoRoots` | `[]` | Extra folders whose git repos (up to 3 levels down) the worktree prune checks, besides repos found from session folders |
 | `maintenance.watchRepos` | `[]` | Repos whose agent-facing changes (CLAUDE.md, AGENTS.md, `.claude/skills`, `skills/`) the efficiency review measures before and after |
 | `maintenance.contextCeiling` | `200000` | Context size (tokens) the efficiency review treats as too high for one session |
@@ -46,8 +47,9 @@ Started by the `swf-nightly-maintenance` scheduled task, or by the human ("run t
 Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for." (plus the DRY RUN line when it applies).
 
 1. `token-efficiency`
-2. `stray-processes` (skip it on a non-Windows host and say so in the report)
-3. `worktree-prune`
+2. `rules-compliance`
+3. `stray-processes` (skip it on a non-Windows host and say so in the report)
+4. `worktree-prune`
 
 One step failing must not stop the later ones. If a subagent errors, times out or returns nothing useful, record `failed: <reason in a few words>` for that step and go on.
 
@@ -60,6 +62,7 @@ Write `<home>/<date>.md`, at most about 30 lines, plain English, each line leadi
 
 ## Steps
 - Token efficiency: <its headline line>; report: efficiency/<date>.md
+- Rules compliance: <its headline line>
 - Stray processes: <1-2 lines>
 - Worktree prune: <removed and kept counts, 1-2 lines>
 

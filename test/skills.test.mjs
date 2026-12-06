@@ -98,3 +98,9 @@ test('every installed file the rules, skills or README name is one install place
   }
   assert.deepEqual(missing, []);
 });
+
+test('the always-loaded rules stay under their size cap', () => {
+  const CAP = 9500;
+  const size = ['rules.md', 'windows.md'].reduce((n, f) => n + readFileSync(join(root, 'rules', f)).length, 0);
+  assert.ok(size <= CAP, `rules.md + windows.md are ${size} bytes, over the ${CAP} cap: trim, or move a rule to rules/on-demand/`);
+});

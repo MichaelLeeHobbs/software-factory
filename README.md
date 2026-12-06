@@ -111,7 +111,7 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 | `jira.sessionsField`, `jira.startDateField` | `swf:jira` | Field ids for claims, found by name with `jira-claude-session.mjs discover` |
 | `manager.ledgerHome` | `swf:manager` | Where manager ledgers live (default `~/.claude/swf/manager/`) |
 | `manager.repos` | `swf:manager` | Repo folders, to find which repo owns a board |
-| `maintenance.home` | `swf:maintenance` | Where nightly reports go (default `~/.claude/swf/maintenance/`) |
+| `maintenance.home` | `swf:maintenance` | Where nightly reports and scans go (default `~/.claude/swf/maintenance/`) |
 | `maintenance.repoRoots`, `maintenance.watchRepos`, `maintenance.strayNames`, `maintenance.contextCeiling` | `swf:maintenance` | What the nightly run scans and its thresholds |
 
 ## Layout

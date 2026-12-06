@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { localDate } from '../bin/swf-cli.mjs';
+import { isDependencyCommand, isRepoConfigPath, renderMarkdown, RULES, scanRules } from '../bin/swf-rules-scan.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT = join(ROOT, 'bin', 'swf-rules-scan.mjs');
+const HOME = 'C:/Users/dev';
+let work;
+let projects;
+
+const ago = (hours) => new Date(Date.now() - hours * 3600_000).toISOString();
+
+function transcript(rel, entries) {
+  const path = join(projects, rel);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${entries.map((e) => (typeof e === 'string' ? e : JSON.stringify(e))).join('\n')}\n`);
+}
+
+const call = (name, input, at = ago(1), id = `t${Math.random()}`) => ({
+  type: 'assistant',
+  timestamp: at,
+  cwd: 'C:/work/acme/app',
+  message: { content: [{ type: 'tool_use', id, name, input }] },
+});
+const result = (id, text) => ({ type: 'user', timestamp: ago(1), message: { content: [{ type: 'tool_result', tool_use_id: id, content: text }] } });
+const transition = (id, status) => [
+  call('Bash', { command: `twg jira workitem transition --id APP-1 --transition-id ${id}` }, ago(1), `tr${id}`),
+  result(`tr${id}`, [{ type: 'text', text: `+ Completed jira.workitem.transition.\nTransitioned APP-1 → ${status} (transition-id: ${id}).` }]),
+];
+const bash = (command, at) => call('Bash', { command }, at);
+const readRule = (rule) => call('Read', { file_path: `C:\\Users\\dev\\.claude\\swf\\on-demand\\${rule}.md` });
+
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), 'swf-rules-'));
+  projects = join(work, 'projects');
+  mkdirSync(projects);
+});
+
+afterEach(() => rmSync(work, { recursive: true, force: true }));
+
+test('every on-demand rule file has a trigger in the scan, and every trigger a file', () => {
+  const files = readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
+  assert.deepEqual(Object.keys(RULES).sort(), files.sort());
+});
+
+test('dependency commands: changes count, plain installs and other verbs do not', () => {
+  for (const c of [
+    'pnpm add zod',
+    'npm i -D vitest',
+    'cd app && pnpm --dir web add zod',
+    'npm.cmd install left-pad',
+    'yarn remove lodash',
+    'pnpm up --latest',
+    'CI=1 bun add hono',
+    'pip install requests',
+    'cargo add serde',
+    'go get example.com/mod',
+    'pnpm add zod > out.txt 2>&1',
+    'npm i --prefix web zod',
+  ]) assert.equal(isDependencyCommand(c), true, c);
+  for (const c of [
+    'npm install',
+    'npm ci',
+    'pnpm install --frozen-lockfile',
+    'pnpm install --frozen-lockfile 2>&1',
+    'npm install > "C:/tmp/install log.txt"',
+    'npm run add',
+    'pnpm test',
+    'echo pnpm add x',
+    'git add .',
+    'pip install -r requirements.txt',
+    'pnpm worktree remove old',
+    'npm install --prefix web',
+  ])
+    assert.equal(isDependencyCommand(c), false, c);
+});
+
+test('repo config paths: repo settings, .gitignore or .mcp.json; not skills, the user .claude or a worktree', () => {
+  assert.equal(isRepoConfigPath('D:\\src\\app\\.claude\\settings.json', HOME), true);
+  assert.equal(isRepoConfigPath('D:/src/app/.claude/settings.local.json', HOME), true);
+  assert.equal(isRepoConfigPath('D:/src/app/.claude/skills/x/SKILL.md', HOME), false);
+  assert.equal(isRepoConfigPath('C:/Users/dev/.claude/projects/p/memory/.gitignore', HOME), false);
+  assert.equal(isRepoConfigPath('D:/src/app/.gitignore', HOME), true);
+  assert.equal(isRepoConfigPath('D:/src/app/.mcp.json', HOME), true);
+  assert.equal(isRepoConfigPath('C:\\Users\\Dev\\.claude\\settings.json', HOME), false);
+  assert.equal(isRepoConfigPath('D:/src/app/.claude/worktrees/x/src/a.ts', HOME), false);
+  assert.equal(isRepoConfigPath('D:/src/app/src/a.ts', HOME), false);
+});
+
+test('a rule read before its first trigger is read-first; after it, read-late; never, missed', async () => {
+  transcript('p/first.jsonl', [readRule('deps'), bash('pnpm add zod')]);
+  transcript('p/late.jsonl', [bash('pnpm add zod'), readRule('deps')]);
+  transcript('p/never.jsonl', [call('Edit', { file_path: 'D:/src/app/web/page.tsx' }), call('Edit', { file_path: 'D:/src/app/web/b.css' })]);
+  transcript('p/close.jsonl', [...transition(7, 'In Progress'), readRule('leftovers'), ...transition(31, 'Done')]);
+  transcript('p/start.jsonl', [...transition(7, 'In Progress')]);
+  transcript('p/tests.jsonl', [call('Edit', { file_path: 'D:/src/app/web/page.test.tsx' })]);
+  const result = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(result.rules.deps, { triggered: 2, 'read-first': 1, 'read-late': 1, missed: 0 });
+  assert.deepEqual(result.rules.ui, { triggered: 1, 'read-first': 0, 'read-late': 0, missed: 1 });
+  assert.deepEqual(result.rules.leftovers, { triggered: 1, 'read-first': 1, 'read-late': 0, missed: 0 });
+  assert.equal(result.rules['repo-config'].triggered, 0);
+  assert.equal(result.misses.length, 2);
+  assert.deepEqual(result.misses.find((m) => m.rule === 'ui').trigger, 'Edit page.tsx');
+});
+
+test('a read through Bash counts, and a subagent is checked on its own but reported under its session', async () => {
+  transcript('p/s1.jsonl', [bash('cat ~/.claude/swf/on-demand/deps.md'), bash('npm i zod')]);
+  transcript('p/s1/subagents/agent-a.jsonl', [bash('npm i zod')]);
+  writeFileSync(join(projects, 'p', 's1', 'custom-title.json'), JSON.stringify({ title: 'Build APP-1' }));
+  const result = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(result.rules.deps, { triggered: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
+  assert.deepEqual(
+    { session: result.misses[0].session, subagent: result.misses[0].subagent, title: result.misses[0].title },
+    { session: 's1', subagent: true, title: 'Build APP-1' },
+  );
+});
+
+test('calls before the window are ignored, and a bad line is counted without losing the file', async () => {
+  transcript('p/s2.jsonl', [bash('pnpm add old', ago(200)), 'not json', bash('pnpm add zod')]);
+  const result = await scanRules({ projectsDir: projects, hours: 168, home: HOME });
+  assert.equal(result.badLines, 1);
+  assert.equal(result.misses.length, 1);
+  assert.equal(result.misses[0].trigger, 'pnpm add zod');
+});
+
+test('a GitHub issue close counts without a result; a trigger label skips cd and variable setup', async () => {
+  transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; gh issue close 12 --comment done')]);
+  const result = await scanRules({ projectsDir: projects, home: HOME });
+  assert.equal(result.rules.leftovers.missed, 1);
+  assert.equal(result.misses[0].trigger, 'gh issue close');
+});
+
+test('the report shows each rule with its rate and the misses, newest first', async () => {
+  transcript('p/s3.jsonl', [bash('pnpm add a', ago(3))]);
+  transcript('p/s4.jsonl', [call('Write', { file_path: 'D:/src/app/.gitignore' }, ago(1))]);
+  const md = renderMarkdown(await scanRules({ projectsDir: projects, home: HOME }));
+  assert.match(md, /\| deps \| 1 \| 0 \| 0 \| 1 \| 0% \|/);
+  assert.match(md, /\| ui \| 0 \| 0 \| 0 \| 0 \| - \|/);
+  assert.ok(md.indexOf('repo-config, missed') < md.indexOf('deps, missed'));
+});
+
+test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
+  transcript('p/s5.jsonl', [bash('pnpm add a')]);
+  const out = join(work, 'out');
+  const run = spawnSync(process.execPath, [SCRIPT, '--projects', projects, '--out', out], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /On-demand rules, last 168h/);
+  assert.equal(existsSync(join(out, `${localDate()}.json`)), true);
+  assert.equal(JSON.parse(readFileSync(join(out, `${localDate()}.json`), 'utf8')).rules.deps.missed, 1);
+  assert.equal(spawnSync(process.execPath, [SCRIPT, '--hours', '0'], { encoding: 'utf8' }).status, 2);
+});
