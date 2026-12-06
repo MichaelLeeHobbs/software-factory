@@ -1,0 +1,58 @@
+---
+name: github
+description: >-
+  The GitHub host adapter: maps the factory's host verbs (search-changes, read-change, open-change,
+  update-change, comment-change, approve-change, merge-change, ci-wait, ci-logs) onto the gh command-line
+  tool. Use when a factory skill does a pull request or CI step "with the verbs" and the repo profile says
+  `host: github`. NOT for tracker work (GitHub Issues is the separate swf:github-issues adapter), not for
+  reviewing a pull request's code, and not for a Bitbucket repo (swf:bitbucket).
+---
+
+# GitHub host adapter
+
+This file turns each host verb from `swf:verbs` into `gh` commands. The verbs and their "done when" checks live there; this file says only how to do them on GitHub. The repo profile picks this adapter (`host: github [<owner>/<repo>]`).
+
+## Before the first call
+
+- **Which repo:** take `<owner>/<repo>` from the profile's `host:` line. When the line names none, use `gh repo view --json nameWithOwner --jq .nameWithOwner` in the checkout. Pass `--repo <owner>/<repo>` to every `gh pr` and `gh run` call when you are outside that checkout.
+- **Auth:** `gh auth status`. Not logged in: stop and ask the human to run `gh auth login`; never log in for them.
+- **The desktop app's PR tools** (`ccd_pr`, where the agent has them) understand GitHub only. Use them for status where they help, but the verbs below are the contract, and every write goes through them.
+
+## Verbs
+
+| Verb | Command | Read back |
+| --- | --- | --- |
+| `search-changes` | `gh pr list --state open --json number,title,headRefName,baseRefName,isDraft,author,createdAt,url --limit 100`, narrowed with `--author @me`, `--search`, `--base` or `--head`. Always set `--state` and `--limit`: the default is 30 open ones | The output is the result |
+| `read-change` | `gh pr view <n> --json number,title,body,state,isDraft,author,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,closingIssuesReferences,commits,url`, and `gh pr diff <n>` for the diff. How far behind: `gh api repos/<owner>/<repo>/compare/<baseRefName>...<headRefOid> --jq .behind_by` | Nothing to check |
+| `open-change` | Push the branch, then `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file>`. The body always comes from a file, never `--body` | `read-change`: `state` OPEN and the body as written |
+| `update-change` | `gh pr edit <n>` with `--title`, `--body-file <file>`, `--base <branch>`, `--add-reviewer` or `--add-label` | `read-change` shows the new values |
+| `comment-change` | `gh pr comment <n> --body-file <file>` | `gh pr view <n> --json comments --jq '.comments[-1].body'` is your text |
+| `approve-change` | `gh pr review <n> --approve --body-file <file>` (the file may be empty). GitHub refuses an approval of your own pull request | `gh pr view <n> --json reviews --jq '.reviews[-1].state'` is `APPROVED` |
+| `merge-change` | See [merging](#merging) | `read-change`: `state` MERGED |
+| `ci-wait` | The profile's `ci wait` command; its default is `gh pr checks <n> --watch --fail-fast`. Run it as one background command: no `cd`, redirect, `echo $?` or polling loop. Its exit status is the result: 0 every check passed, non-zero a check failed or none reported | Right after it ends: `gh pr checks <n>` shows every check finished |
+| `ci-logs` | `gh pr checks <n> --json name,state,link` names the failed checks; the run id is the number after `/runs/` in each `link`. Then `gh run view <run id> --log-failed`. A check from another CI service (no `/runs/` link) has its logs only at its own `link` | You hold the failing step's output, or say which check's logs you could not read |
+
+`read-change` details that bite:
+
+- `mergeable` CONFLICTING means it conflicts. UNKNOWN means GitHub has not computed it yet: read again, never read it as "no conflict".
+- `statusCheckRollup` lists each check with its own status, conclusion and completion time. A check still `IN_PROGRESS` or `QUEUED` is not a pass.
+- `reviewDecision` empty means the repo requires no review, not that the pull request was approved.
+
+## Merging
+
+Merging is never implied. Run `merge-change` only after the human said to merge this pull request; a yes for one is not a yes for the next.
+
+1. `read-change` right before merging. Stop and ask again if it moved since the human said yes (new commits, closed, merged, retargeted).
+2. Refuse a draft, a pull request with any check not finished or failed, and `mergeable` other than MERGEABLE.
+3. **Stacked base:** if `baseRefName` is not the default branch, check whether that branch's own pull request merged: `gh pr list --state merged --head <baseRefName> --json number`. If it did, do not merge (the work would land in a dead branch). Offer to retarget with `update-change --base <default branch>`, on the human's yes, then start again at step 1.
+4. Pick the method the repo allows: `gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`. The project's own rules choose among the allowed ones; with none, take the only allowed one, or ask.
+5. `gh pr merge <n> --merge|--squash|--rebase --match-head-commit <headRefOid from step 1>`. Never `--admin`. Never `--auto` unless the human asked for it: with checks still running, `gh pr merge` arms auto-merge instead of merging, and on a merge-queue base it queues.
+6. Read back: `read-change` shows `state` MERGED. Then `gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`, `git fetch`, and `git merge-base --is-ancestor <oid> origin/<default branch>` exits 0. Not MERGED: `gh pr merge <n> --disable-auto` and report it.
+
+## Refusals
+
+`gh` exits non-zero with the reason (`HTTP 403`, `404`, `Pull request is not mergeable`, a failed `--match-head-commit`). Do not retry the same call. Quote the error in the report. A non-zero exit from any write is a failure even if a later read looks right.
+
+## Check
+
+After each write, run its read-back from the table and compare it with what you meant. A verb you could not finish is reported as not done, with the command and its error.

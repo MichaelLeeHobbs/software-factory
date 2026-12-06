@@ -4,7 +4,7 @@ Each repo tells the factory's skills where its work is tracked, where its code i
 
 ## The block
 
-Put it under a `## Factory profile` heading in the repo's root `CLAUDE.md`, one `key: value` per line in a fenced block:
+Put it under a `## Factory profile` heading in the repo's root `CLAUDE.md` (or in `AGENTS.md`, for a repo that keeps its agent rules there; `CLAUDE.md` is read first), one `key: value` per line in a fenced block. `node ~/.claude/swf/bin/swf-profile.mjs` reads and checks it:
 
 ````markdown
 ## Factory profile
@@ -22,17 +22,17 @@ benches: pnpm bench (see docs/benchmarks.md)
 ```
 ````
 
-Keys are lowercase; a value runs to the end of its line. Lines may come in any order. An unknown key, a repeated key or a value the table doesn't allow is an error, so a typo is caught instead of silently ignored.
+Only the first fenced block under the heading is read. Keys are lowercase; a value runs to the end of its line; blank lines are ignored. Lines may come in any order. An unknown key, a repeated key or a value the table doesn't allow is an error, so a typo is caught instead of silently ignored.
 
 ## Keys
 
 | Key | Values | Required | Default | Meaning |
 |---|---|---|---|---|
-| `tracker` | `jira <PROJECT>` or `github-issues` | yes | none | Where cards live. Jira names the project key (the board). GitHub issues live in the repo itself, so no name follows. |
+| `tracker` | `jira <PROJECT>` or `github-issues` | yes | none | Where cards live. Jira names the project key (the board), in capitals. GitHub issues live in the repo itself, so no name follows, and they need `host: github`. |
 | `host` | `bitbucket <workspace>/<repo>` or `github [<owner>/<repo>]` | yes | none | Where PRs and CI run. For GitHub the repo may be left out; skills then take it from `gh repo view`. |
 | `finish` | Jira: `done` or `review`. GitHub issues: `closed` | no | `done` (Jira), `closed` (GitHub issues) | The state a finished card is moved to. With `review`, a card in Review whose work is merged and verified counts as finished; nobody moves it further. Any other pairing is an error. |
 | `main deploys` | `prod`, `staging` or `none` | no | `none` | What a merge to the main branch sets off. With `prod`, merging is a production deploy and needs the same yes as one. |
-| `ci wait` | a command, or `none` | GitHub: no. Bitbucket: yes, until the factory's shared waiter lands | `gh pr checks <n> --watch` (GitHub) | How to wait for a PR's checks. `<n>` is replaced with the PR number. `none` means the repo has no CI. |
+| `ci wait` | a command, or `none` | no | GitHub: `gh pr checks <n> --watch --fail-fast`. Bitbucket: the factory's waiter, `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --pr <n>` | How to wait for a PR's checks. `<n>` is replaced with the PR number. `none` means the repo has no CI. |
 | `review` | `default`, or a path to the repo's own review skill or doc | no | `default` | The pre-PR review step. `default` is the single fresh-context review in `rules.md`. A path means the repo's own step wins. |
 | `verify` | a command or a path to a skill or doc, or `none` | no | not declared | How an agent runs the app or the end-to-end tests to see a change working. |
 | `seed data` | a command or a path to a skill or doc, or `none` | no | not declared | How to get realistic data that holds no real personal, health or customer records (PHI- and PII-safe). |
@@ -64,7 +64,7 @@ main deploys: prod
 ci wait: node tools/wait-pipeline.mjs --pr <n>
 review: .claude/skills/review/SKILL.md
 verify: pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)
-seed data: pnpm db:seed --synthetic (generated patients, never a prod copy)
+seed data: pnpm db:seed --synthetic (generated customers, never a prod copy)
 benches: pnpm bench:api, pnpm bench:ingest
 ```
 

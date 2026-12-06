@@ -1,0 +1,20 @@
++ Pipeline loaded.
+
+  Pipeline #101  [FAILED]
+  Branch: —
+  Trigger: PUSH
+  Commit: abc1234def56
+
+  Steps (3)
+    1. Lint  [SUCCESSFUL]  20s
+    2. Unit tests  [FAILED]  1m 2s
+    3. Optional build  [SKIPPED]
+
+  --- Logs: Step 2 (Unit tests) ---
+  > npm test
+  line 1
+  line 2
+  not ok 3 - example assertion
+
+  Uploading step metrics of 1 KiB.
+
