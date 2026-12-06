@@ -5,7 +5,7 @@ A Claude Code plugin that runs software work as one process, from a rough idea t
 It packages three things:
 
 - **Skills** for each step of the flow below, called as `swf:<skill>`.
-- **Shared rules** ([rules/rules.md](rules/rules.md), plus [rules/windows.md](rules/windows.md) on Windows) that every session and every subagent follows: reuse before you write, comments that defend rather than describe, corrections that become checks, one fresh-context review before each PR, what to do with leftovers, and a few more.
+- **Shared rules** ([rules/rules.md](rules/rules.md), plus [rules/windows.md](rules/windows.md) on Windows), loaded in every session and subagent through your global `CLAUDE.md`: reuse before you write, comments that defend rather than describe, corrections that become checks, one fresh-context review before each PR, and the end-of-turn block. Rules needed only at certain moments (leftovers, dependencies, UI, repo config) live in [rules/on-demand/](rules/on-demand/), and the core names when to read each.
 - **Adapters** for where the work lives. Trackers: Jira and GitHub issues. Hosts: Bitbucket and GitHub. Skills call adapter verbs (create a card, open a PR, wait for CI); a short profile in each repo's `CLAUDE.md` picks the adapters and says how to verify a change, where safe seed data comes from and which benchmarks exist. See [docs/profile.md](docs/profile.md).
 
 The repo is private and shared by invite.
@@ -91,7 +91,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    node "$HOME\.claude\plugins\marketplaces\software-factory\scripts\install.mjs"
    ```
 
-   It copies `rules.md` (and `windows.md` on Windows) and the helper scripts into `~/.claude/swf/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each (ask Claude to create it), then keeps its prompt current on later runs. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. A plugin update doesn't refresh those copies, so rerun the script after every update; it's idempotent. The script exits 3 when something needs you: an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
+   It copies `rules.md` (and `windows.md` on Windows), the on-demand rules and the helper scripts into `~/.claude/swf/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each (ask Claude to create it), then keeps its prompt current on later runs. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. A plugin update doesn't refresh those copies, so rerun the script after every update; it's idempotent. The script exits 3 when something needs you: an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
 4. **Import the rules** in your global `~/.claude/CLAUDE.md`:
 
    ```
@@ -119,7 +119,7 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 ```
 .claude-plugin/    marketplace.json and plugin.json
 skills/            the swf:<name> skills
-rules/             rules.md and windows.md, installed to ~/.claude/swf/
+rules/             rules.md, windows.md and on-demand/, installed to ~/.claude/swf/
 docs/              the profile spec
 bin/               helper scripts, installed to ~/.claude/swf/bin/ (top-level files only)
 scheduled-tasks/   scheduled-task prompts and schedules.json

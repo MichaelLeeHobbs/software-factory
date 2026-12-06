@@ -43,7 +43,7 @@ Started by the `swf-nightly-maintenance` scheduled task, or by the human ("run t
 
 ### Steps
 
-Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for." (plus the DRY RUN line when it applies; plus "Follow `~/.claude/swf/rules.md`" and, on Windows, "`~/.claude/swf/windows.md`").
+Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for." (plus the DRY RUN line when it applies).
 
 1. `token-efficiency`
 2. `stray-processes` (skip it on a non-Windows host and say so in the report)

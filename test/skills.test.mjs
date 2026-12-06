@@ -75,3 +75,19 @@ test('every relative link under skills/ resolves, anchors included', () => {
   }
   assert.deepEqual(broken, []);
 });
+
+test('every installed file the rules, skills or README name is one install places', async () => {
+  const { plannedFiles } = await import('../scripts/install.mjs');
+  const installed = new Set(
+    plannedFiles({ sourceDir: root, claudeDir: '/c', platform: 'win32' }).map((f) => `~/.claude/${f.key}`),
+  );
+  const userFiles = new Set(['~/.claude/swf/config.json']);
+  const missing = [];
+  const files = [...markdownFiles(skills), ...markdownFiles(join(root, 'rules')), join(root, 'README.md')];
+  for (const file of files) {
+    for (const [path] of readFileSync(file, 'utf8').matchAll(/~\/\.claude\/swf\/[A-Za-z0-9_./-]*[A-Za-z0-9_]\.(md|mjs|ps1|json)/g)) {
+      if (!installed.has(path) && !userFiles.has(path)) missing.push(`${relative(root, file)}: ${path}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});

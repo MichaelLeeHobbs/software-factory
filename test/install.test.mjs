@@ -40,6 +40,14 @@ test('first run installs rules.md, and windows.md only on Windows', () => {
   assert.equal(actions(install({ sourceDir, claudeDir, platform: 'win32' }))['windows.md'], 'installed');
 });
 
+test('on-demand rule files install on every platform, and only .md files', () => {
+  writeSource('rules/on-demand/deps.md', 'deps v1\n');
+  writeSource('rules/on-demand/notes.txt', 'not a rule\n');
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['on-demand/deps.md'], 'installed');
+  assert.equal(read('on-demand/deps.md'), 'deps v1\n');
+  assert.equal(existsSync(join(claudeDir, 'swf', 'on-demand', 'notes.txt')), false);
+});
+
 test('rerun with nothing changed leaves the installed files as they were', () => {
   install({ sourceDir, claudeDir, platform: 'win32' });
   assert.deepEqual(actions(install({ sourceDir, claudeDir, platform: 'win32' })), {

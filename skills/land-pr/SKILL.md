@@ -32,7 +32,7 @@ Don't, in the hand-off or the run:
 
 ## 2. Review it
 
-Use the profile's `review:` path if it names one. Otherwise one fresh-context reviewer on the strongest model reviews the diff once, adversarially, given the diff, the goal and the repo's CLAUDE.md (not your reading of the change), with "Follow `~/.claude/swf/rules.md`" (plus `~/.claude/swf/windows.md` on Windows) and a scratch folder of its own: correctness, missed criteria, broken rules, security and data handling, missing or vacuous tests (`swf:write-tests`). If you can't start a fresh reviewer, review in a separate pass from those inputs alone and say in the final PR comment that the review wasn't independent.
+Use the profile's `review:` path if it names one. Otherwise one fresh-context reviewer on the strongest model reviews the diff once, adversarially, given the diff, the goal and the repo's CLAUDE.md (not your reading of the change), with a scratch folder of its own: correctness, missed criteria, broken rules, security and data handling, missing or vacuous tests (`swf:write-tests`). If you can't start a fresh reviewer, review in a separate pass from those inputs alone and say in the final PR comment that the review wasn't independent.
 
 Check each finding against the code and sort it: **fix** or **dismiss** (with the reason).
 
@@ -57,7 +57,7 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 - Update with the base: rebase and `git push --force-with-lease=<branch>:<head you read>` when the repo allows force-pushes to the branch; if the host refuses it, merge the base in and push normally. Resolve conflicts from both sides' intent; one that needs a product call is a stop.
 - Run the pre-merge checks locally, autofix lint and format first (one pass per file), and regenerate snapshots or baselines the change moves, reading each regenerated diff: it must show the intended change and nothing else.
 - Before each push, `read-change`: still open, head unchanged. If the author pushed meanwhile, review their new commits (steps 2 and 3), then put your fixes on top.
-- Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them. One you can't fix (an outside service, missing access, a failure that predates the PR) is a stop. A test that fails then passes on a rerun with no change is flaky: `file` it per rules.md unless an open card covers it.
+- Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them. One you can't fix (an outside service, missing access, a failure that predates the PR) is a stop. A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
 
 ## 6. Merge and deploy
 
@@ -70,7 +70,7 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 
 - `comment-change` on the PR: what you fixed (with commits), what you dismissed and why, how it was deployed and verified.
 - Move the card as far as the profile allows: `finish: review` → `review`; `finish: done` or `closed` → `close`, but where main deploys, only after the deploy is verified and an evidence `comment` is on the card (until then it stays in progress, named under **Left open**). Read it back, then `release` it.
-- Leftovers follow rules.md: fix what can be fixed now; the rest goes on at most one follow-up (`file`, `assign` to the human, `link` to this card).
+- Leftovers follow `~/.claude/swf/on-demand/leftovers.md`: fix what can be fixed now; the rest goes on at most one follow-up (`file`, `assign` to the human, `link` to this card).
 - Remove the worktree you made and any local branch for a merged PR.
 
 ## When to stop for the human

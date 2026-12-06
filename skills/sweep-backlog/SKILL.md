@@ -74,7 +74,7 @@ The prompt (drop lines that don't apply):
 >
 > Finish with the card plan-ready: a run brief in the description, the `plan-ready` label and a size. An L card is split or shape-planned first, never left unsplit. If it turns out overtaken or a duplicate, close it with the verbs instead and say so. Claim the card while you work it and release it once it reads back.
 >
-> Follow this repo's patterns and style (its CLAUDE.md or AGENTS.md and its skills) and name them in the run brief's Conventions. Where the repo has no rule, follow the documented best practice. Follow `~/.claude/swf/rules.md`.
+> Follow this repo's patterns and style (its CLAUDE.md or AGENTS.md and its skills) and name them in the run brief's Conventions. Where the repo has no rule, follow the documented best practice.
 >
 > The end goal is a plan-ready card. Don't build, and don't offer a build or run-plan: stop once the card reads back.
 

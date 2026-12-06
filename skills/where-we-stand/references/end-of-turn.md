@@ -41,7 +41,7 @@ first mention in a message, the bare key is fine.
   `(not rechecked since <date>)`. Nothing is dropped silently, and nothing stale is passed off as current.
 - **"Nothing" means nothing.** Don't mention parked ideas in this block or explain why nothing is open;
   they live in the card or epic description. A parked item that is work that has to happen isn't parked:
-  it goes on the follow-up card (the leftovers rule in `~/.claude/swf/rules.md`).
+  it goes on the follow-up card (`~/.claude/swf/on-demand/leftovers.md`).
 - **A card in the profile's `finish` state counts as done.** With `finish: review`, a card in Review with
   its work merged and verified is finished: never list it as waiting on anyone.
 - **Don't go quiet.** Never end with "I'll merge when it's green". Either wait for it and report, or make

@@ -72,7 +72,7 @@ and offers to add the line the same way; it never guesses a command.
 
 `close <key> done` with `finish: review` lands the card in Review and stops there: a card in Review whose
 work is merged and verified counts as finished, and nobody moves it further. Before `close done`, run the
-leftovers step in `~/.claude/swf/rules.md`.
+leftovers step in `~/.claude/swf/on-demand/leftovers.md`.
 
 ## Host verbs
 

@@ -1,0 +1,14 @@
+# Leftovers
+
+Read before moving a card to its finish state (the profile's `finish:`), or before naming any follow-up.
+
+List what the work left unfinished (deferred cleanup, follow-ups you named, checks you couldn't run), then cut it down:
+
+- **Do it now if you can.** A check that runs minutes after a merge or deploy (a curl, a log query, a read-only DB check) belongs to this card: wait and run it. If the deploy is the human's, say so and run the check when they say it's out.
+- **Fix small things.** A one-line doc fix, a typo or a stale command goes into this card's change, or its own small PR if that one is merged.
+- **No long waits.** No week of data, soak or "after one clean release" unless something real needs that long (a monthly job, a slow metric, a rollback window the human asked for); then put the reason and date on the card. Otherwise measure now (recent logs, a probe, a test) and decide.
+- **No "observe it next time" cards.** Test it now, add it to an existing release probe or alarm, or drop it.
+- **No idea cards without the human.** Parked ideas go in the closing card's or epic's description.
+- **One follow-up card at most,** with a checklist. Separate cards only for unrelated work (a bug found on the way, a design decision).
+
+What survives goes on that card: assign it to the human, name the closing card and PR in its description, and link the two (say so if the link fails). Nothing left: say that. A comment on a closing card, "for the next change" or "noted in the PR" is not an owner; nobody reads those again.

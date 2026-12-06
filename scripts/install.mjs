@@ -48,6 +48,12 @@ export function plannedFiles({ sourceDir, claudeDir, platform }) {
 
   swf(join(sourceDir, 'rules', 'rules.md'), 'rules.md');
   if (platform === 'win32') swf(join(sourceDir, 'rules', 'windows.md'), 'windows.md');
+  const onDemandDir = join(sourceDir, 'rules', 'on-demand');
+  if (existsSync(onDemandDir)) {
+    for (const name of readdirSync(onDemandDir).sort()) {
+      if (name.endsWith('.md')) swf(join(onDemandDir, name), `on-demand/${name}`);
+    }
+  }
   const binDir = join(sourceDir, 'bin');
   if (existsSync(binDir)) {
     for (const name of readdirSync(binDir).sort()) {

@@ -50,7 +50,7 @@ A mutation testing tool (Stryker for JavaScript and TypeScript, PIT for the JVM,
 
 ## Flaky tests
 
-A test that fails and then passes on a rerun with no code change gets its own card or issue (rules.md, "Flaky tests always get a card or issue"): `file` it with the verbs ([verbs](../verbs/SKILL.md)), naming the test, both runs and the failure output, unless an open one already covers that test. A green rerun never ends it. Before calling it flaky, check traps 4 and 5 and section 6.7: much "flake" is shared state, timing or layout, deterministic once found.
+A test that fails and then passes on a rerun with no code change gets its own card or issue (rules.md, flaky tests): `file` it with the verbs ([verbs](../verbs/SKILL.md)), naming the test, both runs and the failure output, unless an open one already covers that test. A green rerun never ends it. Before calling it flaky, check traps 4 and 5 and section 6.7: much "flake" is shared state, timing or layout, deterministic once found.
 
 ## Before you open the PR
 

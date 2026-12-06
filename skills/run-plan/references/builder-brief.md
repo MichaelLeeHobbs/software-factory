@@ -1,15 +1,14 @@
 # Builder brief
 
-Every builder gets all of this. A builder loads neither your context file nor this skill, so a rule it needs must be in its brief. Copy design discussion in only as decisions, never as narrative.
+Every builder gets all of this. A builder loads the human's and the repo's CLAUDE.md (and so the factory rules), but not your context or this skill, so anything else it needs must be in its brief. Copy design discussion in only as decisions, never as narrative.
 
-1. **The rules line, word for word:** "Follow `~/.claude/swf/rules.md`." On Windows add: "and `~/.claude/swf/windows.md`." A brief without it gets an agent that reinvents helpers and narrates its code.
-2. **The slice:** its card key and title, the acceptance criteria word for word, and the files or areas it owns, with an instruction to touch nothing outside them. Name what it must not touch: other slices' files, the integration or batch branch, the main checkout.
-3. **Shared pieces** (rules.md, parallel builders): which shared helpers, components or modules already exist and where, and which slice in this wave or an earlier one creates any new shared piece. A builder that needs a shared piece another slice owns asks; it never writes its own copy.
-4. **The brief's Decided, don't reopen list,** word for word, and the **Ambition** line.
-5. **The conventions sheet** from the conventions pass, the row this slice follows, the project skills it must read before writing code (by path), and the patterns to copy (by file). Mark which facts you verified and which are guesses.
-6. **UI work:** "Before building a screen, check the project has a visual language (tokens plus a reference doc). If it doesn't, stop and return a proposal for one instead of building. Load `modern-web-guidance` (where installed) before writing any HTML, CSS or client JS."
-7. **Where to work:** the working copy path, the branch name and the base revision it was cut from. The builder confirms the branch and revision before its first edit and before every commit. Then the block in [isolated-agent-rules.md](isolated-agent-rules.md), word for word, paths filled in, and a scratch folder of its own (`<scratchpad>/<card>/`).
-8. **Tests:** "Write tests with `swf:write-tests`: break the code the test names and watch it go red." Then the run rule:
+1. **The slice:** its card key and title, the acceptance criteria word for word, and the files or areas it owns, with an instruction to touch nothing outside them. Name what it must not touch: other slices' files, the integration or batch branch, the main checkout.
+2. **Shared pieces:** which shared helpers, components or modules already exist and where, and which slice in this wave or an earlier one creates any new shared piece. A builder that needs a shared piece another slice owns asks; it never writes its own copy.
+3. **The brief's Decided, don't reopen list,** word for word, and the **Ambition** line.
+4. **The conventions sheet** from the conventions pass, the row this slice follows, the project skills it must read before writing code (by path), and the patterns to copy (by file). Mark which facts you verified and which are guesses.
+5. **UI work:** "Before building a screen, check the project has a visual language (tokens plus a reference doc). If it doesn't, stop and return a proposal for one instead of building. Load `modern-web-guidance` (where installed) before writing any HTML, CSS or client JS."
+6. **Where to work:** the working copy path, the branch name and the base revision it was cut from. The builder confirms the branch and revision before its first edit and before every commit. Then the block in [isolated-agent-rules.md](isolated-agent-rules.md), word for word, paths filled in, and a scratch folder of its own (`<scratchpad>/<card>/`).
+7. **Tests:** "Write tests with `swf:write-tests`: break the code the test names and watch it go red." Then the run rule:
    - normal mode: the project's test rule; where it sets none, run only the tests you wrote or changed, plus lint and typecheck of the packages you touched, never the whole suite;
    - slow-CI mode: write the tests but don't run them; hand back the list of test files and names, and the batch's single run covers them.
 9. **Commits:** only owned paths, on its own branch, each message carrying only this card's key and saying what was wrong, why this fix, and what was rejected. No push, no PR, no merge into or rebase onto another branch. It doesn't start, stop or reuse servers the human runs; a temporary server takes a free port and stops before the builder hands back.

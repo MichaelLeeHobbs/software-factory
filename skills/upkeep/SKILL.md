@@ -177,8 +177,7 @@ and writes the record files. Start each step from the tool's output in a fresh c
 model is enough for describing or extracting; mapping, judging and proposals need the most capable
 model available. With one model, use it for everything. Start workers in waves no larger than your
 agent's concurrency limit. If you cannot start fresh contexts, continue in one and say in the report
-header that steps and calibration passes were not independent. Every worker brief says "Follow
-`~/.claude/swf/rules.md`" (and `windows.md` on Windows).
+header that steps and calibration passes were not independent.
 
 **R5. Build and prove the tool.** Each entry's bookkeeping is a deterministic tool you build from its
 `ALGORITHM.md` to satisfy its `CONTRACT.md`, in the work folder, in any runtime the machine has. Run
@@ -231,7 +230,7 @@ file what needs work, and file only on the user's yes:
    filing a duplicate.
 3. `file` one card per real problem the decision list names (a group of copies, a dead route set, a
    flaky test: flaky tests always get their own card). Small related findings from one run go on one
-   card with a checklist, as `rules.md` "Leftovers" says. Each card cites the report path, the commit
+   card with a checklist, as `~/.claude/swf/on-demand/leftovers.md` says. Each card cites the report path, the commit
    and the finding's evidence lines, and carries the label `upkeep`.
 4. Never file from a probe hit, an UNPROVEN or BLOCKED finding, or a failed run without saying so in
    the card.
