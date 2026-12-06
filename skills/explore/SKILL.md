@@ -17,7 +17,7 @@ Card steps are done **with the verbs** (`swf:verbs`), never a tracker or host CL
 
 ## 0. Load
 
-- Read the profile: `node ~/.claude/swf/bin/swf-profile.mjs`. Non-zero exit: stop and follow `docs/profile.md` "When the block is missing or broken".
+- Read the profile: do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile).
 - Run the [conventions pass](../debate-plan/references/conventions-pass.md). A project copy of `explore` wins.
 - Find or write the **explore brief** ([references/brief.md](references/brief.md)) in the card's description under `## Explore brief`. `swf:shape-plan` may have filed it; otherwise draft it with the human and `file` or `edit` the card. It never gets `plan-ready`: run-plan doesn't build explore cards.
 - `read` the card, then `claim` and `start` it.
@@ -30,10 +30,10 @@ For a big ask ("10x", "rewrite", "delete half"), push back before any work: have
 
 ## 2. Data: seeded, on the branch only
 
-The repo is **sensitive** when the profile has `main deploys: prod` or a declared `seed data:` command. Then:
+Treat the repo as **sensitive** unless the human confirms it holds no personal or customer data, whatever `main deploys` says. In a sensitive repo:
 
 - All data comes from the profile's `seed data:` step, on the explore branch or a local throwaway database. Never real records, a production copy, a prod connection or a prod credential.
-- `seed data:` not declared or `none`: stop, ask how to get safe data, and offer to add the line (the profile flow). Don't improvise from real data.
+- `seed data:` not declared: ask once, before round 1, whether the repo holds personal or customer data and how to get safe data, and offer to add the line (the profile flow). Until the human answers, use no data beyond what the code and its tests already create. Don't improvise from real data.
 
 ## 3. Build the benchmark for the exact complaint, first
 
@@ -47,11 +47,11 @@ Freeze with the human before round 1: the **target number** (e.g. "p95 reopen un
 
 ## 5. Iterate on a do-not-merge branch
 
-- Branch `explore/<KEY>-<slug>` from the base. Push it, but open no PR for it, and put `DO NOT MERGE` in the first commit's message.
+- Branch `explore-<key>-<slug>` from the base: the key lowercased, without `#` (`explore-app-123-reopen`, `explore-42-payload`). Keep it flat: some tools reject a slash. Push it, but open no PR for it, and put `DO NOT MERGE` in the first commit's message.
 - **Exempt here:** the pre-PR review and the leftovers rule in `~/.claude/swf/rules.md`. Everything else in it still applies, and nothing deploys.
 - Each round: one idea, run the bench, keep it only if it beats the best by more than the noise floor and no guardrail broke; otherwise revert. Commit each kept step as `explore r<n>: <change> (<old> -> <new>)`.
 - Builder agents get the brief, the bench command, the current best and the line "Follow `~/.claude/swf/rules.md` (and `windows.md` on Windows); the pre-PR review and leftovers rules don't apply on this branch." Parallel candidates each work in their own worktree.
-- When progress stalls, try another model or another angle before stopping.
+- When progress stalls, try another model or another angle before stopping. A switch doesn't reset the stop rule's count: only a round with a gain does.
 - Post the score line in chat every few rounds (`baseline 8.5 MB: 6.1, 4.0, 2.2`) so the human can stop you.
 
 ## 6. End with a findings note
@@ -61,7 +61,7 @@ Write the note ([references/note-template.md](references/note-template.md)) as `
 ## 7. File distill cards
 
 - Rank the wins by gain against size. Each worth shipping becomes one card a builder can finish as a small PR; the bench itself is usually the first.
-- Show the list to the human (title, expected gain, size) and file on their yes: `file` each, `nest` it under the explore card (or its epic), `link` blocks where one needs another, `edit` its description to hold a single-card [run brief](../shape-plan/references/run-brief.md) whose **Design** names the findings note and the explore commits, whose **Ambition** is "minimal change", and whose **Verify** includes the bench and the gain the card must hold. `read` each back, then `label` it `plan-ready`.
+- Show the list to the human (title, expected gain, size) and file on their yes: `file` each, `link` it `relates` to the explore card (not `nest`: the explore card closes while its distill cards are still open), `link` blocks where one needs another, `edit` its description to hold a single-card [run brief](../shape-plan/references/run-brief.md) whose **Design** names the findings note and the explore commits, whose **Ambition** is "minimal change", and whose **Verify** includes the bench and the gain the card must hold. `read` each back, then `label` it `plan-ready`.
 - Keep the explore branch until the last distill card is finished; say so on the explore card.
 
 ## 8. Close

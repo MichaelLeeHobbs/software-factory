@@ -11,7 +11,7 @@ Look for a skill with the same name in the repo: `.agents/skills/<name>/SKILL.md
 ## 2. Read the rules
 
 - The repo's `CLAUDE.md` (or `AGENTS.md`) at the root, and the scoped one in every directory the work touches. Projects often keep per-app files with rules the root doesn't repeat.
-- The repo's **Factory profile** (`node ~/.claude/swf/bin/swf-profile.mjs --repo <dir>`): tracker, host, `finish:`, `main deploys:`, `verify:`, `seed data:`, `benches:`.
+- The repo's **Factory profile** (Step 0 in `swf:verbs`, with `--repo <dir>`): tracker, host, `finish:`, `main deploys:`, `verify:`, `seed data:`, `benches:`.
 - The standards those files point to, and the planning or decision docs for the area: a decision log, architecture decision records, a planning folder.
 - Whether the repo keeps a Software Requirements Specification (`docs/srs/` on the base branch). If it does, the sheet says so, and section 6 applies to every decision the work makes.
 - **The skill index:** the project's own index if it keeps one, and every `SKILL.md` description under `.agents/skills/` and `.claude/skills/`. Skim them all: the skill that owns an area is often not the one the card or `CLAUDE.md` names.
@@ -19,7 +19,7 @@ Look for a skill with the same name in the repo: `.agents/skills/<name>/SKILL.md
 
 ## 3. Write the conventions sheet
 
-About 300 words. Every agent you brief gets a copy, and the design is checked against it.
+About 300 words. Section 5 says who gets it.
 
 | Area the work touches | Owning skill or doc | Pattern to copy (a real file) | House rules |
 | --- | --- | --- | --- |

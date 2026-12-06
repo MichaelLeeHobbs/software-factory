@@ -9,16 +9,16 @@ The run brief is the plan: follow it, don't redesign it. Where it contradicts an
 
 ## 0. Profile and gate
 
-- Run `node ~/.claude/swf/bin/swf-profile.mjs --repo <repo>` for each repo in the brief. A missing or bad line: follow [docs/profile.md](../../docs/profile.md) "When the block is missing or broken" (stop, propose the fix, add it on the human's yes).
+- Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for each repo in the brief.
 - You use: `finish`, `main deploys`, `ci wait` (through `ci-wait`), `review`, `verify`, `seed data`. If `verify:` or `seed data:` isn't declared, ask once before wave 1 and offer the line; never guess a command.
-- **Batch cards** (slow-CI mode, step 1) may skip the label and brief when each is a small card that is specific enough to build from, as [slow-ci-mode.md](references/slow-ci-mode.md) "Cards without a run brief" defines. Anything vaguer goes to `swf:triage-card`. Every other card passes the gate below.
-- `read` each card and check: it carries `plan-ready`; its description has a line starting `## Run brief` (any version suffix, e.g. `(swf v1)`) with every heading of [the run brief template](../shape-plan/references/run-brief.md); for an epic, every card in the slices table exists, is nested under the epic, isn't closed, and its `blocks` links match `Needs`.
+- **Batch cards** (slow-CI mode, step 1) may skip the label and brief when each is a small card that is specific enough to build from, as [slow-ci-mode.md](references/slow-ci-mode.md#cards-without-a-run-brief) defines. A batch of one is still a batch: a single such card (find-work's one Easy pick) is built in this mode with its own branch and PR, under the same test. Anything vaguer goes to `swf:triage-card`. Every other card passes the gate below.
+- `read` each card and check: it carries `plan-ready`; its description has a line starting `## Run brief` (any version suffix, e.g. `(swf v1)`) with every one of the [required parts](../shape-plan/references/run-brief.md#rules); for an epic, every card in the slices table exists, is nested under the epic, isn't closed, and its `blocks` links match `Needs`.
 - Any check fails: stop and say which. No label or brief goes to `swf:triage-card` or `swf:open-card`; a broken brief goes back to `swf:shape-plan`. Don't patch the plan yourself.
 
 ## 1. Pick the mode
 
 - **Normal.** One card: one branch, one PR. An epic: each slice on its own branch, merged locally into the epic's integration branch (`<epic-key>-<slug>`), one PR per repo.
-- **Slow-CI mode.** Several separate cards in one batch branch with one PR, when the human asks for a batch or the repo's CI is slow. How to judge "slow", what to leave out, the branch shape, integration, dropping a card and clean-up: [references/slow-ci-mode.md](references/slow-ci-mode.md). Read it before step 3 whenever this mode is in play.
+- **Slow-CI mode.** Several separate cards in one batch branch with one PR, when the human asks for a batch or the repo's CI is slow; also a single card without a run brief that passes the batch test (a batch of one). How to judge "slow", what to leave out, the branch shape, integration, dropping a card and clean-up: [references/slow-ci-mode.md](references/slow-ci-mode.md). Read it before step 3 whenever this mode is in play.
 
 ## 2. Load the project
 
@@ -59,12 +59,10 @@ Only for: the brief's **Stop and ask** items, an irreversible action (a data del
 
 ## 7. Close out
 
-- Move each card only as far as the profile allows, read it back, then `release` it:
-  - `finish: review`: `review` once its PR is open. That is finished.
-  - `finish: done` or `closed`: `close` only once its PR is merged and, where `main deploys` is `prod` or `staging`, the deploy is verified with an evidence `comment`. Until then it stays in progress, keeps its claim, and the report says what it waits on.
+- Move each card only once its PR is merged and, where `main deploys` is `prod` or `staging`, the deploy is verified with an evidence `comment`; then `close <key> done` (with `finish: review` that lands it in Review, which is finished), read it back, and `release` it. Until then it stays in progress, keeps its claim, and the report says what it waits on (an open PR, a merge yes, a deploy).
 - Close the epic only after every child is finished. A child the human agreed to drop is noted in the brief.
 - Leftovers follow rules.md: do it now if you can, otherwise `file` at most one follow-up with a checklist, `assign` it to the human, name the closing card and PR, and `link` it.
-- `unlabel plan-ready` only when the epic closes; until then it marks the plan as resumable.
+- `unlabel plan-ready` only when the epic, or the single card, closes; until then it marks the plan as resumable.
 
 ## Resuming
 
@@ -72,7 +70,7 @@ The cards are the state. A new run reads each child's state, its PR and the inte
 
 ## Reporting to a parent session
 
-When another session started this one, it sees only your final recap, cut short. Put any question for the human (a merge, a deploy, a decision) in the recap's first sentence and mark the session blocked where the app allows it. Don't use AskUserQuestion for these: it reaches the parent as nothing.
+When another session started this one, follow [references/parent-session.md](references/parent-session.md).
 
 ## Report
 

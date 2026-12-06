@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { join, dirname, resolve, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const skills = join(root, 'skills');
+
+function markdownFiles(dir, out = []) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) {
+      if (relative(skills, p).split(sep).join('/').endsWith('assets/fixtures')) continue;
+      markdownFiles(p, out);
+    } else if (e.name.endsWith('.md')) out.push(p);
+  }
+  return out;
+}
+
+function withoutFences(text) {
+  return text.replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[^\n]*$/gm, '');
+}
+
+function prose(text) {
+  return withoutFences(text).replace(/`[^`\n]*`/g, '');
+}
+
+function slug(heading) {
+  return heading
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/ /g, '-');
+}
+
+const anchorCache = new Map();
+function anchors(file) {
+  if (!anchorCache.has(file)) {
+    const seen = new Map();
+    const set = new Set();
+    for (const [, heading] of withoutFences(readFileSync(file, 'utf8')).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
+      const base = slug(heading);
+      const n = seen.get(base) ?? 0;
+      seen.set(base, n + 1);
+      set.add(n === 0 ? base : `${base}-${n}`);
+    }
+    anchorCache.set(file, set);
+  }
+  return anchorCache.get(file);
+}
+
+test('slug follows GitHub heading anchors', () => {
+  assert.equal(slug('Step 0: read the profile'), 'step-0-read-the-profile');
+  assert.equal(slug('Decided, don\'t reopen'), 'decided-dont-reopen');
+  assert.equal(slug('R5. Build and `prove` the tool'), 'r5-build-and-prove-the-tool');
+});
+
+test('every relative link under skills/ resolves, anchors included', () => {
+  const broken = [];
+  for (const file of markdownFiles(skills)) {
+    for (const [, target] of prose(readFileSync(file, 'utf8')).matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+      const [path, anchor] = target.split('#');
+      const dest = path ? resolve(dirname(file), path) : file;
+      const where = `${relative(root, file)}: ${target}`;
+      if (!existsSync(dest)) {
+        broken.push(`${where} (no such file)`);
+        continue;
+      }
+      if (anchor === undefined || !dest.endsWith('.md') || statSync(dest).isDirectory()) continue;
+      if (!anchors(dest).has(anchor)) broken.push(`${where} (no such heading)`);
+    }
+  }
+  assert.deepEqual(broken, []);
+});

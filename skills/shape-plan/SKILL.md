@@ -20,7 +20,7 @@ Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI o
 ## 0. Load the project
 
 - If the work belongs to a repo the session isn't in, move to it first.
-- Read the profile: `node ~/.claude/swf/bin/swf-profile.mjs`. A non-zero exit means stop and follow `docs/profile.md` "When the block is missing or broken" (name the line, propose it, write it on the human's yes).
+- Read the profile: do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile).
 - Run the [conventions pass](../debate-plan/references/conventions-pass.md) for every repo the idea touches. A project copy of `shape-plan` wins over this file.
 
 ## 1. Listen, then play it back
@@ -47,7 +47,7 @@ Keep the details in `<scratchpad>/shape/draft.md` and expand a part when asked (
 
 - **`swf:thinking`** when the option space is open (brainstorm mode) or one either/or is expensive to get wrong (steelman mode).
 - **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth. Hand it the vision rules and the conventions sheet word for word. Bring its report back in the short-loop shape; the full report stays in the draft.
-- **`swf:explore`** when the goal is a number and the path to it is unknown ("cut load time 80%", "halve the test suite"): the plan becomes an explore card, and the distill cards come later.
+- **`swf:explore`** when the goal is a number and the path to it is unknown ("cut load time 80%", "halve the test suite"): the plan becomes an explore card, and the distill cards come later. Steps 5 to 7 then take the [explore branch](#explore-card-instead).
 - **Project skills for grounding:** the UI, route, schema or worker skill tells you what is cheap and what is expensive here. Read them before sizing.
 - **`swf:triage-card`** for existing cards the idea touches: fold them in, supersede them or leave them, and say which.
 
@@ -78,11 +78,15 @@ Follow the project's card conventions for every field, and the verbs' rules for 
 2. `link` the children `blocks` in build order, matching the brief's `Needs` column.
 3. `edit` the epic's description to hold the [run brief](references/run-brief.md), with the real keys in its slices table.
 4. Record architecture decisions where the project keeps them, then `comment` the full design on the epic and point the brief's **Design** line at it. Write SRS rows per section 6 of the conventions pass.
-5. `read` everything back: each child's parent, each `blocks` link from both sides, the brief's headings. Only then `label` the epic `plan-ready`.
+5. `read` everything back: each child's parent, each `blocks` link from both sides, the brief's [required parts](references/run-brief.md#rules). Only then `label` the epic `plan-ready`.
+
+### Explore card instead
+
+When the plan is an explore (step 3), file **one card** and no children. Its description holds an `## Explore brief` ([the explore brief](../explore/references/brief.md)) filled with what the loops agreed: complaint, ambition, pushback, bench, target, budget, guardrails, data, out of bounds. Leave **Baseline** for the explore run to measure. It gets no run brief and no `plan-ready`: run-plan doesn't build explore cards. `read` it back, then hand off with `/swf:explore <KEY>` instead of run-plan.
 
 ## 7. Hand off
 
-`release` any card this session claimed. Ask whether to start the build now. If you can start a fresh session, start it in the repo with only `/swf:run-plan <KEY>`: the brief is the whole hand-off. Otherwise give the human that line.
+`release` any card this session claimed. Ask whether to start the build now. If you can start a fresh session, start it in the repo with only `/swf:run-plan <KEY>` (`/swf:explore <KEY>` for an explore card): the brief is the whole hand-off. Otherwise give the human that line.
 
 ## Report
 
@@ -90,4 +94,4 @@ The plan in three to five lines; the cards, epic first, then children in build o
 
 ## Check
 
-Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every heading in [the run brief](references/run-brief.md) and every slices row names a real key; the epic carries `plan-ready`; no card still carries this session's claim; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.
+Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`. For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.

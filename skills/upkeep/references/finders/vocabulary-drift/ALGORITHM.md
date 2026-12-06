@@ -46,7 +46,7 @@ Drop empty pieces. The result is a list in original order. Letters are ASCII onl
 
 **Fold** a token `w`, first rule that applies:
 1. `w` is a key of the irregular table: its value.
-2. `w` ends in `ies` and is longer than 4 characters: drop `ies`, add `y` (`studies` gives `study`).
+2. `w` ends in `ies` and is longer than 4 characters: drop `ies`, add `y` (`entries` gives `entry`).
 3. `w` ends in `sses`: drop the final `es` (`classes` gives `class`).
 4. `w` ends in `xes`, `ches` or `shes`: drop the final `es` (`boxes` gives `box`).
 5. `w` ends in `s`, is longer than 3 characters, and does not end in `ss`, `us` or `is`: drop the `s`.

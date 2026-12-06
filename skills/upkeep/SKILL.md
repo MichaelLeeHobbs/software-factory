@@ -8,8 +8,8 @@ description: >-
   convention coverage, CSS overrides, TODO and suppression debt, type scale, static assets, slow or
   flaky tests, over-commented code, stale docs, stale TODOs. Picks one entry, asks for scope, and runs it
   with one cost approval. Expensive: run only when the user asks, never on a schedule, a loop or another
-  skill's automation. NOT for reviewing a diff or PR (use /code-review), fixing the findings (they become
-  cards), or a security audit.
+  skill's automation. NOT for reviewing a diff or PR (use /code-review), fixing finder or census findings
+  (they become cards; the gardeners edit only with your yes), or a security audit.
 ---
 
 # Upkeep
@@ -226,10 +226,8 @@ stopped run resumes by asking the tool what is missing.
 **R12. Findings become cards.** Upkeep never fixes findings in the same run. After the report, offer to
 file what needs work, and file only on the user's yes:
 
-1. Read the repo profile: `node ~/.claude/swf/bin/swf-profile.mjs`. If it exits non-zero, follow
-   `docs/profile.md` "When the block is missing or broken" in the factory repo: stop, propose the line,
-   add it on the user's yes.
-2. `search` with the verbs for an open card that already covers the finding; `comment` on it instead of
+1. Read the repo profile: do Step 0 in `swf:verbs`.
+2. `search` with the verbs (`swf:verbs`) for an open card that already covers the finding; `comment` on it instead of
    filing a duplicate.
 3. `file` one card per real problem the decision list names (a group of copies, a dead route set, a
    flaky test: flaky tests always get their own card). Small related findings from one run go on one

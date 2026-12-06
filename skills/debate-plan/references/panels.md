@@ -35,10 +35,10 @@ problems; fill each with this product's people:
 - **The admin answering "why can't X see Y?"** Needs the screen to explain access, not just enforce it.
 - **The occasional visitor.** Comes once a week for one answer and has forgotten the layout.
 
-For example, in a clinical app: a specialist reading 150 cases a shift; a technician at 3 a.m. with a
-distressed patient and a doctor waiting; a quality clerk clearing 200 holds a day, where a wrong merge
-puts records in another patient's file; an admin asked why a doctor cannot see a study; a referring
-doctor who wants the result now.
+For example, in an order system: a warehouse picker on a handheld scanner working through 400 picks a
+shift; a support agent clearing 200 tickets a day, where a wrong merge puts one customer's data in
+another's account; an admin asked why a user can't see an order; a store owner who checks in once a week
+for last week's totals.
 
 ### Guardians
 

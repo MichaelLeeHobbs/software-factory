@@ -32,9 +32,7 @@ writing one. This skill's report (step 5) ends with the same block.
 
 ## 0. Read the profile
 
-Run `node ~/.claude/swf/bin/swf-profile.mjs` in each repo the session touched. If it exits non-zero, stop
-before any write: name the missing or bad line, propose the fix it prints, and add it to `CLAUDE.md` on
-the human's yes (`docs/profile.md`, "When the block is missing or broken"). From the profile you need:
+Do Step 0 in `swf:verbs` for each repo the session touched. From the profile you need:
 
 - `tracker` and `host`: which adapter the verbs go through.
 - `finish`: the state a finished card ends in. With `review`, a card in Review whose work is merged and
@@ -90,8 +88,10 @@ If you cannot check one, it goes under **Needs you** with exactly what to do and
 Asking for this check means "update the cards and wind down finished work as needed". It does not
 authorize merging, deploying or pushing anything the human has not already approved.
 
-- Move cards to the state the evidence supports with `start`, `review`, `close` and `release`. `close`
-  moves a card to the profile's `finish` state. `read` each one back.
+- Move cards to the state the evidence supports: `start` for work under way, `close <key> done` for
+  finished work (it moves the card to the profile's `finish` state, Review included where `finish:
+  review`), then `release`. Use `review` only for work waiting on a reviewer, and only where the tracker
+  has a Review state (`github-issues` has none). `read` each one back.
 - If your app can manage sessions, wind down the ones this session started that are finished: idle,
   nothing uncommitted, no open change, their work verified. Never one that is running or waiting on the
   human.

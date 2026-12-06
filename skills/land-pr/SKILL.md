@@ -7,7 +7,7 @@ description: Use when the human hands over someone else's open PR, or a teammate
 
 You take each PR all the way: review, fix, update, merge, deploy where that is the route, close out. Every card and PR step is done **with the verbs** ([verbs](../verbs/SKILL.md)); never call a tracker or host CLI directly. The repo's own rules (CLAUDE.md, contributor guide, review or release skill) win where they differ.
 
-**Asking for a review is asking for this.** The request that names the PR (or the teammate) is the human's go-ahead to push fixes to its branch, `approve-change` it where the host requires an approval, and `merge-change` it once green, for each PR in that set. Only "review only", "don't merge" or "don't push" in the human's words narrows it: then review, `comment-change` the findings, and stop. The production gate in step 6 still applies.
+**Asking for a review is asking for this.** The request that names the PR (or the teammate) is the human's go-ahead to push fixes to its branch, `approve-change` it where the host requires an approval, and `merge-change` it once green, for each PR in that set, where main doesn't deploy to production. Only "review only", "don't merge" or "don't push" in the human's words narrows it: then review, `comment-change` the findings, and stop. With `main deploys: prod` a merge is a production deploy, and the land request doesn't cover it: step 6's production gate asks once per PR.
 
 ## Handing it to another session
 
@@ -18,12 +18,12 @@ Don't, in the hand-off or the run:
 - brief it read-only ("don't push, comment or merge"), or borrow own-PR rules ("merge only on the human's click", "don't rewrite the author's branch");
 - write "no deploys" unless the human said so;
 - send a red lint or format check, a stale snapshot, a needed rebase or a conflict back to the author: fix it;
-- stop after a clean review to ask whether to merge;
+- stop after a clean review to ask whether to merge, except at step 6's production gate;
 - land a clean diff that fixes the wrong cause (step 3).
 
 ## 1. Take it in hand
 
-- Run `node ~/.claude/swf/bin/swf-profile.mjs --repo <repo>`; a missing or bad line follows [docs/profile.md](../../docs/profile.md) "When the block is missing or broken". You use `finish`, `main deploys`, `ci wait`, `review`, `verify`, `seed data`.
+- Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for the PR's repo. You use `finish`, `main deploys`, `ci wait`, `review`, `verify`, `seed data`.
 - `read-change` it: description, author, branches, checks, conflicts, commits, diff. Closed, merged or a draft: report that and stop.
 - A teammate's queue: `search-changes` for their open PRs in the named repo. Land them one at a time, each after those it depends on (stacked on its branch, or "merge after #12"), otherwise oldest first. Independent ones can run side by side.
 - Check out its source branch in a separate worktree (`git fetch origin <branch>`, then a worktree off `origin/<branch>`), so no other work is touched.
@@ -62,8 +62,8 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 ## 6. Merge and deploy
 
 - `merge-change` at the head you checked, once every check is green. A repo with no CI (`ci wait: none`): your local pre-merge run on that head is the gate, and the final comment says so. A required approval you can't give is a stop.
-- **Production gate.** With `main deploys: prod`, the land request covers the deploy the merge sets off by itself, and a deploy the human's words asked for. Any other production change (a manual deploy, a migration, a secret or a flag) needs the human's yes: ask it.
-- With `main deploys: prod` or `staging`, watch the deploy to the end, then verify: the running build is the merge commit, its health check passes, its logs show no new errors since the rollout, and the profile's `verify:` step (on `seed data:` data) shows the change working. With `main deploys: none` and no deploy asked for, merge and name the deploy under **Left open**.
+- **Production gate.** With `main deploys: prod`, a merge is a production deploy (swf:verbs, "Merging"). Before `merge-change`, ask once for that PR, naming what ships (the PR, its card, the behaviour users will see), unless the human's own words for this PR already said deploy ("merge and deploy"). A queue request is not a deploy yes for each PR in it, and a yes for one PR is not a yes for the next. Any other production change (a manual deploy, a migration, a secret or a flag) also needs the human's yes: ask it.
+- With `main deploys: prod` or `staging`, watch the deploy to the end, then verify: the running build is the merge commit, its health check passes, its logs show no new errors since the rollout, and the profile's `verify:` step (on `seed data:` data) shows the change working. With `main deploys: none`, merge and name under **Left open** any manual release step the repo documents, if one exists.
 - A PR stacked on another: after its parent merges, `update-change` it to target the base, then `read-change` it again.
 
 ## 7. Close out
@@ -75,7 +75,7 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 
 ## When to stop for the human
 
-At the stops the steps name, and otherwise only for a real decision: a diagnosis that fails step 3, a product or design direction, a gated production change, a red check you can't fix, or a manual step only the human can do. Ask one question with your pick, and carry on with the rest of the set meanwhile. When another session started this one, put the question in your final recap's first sentence.
+At the stops the steps name, and otherwise only for a real decision: a diagnosis that fails step 3, a product or design direction, a gated production change, a red check you can't fix, or a manual step only the human can do. Ask one question with your pick, and carry on with the rest of the set meanwhile. When another session started this one, ask as [parent-session.md](../run-plan/references/parent-session.md) says.
 
 ## Check
 

@@ -1,6 +1,6 @@
 # The run brief
 
-The run brief is the contract between the planning skills (`swf:shape-plan`, `swf:open-card` for one small card, `swf:explore` for its distill cards) and `swf:run-plan`. It lives in the **description** of the epic or single card, never in a comment, because comments go stale. `run-plan` refuses a card that lacks the `plan-ready` label or whose brief is missing a heading.
+The run brief is the contract between the planning skills (`swf:shape-plan`, `swf:open-card` for one small card, `swf:explore` for its distill cards) and `swf:run-plan`. It lives in the **description** of the epic or single card, never in a comment, because comments go stale. `run-plan` refuses a card that lacks the `plan-ready` label or whose brief is missing one of the [required parts](#rules).
 
 Write it so that a fresh session with no memory of the planning can build the work from the brief and the files it names. Keep it under about 1,500 words. A long design goes in a linked doc or a card comment that the brief points to. On a public tracker, name repos by URL, never a local path.
 
@@ -55,7 +55,13 @@ The **Model** cell is the model the builder runs on, passed straight to it, opti
 
 ## Rules
 
-- **The heading starts `## Run brief`.** Together with the `plan-ready` label, it is what lets `run-plan` accept a card. The factory writes `## Run brief (swf v1)`; `run-plan` accepts any `## Run brief` line and treats a missing **Model** column or **Ambition** line as `opus` and minimal change.
+- **The heading starts `## Run brief`.** Together with the `plan-ready` label, it is what lets `run-plan` accept a card. The factory writes `## Run brief (swf v1)`; `run-plan` accepts any `## Run brief` line.
+- **Required parts.** A brief passes the gate when, under that heading, it has all of:
+  - the fields **Goal:**, **Repos:** and **Design:**, each with text after it;
+  - the headings `### Decided, don't reopen`, `### Out of scope`, `### Conventions`, `### Slices`, `### Sign-off`, `### Verify` and `### Stop and ask`, each with at least one line under it (`- None` counts);
+  - under `### Slices`, a table with the columns Wave, Card, Repo, Owns, Skills and Needs, and at least one row.
+
+  Optional: **Ambition:** (absent means minimal change), the **Model** column (absent means `opus`), and `### Changes during the run`.
 - **For an epic, every child in the slices table exists,** is nested under the epic, and carries `blocks` links that match the `Needs` column.
 - **For a single card, the slices table has one row: the card itself,** wave 1, `Needs` none, and the card holds its own acceptance criteria. **Design** can point at its own description.
 - **The epic stays open until every child is finished** (the profile's `finish:` state). Only `run-plan` moves the epic, after its last child.

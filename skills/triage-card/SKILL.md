@@ -26,9 +26,7 @@ them.
 
 ## 0. Load the project
 
-- **Read the profile:** `node ~/.claude/swf/bin/swf-profile.mjs`. If it exits non-zero, stop before any
-  write: name the missing or bad line, propose the fix it prints, and add it to `CLAUDE.md` on the
-  human's yes (`docs/profile.md`, "When the block is missing or broken"). Note `finish` (where a closed
+- **Read the profile:** do Step 0 in `swf:verbs`. Note `finish` (where a closed
   card ends), `main deploys` and `verify` (for deploy evidence in step 3).
 - **A project copy of `triage-card` wins** over this file. Check `.claude/skills/` and `.agents/skills/`
   every time.
@@ -47,9 +45,9 @@ them.
 - Find the neighbours: linked and parent cards, and a `search` on the card's key nouns over open and
   recently closed cards. List them as related. Propose folding the ones that are clearly the same work;
   they join the set only when the human agrees.
-- **Claim** each card in the set: `claim` it, or `claim <key> mark-only` when it is assigned to someone
-  else, so triage marks it without taking it over. A card another running session holds is left out and
-  named. A folded card is claimed when the human agrees to fold it.
+- **Mark** each card in the set with `claim <key> mark-only`, whoever it is assigned to: triage marks a
+  card without taking it over. A full `claim` waits for "Build it here" (step 9). A card another running
+  session holds is left out and named. A folded card is marked when the human agrees to fold it.
 
 **More than about three cards, or cards in unrelated areas:** give one read-only researcher per cluster
 steps 2 to 6, with the brief in [references/templates.md](references/templates.md#researcher-brief).
@@ -154,7 +152,8 @@ the repo keeps `docs/srs/`, write its rows now, citing the card, even when the b
 rows (or a Proposed replacement for an Accepted row) following the SRS README's conventions, through the
 project's usual docs change. Handed to `swf:shape-plan`, the rows go with its plan.
 
-- **Build it here** (small or medium): `claim` each card fully now, `start` it when work begins, and follow
+- **Build it here** (small or medium): `claim` each card fully now (a card assigned to someone else only
+  after the human agreed to take it), `start` it when work begins, and follow
   the project's workflow (worktree, review per the profile's `review`, tests, `open-change`). Any builder
   brief says "Follow `~/.claude/swf/rules.md`" (and `~/.claude/swf/windows.md` on Windows). Keep the claim
   until the card reaches the profile's `finish` state, then `release`.

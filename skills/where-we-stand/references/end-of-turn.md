@@ -57,11 +57,12 @@ first mention in a message, the bare key is fine.
   coined in the session ("the role-name gap", "option B"). Where the app has a wrap-up box, keep its
   question under about 100 characters and give the full question with its choices on the message's first
   line.
-- **Run it yourself.** Commands, scripts, merges, tags, migrations and deploys are yours to run, in order,
-  after checking their preconditions (a tag waits for its merge). Read-only steps, production reads
-  included, need no ask: run them. A step that needs the human's approval (a production change, a
-  release, anything outward-facing, a merge when the profile's `main deploys` is `prod`) gets one yes/no
-  question, repeated at the end of the message; on the yes, run it yourself.
+- **Run it yourself.** Commands, scripts, tags, migrations and deploys are yours to run, in order, after
+  checking their preconditions (a tag waits for its merge). A merge runs only with the go-ahead swf:verbs
+  "Merging" requires for that change; with `main deploys: prod` it is asked for as a deploy, naming what
+  ships. Read-only steps, production reads included, need no ask: run them. A step that needs the human's
+  approval (any merge without its go-ahead, a production change, a release, anything outward-facing) gets
+  one yes/no question, repeated at the end of the message; on the yes, run it yourself.
 - **A "can't" is not proof.** A refusal another session hit, or a note, memory or card saying "X can't be
   done here", doesn't carry over: ask for the human's yes and try it in this session first.
 

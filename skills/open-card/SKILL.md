@@ -23,10 +23,7 @@ plus whatever record the project keeps of cards it files. Card steps run with th
 ## 0. Load the project
 
 - **Read the profile of the repo where the fix lives**, which is often not this one:
-  `node ~/.claude/swf/bin/swf-profile.mjs --repo <fix repo>`. If it exits non-zero, stop before any
-  write: name the missing or bad line, propose the fix it prints, and add it to that repo's `CLAUDE.md` on
-  the human's yes (`docs/profile.md`, "When the block is missing or broken"). Its `tracker:` is the board
-  the card goes on.
+  do Step 0 in `swf:verbs` with `--repo <fix repo>`. Its `tracker:` is the board the card goes on.
 - **A project copy of `open-card` wins** over this file. Check `.claude/skills/` and `.agents/skills/`.
 - **The board's rules** come from the project's card conventions (a card skill, if it has one): card type,
   priority, starting state, labels, mentions and any record of filed cards. Those rules set fields, not
@@ -41,9 +38,9 @@ plus whatever record the project keeps of cards it files. Card steps run with th
   `git symbolic-ref --short refs/remotes/origin/HEAD`, and record its full commit id. Check every claim
   the card will make at that revision, with `path:line`. Never switch, reset or dirty the human's
   checkout.
-- **Cheap live evidence** where the project allows it read-only (network logs, a log query, a describe
-  call), when it decides the fix. "Only the web proxy calls the file server on port 80, from a week of
-  flow logs" is what turns a guess into a one-line rule change.
+- **Cheap live evidence** where the project allows it read-only (a log query, a metrics read, a describe
+  call), when it decides the fix. "Only the checkout page still reads the `new_cart` flag, and it has
+  been on for every user for a month of flag logs" is what turns a guess into a small removal.
 - **Duplicates and neighbours:** `read` the originating card's links, and `search` for the key nouns over
   open and recently closed cards (about the last six months). An open card that is the same work means no
   new card: say so, and offer to `comment` your evidence on it.
@@ -62,8 +59,8 @@ neighbours. Never file a partial card to fit this skill.
 
 Show the human one compact block:
 
-- **Title**, in the board's style, naming the change and its scope ("Narrow the file server's port 80
-  ingress from the app subnets to its one real caller").
+- **Title**, in the board's style, naming the change and its scope ("Remove the stale `new_cart` flag
+  from the checkout page, its one remaining reader").
 - **Board, type, assignee, priority, state, labels.** The assignee is the human unless they named someone.
 - **Acceptance criteria**, cheapest decisive check first.
 - **Links:** the originating card and how it relates.
@@ -88,8 +85,9 @@ cover a private detail. Then:
 Then the **run brief**, in the description, never a comment. Use the run brief format in
 `swf:shape-plan`'s references, single-card case:
 
-- Its version line and every heading, filled in. A heading with nothing to say gets "None" and a reason,
-  never deletion: `swf:run-plan` checks the headings are all there.
+- Its version line and every one of the [required parts](../shape-plan/references/run-brief.md#rules),
+  filled in. A heading with nothing to say gets "None" and a reason, never deletion: `swf:run-plan` checks
+  every required part is there.
 - **Repos:** the repo, its base, checked at the full commit id. On a public tracker, the repo's URL, never
   a local path.
 - **Design:** this card's description.
@@ -110,7 +108,7 @@ On the human's yes:
    it exists.
 3. `label` it `plan-ready` plus the project's labels, in one write.
 4. `link` it to the originating card (`relates`, unless the human says otherwise).
-5. `read` everything back: the fields, the labels, the brief's headings against the format, the link from
+5. `read` everything back: the fields, the labels, the brief's required parts, the link from
    both cards (from the private one alone, if only it is private). Write the project's record of filed
    cards, if it keeps one.
 
@@ -129,10 +127,8 @@ own request can carry a working folder; an unprompted proposal often cannot, so 
 ability, give the human that one line to paste into a new session. "Do it here" means run `swf:run-plan`
 in this session, in that repo.
 
-**Started by another session?** The parent sees only your final recap, and only its start. Put any
-question for the human (file it?, start the build?) as the recap's first sentence, marked blocked where
-the app supports it (the `wrap_up` box with `blocked: true`). Never ask it with an interactive question
-tool: the parent receives nothing from one.
+**Started by another session?** Ask your questions (file it?, start the build?) as
+[parent-session.md](../run-plan/references/parent-session.md) says.
 
 ## Report
 
@@ -148,7 +144,7 @@ Leave out how it was researched. End with the Where we stand block (`swf:where-w
 ## Check
 
 Before the report, confirm from the `read` back, not from memory: the card exists with the drafted title;
-it carries `plan-ready`; its description holds the brief's version line, every heading in the format, and
+it carries `plan-ready`; its description holds the brief's version line, every required part, and
 its own key in the slices row; the link shows from both cards (from the private one alone, if only it is
 private); it is unclaimed. Run the verbs check in `swf:verbs`. Any item that fails goes in the report as
 not done.

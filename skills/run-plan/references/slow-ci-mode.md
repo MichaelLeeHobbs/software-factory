@@ -7,6 +7,7 @@ A project's own batch skill or branching rule wins; use this only for what it le
 ## When to use it
 
 - **The human asks for it:** "batch these up", "one PR for all of these", "do these five cards".
+- **A single card without a run brief** that passes the test below: a batch of one, on its own batch branch and PR.
 - **The repo's CI is slow** and you were handed two or more separate cards that pass the gate. Judge it from evidence, not feel:
   - recent PRs' checks (`read-change` on the last few merged ones) or the main pipeline's runs take about 15 minutes or more, or often queue;
   - the repo's CLAUDE.md says CI is slow, metered or rationed;
@@ -22,7 +23,7 @@ A batch card needs no `plan-ready` label or run brief when its description is sp
 
 - **What is wrong and what should happen:** the observed behaviour and the expected one, or acceptance criteria a test or a check in the app can confirm.
 - **Where:** the screen, route, command, file or reproduction steps, and you have checked the claim against the current code (a months-old card may already be fixed, or describe code that moved).
-- **No decision inside it:** nothing like "decide whether", "investigate", "benchmark first", "pick an approach", and no product, design or contract choice left open.
+- **No decision inside it:** nothing like "decide whether", "investigate", "benchmark first", "pick an approach", and no product, design or contract choice left open. A question the human answered in a comment on the card (find-work does this) counts as decided.
 - **Small:** one area, one builder, about an hour or two of work, no migration or shared contract change.
 
 A card that fails any of these goes to `swf:triage-card` (say which line it fails) and stays out of the batch. For each card that passes, write its acceptance criteria as one to three lines from its description and `comment` them on the card before building; they are what the builder works to and what the PR's Evidence lines check. A batch that mixes these with plan-ready cards takes each plan-ready card's own brief as written.

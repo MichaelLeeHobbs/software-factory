@@ -108,7 +108,7 @@ Input: `site` records.
 Output: one `term` record per distinct term, sorted by `term`, then one `summary`.
 
 ```
-{"t":"term","term":"study","sites":3,"files":2,"by_surface":{"code":1,"type":2},"contexts":["api","web"],"forms":["studies","study"],"names":[{"text":"Study","sites":2},{"text":"loadStudies","sites":1}]}
+{"t":"term","term":"order","sites":3,"files":2,"by_surface":{"code":1,"type":2},"contexts":["api","web"],"forms":["order","orders"],"names":[{"text":"Order","sites":2},{"text":"loadOrders","sites":1}]}
 {"t":"summary","sites":5,"tokens":14,"kept":9,"stopped":3,"short":2,"terms":4}
 ```
 
@@ -126,8 +126,8 @@ Output: for each candidate in rank order, one `candidate` record followed by one
 of that candidate, terms in byte order. Then one `summary`.
 
 ```
-{"t":"candidate","candidate":"K01","rank":1,"sites":5,"surfaces":3,"terms":["exam","study"]}
-{"t":"pick","candidate":"K01","term":"exam","sites":2,"cells":2,"cells_picked":2,"picks":["a.ts:3:1","b.json:9:5"]}
+{"t":"candidate","candidate":"K01","rank":1,"sites":5,"surfaces":3,"terms":["order","purchase"]}
+{"t":"pick","candidate":"K01","term":"order","sites":2,"cells":2,"cells_picked":2,"picks":["a.ts:3:1","b.json:9:5"]}
 {"t":"summary","candidates":1,"picks":5}
 ```
 
@@ -210,7 +210,7 @@ Input:
 Output: `problem` records, then `summary`.
 
 ```
-{"t":"problem","kind":"unmapped","term":"exam","concept":""}
+{"t":"problem","kind":"unmapped","term":"purchase","concept":""}
 {"t":"summary","terms":5,"required":3,"mapped":2,"concepts":2,"multi":1,"pass":false}
 ```
 
@@ -235,7 +235,7 @@ order; then `problem` records; then `summary`.
 
 ```
 {"t":"claim","id":"V01","verdict":"HOMONYM","strength":"usage","cites":2,"problems":0}
-{"t":"sense","claim":"V01","term":"exam","concept":"C0002","prefix":"apps/scheduling/","sites":4}
+{"t":"sense","claim":"V01","term":"purchase","concept":"C0002","prefix":"apps/billing/","sites":4}
 {"t":"problem","kind":"not_sampled","claim":"V02","detail":"c.ts:4:1"}
 {"t":"summary","claims":2,"structural":1,"usage":1,"canaries":1,"canaries_passed":1,"problems":1,"pass":false}
 ```

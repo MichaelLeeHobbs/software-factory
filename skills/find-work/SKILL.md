@@ -19,10 +19,8 @@ sorted by how much of their attention each card needs.
 
 ## 0. Load the project
 
-- **Read the profile:** `node ~/.claude/swf/bin/swf-profile.mjs`. If it exits non-zero, stop: name the
-  missing or bad line, propose the fix it prints, and add it to `CLAUDE.md` on the human's yes
-  (`docs/profile.md`, "When the block is missing or broken"). The board is the profile's `tracker:` (a
-  Jira project, or this repo's GitHub issues). Never guess it from card prefixes or the remote.
+- **Read the profile:** do Step 0 in `swf:verbs`. The board is the profile's `tracker:` (a Jira
+  project, or this repo's GitHub issues). Never guess it from card prefixes or the remote.
 - **A project copy of `find-work` wins** over this file. Check `.claude/skills/` and `.agents/skills/`.
 - Run the conventions pass (`references/conventions-pass.md` in `swf:debate-plan`), short: the owning
   skill and pattern per area, enough to judge whether a card has a pattern to copy.
@@ -96,15 +94,18 @@ then age. No method or evidence unless asked.
 The human answers with numbers ("build 1-4, 7 with defaults, triage 12, close 19").
 
 - **Someone else's card:** confirm in one line first ("2 and 5 are Sam's: take them and leave Sam a
-  comment?"). A yes covers the cards listed. Then `assign` each to the human, `comment` for its old
-  assignee, and `claim` it.
+  comment?"). A yes covers the cards listed. Then `assign` each to the human and `comment` for its old
+  assignee. Don't `claim` it: the session that builds it claims it, and a claim held here would stop it.
+- **Quick questions:** `comment` the human's answers (or the defaults they accepted) on each card before
+  hand-off, so the card itself holds every decision the builder needs.
 - **Close these:** `close` each (`done`, `not-planned` or `duplicate-of`) with the evidence as the reason;
   `close` moves it to the profile's `finish` state. "close 19" is the yes.
 
 ## 5. Hand off
 
 - **Easy and answered cards** are built together by the project's rule for several cards, otherwise with
-  `swf:run-plan` in its batch mode, with the keys and the human's answers. Ask whether to build here or in
+  `swf:run-plan` in its batch mode (one card is a batch of one), with the keys and the human's answers.
+  This session made no claims, so run-plan claims each card itself. Ask whether to build here or in
   a new session. If your app can start sessions, start it in the project folder with the keys and answers
   in the prompt.
 - **Risky** cards go to `swf:triage-card`, **Plan it** cards to `swf:shape-plan`, here or in a new

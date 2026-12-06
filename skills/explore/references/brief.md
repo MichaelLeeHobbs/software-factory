@@ -23,9 +23,9 @@ Lives in the explore card's description, under `## Explore brief`. It is not a r
 
 **Guardrails:** what must still hold on the branch (named tests, behaviour the human named). Everything else may break on the way.
 
-**Data:** the profile's `seed data:` step, or "none needed". In a sensitive repo (`main deploys: prod`, or `seed data:` declared), seeded data on the branch only, never real records.
+**Data:** the profile's `seed data:` step, or "none needed". Seeded data on the branch only, never real records, unless the human confirmed the repo holds no personal or customer data (then say so here).
 
-**Branch:** `explore/<KEY>-<slug>`, never merged.
+**Branch:** `explore-<key>-<slug>` (key lowercased, without `#`), never merged.
 
 ### Out of bounds
 - What the run must not touch (a public API, a schema, another team's package), if anything.
