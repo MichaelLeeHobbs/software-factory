@@ -32,6 +32,7 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 | `host` | `bitbucket <workspace>/<repo>` or `github [<owner>/<repo>]` | yes | none | Where PRs and CI run. For GitHub the repo may be left out; skills then take it from `gh repo view`. |
 | `finish` | Jira: `done` or `review`. GitHub issues: `closed` | no | `done` (Jira), `closed` (GitHub issues) | The state a finished card is moved to. With `review`, a card in Review whose work is merged and verified counts as finished; nobody moves it further. Any other pairing is an error. |
 | `main deploys` | `prod`, `staging` or `none` | no | `none` | What a merge to the main branch sets off. With `prod`, merging is a production deploy and needs the same yes as one. |
+| `merge` | `open` or `gated` | no | `open` | Who may merge. `open`: the human's word for the task decides, so a "full send" (`swf:full-send`) merges once the merge gate passes. `gated`: every merge needs the human's yes for that change, and a full send stops at the gate as a full stop does. |
 | `ci wait` | a command, or `none` | no | GitHub: `gh pr checks <n> --watch --fail-fast`. Bitbucket: the factory's waiter, `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --pr <n>` | How to wait for a PR's checks. `<n>` is replaced with the PR number. `none` means the repo has no CI. |
 | `review` | `default`, or a path to the repo's own review skill or doc | no | `default` | The pre-PR review step. `default` is the single fresh-context review in `rules.md`. A path means the repo's own step wins. |
 | `verify` | a command or a path to a skill or doc, or `none` | no | not declared | How an agent runs the app or the end-to-end tests to see a change working. |
@@ -61,6 +62,7 @@ tracker: jira APP
 host: bitbucket acme/app
 finish: done
 main deploys: prod
+merge: gated
 ci wait: node tools/wait-pipeline.mjs --pr <n>
 review: .claude/skills/review/SKILL.md
 verify: pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)

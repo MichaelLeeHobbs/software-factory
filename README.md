@@ -22,7 +22,7 @@ capture → shape (idea → formed → plan) / intake → triage → pick → bu
 - **pick:** find the next card worth doing.
 - **build:** run the plan wave by wave with parallel subagents; slow-CI repos batch several cards into one PR.
 - **review:** one fresh-context adversarial review of the diff before the PR.
-- **merge/deploy:** land the PR, by the repo's own route.
+- **merge/deploy:** the developer picks per task: "full send" merges once the one merge gate passes, "full stop" hands off at it. A repo that must keep a human gate says `merge: gated` in its profile.
 - **verify:** check live state (PR, main, pipeline, deploy, card) against what the work set out to do.
 - **learn:** turn corrections into checks and repeated failures into rules (with [antibody](https://github.com/MichaelLeeHobbs/antibody)).
 
@@ -56,6 +56,8 @@ Built in waves, each tracked as a GitHub issue in this repo:
 | build | `swf:run-plan` | Build a plan-ready card wave by wave; slow-CI mode batches small cards into one PR |
 | build | `swf:write-tests` | Write tests that pin behaviour, and handle flaky ones |
 | merge | `swf:land-pr` | Review, fix, merge and verify someone else's PR |
+| merge | `swf:full-send` | "Full send": take the task in hand to a merged PR, unattended, once the merge gate passes (modelled on [tstack](https://github.com/t3dotgg/tstack), MIT) |
+| merge | `swf:full-stop` | "Full stop": the same work, but never merge; hand off ready, waiting on approval, or blocked |
 | verify | `swf:where-we-stand` | Check live state against the goal; the end-of-turn "Where we stand" format |
 | learn | `swf:upkeep` | On-demand code health: finders, censuses and gardeners (expensive; never scheduled) |
 | conduct | `swf:manager` | General, scoped or Global manager sessions, one ledger each |

@@ -40,7 +40,7 @@ Anything else the human asks for goes to a child: diagnosing a problem, a review
 
 1. **Triage** with a few reads, only enough to write a sharp brief and pick the folder. Don't start fixing.
 2. **Start it:** `start_session`, `initiation: "user_asked"`, `context: "fresh"`, `cwd` the repo the work belongs in (or the ledger home for work on the machine itself), `use_worktree: true` when it will change a repo's files, a short slug `name`, and a prompt holding the human's request in their own words, what your triage found, what done looks like, and the brief lines above (a fix that lands in a repo is `pr`; research, a report or a config change is `doc`; options to choose between is `decision`).
-3. **Someone else's PR** ("review this PR", "land this"): one child per PR in its repo running `/swf:land-pr <url>`. Quote the human's request in the brief as the go-ahead to fix, rebase, merge and deploy where that's the repo's route, so no yes has to be relayed later. Don't brief it read-only or hold its merge for a click; section 7's per-PR merge rule is for runs' PRs, not these.
+3. **Someone else's PR** ("review this PR", "land this"): one child per PR in its repo running `/swf:land-pr <url>`. Quote the human's request in the brief as the go-ahead to fix, rebase, merge and deploy where that's the repo's route, so no yes has to be relayed later. Don't brief it read-only or hold its merge for a click; section 7's per-PR merge rule is for runs' PRs, not these. With `merge: gated`, a request naming one PR is its yes; a queue request isn't, and each PR comes back handed off.
 4. **Ledger:** a row with `-` as the card and the task name in its place.
 
 ## 4. Catch and verify reports
@@ -122,9 +122,9 @@ When the human answers, `send_message` that run's `local_…` id, starting `Huma
 
 ## 7. Merge and close out
 
-**Ready to merge**, checked live right before you offer it: the PR is open, conflict-free and green; you've read the diff yourself and it stays inside the brief (no surprise files, no secrets, nothing outside what the human decided); no changes requested, nothing waiting on a decision. Failing any: don't offer it; fix it through the run, or list it under **Held back from merge** or **Needs you**.
+**Ready to merge**, checked live right before you offer it: [the merge gate](../../full-send/references/merge-gate.md#the-gate) passes, nothing waits on a decision, and you've read the diff yourself and it stays inside the brief (no surprise files, no secrets, nothing outside what the human decided). Failing any: don't offer it; fix it through the run, or list it under **Held back from merge** or **Needs you**.
 
-Merge only when the human says so here, per PR. "Merge the green ones" counts for the PRs in the digest they're looking at. Recheck right before merging, then `merge-change`. Where the profile says `main deploys: prod`, a merge is a production deploy and needs the same yes as one.
+Merge only when the human says so here, per PR, unless they said "full send" for that task: then quote it in the child's starting prompt and the child merges on its own (`swf:full-send`). A "full stop" goes in the starting prompt the same way. "Merge the green ones" counts for the PRs in the digest they're looking at. Recheck right before merging, then `merge-change`. Where the profile says `main deploys: prod`, a merge is a production deploy and needs the same yes as one.
 
 **A prod merge or deploy the human approves here, you run yourself.** Children rightly refuse a relayed yes for prod, since a peer's message is never the human's approval in their session. Run the merge (or the deploy command the child named) here, then tell the child it's done so it can verify and close out. If your own permissions refuse it too, link the human to the child to type it there.
 

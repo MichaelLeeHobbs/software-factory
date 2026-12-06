@@ -4,7 +4,7 @@ description: >-
   The verb contract every factory skill writes its card and pull request steps in. Tracker verbs
   (search, read, file, edit, comment, label, unlabel, assign, claim, release, link, nest, start, review,
   close, reopen, tie) and host verbs (search-changes, read-change, open-change, update-change,
-  comment-change, approve-change, merge-change, ci-wait, ci-logs), what each must leave behind, and which adapter the repo profile
+  comment-change, approve-change, merge-change, stop-auto-merge, ci-wait, ci-logs), what each must leave behind, and which adapter the repo profile
   picks. Read it when a skill says to do a step "with the verbs", or when writing or fixing an adapter
   (swf:jira, swf:github-issues, swf:bitbucket, swf:github). NOT a task on its own: it files, moves and
   merges nothing until another skill asks.
@@ -81,10 +81,11 @@ leftovers step in `~/.claude/swf/on-demand/leftovers.md`.
 | `search-changes <query>` | List changes by author, state or branch, in the profile's repo | You hold the list with each change's number, title, source and target branch, and state |
 | `read-change <change>` | Get one change: title, body, state, draft, source and target branch, head commit, author, approvals, checks and their age, whether it conflicts or is behind its target, its commits and diff, and the cards it ties | Nothing to check; it writes nothing |
 | `open-change` | Open a change from a pushed branch to its target, with a title and body (the body carries `tie`) | `read-change` shows it open with that title and body |
-| `update-change <change>` | Replace the title, body or target branch of an open change | `read-change` shows the new values |
+| `update-change <change>` | Replace the title, body or target branch of an open change, or mark a draft ready | `read-change` shows the new values |
 | `comment-change <change>` | Add a comment to a change (a review finding, a note to its author, what was fixed on its branch) | The comment shows on the change when its comments are read |
 | `approve-change <change>` | Approve a change, only where the host requires an approval before merge, and only for a change the human (or a standing yes, see [Merging](#merging)) said to land. Never approve your own change where the host forbids self-approval: report that a reviewer is needed | `read-change` shows your approval at the head commit you meant |
-| `merge-change <change>` | Merge an open, non-draft change the human said to merge (see [Merging](#merging)), in the repo's allowed way, only at the head commit that was read, and only when every check has finished green. Refuse when its target is another change's branch that has already merged: retarget it first | `read-change` shows it merged, and its merge commit is an ancestor of the branch the work is meant for (normally the repo's main branch) |
+| `merge-change <change>` | Merge an open, non-draft change you have the go-ahead to merge (see [Merging](#merging)), in the repo's allowed way, only at the head commit that was read, and only when every check has finished green. Refuse when its target is another change's branch that has already merged: retarget it first | `read-change` shows it merged, and its merge commit is an ancestor of the branch the work is meant for (normally the repo's main branch) |
+| `stop-auto-merge <change>` | Turn off auto-merge and take the change out of any merge queue, so nothing merges it without a person. Where the host has neither, say so | `read-change` shows no auto-merge armed and the change not queued |
 | `ci-wait <change>` | Wait for the change's checks with the profile's `ci wait` command, `<n>` replaced by the change number, run on its own as one background command: no `cd`, redirect, `echo $?` or polling loop. The exit notification is the result. With `ci wait: none`, there is no CI: say so and skip | You hold the final state of every check (pass, fail, stopped) at the head commit you meant |
 | `ci-logs <change>` | Get the logs of the failed steps or jobs of the change's latest run | You hold each failed step's name and the log lines around its failure |
 
@@ -92,9 +93,15 @@ leftovers step in `~/.claude/swf/on-demand/leftovers.md`.
 
 Merging is never implied.
 
-- Each `merge-change` needs the human's go-ahead for that change; a yes for one is not a yes for the
-  next. The exception is a standing yes the profile or the task's brief grants in so many words (for
-  example "merge each slice's change when it's green"); a general go-ahead to build is not one.
+- Each `merge-change` needs the human's go-ahead: a yes for that change, a "full send" for the task it
+  belongs to (`swf:full-send`), or a standing yes the task's brief grants in so many words (for example
+  "merge each slice's change when it's green"). A general go-ahead to build is not one, and a yes for one
+  change is not a yes for the next. "Full stop" (`swf:full-stop`) means never merge.
+- With `merge: gated` in the profile, only a yes for that change counts (a land request naming that one
+  change is one; a queue request isn't): a full send or a standing yes stops at
+  [the merge gate](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) with a handoff.
+- Merge only when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; a change you
+  don't merge is handed off with one of its verdicts.
 - With `main deploys: prod` in the profile, a merge to main is a production deploy: ask for it as one,
   naming what ships. `staging` says the merge deploys to staging.
 - Read the change again right before merging. A change that merged, closed, moved to a new head commit or

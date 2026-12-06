@@ -2,7 +2,7 @@
 name: github
 description: >-
   The GitHub host adapter: maps the factory's host verbs (search-changes, read-change, open-change,
-  update-change, comment-change, approve-change, merge-change, ci-wait, ci-logs) onto the gh command-line
+  update-change, comment-change, approve-change, merge-change, stop-auto-merge, ci-wait, ci-logs) onto the gh command-line
   tool. Use when a factory skill does a pull request or CI step "with the verbs" and the repo profile says
   `host: github`. NOT for tracker work (GitHub Issues is the separate swf:github-issues adapter), not for
   reviewing a pull request's code, and not for a Bitbucket repo (swf:bitbucket).
@@ -23,12 +23,13 @@ This file turns each host verb from `swf:verbs` into `gh` commands. The verbs an
 | Verb | Command | Read back |
 | --- | --- | --- |
 | `search-changes` | `gh pr list --state open --json number,title,headRefName,baseRefName,isDraft,author,createdAt,url --limit 100`, narrowed with `--author @me`, `--search`, `--base` or `--head`. Always set `--state` and `--limit`: the default is 30 open ones | The output is the result |
-| `read-change` | `gh pr view <n> --json number,title,body,state,isDraft,author,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,closingIssuesReferences,commits,url`, and `gh pr diff <n>` for the diff. How far behind: `gh api repos/<owner>/<repo>/compare/<baseRefName>...<headRefOid> --jq .behind_by` | Nothing to check |
+| `read-change` | `gh pr view <n> --json number,title,body,state,isDraft,author,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest,statusCheckRollup,closingIssuesReferences,commits,url`, and `gh pr diff <n>` for the diff. How far behind: `gh api repos/<owner>/<repo>/compare/<baseRefName>...<headRefOid> --jq .behind_by` | Nothing to check |
 | `open-change` | Push the branch, then `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file>`. The body always comes from a file, never `--body` | `read-change`: `state` OPEN and the body as written |
-| `update-change` | `gh pr edit <n>` with `--title`, `--body-file <file>`, `--base <branch>`, `--add-reviewer` or `--add-label` | `read-change` shows the new values |
+| `update-change` | `gh pr edit <n>` with `--title`, `--body-file <file>`, `--base <branch>`, `--add-reviewer` or `--add-label`; a draft to ready: `gh pr ready <n>` | `read-change` shows the new values |
 | `comment-change` | `gh pr comment <n> --body-file <file>` | `gh pr view <n> --json comments --jq '.comments[-1].body'` is your text |
 | `approve-change` | `gh pr review <n> --approve --body-file <file>` (the file may be empty). GitHub refuses an approval of your own pull request | `gh pr view <n> --json reviews --jq '.reviews[-1].state'` is `APPROVED` |
 | `merge-change` | See [merging](#merging) | `read-change`: `state` MERGED |
+| `stop-auto-merge` | When `autoMergeRequest` is set: `gh pr merge <n> --disable-auto`. Then `gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){id isInMergeQueue}}}' -f o=<owner> -f r=<repo> -F n=<n>`; when `isInMergeQueue` is true: `gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -F id=<id>` | `read-change`: `autoMergeRequest` is null, and the query above shows `isInMergeQueue` false |
 | `ci-wait` | The profile's `ci wait` command; its default is `gh pr checks <n> --watch --fail-fast`. Run it as one background command: no `cd`, redirect, `echo $?` or polling loop. Its exit status is the result: 0 every check passed, non-zero a check failed or none reported | Right after it ends: `gh pr checks <n>` shows every check finished |
 | `ci-logs` | `gh pr checks <n> --json name,state,link` names the failed checks; the run id is the number after `/runs/` in each `link`. Then `gh run view <run id> --log-failed`. A check from another CI service (no `/runs/` link) has its logs only at its own `link` | You hold the failing step's output, or say which check's logs you could not read |
 
@@ -40,9 +41,9 @@ This file turns each host verb from `swf:verbs` into `gh` commands. The verbs an
 
 ## Merging
 
-Merging is never implied. Run `merge-change` only after the human said to merge this pull request; a yes for one is not a yes for the next.
+Merging is never implied. Run `merge-change` only with the go-ahead swf:verbs "Merging" requires; a yes for one pull request is not a yes for the next.
 
-1. `read-change` right before merging. Stop and ask again if it moved since the human said yes (new commits, closed, merged, retargeted).
+1. `read-change` right before merging. If it moved since you checked the gate (new commits, closed, merged, retargeted), check the gate again; if the go-ahead was a yes for this pull request, ask again.
 2. Refuse a draft, a pull request with any check not finished or failed, and `mergeable` other than MERGEABLE.
 3. **Stacked base:** if `baseRefName` is not the default branch, check whether that branch's own pull request merged: `gh pr list --state merged --head <baseRefName> --json number`. If it did, do not merge (the work would land in a dead branch). Offer to retarget with `update-change --base <default branch>`, on the human's yes, then start again at step 1.
 4. Pick the method the repo allows: `gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`. The project's own rules choose among the allowed ones; with none, take the only allowed one, or ask.

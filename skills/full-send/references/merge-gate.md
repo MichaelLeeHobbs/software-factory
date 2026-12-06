@@ -1,0 +1,51 @@
+# Proof, the merge gate and the handoff
+
+Shared by `swf:full-send`, `swf:full-stop`, `swf:land-pr` and `swf:run-plan`. One gate, one handoff format: don't restate them elsewhere.
+
+## Proof
+
+Proof is evidence you saw in this session: command output, a reproduction, a screenshot. Use the most direct kind the change allows.
+
+- **A bug:** reproduce the failure, fix it, and watch the same reproduction pass.
+- **Every change:** run the checks the repo's CI runs (typecheck, lint, tests).
+- **UI or runtime behaviour:** run the app with the profile's `verify:` step, on `seed data:` data, and look. Mocked green tests don't prove the user's experience.
+- **A temporary failing test** that passes after the fix is proof. Delete it before committing unless it meets the repo's testing bar (`swf:write-tests`); the PR's Verification note says what proved the change and which tests were kept (`Tests kept: none` is fine).
+
+When you can't find a way to prove a change, you don't have it: ask (below).
+
+## The gate
+
+All of these hold on the change's latest head commit:
+
+1. Proof covers every change in the diff, including fixes made after review.
+2. Every required check is green (`ci-wait`, then `read-change`). A repo with `ci wait: none`: your local run of its checks on that head is the gate, and the report says so.
+3. The pre-PR review is done (rules.md, or the profile's `review:` path), and every review or bot finding is fixed or answered with `comment-change` giving the reason it's dismissed. In a `merge: open` repo, a bot that isn't a required check asking for "human review" can be dismissed when your proof is complete.
+4. No human review requests changes.
+5. The branch is up to date with its base and the host reports it mergeable. A change stacked on another change's branch merges only after that one has merged and it's retargeted to the default branch.
+6. Every approval the host requires is present. When that is the only thing missing, the verdict is **waiting on approval only**.
+
+Never bypass branch protection (`--admin` or similar). Don't end the turn while checks or bots are pending: wait with `ci-wait` as a background command, which wakes you when it ends.
+
+## Asking
+
+Ask with the harness's question tool, so the session shows it's waiting; a question in an ordinary message looks like a finished turn. A session started by another session asks as [parent-session.md](../../run-plan/references/parent-session.md) says, never with the question tool. Put the whole context in the question: the change link, what blocks you, the options with your pick first. Ask only when:
+
+- you can't prove the change;
+- the gate can't pass and you can't fix that yourself;
+- the next step is outside the grant: production (a `main deploys: prod` merge the human's words didn't cover, a migration, a secret, a flag), deleting data, another repo, closing a change, or force-pushing any branch but this task's;
+- the repo says `merge: gated` and the gate passes: ask for a yes to merge this change;
+- a deploy check fails after a merge: report it, and don't roll back without a yes;
+- the goal is ambiguous in a way that changes the result;
+- another change makes this one obsolete.
+
+Decide everything else yourself and list each decision in the report. No question tool, or no answer: leave the change open and unmerged, and start your final message with the question.
+
+## The handoff (when you don't merge)
+
+`read-change` the live change first: open, not a draft, and its head, base, checks and reviews as you expect. If someone merged it, report that instead. Then one verdict:
+
+- **Ready to merge:** the gate passes. The change stays open and unmerged.
+- **Waiting on approval only:** a required human approval is the one thing left, confirmed against the host.
+- **Blocked:** what stops it, what you tried, and what's needed.
+
+Report: the change link, its final head commit, the verdict, the proof, the review outcome, the remaining risks, and that it's still open and unmerged.

@@ -2,7 +2,7 @@
 name: bitbucket
 description: >-
   The Bitbucket host adapter: maps the factory's host verbs (search-changes, read-change, open-change,
-  update-change, comment-change, approve-change, merge-change, ci-wait, ci-logs) onto `twg bb` and the
+  update-change, comment-change, approve-change, merge-change, stop-auto-merge, ci-wait, ci-logs) onto `twg bb` and the
   shared Pipelines waiter. Use when a factory skill does a pull request or CI step "with the verbs" and the
   repo profile says `host: bitbucket <workspace>/<repo>`. NOT for Jira work (swf:jira), not for reviewing
   a pull request's code, and not for a GitHub repo (swf:github).
@@ -31,6 +31,7 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 | `comment-change` | `twg bb pull-requests comment create <r> --pull-request <n> --text-file <file>` | `twg bb pull-requests comment query <n> <r>` lists your text |
 | `approve-change` | `twg bb pull-requests approve <n> <r>`. Bitbucket refuses an approval of your own pull request | `read-change`: your entry in `participants` has `approved: true` |
 | `merge-change` | See [merging](#merging) | `read-change`: `state` MERGED |
+| `stop-auto-merge` | twg can't read or turn off Bitbucket's auto-merge. On a pull request this session didn't open, list "auto-merge state unknown: check it in Bitbucket" under the handoff's risks. If the human says one is set, it's a blocker: ask them to turn it off | Nothing to check |
 | `ci-wait` | The profile's `ci wait` command; its default is `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --pr <n>`, which reads the pull request's head commit and waits for that commit's run. Run it as one background command: no `cd`, redirect, `echo $?` or polling loop | Its last line, `FINAL <state> pipeline=<n> exit=<code> ...`, and its exit status are the result |
 | `ci-logs` | `twg bb pipeline get <r> --pipeline <n> --logs --failed-steps`. `<n>` is the build number: the waiter's FINAL `pipeline=` value, or the number at the end of a `_statuses[].url` from `read-change`. Search a long log: `twg bb pipeline grep "<text>" <r> --pipeline <n> [-i] [-C 3]`. A branch's newest failure: `twg bb pipeline latest-failure <r> --branch <branch>`. List runs: `twg bb pipeline query <r> [--branch <b>] [--status FAILED] -n 5 -o json` | You hold the failing step's output, or say which step's logs you could not read |
 
@@ -57,9 +58,9 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 
 ## Merging
 
-Merging is never implied. Run `merge-change` only after the human said to merge this pull request; a yes for one is not a yes for the next.
+Merging is never implied. Run `merge-change` only with the go-ahead swf:verbs "Merging" requires; a yes for one pull request is not a yes for the next.
 
-1. `read-change` right before merging and note `source.commit.hash`. Stop and ask again if it moved since the human said yes.
+1. `read-change` right before merging and note `source.commit.hash`. If it moved since you checked the gate, check the gate again; if the go-ahead was a yes for this pull request, ask again.
 2. Refuse a draft, and one that `conflicts` lists files for.
 3. **Green head:** `_statuses` can belong to older commits, so don't merge on them. Run the waiter for the head commit immediately before merging: `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs <r> --pr <n>` (it waits on `source.commit.hash`), or `--commit <source.commit.hash>`. Anything but exit 0 with `FINAL SUCCESSFUL`: refuse, and say why. A repo whose profile says `ci wait: none` skips this step.
 4. **Stacked base:** if `destination.branch.name` is not the default branch, check whether that branch's own pull request merged: `twg bb pull-requests query <r> --source <destination branch> --state MERGED`. If it did, do not merge; offer to retarget with `update-change --dest <default branch>` on the human's yes, then start again.
