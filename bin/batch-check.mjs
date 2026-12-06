@@ -30,14 +30,19 @@ export function parseArgs(argv) {
   if (!opts.cards.length) throw new Error('at least one --card is required');
   const keys = new Set(opts.cards.map((c) => c.key));
   for (const k of [...opts.rebuilt, ...opts.reverted]) if (!keys.has(k)) throw new Error(`dropped card ${k} has no --card`);
+  for (const k of opts.rebuilt) if (opts.reverted.includes(k)) throw new Error(`${k} can't be dropped both by rebuilding and by revert`);
   return opts;
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Keys are matched whole: APP-1 must not match inside APP-12 or XAPP-1. */
 export function keysIn(subject, keys) {
   return keys.filter((k) => new RegExp(`(^|[^A-Za-z0-9])${escape(k)}(?![0-9])`, 'i').test(subject));
+}
+
+export function unlistedKeys(subject, keys) {
+  const listed = new Set(keys.map((k) => k.toUpperCase()));
+  return [...subject.matchAll(/(?<![A-Za-z0-9])[A-Z][A-Z0-9]+-\d+(?![0-9])/g)].map((m) => m[0]).filter((k) => !listed.has(k));
 }
 
 export function runChecks(opts) {
@@ -52,6 +57,7 @@ export function runChecks(opts) {
 
   const lines = git('log', '--first-parent', '--format=%H %P%x09%s', `${opts.base}..${opts.batch}`).split('\n').filter(Boolean);
   const merged = new Set();
+  const reverted = new Set();
   const cardMerges = [];
   for (const line of lines) {
     const [hashes, subject] = line.split('\t');
@@ -60,7 +66,8 @@ export function runChecks(opts) {
     const named = keysIn(subject, keys);
     if (parents.length === 1) {
       const revertOk = /^revert/i.test(subject) && named.length === 1 && opts.reverted.includes(named[0]);
-      if (!revertOk) out[7].push(`${short} has one parent (a commit on the batch, or a fast-forward): ${subject}`);
+      if (revertOk) reverted.add(named[0]);
+      else out[7].push(`${short} has one parent (a commit on the batch, or a fast-forward): ${subject}`);
       continue;
     }
     if (parents.length !== 2) {
@@ -72,10 +79,17 @@ export function runChecks(opts) {
       out[7].push(`${short} names ${named.length ? named.join(', ') : 'no listed key'}, not exactly one: ${subject}`);
       continue;
     }
+    const stray = unlistedKeys(subject, keys);
+    if (stray.length) out[7].push(`${short} also names unlisted ${stray.join(', ')}: ${subject}`);
     merged.add(named[0]);
     cardMerges.push({ short, key: named[0], p1: parents[0], p2: parents[1] });
   }
-  for (const k of keys) if (!merged.has(k) && !opts.rebuilt.includes(k)) out[7].push(`${k} has no merge on the batch`);
+  for (const k of keys) {
+    if (opts.rebuilt.includes(k)) {
+      if (merged.has(k)) out[7].push(`${k} was dropped by rebuilding but its merge is still on the batch`);
+    } else if (!merged.has(k)) out[7].push(`${k} has no merge on the batch`);
+    if (opts.reverted.includes(k) && !reverted.has(k)) out[7].push(`${k} is listed as dropped by revert but the batch has no revert of it`);
+  }
 
   for (const { key, branch } of opts.cards) {
     if (spawnSync('git', ['-C', opts.repo, 'rev-parse', '--verify', '--quiet', `${branch}^{commit}`]).status !== 0) {
@@ -89,7 +103,7 @@ export function runChecks(opts) {
   }
 
   for (const { short, key, p1, p2 } of cardMerges) {
-    for (const subject of git('log', '--format=%s', `${p1}..${p2}`).split('\n').filter(Boolean)) {
+    for (const subject of git('log', '--no-merges', '--format=%s', `${p1}..${p2}`).split('\n').filter(Boolean)) {
       const named = keysIn(subject, keys);
       if (!named.includes(key) || named.length > 1) out[9].push(`merge ${short} (${key}) brings in "${subject}"`);
     }

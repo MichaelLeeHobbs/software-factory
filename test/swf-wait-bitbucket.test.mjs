@@ -135,6 +135,7 @@ test('classify names why a step is held: a deployment lock (shape seen live) or 
   const manual = { ...step('deploy prod', 'PENDING', { stage: { name: 'PAUSED' } }), trigger: { type: 'pipeline_step_trigger_manual' } };
   const verdict = classify(pipeline({ state: 'IN_PROGRESS', stage: 'HALTED', steps: [locked, manual] }));
   assert.deepEqual(verdict.steps, ['portal -> ECR (deployment lock: ci-publish)', 'deploy prod (manual step)']);
+  assert.equal(verdict.lock, true);
 });
 
 test('classify: a halted step waits while a sibling still runs, and ends once none does', () => {

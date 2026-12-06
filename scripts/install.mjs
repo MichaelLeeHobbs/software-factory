@@ -326,7 +326,9 @@ function registration(r) {
     : `REGISTER   ${r.taskId}: not scheduled yet. Register it with ${when}.`;
   return [
     head,
-    `           Claude in the desktop app: create it with the scheduled-tasks tool (taskId "${r.taskId}", title "${s.title}", description as in`,
+    s.enabled === false
+      ? `           Claude in the desktop app: only if the human opts in, create it with the scheduled-tasks tool (taskId "${r.taskId}", title "${s.title}", description as in`
+      : `           Claude in the desktop app: create it with the scheduled-tasks tool (taskId "${r.taskId}", title "${s.title}", description as in`,
     `           its frontmatter, ${when}, prompt the text after the frontmatter of ${r.prompt}).`,
     '           Then rerun this install so it keeps the prompt up to date.',
   ];

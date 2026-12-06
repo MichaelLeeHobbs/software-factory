@@ -3,7 +3,7 @@
 **Pick it for** "which tests are slowest", "what is our CI spending on tests", "find flaky tests", "rank
 tests by cost", "which tests cannot fail", "find tests that assert nothing", "duplicated test fixtures",
 "weed the test suite", "re-run the test audit". **Not for** writing or fixing one test (`swf:write-tests`),
-a PR review, or deleting tests.
+a PR review, or deleting tests ([test-purge](test-purge.md)).
 
 Weed an existing test suite. Every finding rests on a measurement: a timing, a CI outcome, or a mutant the
 test failed to notice. A name, a tell or a reading only nominates a candidate.

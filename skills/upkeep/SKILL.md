@@ -223,7 +223,7 @@ header and the decision list.
 time. The work folder is the progress record: a unit is done when its output passes its check, so a
 stopped run resumes by asking the tool what is missing.
 
-**R12. Findings become cards.** Upkeep never fixes findings in the same run. After the report, offer to
+**R12. Findings become cards.** Upkeep never fixes findings in the same run, except where an entry says it edits (the gardeners, within the user's yes). After the report, offer to
 file what needs work, and file only on the user's yes:
 
 1. Read the repo profile: do Step 0 in `swf:verbs`.

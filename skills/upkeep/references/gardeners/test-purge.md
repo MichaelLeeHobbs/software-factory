@@ -5,10 +5,11 @@ go", "cut the low-value tests". **Not for** measuring slow, flaky or weak tests
 ([test-garden](test-garden.md), which never deletes), writing a test (`swf:write-tests`), or one test.
 
 Deletes tests that cost run time and reading time but wouldn't catch a real break, and delivers them as
-one PR. Every deletion names its category and the proof that nothing is lost. From the run protocol it
-uses R2, R3, R4, R6, R8, R9's "a check that could not run has failed", R11 and R12; it plants no canaries
-and builds no tool. Unlike other entries it commits: one branch, one PR, opened with the verbs and merged
-only with the go-ahead swf:verbs "Merging" requires.
+one PR. Every deletion names its category and the proof that nothing is lost. Follow the
+[run protocol](../../SKILL.md#run-protocol-every-entry) R2, R3, R4, R6, R8, R9's "a check that could not
+run has failed", R11 and R12; it plants no canaries and builds no tool. Unlike other entries it commits:
+one branch in a worktree in the work folder, one PR, opened with the verbs and merged only with the
+go-ahead swf:verbs "Merging" requires. The user's checkout is never touched.
 
 ## Low-signal categories
 
@@ -16,12 +17,12 @@ A test is a candidate only when it fits one of these:
 
 | Category | Looks like | Proof it can go |
 |---|---|---|
-| tautology | asserts a value it just set, a constant against itself, or a mock's own return value | break the code it names (swf:write-tests' one question): it stays green |
-| mock echo | every collaborator is mocked and only the mock calls are asserted | break the code: it stays green |
+| tautology | asserts a value it just set, a constant against itself, or a mock's own return value | it asserts nothing derived from the code it names, or it stays green under every mutation of that code that changes its output |
+| mock echo | every collaborator is mocked and only the mock calls are asserted | it stays green under every mutation of the code it names that changes its output |
 | framework | tests the language, a library or the framework (a getter returns its field, JSON round-trips), not this repo's logic | the behaviour it checks lives outside the repo |
 | type echo | checks only what the type checker enforces (a field exists, a function is callable) | the type checker rejects the broken form |
-| duplicate | asserts the same behaviour, at the same level, as a test that stays | break the code: the test that stays goes red |
-| dead | skipped, marked todo, or never collected, with no issue saying when it returns | it doesn't run today |
+| duplicate | asserts the same behaviour, at the same level, as a test that stays | every mutation that turns the candidate red turns the test that stays red too |
+| dead | skipped, marked todo, or never collected, with no issue saying when it returns | it doesn't run today, and its skip reason and history don't name flakiness (a flaky skip gets an R12 card instead) |
 | snapshot sprawl | a large snapshot no assertion narrows, updated in bulk in its history | its history shows bulk updates with no narrowed assertion; delete it, or with the user's yes replace it with the narrow assertion it needs |
 
 Never a candidate:
@@ -33,13 +34,13 @@ Never a candidate:
 ## Steps
 
 1. **Scope** (Scope first): a package or a folder, and which categories (default: all). Replacing a snapshot with a narrow assertion needs the user's yes; the default is delete-only.
-2. **Baseline** (R6): branch from the default branch, run the suite, and record the test count and suite time. A red baseline stops the run.
-3. **Nominate:** fan out cheap workers, one chunk of test files each, each given this file. Each returns candidates as file, test name, category and one line on why. A nomination is not a finding.
-4. **Budget** (R8): the candidate count times step 5's cost per candidate.
-5. **Prove each candidate** with the most capable model: read the test, the code it names and its history (blame or `git log` on the test, for the bug-fix rule), and get the proof its category names. Break the code in a clean copy in the work folder, never the checkout. No proof: it stays.
+2. **Baseline** (R6): create the purge branch in a git worktree in the work folder, at the recorded commit. Run the suite there, and record the test count and suite time. A red baseline stops the run.
+3. **Budget** (R8), before any model spend: estimate nomination and proving together from the test-file and test counts, and get one approval and a cap.
+4. **Nominate:** fan out cheap workers, one chunk of test files each, each given this file. Each returns candidates as file, test name, category and one line on why. A nomination is not a finding.
+5. **Prove each candidate** with the most capable model: read the test, the code it names and its history (blame or `git log` on the test, for the bug-fix rule), run it green on an unmodified copy, then get the proof its category names. Mutate in a clean copy in the work folder, never in the purge worktree. No proof: it stays.
 6. **Delete** the proven tests, and fixtures and helpers left with no user. One commit per category, its message listing each test and its proof.
 7. **Verify:** the suite and the repo's CI checks pass. Where the repo measures coverage, any drop is on lines a remaining test or the type checker still guards, or the report names it. Record the new count and suite time.
-8. **Open the change:** the pre-PR review (rules.md), then `open-change` with the report as its body.
+8. **Open the change:** the pre-PR review (rules.md), Step 0 in swf:verbs, push the branch, then `open-change` with the report as its body. Tie a card only if the user names one.
 
 ## Report (the PR body)
 

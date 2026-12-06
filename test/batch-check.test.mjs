@@ -99,10 +99,35 @@ describe('batch-check', () => {
   test('a card dropped by rebuilding must not be in the batch', () => {
     git('reset', '-q', '--hard', 'HEAD~1');
     assert.deepEqual(failures(runChecks(opts({ args: ['--dropped-rebuilt', 'APP-2'] }))), []);
-    git('checkout', '-q', '-b', 'tmp');
-    git('checkout', '-q', 'batch');
     mergeCard('app-2-export', 'APP-2');
     assert.match(failures(runChecks(opts({ args: ['--dropped-rebuilt', 'APP-2'] }))).join('\n'), /^8: APP-2 .*still in the batch/m);
+  });
+
+  test('a rebuilt drop fails when its old merge is still there, even after a later commit on its branch', () => {
+    git('checkout', '-q', 'app-2-export');
+    commit('b2.txt', 'APP-2: later work');
+    git('checkout', '-q', 'batch');
+    assert.match(failures(runChecks(opts({ args: ['--dropped-rebuilt', 'APP-2'] }))).join('\n'), /^7: APP-2 was dropped by rebuilding/m);
+  });
+
+  test('a card listed as dropped by revert fails when no revert exists', () => {
+    assert.match(failures(runChecks(opts({ args: ['--dropped-reverted', 'APP-2'] }))).join('\n'), /^7: APP-2 is listed as dropped by revert/m);
+  });
+
+  test('a card merge naming an unlisted key as well fails 7', () => {
+    git('checkout', '-q', '-b', 'app-1-more', 'app-1-sort');
+    commit('a3.txt', 'APP-1: more');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'app-1-more', '-m', 'APP-1: more (also APP-9)');
+    assert.match(failures(runChecks(opts())).join('\n'), /^7: .*also names unlisted APP-9/m);
+  });
+
+  test('a merge commit inside a card branch is not judged by 9', () => {
+    git('checkout', '-q', 'app-1-sort');
+    git('merge', '-q', '--no-ff', 'main', '-m', 'Merge main into app-1-sort');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-1-sort', 'APP-1');
+    assert.deepEqual(failures(runChecks(opts())).filter((l) => l.startsWith('9')), []);
   });
 
   test('the CLI exits 0 on pass, 1 on a failed check, 2 on bad arguments', () => {
