@@ -1,0 +1,96 @@
+# Manager ledger
+
+Every manager owns one file, `<ledger home>/<YYYY-MM-DD>/<slug>.md` (ledger home and slug: SKILL.md). It is the manager's whole memory: tomorrow's manager knows only what's written in the ledgers plus `list_sessions`, and an auto-compaction loses nothing that's in the file. Write it as you go, once per turn that changes something, not at the end of the day.
+
+**Read every ledger, write only your own.** Another manager's rows change only when that manager writes them, or when you carry them into your own file under the rules in [handover.md](handover.md).
+
+## Template
+
+```markdown
+# Manager ledger 2026-12-06: general
+
+owner: local_0a1b2c…
+title: Manager 2026-12-06
+scope: everything no running scoped manager claims
+type: general
+
+## Runs
+
+| Card | Repo | Session | Worktree | Who | Produces | State | PR | Last checked | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| APP-753 Order desk facility scope | app | [app-753](#local_…) | C:\src\app\.claude\worktrees\app-753 | human | pr | green, waiting on merge | #412 | 10:40 | merge |
+| APP-990 Retire old upload page | app | [app-990](#local_…) | C:\src\app\.claude\worktrees\app-990 | human | pr | blocked | | 11:05 | decision 1 |
+| APP-1001 Archive old report jobs | app | [app-1001](#local_…) | | human | decision | blocked | | 11:15 | decision 2 |
+| - flaky-login-test | app | [flaky-login-test](#local_…) | | claude | doc | running | | 11:10 | child, not a card; from 2026-12-05/acme-rebuild |
+
+## Decided
+
+- The day's direction and scope the human cut, in their words, so the next manager carries it.
+
+## Decisions pending
+
+1. APP-990: keep the old upload URL as a redirect, or drop it? a. redirect, b. drop. My pick: a, external bookmarks exist. Unblocks the APP-990 run.
+2. APP-1001: keep the card, or won't do? a. keep, b. won't do. My pick: b, the jobs stopped running in October. Unblocks the APP-1001 triage.
+
+## Relayed
+
+- 11:20 to [app-990](#local_…): Human's answer: "redirect it for 90 days"
+- 11:25 to [app-753](#local_…), from the brief: "Facility scope applies to order desk only."
+
+## Held for the digest
+
+- 10:30 app-753 said PR #412 was merged; verified 10:40: open, checks green. Goes under Worth knowing.
+
+## Boards
+
+- APP: C:\src\app
+
+## Handed over
+
+- (empty until handover; see handover.md)
+```
+
+`swf-manager-ledger.mjs create` writes the title line, the header and the empty Runs table; add the other sections as you need them. Its `open` and `can-archive` commands read the Runs table by its header row, so keep the `State` column and the table under `## Runs`. The header's four `key: value` lines are what other managers read to tell whose file it is: `owner` is your own session id (from `list_sessions` or `get_session`), `type` is `general`, `scoped` or `global`. Leave out empty sections.
+
+Card titles are the tracker's titles, unparaphrased. Session links use the real `local_…` id from `start_session` or `list_sessions`. Record the worktree path from `get_session` when you first see it; the archive checks need it. A row carried from another ledger ends its Notes with `from <date>/<slug>`.
+
+## Who and Produces
+
+Every row carries both, set when the child starts and kept current in the same write as any state change. Put both in every child brief as one line: `Tracked as who: <who>, produces: <produces>.` A child starts as `claude` unless its first step already needs the human.
+
+**Who** says whose move it is:
+
+| Who | Means |
+|---|---|
+| `claude` | The child can finish alone. Nothing waits on the human. |
+| `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `merge`, `merge typed in child`, `sign-in` or `prod approval`. |
+
+"Anything need me?" is the rows where Who is `human`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
+
+- A question goes under Decisions pending, the run is green and waiting on a merge, or it needs a sign-in or approval: `human`.
+- The answer is relayed, the brief answers the question, or the merge is done: `claude`.
+
+**Produces** says what the work ends in, and when the row closes:
+
+| Produces | Closed when |
+|---|---|
+| `pr` | The PR is verified merged live, and the cards and claim pass runs.md section 7. A run's word isn't enough. |
+| `doc` | The card change, file or report is there when you read it yourself. |
+| `decision` | The human's answer is relayed to the child (logged under Relayed), and the child has acted on it or has nothing left to do. |
+
+A card that ends in a decision and then a build (triage, then run-plan) gets a new row for the build: one row, one outcome. Read a row without Who as `claude`, and one without Produces from what it is (a run-plan row is `pr`); add both when you next touch it.
+
+## States
+
+| State | Means |
+|---|---|
+| `running` | Started, no verified report waiting on anyone. Who is `claude`. |
+| `blocked` | Stopped on a question that's the human's; it's under Decisions pending. Who is `human`. |
+| `green, waiting on merge` | PR open, green and passed the merge checks, verified live. Who is `human`. |
+| `merged, deploy pending` | PR merged, verified live; the deploy isn't verified yet (repos whose profile says `main deploys: prod` or `staging`). |
+| `merged` | PR merged and deployed where that applies; cards may not be final yet. |
+| `failed` | The run ended without a PR it can stand behind; Notes say why. |
+| `handed over` | Absorbed by another manager; Notes name its ledger (`to 2026-12-06/general`). Counts as not open. |
+| `closed` | Cards final, claim released, archived or kept by the human's choice. |
+
+**Open** means any state except `closed` and `handed over`. `Last checked` is the local 24-hour time you last read the PR or card yourself, not the time a run reported.

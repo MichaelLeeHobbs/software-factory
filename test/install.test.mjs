@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -174,4 +174,129 @@ test('the CLI exits 3 when an edited file was kept, and 2 on a bad argument', ()
 
   assert.equal(runCli(script, ['--nope']).status, 2);
   assert.match(runCli(script, ['--claude-dir']).stderr, /needs a directory/);
+});
+
+const task = (id, prompt, { description = `${id} task`, frontmatter = true } = {}) =>
+  frontmatter ? `---\nname: ${id}\ndescription: ${description}\n---\n\n${prompt}` : prompt;
+const taskPath = (id) => join(claudeDir, 'scheduled-tasks', id, 'SKILL.md');
+
+function writeTask(id, prompt, schedule = {}) {
+  writeSource(`scheduled-tasks/${id}/SKILL.md`, task(id, prompt));
+  const path = join(sourceDir, 'scheduled-tasks', 'schedules.json');
+  const list = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : [];
+  list.push({ taskId: id, title: id, description: `${id} task`, cronExpression: '0 1 * * *', enabled: true, ...schedule });
+  writeFileSync(path, JSON.stringify(list));
+}
+
+const register = (id) => mkdirSync(join(claudeDir, 'scheduled-tasks', id), { recursive: true });
+
+test('a state file from before task support keeps its edit protection', () => {
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  const statePath = join(claudeDir, 'swf', '.install-state.json');
+  const { files } = JSON.parse(readFileSync(statePath, 'utf8'));
+  writeFileSync(statePath, JSON.stringify({ files: { 'rules.md': files['swf/rules.md'] } }));
+
+  writeSource('rules/rules.md', 'rules v2\n');
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['rules.md'], 'updated');
+  const migrated = JSON.parse(readFileSync(statePath, 'utf8'));
+  assert.equal(migrated.version, 2);
+  assert.deepEqual(Object.keys(migrated.files), ['swf/rules.md']);
+});
+
+test('a task the app has not registered is reported with its schedule, and nothing is written for it', () => {
+  writeTask('nightly', 'do the nightly');
+  const result = install({ sourceDir, claudeDir, platform: 'linux' });
+  const r = result.results.find((x) => x.file === 'scheduled-tasks/nightly/SKILL.md');
+  assert.equal(r.action, 'unregistered');
+  assert.equal(r.schedule.cronExpression, '0 1 * * *');
+  assert.equal(r.prompt, join(sourceDir, 'scheduled-tasks', 'nightly', 'SKILL.md'));
+  assert.equal(existsSync(join(claudeDir, 'scheduled-tasks')), false);
+  assert.equal(result.needsAttention, false);
+});
+
+test('a registered task gets its prompt, updates, and keeps an edit like any other file', () => {
+  writeTask('nightly', 'v1');
+  register('nightly');
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['scheduled-tasks/nightly/SKILL.md'], 'installed');
+  assert.equal(readFileSync(taskPath('nightly'), 'utf8'), task('nightly', 'v1'));
+
+  writeSource('scheduled-tasks/nightly/SKILL.md', task('nightly', 'v2'));
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['scheduled-tasks/nightly/SKILL.md'], 'updated');
+
+  writeFileSync(taskPath('nightly'), task('nightly', 'my own prompt'));
+  writeSource('scheduled-tasks/nightly/SKILL.md', task('nightly', 'v3'));
+  const result = install({ sourceDir, claudeDir, platform: 'linux' });
+  assert.equal(actions(result)['scheduled-tasks/nightly/SKILL.md'], 'kept-edited');
+  assert.equal(readFileSync(taskPath('nightly'), 'utf8'), task('nightly', 'my own prompt'));
+  assert.equal(readFileSync(`${taskPath('nightly')}.new`, 'utf8'), task('nightly', 'v3'));
+  assert.equal(result.needsAttention, true);
+});
+
+test('a prompt the app rewrote with its own frontmatter and line endings counts as unchanged, and still updates', () => {
+  writeTask('nightly', 'line one\nline two');
+  register('nightly');
+  writeFileSync(taskPath('nightly'), '---\r\nname: nightly\r\ndescription: set in the app\r\n---\r\n\r\nline one\r\nline two\r\n');
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['scheduled-tasks/nightly/SKILL.md'], 'unchanged');
+
+  writeSource('scheduled-tasks/nightly/SKILL.md', task('nightly', 'line three'));
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['scheduled-tasks/nightly/SKILL.md'], 'updated');
+  assert.equal(readFileSync(taskPath('nightly'), 'utf8'), task('nightly', 'line three'));
+});
+
+test('state keys for tasks and swf files live side by side without colliding', () => {
+  writeTask('nightly', 'v1');
+  register('nightly');
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  const { files } = JSON.parse(readFileSync(join(claudeDir, 'swf', '.install-state.json'), 'utf8'));
+  assert.deepEqual(Object.keys(files).sort(), ['scheduled-tasks/nightly/SKILL.md', 'swf/rules.md']);
+});
+
+test('a task folder with no schedule entry fails before anything is written', () => {
+  writeSource('scheduled-tasks/stray/SKILL.md', task('stray', 'x'));
+  assert.throws(() => install({ sourceDir, claudeDir, platform: 'linux' }), /no entry in scheduled-tasks\/schedules\.json/);
+  assert.equal(existsSync(join(claudeDir, 'swf')), false);
+});
+
+test('a task dropped from the factory is reported once and its prompt left in place', () => {
+  writeTask('nightly', 'v1');
+  register('nightly');
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  rmSync(join(sourceDir, 'scheduled-tasks'), { recursive: true });
+  const result = install({ sourceDir, claudeDir, platform: 'linux' });
+  assert.deepEqual(result.results.find((r) => r.file === 'scheduled-tasks/nightly/SKILL.md'), {
+    root: 'claude',
+    file: 'scheduled-tasks/nightly/SKILL.md',
+    action: 'orphaned',
+  });
+  assert.equal(existsSync(taskPath('nightly')), true);
+});
+
+test('the global manager CLAUDE.md installs to swf/global when the manager skill ships it, and is skipped when not', () => {
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['global/CLAUDE.md'], undefined);
+  writeSource('skills/manager/assets/global-CLAUDE.md', 'global manager\n');
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['global/CLAUDE.md'], 'installed');
+  assert.equal(read('global/CLAUDE.md'), 'global manager\n');
+});
+
+test('the CLI tells the human which scheduled tasks to register and exits 0', () => {
+  const run = runCli(join(REPO_ROOT, 'scripts', 'install.mjs'), ['--claude-dir', claudeDir]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /REGISTER {3}swf-nightly-maintenance: not scheduled yet\. Register it with cron "30 23 \* \* \*"/);
+  assert.match(run.stdout, /optional {3}swf-daily-stray-processes: off by default/);
+});
+
+test("the repo's scheduled tasks match schedules.json and the app's SKILL.md layout", () => {
+  const dir = join(REPO_ROOT, 'scheduled-tasks');
+  const schedules = JSON.parse(readFileSync(join(dir, 'schedules.json'), 'utf8'));
+  const folders = readdirSync(dir).filter((n) => existsSync(join(dir, n, 'SKILL.md'))).sort();
+  assert.deepEqual(schedules.map((s) => s.taskId).sort(), folders);
+  for (const s of schedules) {
+    assert.match(s.taskId, /^swf-[a-z0-9-]+$/, 'task ids start with swf- so they never clash with the human\'s own tasks');
+    assert.match(s.cronExpression, /^\S+ \S+ \S+ \S+ \S+$/);
+    const text = readFileSync(join(dir, s.taskId, 'SKILL.md'), 'utf8');
+    const fm = text.match(/^---\n([\s\S]*?)\n---\n\n\S/);
+    assert.ok(fm, `${s.taskId}: frontmatter, a blank line, then the prompt`);
+    assert.match(fm[1], new RegExp(`^name: ${s.taskId}$`, 'm'));
+    assert.ok(fm[1].includes(`description: ${s.description}`), `${s.taskId}: description matches schedules.json`);
+  }
 });

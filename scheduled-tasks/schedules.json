@@ -1,0 +1,23 @@
+[
+  {
+    "taskId": "swf-daily-stray-processes",
+    "title": "Daily stray-process cleanup",
+    "description": "Morning: kill dev processes that clearly match the orphan rules, report the doubtful ones. Nightly maintenance already covers this; register it only to run the cleanup on its own.",
+    "cronExpression": "0 7 * * *",
+    "enabled": false
+  },
+  {
+    "taskId": "swf-nightly-maintenance",
+    "title": "Nightly maintenance",
+    "description": "Nightly: token efficiency review, stray-process cleanup and worktree prune, each as a subagent; one report in the maintenance home.",
+    "cronExpression": "30 23 * * *",
+    "enabled": true
+  },
+  {
+    "taskId": "swf-nightly-token-efficiency",
+    "title": "Nightly token efficiency review",
+    "description": "Nightly: measure the day's token use across Claude Code sessions, find waste, propose fixes. Nightly maintenance already covers this; register it only to run the review on its own.",
+    "cronExpression": "30 23 * * *",
+    "enabled": false
+  }
+]

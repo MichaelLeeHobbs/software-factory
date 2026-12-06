@@ -1,0 +1,37 @@
+# Picking up, handing over, archiving
+
+Rows move between ledgers in only two ways: a new manager **carries** rows from a ledger whose manager is gone, or a running general manager **absorbs** rows a manager hands it. Either way the row lands in the new owner's file with `from <date>/<slug>` in Notes, and it is never in two open places at once.
+
+"Gone" means `list_sessions` (limit 60, then `get_session` on the header's `owner` id) shows that manager archived or missing. A manager that's still listed, even idle, is not gone.
+
+## Picking up (start step 3)
+
+1. **List the open rows:** `node ~/.claude/swf/bin/swf-manager-ledger.mjs open` prints every ledger in today's folder and the newest earlier one (yesterday, or Friday after a weekend) that still has open rows, with its header (`owner`, `type`, `scope`) and those rows. Read a ledger itself when you need its pending decisions.
+2. **Choose what you inherit:**
+   - **New general manager:** open rows in earlier general ledgers, and in scoped ledgers whose manager is gone *and* whose scope no running scoped manager covers today.
+   - **New scoped manager:** open rows in earlier ledgers of your own scope (same slug). If that scope's earlier manager is still listed, you take over: carry its rows, then `send_message` it one line saying its rows moved to your ledger, and tell the human it can be archived once it marks them `handed over`.
+   - **Skip any row another ledger from today already carries** (its Notes say `from <that file>`). Two managers starting the same day must not both adopt a row.
+3. **Copy** each inherited row into your ledger with `from <date>/<slug>`, plus every pending decision those rows need. A carried row without Who or Produces is read as Who `claude`.
+4. **Match to sessions.** For each carried row, find its session in `list_sessions` by the id in the ledger. Also look for run-plan sessions whose `parentSessionId` is an earlier manager but which no ledger has; add those. Never adopt a session on a title or name match alone.
+5. **Read their state yourself.** Children keep reporting to *their* starter, not to you, so read each with `list_events` (small limit), verify live (runs.md section 4) and record it. Every child that's `needs_input`: read its open question, set its row to Who `human`, and put the question under **Needs you** in your first digest.
+
+## Ending with open rows: handover
+
+When the human ends a manager (or asks to archive one) and its ledger has open rows:
+
+1. **Find a running general manager** in `list_sessions` (a session titled `Manager <date>`, not this one). None running: tell the human, and offer to start one (`start_session`, `cwd` the ledger home, prompt `manager`). If they'd rather wait, the rows stay open here and tomorrow's general manager carries them; this session must not be archived meanwhile.
+2. **Hand over:** `send_message` the general manager one message: `Handover from <date>/<slug>: absorb its open rows. Ledger: <absolute path>.` It reads your ledger, copies every open row and pending decision into its own with `from <date>/<slug>`, verifies each live, and replies when done.
+3. **On its reply:** read its ledger to confirm the rows are there, then mark each of yours `handed over`, Notes `to <date>/<its slug>`, and list them under **Handed over**. `can-archive` (below) now passes.
+4. **Before archiving,** the absorbing manager records every finished child of yours: archiving a parent also archives its finished children, and their reports still go to you, not to it.
+
+A general manager absorbing rows treats them like its own from then on: it sweeps those children with `list_events` on every check-in, since their reports don't reach it.
+
+## Archiving a manager: refused while its ledger isn't empty
+
+Before you archive any manager session (yourself on the human's ask, an earlier manager, or one `swf:sweep-sessions` is sweeping):
+
+Run `node ~/.claude/swf/bin/swf-manager-ledger.mjs can-archive --owner <its session id>`. It checks every ledger that session owns, on any day.
+
+- **Exit 0:** no open rows (or no ledger, or a Global manager's, which is never handed over: tomorrow's Global manager carries it). Archive on the human's yes.
+- **Exit 2:** **refuse.** It names the open rows; tell the human the count and offer the handover above. Rerun it after the handover.
+- **Exit 1:** it couldn't check (the message says why). Don't archive until it can.
