@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -153,7 +154,7 @@ const runCli = (script, args) => spawnSync(process.execPath, [script, ...args], 
 
 test('the CLI installs the real repo files into --claude-dir', () => {
   const run = runCli(join(REPO_ROOT, 'scripts', 'install.mjs'), ['--claude-dir', claudeDir]);
-  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.status, 3, run.stderr);
   assert.match(run.stdout, /installed {2}rules\.md/);
   assert.equal(read('rules.md'), readFileSync(join(REPO_ROOT, 'rules', 'rules.md'), 'utf8'));
 });
@@ -162,7 +163,7 @@ test('the CLI still runs when reached through a symlink or junction', () => {
   const link = join(work, 'linked-repo');
   symlinkSync(REPO_ROOT, link, 'junction');
   const run = runCli(join(link, 'scripts', 'install.mjs'), ['--claude-dir', claudeDir]);
-  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.status, 3, run.stderr);
   assert.match(run.stdout, /installed {2}rules\.md/);
 });
 
@@ -203,7 +204,7 @@ test('a state file from before task support keeps its edit protection', () => {
   assert.deepEqual(Object.keys(migrated.files), ['swf/rules.md']);
 });
 
-test('a task the app has not registered is reported with its schedule, and nothing is written for it', () => {
+test('a task the app has not registered is reported with its schedule, nothing is written for it, and it needs attention', () => {
   writeTask('nightly', 'do the nightly');
   const result = install({ sourceDir, claudeDir, platform: 'linux' });
   const r = result.results.find((x) => x.file === 'scheduled-tasks/nightly/SKILL.md');
@@ -211,7 +212,7 @@ test('a task the app has not registered is reported with its schedule, and nothi
   assert.equal(r.schedule.cronExpression, '0 1 * * *');
   assert.equal(r.prompt, join(sourceDir, 'scheduled-tasks', 'nightly', 'SKILL.md'));
   assert.equal(existsSync(join(claudeDir, 'scheduled-tasks')), false);
-  assert.equal(result.needsAttention, false);
+  assert.equal(result.needsAttention, true);
 });
 
 test('a registered task gets its prompt, updates, and keeps an edit like any other file', () => {
@@ -232,15 +233,95 @@ test('a registered task gets its prompt, updates, and keeps an edit like any oth
   assert.equal(result.needsAttention, true);
 });
 
-test('a prompt the app rewrote with its own frontmatter and line endings counts as unchanged, and still updates', () => {
+const APP_HEAD = '---\r\nname: nightly\r\ndescription: set in the app\r\n---\r\n';
+const taskAction = (result) => actions(result)['scheduled-tasks/nightly/SKILL.md'];
+
+test('a prompt the app rewrote with its own frontmatter and line endings counts as unchanged, and updates keep that frontmatter', () => {
   writeTask('nightly', 'line one\nline two');
   register('nightly');
-  writeFileSync(taskPath('nightly'), '---\r\nname: nightly\r\ndescription: set in the app\r\n---\r\n\r\nline one\r\nline two\r\n');
-  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['scheduled-tasks/nightly/SKILL.md'], 'unchanged');
+  writeFileSync(taskPath('nightly'), `${APP_HEAD}\r\nline one\r\nline two\r\n`);
+  assert.equal(taskAction(install({ sourceDir, claudeDir, platform: 'linux' })), 'unchanged');
 
   writeSource('scheduled-tasks/nightly/SKILL.md', task('nightly', 'line three'));
-  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['scheduled-tasks/nightly/SKILL.md'], 'updated');
-  assert.equal(readFileSync(taskPath('nightly'), 'utf8'), task('nightly', 'line three'));
+  assert.equal(taskAction(install({ sourceDir, claudeDir, platform: 'linux' })), 'updated');
+  assert.equal(readFileSync(taskPath('nightly'), 'utf8'), `${APP_HEAD}\r\nline three`);
+});
+
+test('an app rewrite of the frontmatter after an install still takes the next prompt update', () => {
+  writeTask('nightly', 'v1');
+  register('nightly');
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  writeFileSync(taskPath('nightly'), `${APP_HEAD}\r\nv1\r\n`);
+  writeSource('scheduled-tasks/nightly/SKILL.md', task('nightly', 'v2'));
+
+  const result = install({ sourceDir, claudeDir, platform: 'linux' });
+  assert.equal(taskAction(result), 'updated');
+  assert.equal(readFileSync(taskPath('nightly'), 'utf8'), `${APP_HEAD}\r\nv2`);
+  assert.equal(result.needsAttention, false);
+});
+
+test('a frontmatter-only change in the source neither edits nor clobbers the installed frontmatter', () => {
+  writeTask('nightly', 'v1');
+  register('nightly');
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  writeFileSync(taskPath('nightly'), `${APP_HEAD}\r\nv1\r\n`);
+
+  writeSource('scheduled-tasks/nightly/SKILL.md', task('nightly', 'v1', { description: 'reworded in the factory' }));
+  assert.equal(taskAction(install({ sourceDir, claudeDir, platform: 'linux' })), 'unchanged');
+  assert.equal(readFileSync(taskPath('nightly'), 'utf8'), `${APP_HEAD}\r\nv1\r\n`);
+
+  writeSource('scheduled-tasks/nightly/SKILL.md', task('nightly', 'v2', { description: 'reworded in the factory' }));
+  assert.equal(taskAction(install({ sourceDir, claudeDir, platform: 'linux' })), 'updated');
+  assert.equal(readFileSync(taskPath('nightly'), 'utf8'), `${APP_HEAD}\r\nv2`);
+});
+
+test('a prompt body the user edited is kept, whatever the frontmatter, with the new version beside it', () => {
+  writeTask('nightly', 'v1');
+  register('nightly');
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  writeFileSync(taskPath('nightly'), `${APP_HEAD}\r\nmy own prompt\r\n`);
+  writeSource('scheduled-tasks/nightly/SKILL.md', task('nightly', 'v2'));
+
+  const result = install({ sourceDir, claudeDir, platform: 'linux' });
+  assert.equal(taskAction(result), 'kept-edited');
+  assert.equal(readFileSync(taskPath('nightly'), 'utf8'), `${APP_HEAD}\r\nmy own prompt\r\n`);
+  assert.equal(readFileSync(`${taskPath('nightly')}.new`, 'utf8'), task('nightly', 'v2'));
+  assert.equal(result.needsAttention, true);
+});
+
+test('a task prompt recorded by whole-file hash before body hashing still updates', () => {
+  writeTask('nightly', 'v1');
+  register('nightly');
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  const statePath = join(claudeDir, 'swf', '.install-state.json');
+  const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  state.files['scheduled-tasks/nightly/SKILL.md'] = createHash('sha256').update(readFileSync(taskPath('nightly'))).digest('hex');
+  writeFileSync(statePath, JSON.stringify(state));
+
+  writeSource('scheduled-tasks/nightly/SKILL.md', task('nightly', 'v2'));
+  assert.equal(taskAction(install({ sourceDir, claudeDir, platform: 'linux' })), 'updated');
+});
+
+test('a task limited to other platforms is not offered', () => {
+  writeTask('winonly', 'x', { platforms: ['win32'] });
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['scheduled-tasks/winonly/SKILL.md'], undefined);
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'win32' }))['scheduled-tasks/winonly/SKILL.md'], 'unregistered');
+});
+
+test('an optional task that is not registered does not need attention', () => {
+  writeTask('extra', 'x', { enabled: false });
+  assert.equal(install({ sourceDir, claudeDir, platform: 'linux' }).needsAttention, false);
+});
+
+test('a state file from an unknown newer version is refused, and the CLI exits 1', () => {
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  const statePath = join(claudeDir, 'swf', '.install-state.json');
+  writeFileSync(statePath, JSON.stringify({ version: 9, files: {} }));
+  assert.throws(() => install({ sourceDir, claudeDir, platform: 'linux' }), /state version 9/);
+  const run = runCli(join(REPO_ROOT, 'scripts', 'install.mjs'), ['--claude-dir', claudeDir]);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /Install failed: .*state version 9/);
+  assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).version, 9);
 });
 
 test('state keys for tasks and swf files live side by side without colliding', () => {
@@ -278,11 +359,18 @@ test('the global manager CLAUDE.md installs to swf/global when the manager skill
   assert.equal(read('global/CLAUDE.md'), 'global manager\n');
 });
 
-test('the CLI tells the human which scheduled tasks to register and exits 0', () => {
+test('the CLI tells the human which scheduled tasks to register and exits 3 until the on-by-default ones are', () => {
   const run = runCli(join(REPO_ROOT, 'scripts', 'install.mjs'), ['--claude-dir', claudeDir]);
-  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.status, 3, run.stderr);
+  assert.match(run.stdout, /Something needs your attention \(see REGISTER/);
   assert.match(run.stdout, /REGISTER {3}swf-nightly-maintenance: not scheduled yet\. Register it with cron "30 23 \* \* \*"/);
-  assert.match(run.stdout, /optional {3}swf-daily-stray-processes: off by default/);
+  if (process.platform === 'win32') assert.match(run.stdout, /optional {3}swf-daily-stray-processes: off by default/);
+  else assert.doesNotMatch(run.stdout, /swf-daily-stray-processes/);
+});
+
+test('the stray-process task is offered on Windows only: its scan is PowerShell over Win32_Process', () => {
+  const schedules = JSON.parse(readFileSync(join(REPO_ROOT, 'scheduled-tasks', 'schedules.json'), 'utf8'));
+  assert.deepEqual(schedules.find((s) => s.taskId === 'swf-daily-stray-processes').platforms, ['win32']);
 });
 
 test("the repo's scheduled tasks match schedules.json and the app's SKILL.md layout", () => {

@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { isMain } from './swf-cli.mjs';
+import { createInterface } from 'node:readline';
+import { isMain, localDate } from './swf-cli.mjs';
+import { configPath, expandHome, readConfig } from './swf-config.mjs';
 
 // Relative weights from the API's pricing shape (cache read 0.1x, cache write 1.25x input, output 5x input).
 // They rank sessions; they are not a dollar figure.
@@ -47,7 +50,9 @@ const weigh = (u) =>
   (u.output_tokens ?? 0) * WEIGHTS.output;
 
 // Layout: <projects>/<project>/<session>.jsonl, subagents at <projects>/<project>/<session>/subagents/*.jsonl.
-function scanTranscript(file, since) {
+// The main transcript's file name is its session id, and the subagents folder is named the same,
+// so both sides key on file names; ids inside the entries can name the session that started it.
+async function scanTranscript(file, since) {
   const parts = file.split(/[\\/]/);
   const subIdx = parts.lastIndexOf('subagents');
   const isSubagent = subIdx >= 2;
@@ -56,7 +61,8 @@ function scanTranscript(file, since) {
     project: isSubagent ? parts[subIdx - 2] : basename(dirname(file)),
     isSubagent,
     parentSession: isSubagent ? parts[subIdx - 1] : null,
-    sessionId: null,
+    sessionId: isSubagent ? null : basename(file, '.jsonl'),
+    badLines: 0,
     cwd: null,
     models: {},
     byModel: {},
@@ -78,23 +84,16 @@ function scanTranscript(file, since) {
   const bashCmds = {};
   const seen = new Set();
   const toolById = {};
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
-    if (!line.trim()) continue;
-    let e;
-    try {
-      e = JSON.parse(line);
-    } catch {
-      continue;
-    }
+  const add = (e) => {
     if (e.timestamp) {
-      if (Date.parse(e.timestamp) < since) continue;
+      if (Date.parse(e.timestamp) < since) return;
       s.first ??= e.timestamp;
       s.last = e.timestamp;
     }
     s.sessionId ??= e.sessionId ?? null;
     s.cwd ??= e.cwd ?? null;
     const m = e.message;
-    if (!m) continue;
+    if (!m) return;
     // A streamed reply is logged once per content block with the same message id and usage.
     if (e.type === 'assistant' && m.usage && m.id && !seen.has(m.id)) {
       seen.add(m.id);
@@ -113,7 +112,7 @@ function scanTranscript(file, since) {
     }
     if (!Array.isArray(m.content)) {
       if (e.type === 'user' && typeof m.content === 'string') s.userMsgs++;
-      continue;
+      return;
     }
     for (const c of m.content) {
       if (c.type === 'tool_use') {
@@ -135,6 +134,19 @@ function scanTranscript(file, since) {
         s.userMsgs++;
       }
     }
+  };
+  const fh = await open(file);
+  try {
+    for await (const line of createInterface({ input: fh.createReadStream({ encoding: 'utf8' }), crlfDelay: Infinity })) {
+      if (!line.trim()) continue;
+      try {
+        add(JSON.parse(line));
+      } catch {
+        s.badLines++;
+      }
+    }
+  } finally {
+    await fh.close().catch(() => {});
   }
   s.weighted = Math.round(
     s.input * WEIGHTS.input + s.cacheWrite * WEIGHTS.cacheWrite + s.cacheRead * WEIGHTS.cacheRead + s.output * WEIGHTS.output,
@@ -155,9 +167,19 @@ function readTitle(projectsDir, projectDir, sessionId) {
   }
 }
 
-export function scanUsage({ projectsDir, hours = 24, now = Date.now() }) {
+export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), files }) {
   const since = now - hours * 3600_000;
-  const transcripts = walk(projectsDir, since, []).map((f) => scanTranscript(f, since)).filter((s) => s.calls > 0);
+  const scanned = [];
+  const skipped = [];
+  for (const f of files ?? walk(projectsDir, since, [])) {
+    try {
+      scanned.push(await scanTranscript(f, since));
+    } catch (e) {
+      skipped.push({ file: f, error: e.code ?? e.message });
+    }
+  }
+  const badLines = scanned.reduce((n, s) => n + s.badLines, 0);
+  const transcripts = scanned.filter((s) => s.calls > 0);
   const byParent = {};
   for (const s of transcripts) {
     const sessionId = s.isSubagent ? s.parentSession : s.sessionId;
@@ -196,7 +218,7 @@ export function scanUsage({ projectsDir, hours = 24, now = Date.now() }) {
     }
   }
   const total = groups.reduce((n, g) => n + g.weighted, 0);
-  return { generated: new Date(now).toISOString(), hours, total, transcriptCount: transcripts.length, models, groups };
+  return { generated: new Date(now).toISOString(), hours, total, transcriptCount: transcripts.length, skipped, badLines, models, groups };
 }
 
 const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
@@ -204,13 +226,15 @@ const folder = (g) => (g.cwd ?? g.project).split(/[\\/]/).filter(Boolean).slice(
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 
 export function renderMarkdown(result, { top = 20, outFile } = {}) {
-  const { hours, total, groups, transcriptCount, models } = result;
-  const out = [
-    `# Token scan, last ${hours}h: ${groups.length} sessions, ${transcriptCount} transcripts, ${k(total)} weighted tokens`,
-    '',
+  const { hours, total, groups, transcriptCount, models, skipped = [], badLines = 0 } = result;
+  const out = [`# Token scan, last ${hours}h: ${groups.length} sessions, ${transcriptCount} transcripts, ${k(total)} weighted tokens`, ''];
+  if (skipped.length || badLines) {
+    out.push(`Not counted: ${skipped.length} transcript(s) that couldn't be read, ${badLines} malformed line(s).`, '');
+  }
+  out.push(
     '| # | Session | Folder | Weighted | Share | Calls | Peak ctx | Subagents (share) | Cache write | Errors |',
     '|---|---|---|---|---|---|---|---|---|---|',
-  ];
+  );
   groups.slice(0, top).forEach((g, i) => {
     out.push(
       `| ${i + 1} | ${g.title ?? g.sessionId} | ${folder(g)} | ${k(g.weighted)} | ${pct(g.weighted, total)}% | ${g.calls} | ${k(g.main?.peakContext ?? 0)} | ${g.subagentCount} (${pct(g.subagentWeighted, g.weighted)}%) | ${k(g.cacheWrite)} | ${g.toolErrors} |`,
@@ -242,14 +266,10 @@ export function renderMarkdown(result, { top = 20, outFile } = {}) {
   return out.join('\n');
 }
 
-// The nightly run starts late in the evening, when the UTC date is often already tomorrow.
-export const localDate = (d) => d.toLocaleDateString('en-CA');
-
 function parseArgs(argv) {
   const opts = {
     hours: 24,
     projectsDir: join(homedir(), '.claude', 'projects'),
-    outDir: join(homedir(), '.claude', 'swf', 'maintenance', 'efficiency', 'data'),
   };
   const value = (i, flag) => {
     if (argv[i + 1] === undefined) throw new Error(`${flag} needs a value`);
@@ -269,6 +289,11 @@ function parseArgs(argv) {
   return opts;
 }
 
+export function defaultOutDir(env = process.env) {
+  const home = readConfig(configPath(env)).maintenance?.home;
+  return join(home ? expandHome(home) : join(homedir(), '.claude', 'swf', 'maintenance'), 'efficiency', 'data');
+}
+
 const USAGE = `Usage: node swf-usage-scan.mjs [--hours 24] [--projects <dir>] [--out <dir>]
 
 Ranks Claude Code sessions active in the last --hours by weighted tokens (input x1,
@@ -276,7 +301,8 @@ cache write x1.25, cache read x0.1, output x5) and prints waste signals. Subagen
 transcripts roll into their parent session.
   --projects  transcript folder (default ~/.claude/projects)
   --out       folder for the full JSON, written as <local date>.json
-              (default ~/.claude/swf/maintenance/efficiency/data)`;
+              (default <maintenance.home>/efficiency/data; maintenance.home is set in
+              ~/.claude/swf/config.json, default ~/.claude/swf/maintenance)`;
 
 if (isMain(import.meta.url)) {
   let opts;
@@ -289,10 +315,16 @@ if (isMain(import.meta.url)) {
   if (opts.help) {
     console.log(USAGE);
   } else {
-    const result = scanUsage(opts);
-    const outFile = join(opts.outDir, `${localDate(new Date())}.json`);
-    mkdirSync(opts.outDir, { recursive: true });
-    writeFileSync(outFile, JSON.stringify(result, null, 1));
-    console.log(renderMarkdown(result, { outFile }));
+    try {
+      const outDir = opts.outDir ?? defaultOutDir();
+      const result = await scanUsage(opts);
+      const outFile = join(outDir, `${localDate()}.json`);
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(outFile, JSON.stringify(result, null, 1));
+      console.log(renderMarkdown(result, { outFile }));
+    } catch (err) {
+      console.error(`Scan failed: ${err.message}`);
+      process.exitCode = 1;
+    }
   }
 }

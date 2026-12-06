@@ -2,14 +2,14 @@
 
 Rows move between ledgers in only two ways: a new manager **carries** rows from a ledger whose manager is gone, or a running general manager **absorbs** rows a manager hands it. Either way the row lands in the new owner's file with `from <date>/<slug>` in Notes, and it is never in two open places at once.
 
-"Gone" means `list_sessions` (limit 60, then `get_session` on the header's `owner` id) shows that manager archived or missing. A manager that's still listed, even idle, is not gone.
+"Gone" means `get_session` on the header's `owner` id shows that manager archived or missing (no `get_session`: `list_sessions` with `include_archived: true` and a limit high enough to return every session). A manager that's still listed, even idle, is not gone.
 
 ## Picking up (start step 3)
 
-1. **List the open rows:** `node ~/.claude/swf/bin/swf-manager-ledger.mjs open` prints every ledger in today's folder and the newest earlier one (yesterday, or Friday after a weekend) that still has open rows, with its header (`owner`, `type`, `scope`) and those rows. Read a ledger itself when you need its pending decisions.
+1. **List the open rows:** `node ~/.claude/swf/bin/swf-manager-ledger.mjs open` prints every ledger up to today that still has open rows, with its header (`owner`, `type`, `scope`) and those rows. It reads every earlier day, and leaves out an earlier row that a later ledger already carries (a row for the same card or session whose Notes say `from <date>/<slug>`). A scoped manager adds `--type scoped --scope "<scope>"`. Read a ledger itself when you need its pending decisions.
 2. **Choose what you inherit:**
-   - **New general manager:** open rows in earlier general ledgers, and in scoped ledgers whose manager is gone *and* whose scope no running scoped manager covers today.
-   - **New scoped manager:** open rows in earlier ledgers of your own scope (same slug). If that scope's earlier manager is still listed, you take over: carry its rows, then `send_message` it one line saying its rows moved to your ledger, and tell the human it can be archived once it marks them `handed over`.
+   - **New general manager:** open rows in earlier general ledgers whose manager is gone, and in scoped ledgers whose manager is gone *and* whose scope no running scoped manager covers today. An earlier general manager that's still listed keeps its rows: `send_message` it one line asking it to hand them over to you (the handover below), and carry them only once it has.
+   - **New scoped manager:** open rows in earlier ledgers of your own scope: the header says `type: scoped` and the same `scope`, whatever the slug (a second manager of a scope that day is `<scope>-2`). If that scope's earlier manager is still listed, you take over: carry its rows, then `send_message` it one line saying its rows moved to your ledger, and tell the human it can be archived once it marks them `handed over`.
    - **Skip any row another ledger from today already carries** (its Notes say `from <that file>`). Two managers starting the same day must not both adopt a row.
 3. **Copy** each inherited row into your ledger with `from <date>/<slug>`, plus every pending decision those rows need. A carried row without Who or Produces is read as Who `claude`.
 4. **Match to sessions.** For each carried row, find its session in `list_sessions` by the id in the ledger. Also look for run-plan sessions whose `parentSessionId` is an earlier manager but which no ledger has; add those. Never adopt a session on a title or name match alone.

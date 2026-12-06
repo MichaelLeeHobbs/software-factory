@@ -24,8 +24,10 @@ const STATE_VERSION = 2;
 const TASKS = 'scheduled-tasks';
 export const EXIT_NEEDS_ATTENTION = 3;
 
+const hashText = (data) => createHash('sha256').update(data).digest('hex');
+
 function sha256(path) {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
+  return hashText(readFileSync(path));
 }
 
 const posix = (p) => p.split('\\').join('/');
@@ -63,12 +65,15 @@ export function plannedFiles({ sourceDir, claudeDir, platform }) {
       if (!existsSync(src)) continue;
       const schedule = schedules.get(taskId);
       if (!schedule) throw new Error(`${TASKS}/${taskId} has no entry in ${TASKS}/schedules.json`);
+      if (Array.isArray(schedule.platforms) && !schedule.platforms.includes(platform)) continue;
       const rel = `${TASKS}/${taskId}/SKILL.md`;
       files.push({ src, dest: join(claudeDir, rel), key: rel, root: 'claude', file: rel, kind: 'task', taskId, schedule });
     }
   }
   return files;
 }
+
+class StateVersionError extends Error {}
 
 function readState(swfDir, notices) {
   const path = join(swfDir, STATE_FILE);
@@ -77,9 +82,16 @@ function readState(swfDir, notices) {
     const state = JSON.parse(readFileSync(path, 'utf8'));
     if (state && typeof state.files === 'object' && state.files !== null && !Array.isArray(state.files)) {
       if (state.version === STATE_VERSION) return { files: state.files };
-      return { files: Object.fromEntries(Object.entries(state.files).map(([k, v]) => [`swf/${k}`, v])) };
+      if (state.version === undefined || state.version === 1) {
+        return { files: Object.fromEntries(Object.entries(state.files).map(([k, v]) => [`swf/${k}`, v])) };
+      }
+      throw new StateVersionError(
+        `${path} is state version ${JSON.stringify(state.version)}, which this install doesn't know (it reads up to ${STATE_VERSION}). Install from the factory version that wrote it, or move the file aside to treat every installed file as edited.`,
+      );
     }
-  } catch {}
+  } catch (e) {
+    if (e instanceof StateVersionError) throw e;
+  }
   renameSync(path, `${path}.bad`);
   notices.push(`${STATE_FILE} was unreadable; set aside as ${STATE_FILE}.bad. Every existing file is treated as edited this run.`);
   return { files: {} };
@@ -96,12 +108,57 @@ function backupName(dest, now) {
 }
 
 // The desktop app rewrites a task's SKILL.md when the task is created or edited there, with its own
-// frontmatter and line endings; the same prompt text is the same task.
-function promptBody(path) {
-  return readFileSync(path, 'utf8')
-    .replace(/\r\n/g, '\n')
-    .replace(/^---\n[\s\S]*?\n---\n/, '')
-    .trim();
+// frontmatter and line endings. The frontmatter is the app's (title, description and schedule as the
+// user set them), so only the prompt body is compared, recorded and replaced.
+function splitTask(text) {
+  const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text);
+  return m ? { head: m[0], body: text.slice(m[0].length) } : { head: '', body: text };
+}
+
+const bodyHash = (text) => hashText(splitTask(text).body.replace(/\r\n/g, '\n').trim());
+
+function withBody(destText, srcText) {
+  const { head } = splitTask(destText);
+  if (!head) return srcText;
+  const { body } = splitTask(srcText);
+  return head + (head.includes('\r\n') ? body.replace(/\r?\n/g, '\r\n') : body);
+}
+
+function installTask({ src, dest, key }, state, { force, now, label, result }) {
+  const stale = `${dest}.new`;
+  const srcText = readFileSync(src, 'utf8');
+  const srcHash = bodyHash(srcText);
+  if (!existsSync(dest)) {
+    copyFileSync(src, dest);
+    state.files[key] = srcHash;
+    rmSync(stale, { force: true });
+    return result('installed');
+  }
+  if (!lstatSync(dest).isFile()) return result('blocked');
+  const destText = readFileSync(dest, 'utf8');
+  const destHash = bodyHash(destText);
+  if (destHash === srcHash) {
+    state.files[key] = srcHash;
+    rmSync(stale, { force: true });
+    return result('unchanged');
+  }
+  // Installs before body hashing recorded the whole file's hash.
+  if (destHash === state.files[key] || hashText(destText) === state.files[key]) {
+    writeFileSync(dest, withBody(destText, srcText));
+    state.files[key] = srcHash;
+    rmSync(stale, { force: true });
+    return result('updated');
+  }
+  if (force) {
+    const backup = backupName(dest, now);
+    copyFileSync(dest, backup);
+    writeFileSync(dest, withBody(destText, srcText));
+    state.files[key] = srcHash;
+    rmSync(stale, { force: true });
+    return result('replaced', { backup: label(backup) });
+  }
+  copyFileSync(src, stale);
+  return result('kept-edited', { newVersion: label(stale) });
 }
 
 function fromKey(key) {
@@ -112,7 +169,8 @@ function fromKey(key) {
  * A destination whose hash matches neither the new source nor the hash recorded at the last
  * install is treated as user-edited (or pre-existing) and is never overwritten without `force`.
  * A scheduled task's prompt is only written once the app has registered the task (its folder
- * exists): the file alone schedules nothing.
+ * exists): the file alone schedules nothing. For a task only the prompt body is tracked; its
+ * frontmatter stays as the app wrote it.
  */
 export function install({
   sourceDir = REPO_ROOT,
@@ -141,9 +199,12 @@ export function install({
     const result = (action, extra = {}) => results.push({ file, root, action, ...extra });
     plannedKeys.add(key);
 
-    if (entry.kind === 'task' && !existsSync(dirname(dest))) {
-      delete state.files[key];
-      result('unregistered', { taskId: entry.taskId, schedule: entry.schedule, prompt: src });
+    if (entry.kind === 'task') {
+      if (existsSync(dirname(dest))) installTask(entry, state, { force, now, label, result });
+      else {
+        delete state.files[key];
+        result('unregistered', { taskId: entry.taskId, schedule: entry.schedule, prompt: src });
+      }
       continue;
     }
 
@@ -165,7 +226,7 @@ export function install({
     }
 
     const destHash = sha256(dest);
-    if (destHash === srcHash || (entry.kind === 'task' && promptBody(dest) === promptBody(src))) {
+    if (destHash === srcHash) {
       state.files[key] = destHash;
       rmSync(stale, { force: true });
       result('unchanged');
@@ -195,7 +256,9 @@ export function install({
   }
 
   writeState(swfDir, state);
-  const needsAttention = results.some((r) => r.action === 'kept-edited' || r.action === 'blocked');
+  const needsAttention = results.some(
+    (r) => r.action === 'kept-edited' || r.action === 'blocked' || (r.action === 'unregistered' && r.schedule.enabled !== false),
+  );
   return { swfDir, claudeDir, results, notices, needsAttention };
 }
 
@@ -221,7 +284,9 @@ once each task is registered in the desktop app.
 Safe to rerun. A file you edited is kept; the new version is written beside it as
 <file>.new. --force replaces edited files, saving your copy as <file>.bak-<time> first.
 
-Exit codes: 0 done, 1 failed, 2 bad arguments, 3 done but a file needs your attention.`;
+Exit codes: 0 done, 1 failed, 2 bad arguments, 3 done but something needs your attention:
+a file was kept (KEPT) or is blocked (BLOCKED), or a scheduled task that is on by default
+isn't registered in the desktop app yet (REGISTER).`;
 
 const MESSAGES = {
   installed: (r) => `installed  ${r.file}`,
@@ -276,7 +341,7 @@ if (isMain(import.meta.url)) {
         }
       }
       if (needsAttention) {
-        console.log('Some files need your attention (see KEPT or BLOCKED above).');
+        console.log('Something needs your attention (see REGISTER, KEPT or BLOCKED above).');
         process.exitCode = EXIT_NEEDS_ATTENTION;
       }
     } catch (err) {

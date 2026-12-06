@@ -4,7 +4,7 @@
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs home
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs name   --type general|scoped|global [--scope <s>] [--date D]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type ... [--scope <s>] --owner <session id> [--date D]
-//   node ~/.claude/swf/bin/swf-manager-ledger.mjs open   [--date D] [--type general|scoped|global]
+//   node ~/.claude/swf/bin/swf-manager-ledger.mjs open   [--date D] [--type general|scoped|global] [--scope <s>]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs can-archive (--owner <session id> | --ledger <path>)
 //
 // Prints JSON. Exit 1: bad input or a ledger that can't be written. Exit 2 (can-archive): open rows remain.
@@ -13,12 +13,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { configPath, expandHome, readConfig } from './swf-config.mjs';
-import { isMain } from './swf-cli.mjs';
+import { isMain, localDate } from './swf-cli.mjs';
 
 export const TYPES = ['general', 'scoped', 'global'];
 export const EXIT_OPEN_ROWS = 2;
-const CLOSED_STATES = ['closed', 'handed over'];
+const CLOSED_STATE = /^(closed|handed over)\b/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const FROM_RE = /\bfrom (\d{4}-\d{2}-\d{2}\/[a-z0-9-]+)/gi;
 
 class UsageError extends Error {}
 
@@ -27,18 +28,21 @@ export function ledgerHome(env = process.env) {
   return configured ? expandHome(configured) : join(homedir(), '.claude', 'swf', 'manager');
 }
 
-export function localDate(d = new Date()) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-export function scopeSlug(scope) {
-  const slug = String(scope ?? '')
+const kebab = (s) =>
+  String(s ?? '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+
+// A trailing -<n> is how a second manager with the same base is numbered, so a scope may not end in one.
+export function scopeSlug(scope) {
+  const slug = kebab(scope);
   if (!slug) throw new UsageError('A scoped manager needs a --scope with at least one letter or digit.');
-  if (/^(general(-\d+)?|global)$/.test(slug)) {
-    throw new UsageError(`"${scope}" is reserved for the general and global managers; name the scope differently.`);
+  if (/^(general|global)(-\d+)?$/.test(slug)) {
+    throw new UsageError(`"${scope}" is reserved for the general and global managers; ask the human for another scope name.`);
+  }
+  if (/-\d+$/.test(slug)) {
+    throw new UsageError(`"${scope}" ends in a number, which would read as a second manager's slug (${slug}); ask the human for another scope name.`);
   }
   return slug;
 }
@@ -91,8 +95,9 @@ export function ledgerText({ title, slug, scope, type, owner, date }) {
 
 export function createLedger({ type, scope, owner, date, home }) {
   if (!owner) throw new UsageError('--owner <session id> is required.');
-  const own = existsSync(join(home, date)) ? readLedgers(join(home, date)).find((l) => l.header.owner === owner) : null;
-  if (own) return { ...own.header, slug: own.slug, path: own.path, created: false };
+  // A manager that runs past midnight keeps its first ledger and title.
+  const own = findLedgers({ home, owner }).at(-1);
+  if (own) return { ...own.header, slug: own.slug, path: own.path, date: own.date, created: false };
   const name = managerName({ type, scope, date, home });
   mkdirSync(dirname(name.path), { recursive: true });
   try {
@@ -107,9 +112,10 @@ export function createLedger({ type, scope, owner, date, home }) {
 const splitRow = (line) =>
   line
     .trim()
-    .replace(/^\||\|$/g, '')
-    .split('|')
-    .map((c) => c.trim());
+    .replace(/^\|/, '')
+    .replace(/(?<!\\)\|$/, '')
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, '|'));
 
 export function parseLedger(text) {
   const header = {};
@@ -135,21 +141,23 @@ export function parseLedger(text) {
       continue;
     }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
-    rows.push(Object.fromEntries(columns.map((c, i) => [c, cells[i] ?? ''])));
+    const row = Object.fromEntries(columns.map((c, i) => [c, cells[i] ?? '']));
+    if ('state' in row) row.state = row.state.replace(/[*`]/g, '').trim();
+    rows.push(row);
   }
   return { header, rows };
 }
 
-export const isOpen = (row) => !CLOSED_STATES.some((s) => (row.state ?? '').toLowerCase().startsWith(s));
+export const isOpen = (row) => !CLOSED_STATE.test((row.state ?? '').trim());
 
-function readLedgers(dir) {
+function readLedgers(dir, date) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => f.endsWith('.md'))
     .sort()
     .map((f) => {
       const path = join(dir, f);
-      return { path, slug: basename(f, '.md'), ...parseLedger(readFileSync(path, 'utf8')) };
+      return { path, date, slug: basename(f, '.md'), ...parseLedger(readFileSync(path, 'utf8')) };
     });
 }
 
@@ -158,22 +166,37 @@ function dateFolders(home) {
   return readdirSync(home).filter((d) => DATE_RE.test(d)).sort();
 }
 
-export function openRows({ home, date, type }) {
-  const earlier = dateFolders(home).filter((d) => d < date);
-  const dates = [earlier.at(-1), date].filter(Boolean);
-  const ledgers = [];
-  for (const d of dates) {
-    for (const l of readLedgers(join(home, d))) {
-      if (type && l.header.type !== type) continue;
-      const open = l.rows.filter(isOpen);
-      if (open.length) ledgers.push({ date: d, ledger: `${d}/${l.slug}`, path: l.path, owner: l.header.owner ?? null, type: l.header.type ?? null, scope: l.header.scope ?? null, rows: open });
+const rowKey = (row) => (row.card || row.session || '').toLowerCase();
+
+/**
+ * Every ledger up to `date` with open rows, minus rows of earlier days that another ledger already
+ * carries (its row for the same card or session says `from <date>/<slug>`). Every earlier day is read,
+ * not just the newest: a day with only a global or scoped ledger must not hide the day before it.
+ */
+export function openRows({ home, date, type, scope }) {
+  const all = dateFolders(home)
+    .filter((d) => d <= date)
+    .flatMap((d) => readLedgers(join(home, d), d));
+  const carried = new Set();
+  for (const l of all) {
+    for (const row of l.rows) {
+      for (const m of (row.notes ?? '').matchAll(FROM_RE)) carried.add(`${m[1].toLowerCase()}|${rowKey(row)}`);
     }
+  }
+  const scopeKey = scope === undefined ? null : kebab(scope);
+  const ledgers = [];
+  for (const l of all) {
+    if (type && l.header.type !== type) continue;
+    if (scopeKey !== null && kebab(l.header.scope) !== scopeKey) continue;
+    const id = `${l.date}/${l.slug}`;
+    const open = l.rows.filter((r) => isOpen(r) && (l.date === date || !carried.has(`${id.toLowerCase()}|${rowKey(r)}`)));
+    if (open.length) ledgers.push({ date: l.date, ledger: id, path: l.path, owner: l.header.owner ?? null, type: l.header.type ?? null, scope: l.header.scope ?? null, rows: open });
   }
   return ledgers;
 }
 
 export function findLedgers({ home, owner }) {
-  return dateFolders(home).flatMap((d) => readLedgers(join(home, d)).filter((l) => l.header.owner === owner));
+  return dateFolders(home).flatMap((d) => readLedgers(join(home, d), d).filter((l) => l.header.owner === owner));
 }
 
 export function archiveCheck({ home, owner, ledger }) {
@@ -220,7 +243,7 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
         print(createLedger({ type: opts.type, scope: opts.scope, owner: opts.owner, date, home }));
         return 0;
       case 'open':
-        print(openRows({ home, date, type: opts.type }));
+        print(openRows({ home, date, type: opts.type, scope: opts.scope }));
         return 0;
       case 'can-archive': {
         const result = archiveCheck({ home, owner: opts.owner, ledger: opts.ledger });

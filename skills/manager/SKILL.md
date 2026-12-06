@@ -1,6 +1,6 @@
 ---
 name: manager
-description: Run the human's build day as a manager session, so working sessions' reports don't break their deep work. Three roles, by how it's started - "manager" (general), "manager: <scope>" (scoped to a subject the human names), "global manager" (questions, second opinions, research and messages between sessions; never works). Use when a fresh session is told "manager", "be my manager", "manager: <scope>", "global manager", or a running manager hears "run these cards", "kick off the build", "what came back?", "check-in", "digest", "anything need me?", "send APP-123", "APP-123 won't do". Starts run-plan and other child sessions, catches and verifies their reports against live PRs and cards, holds everything that isn't a real blocker for a short digest, relays the human's answers, offers merges and archives, and keeps a ledger so the next manager picks up where this one left off. Not for doing the work itself (children do it), a quick question about one session (use /btw there), or a single session's cleanup (swf:sweep-sessions).
+description: Run the human's build day as a manager session, so working sessions' reports don't break their deep work. Three roles, by how it's started - "manager" (general), "manager: <scope>" (scoped to a subject the human names), "global manager" (questions, second opinions, research and messages between sessions; never works). Use when a fresh session is told "manager", "be my manager", "manager: <scope>", "global manager", or a running manager hears "run these cards", "kick off the build", "what came back?", "check-in", "digest", "anything need me?", "send APP-123", "APP-123 won't do". Starts run-plan and other child sessions, catches and verifies their reports against live PRs and cards, holds everything that isn't a real blocker for a short digest, relays the human's answers, offers merges, archives its own finished children (others only on the human's yes), and keeps a ledger so the next manager picks up where this one left off. Not for doing the work itself (children do it), a quick question about one session (use /btw there), or a single session's cleanup (swf:sweep-sessions).
 ---
 
 # Manager
@@ -15,7 +15,7 @@ Working sessions report to whichever session started them. When a manager starts
 | "manager: <scope>" | scoped: only work inside the scope (a subject, not a repo: "acme rebuild", "planning") | `Manager: <scope>` | the scope in kebab case (`acme-rebuild`) |
 | "global manager" | global: answers, second opinions, research, messages between sessions; never works | `Manager: global` | `global` |
 
-A scope may not be named `general` or `global`. The global role is in [references/global.md](references/global.md); everything below is for general and scoped managers.
+A scope may not be named `general` or `global`, or end in a number (`acme 2` would read as the second `acme` manager); the ledger script refuses those, so ask the human for another name. The global role is in [references/global.md](references/global.md); everything below is for general and scoped managers.
 
 ## Session tools
 
@@ -24,7 +24,7 @@ This skill needs the Claude desktop app's session tools: `list_sessions`, `get_s
 ## Start (every time the skill loads)
 
 1. **Global only:** run the one-only check in [references/global.md](references/global.md) first.
-2. **Open your ledger and take your name** in one step: `node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type general|scoped|global [--scope "<scope>"] --owner <this session's id>`. It reads the ledger home (`manager.ledgerHome` in `~/.claude/swf/config.json`, default `~/.claude/swf/manager/`), picks the next free slug for today, writes the header, and prints `title` and `path` as JSON (rerunning it reopens your own file). Then `set_session_title` to that `title`. Write the ledger at that absolute `path`, even from a worktree. Format: [references/ledger.md](references/ledger.md). You read every ledger; you write only your own.
+2. **Open your ledger and take your name** in one step: `node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type general|scoped|global [--scope "<scope>"] --owner <this session's id>`. It reads the ledger home (`manager.ledgerHome` in `~/.claude/swf/config.json`, default `~/.claude/swf/manager/`), picks the next free slug for today, writes the header, and prints `title` and `path` as JSON (rerunning it reopens your own file, even after midnight). Then `set_session_title` to that `title`. Write the ledger at that absolute `path`, even from a worktree. Format: [references/ledger.md](references/ledger.md). You read every ledger; you write only your own.
 3. **Pick up open work** per [references/handover.md](references/handover.md): yesterday's ledgers you inherit, children still waiting on the human, and runs earlier managers missed.
 4. **Report** what's in flight as a digest ([references/runs.md](references/runs.md) section 5). Nothing in flight: one line, and ask what to run.
 

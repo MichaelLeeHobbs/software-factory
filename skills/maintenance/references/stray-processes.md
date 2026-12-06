@@ -16,9 +16,11 @@ Each row is one process **tree**, with its root PID:
 
 | Verdict | Means | Default action |
 |---|---|---|
-| `ORPHAN` | Launcher gone, more than 2 hours old, idle | May be killed (see the rules for each run) |
-| `ORPHAN?` | Launcher gone, but young or busy | **Check first** (step 2); never killed unattended |
+| `ORPHAN` | The root's own parent is gone (or its PID was reused), more than 2 hours old, idle | May be killed (see the rules for each run) |
+| `ORPHAN?` | Parent gone but young or busy, or the parent is alive (Owner `parent:<name>#pid`) with no known app above it | **Check first** (step 2); never killed unattended |
 | `OWNED` | A live `claude.exe`, editor, terminal or app is its ancestor | Leave it |
+
+A live direct parent never makes an `ORPHAN`, even when its own launcher has exited: an editor's language servers or a `tsc --watch` stay owned while the editor runs.
 
 ## 2. Check before you call something a stray
 
@@ -36,7 +38,12 @@ A tree may be killed only when every one of these holds:
 - No process in the tree listens on a TCP port (`Get-NetTCPConnection -State Listen` against the tree's PIDs). Interactive runs may kill a port holder on the human's explicit yes for that tree.
 - It is a spawned dev process (sh, bash, cmd, node, npm, pnpm, npx, tsx, vite, vitest, eslint, tsc, `tail`/`grep` pipes and similar). Never `claude.exe`, MCP server helpers, services, or installed apps and agents (remote-access tools, antivirus, and so on).
 
-Right before each kill, re-read the process with `Get-CimInstance Win32_Process` and confirm that its command line still matches the scan and that its parent is still gone (or was created after the child). PIDs get reused, so never kill from a stale list. Put the recheck-and-kill logic in a scratchpad `.ps1` file, never an inline one-liner, and kill whole trees: `taskkill /PID <pid> /T /F`. Afterwards verify that none of the killed PIDs are still running and their ports no longer listen.
+Right before each kill, re-read the processes with `Get-CimInstance Win32_Process` and confirm that the root's command line still matches the scan and that its parent is still gone (or was created after the child). PIDs get reused, so never kill from a stale list. Put the recheck-and-kill logic in a scratchpad `.ps1` file, never an inline one-liner:
+
+1. From that fresh read, compute the tree the way the scan does: the root, then each process whose `ParentProcessId` is in the tree *and* whose `CreationDate` is not earlier than that parent's (an older "child" is a stranger that reused the PID).
+2. Kill those PIDs one at a time, deepest children first and the root last, with `Stop-Process -Id <pid> -Force`. Never `taskkill /T`: it follows parent PIDs, reused ones included, and can take down unrelated processes.
+
+Afterwards verify that none of the killed PIDs are still running and their ports no longer listen.
 
 ## Interactive run (the human is here)
 
@@ -44,7 +51,9 @@ Read-only until the human says yes. Report first: how many orphans, how much mem
 
 ## Unattended run (nightly or the daily task)
 
-The human's standing approval covers only trees that meet every kill rule in step 3; no port holders. Anything doubtful is reported, not killed. Report in at most 6 short lines: how many trees you killed and the memory freed (one line each: root PID, what it was, its age), then the `ORPHAN?` trees you left and why. If nothing was found, say "No strays." Don't dump the full scan. Add a "For the human:" line only for a tree that looks abandoned but fails a rule they might want to waive.
+The human's standing approval covers only trees that meet every kill rule in step 3; no port holders. Anything doubtful is reported, not killed.
+
+Never kill a tree whose command line or working folder contains a session's scratchpad (`Temp\claude\...\scratchpad`), its tasks folder, or a `.claude/worktrees/<name>` checkout, unless you can show that session is archived. Check with `list_sessions` (`include_archived: true`, a limit high enough to return every session): match a worktree path against each session's `cwd`. A scratchpad or tasks path you can't tie to an archived session counts as a live one. A detached background task of a live session (a monitor loop, a pipeline wait, a `tail -f`) looks exactly like an old idle orphan. Without the session tools, leave every such tree and report it. Report in at most 6 short lines: how many trees you killed and the memory freed (one line each: root PID, what it was, its age), then the `ORPHAN?` trees you left and why. If nothing was found, say "No strays." Don't dump the full scan. Add a "For the human:" line only for a tree that looks abandoned but fails a rule they might want to waive.
 
 ## High CPU with no culprit
 

@@ -4,7 +4,8 @@
     "title": "Daily stray-process cleanup",
     "description": "Morning: kill dev processes that clearly match the orphan rules, report the doubtful ones. Nightly maintenance already covers this; register it only to run the cleanup on its own.",
     "cronExpression": "0 7 * * *",
-    "enabled": false
+    "enabled": false,
+    "platforms": ["win32"]
   },
   {
     "taskId": "swf-nightly-maintenance",

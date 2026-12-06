@@ -10,11 +10,11 @@ Run it in `~/.claude/swf/global/`. The install script creates that folder with a
 
 Before titling yourself:
 
-1. `list_sessions` (limit 60): look for a session other than this one titled `Manager: global` that isn't archived.
+1. Look for a session other than this one titled `Manager: global` that isn't archived: `list_sessions` with a limit high enough to return every unarchived session (start at 500; raise it if the result is full), or a title search if the tool offers one. An older global manager sits far down a busy day's list.
 2. **One exists:** reply with one line linking it (`The Global manager is already running: [Manager: global](#local_…).`) and do nothing else: no title, no ledger, no other tool calls.
 3. **None:** run `node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type global --owner <this session's id>`, `set_session_title` to the `title` it prints (`Manager: global`), and say you're ready in one line.
 
-Next day, a fresh Global manager reads yesterday's `global.md` and carries any message still waiting on a reply.
+Next day, a fresh Global manager runs `node ~/.claude/swf/bin/swf-manager-ledger.mjs open --type global` (every earlier global ledger with open rows, not just yesterday's) and carries any message still waiting on a reply.
 
 ## What it does
 
