@@ -23,7 +23,7 @@
 ## Subagents
 
 - Subagents share the parent's scratchpad: give each its own folder in the brief (`<scratchpad>/<card-or-agent>/`).
-- Worktree-isolated agents: each git/node/pnpm call is its own Bash call with literal paths (`git -C <worktree> ...`); no `&&`, `;`, loops, `$VAR` or `$(...)`.
+- Worktree-isolated agents: each git/node/pnpm call is its own Bash call with literal paths (`git -C <worktree> ...`); no `&&`, `;`, loops, `$VAR` or `$(...)`. The harness refuses anything else; don't reshape a refused call.
 
 ## Processes
 

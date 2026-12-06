@@ -1,8 +1,6 @@
 # Repo `.claude/` config
 
-Read before changing a repo's `.claude/` files, its `.gitignore` for them, or installing a plugin.
-
-Commit the team's Claude Code config; ignore only personal and scratch files.
+Read before changing a repo's `.claude/` files, its `.gitignore` for them, or installing a plugin, and when you notice shared `.claude/` files ignored.
 
 - **Commit:** `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/`, `.claude/agents/`, hook scripts the settings call, `.mcp.json` (secrets as `${VAR}`, never literal).
 - **Ignore:** `.claude/settings.local.json`, `CLAUDE.local.md`, `.claude/worktrees/`, `.claude/plans/`, `.claude/agent-memory-local/`.
