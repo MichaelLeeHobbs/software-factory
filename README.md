@@ -38,7 +38,7 @@ Built in waves, each tracked as a GitHub issue in this repo:
 | 1 | Skeleton: manifests, `rules.md`, `windows.md`, profile spec, install script | done |
 | 2 | Tracker and host adapters, one shared Bitbucket CI waiter | built |
 | 3 | Core skills rewritten to the adapter verbs | built |
-| 4 | Conductor: managers, sweeps, nightly maintenance, scheduled tasks | built |
+| 4 | Conductor: managers, sweeps, nightly maintenance, scheduled tasks | built (the manager's guard hooks move to wave 5) |
 | 5 | Cutover from the old setup | planned |
 | 6 | Prove it: a fresh install and one real card per path | planned |
 
@@ -91,7 +91,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    node "$HOME\.claude\plugins\marketplaces\software-factory\scripts\install.mjs"
    ```
 
-   It copies `rules.md` (and `windows.md` on Windows) and the helper scripts into `~/.claude/swf/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. A scheduled task needs registering once in the Claude desktop app: the script prints what to register (ask Claude to create it), then keeps its prompt current on later runs. A plugin update doesn't refresh those copies, so rerun the script after every update; it's idempotent. If you edit an installed file, the script keeps your copy, writes the new version beside it as `<file>.new`, says so and exits 3; `--force` replaces it after saving yours as `<file>.bak-<time>`.
+   It copies `rules.md` (and `windows.md` on Windows) and the helper scripts into `~/.claude/swf/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each (ask Claude to create it), then keeps its prompt current on later runs. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. A plugin update doesn't refresh those copies, so rerun the script after every update; it's idempotent. The script exits 3 when something needs you: an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
 4. **Import the rules** in your global `~/.claude/CLAUDE.md`:
 
    ```
