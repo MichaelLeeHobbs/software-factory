@@ -64,7 +64,7 @@ main deploys: prod
 ci wait: node tools/wait-pipeline.mjs --pr <n>
 review: .claude/skills/review/SKILL.md
 verify: pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)
-seed data: pnpm db:seed --synthetic (generated patients, never a prod copy)
+seed data: pnpm db:seed --synthetic (generated customers, never a prod copy)
 benches: pnpm bench:api, pnpm bench:ingest
 ```
 
