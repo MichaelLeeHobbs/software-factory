@@ -1,0 +1,113 @@
+# find-component-reinvention
+
+**Pick it for** "find duplicate components", "how many status badges do we have", "we built the table
+three times", "which empty states / confirm dialogs / date pickers are copies", "re-run the component
+audit". **Not for** duplicate helper functions ([find-reinvention](find-reinvention.md)), visual
+regression testing of one component over time, a PR review, or merging the copies.
+
+Find every widget a front-end package builds more than once, group them by what they show, prove how the
+copies look different by rendering each in the same states and measuring the pixel difference, and draft
+what stops the next copy. A shared class or name proposes a group; only source and a measured render
+decide it.
+
+Follow the [run protocol](../../SKILL.md#run-protocol-every-entry). Catalog and run record:
+[CATALOG.md](find-component-reinvention/CATALOG.md).
+
+## Prerequisites
+
+- The framework has a parser or template compiler you can drive.
+- For the visual half: a browser you can drive from a script without a window, and the repo's build
+  toolchain already installed. Without them, run the static fallback below.
+
+Never send a screenshot or sheet to a model: the tool measures them.
+
+## Roles
+
+You hold neither rows nor pixels. Describing rows: a cheaper model. Splitting, judging and adapters: the
+most capable model.
+
+## 0. Build and prove the tool
+
+R5, from [ALGORITHM.md](find-component-reinvention/ALGORITHM.md) and
+[CONTRACT.md](find-component-reinvention/CONTRACT.md). The tool does slicing, grouping, checking returned
+rows, coverage, cell accounting, pixel difference, looks, evidence and the report's counts.
+
+## 1. Inventory
+
+R6. Enumerate every component with the parser, following [ROWS.md](find-component-reinvention/ROWS.md),
+count each in-scope file with the pattern, and run `verify --check coverage`; it must pass. If
+find-reinvention's catalog exists in `clean-code/find-reinvention/`, cross-check against its component
+rows as ROWS.md describes. If this entry's catalog exists, run `reuse` as CATALOG.md describes.
+
+## 1b. Canaries and budget
+
+Write the canaries (Check) into one file in the work folder and enumerate it the same way (R7).
+
+R8, counting describe, judge, adapters and render. Show the estimate with the three facts
+[RENDER.md](find-component-reinvention/RENDER.md) "Before anything is built" names, and split the cap
+into one share per phase. Re-estimate after step 3 and ask again only if it passes the cap. A phase that
+reaches its share marks its remaining units BLOCKED `cap_reached`.
+
+## 2. Describe
+
+Pack rows into slices with `slice`. Give each worker one slice and the worker brief in ROWS.md. Check each
+returned slice with `verify --check ids` and `verify --check rows`; send rejected rows back once with the
+problem named, then count what is still rejected as BLOCKED. Run `verify --check rows` over all rows at
+the end: more than 10% `other` fails the step.
+
+## 3. Group
+
+Run `group`. It puts the eligible rows of each widget class in one group and flags classes over the cap.
+Split oversize classes and run `verify --check groups` as [JUDGE.md](find-component-reinvention/JUDGE.md)
+describes; it must pass.
+
+## 4. Judge
+
+Calibrate, then judge every group from source as JUDGE.md describes: SAME, VARIANT or DIFFERENT against an
+anchor, a look label per member per state from [STATES.md](find-component-reinvention/STATES.md),
+residual regrouping, wrappers, the canonical copy. Judge groups with members in several folders first,
+then by import sites.
+
+## 5. Render
+
+Follow RENDER.md in order: the cut, adapters for planned members only, the export and build under its
+safety rules, the harness and browser, the containment and calibration controls, two captures per cell,
+pixels extracted straight to files. Any static fallback trigger ends this step.
+
+## 6. Measure
+
+Run `diff` once per group. Read outcomes, pairs, looks and evidence from its output only, build the
+sheets, then run the after-step check in RENDER.md; it must pass.
+
+## 7. Report and save the catalog
+
+R10, with [REPORT.md](find-component-reinvention/REPORT.md); also hand back the sheet paths.
+
+## Check
+
+Plant four canaries in step 1b, each copied from a real component in the package:
+1. **Colour variant.** A badge copy (prefer a hand-rolled member), renamed, with one state's colour
+   changed to one of near-equal brightness, at least four times the tool's colour threshold away.
+2. **Twin.** An exact copy of a real member, reformatted and renamed, whose adapter is its source's
+   adapter byte for byte.
+3. **Name-blind rewrite.** An empty state rebuilt with a name sharing no word with its source, renamed
+   props, different markup structure, and one word changed in its default text.
+4. **Negative.** A component that shares a badge's look and vocabulary but shows a person's initials.
+
+If the package has no badge or empty state, copy from the two largest groups instead. Beyond R9, **the
+run fails** when:
+- canary 1 is not grouped with its source, not judged VARIANT, or its diff against its source is not
+  noticeable in exactly the changed state;
+- canary 2 is not judged SAME, or any pair with its source has a differing pixel;
+- canary 3 is not grouped with its source, not judged VARIANT, or not noticeable in its default state;
+- canary 4 is judged SAME or VARIANT with any badge;
+- `diff` reports a problem you could not resolve;
+- the visual half did not run (any static fallback trigger), or no real group has two members rendered
+  `ok` in one state, or more than half the planned real cells are not `ok`;
+- the after-step check finds a change in the live tree.
+
+## Static fallback
+
+When the visual half cannot run, still run steps 0 to 4 and 7. Every member's evidence is BLOCKED, every
+finding says "unproven", the header's Visual proof line says FAIL with the trigger, and the run fails.
+Canaries 1 to 4 are still checked for grouping and verdicts.

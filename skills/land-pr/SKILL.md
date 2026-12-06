@@ -1,0 +1,89 @@
+---
+name: land-pr
+description: Use when the human hands over someone else's open PR, or a teammate's queue of them ("review PR <url>", "PR review <url>", "land this PR", "review, fix and merge <url>", "review <name>'s PRs"), or a brief says to land a PR. Reviews it once adversarially, checks its diagnosis, fixes the minor findings on its branch with tests, brings it up to date with main, gets CI green, merges, deploys when the profile says main deploys, verifies, moves the card and comments on the PR. A PR that fixes the wrong cause is flagged to the human; major rework goes back to the author; everything else gets fixed. NOT for the human's own PRs (they merge on their own word), a plan to build (run-plan), or auditing a whole service (/code-review, /security-review).
+---
+
+# Land a PR
+
+You take each PR all the way: review, fix, update, merge, deploy where that is the route, close out. Every card and PR step is done **with the verbs** ([verbs](../verbs/SKILL.md)); never call a tracker or host CLI directly. The repo's own rules (CLAUDE.md, contributor guide, review or release skill) win where they differ.
+
+**Asking for a review is asking for this.** The request that names the PR (or the teammate) is the human's go-ahead to push fixes to its branch, `approve-change` it where the host requires an approval, and `merge-change` it once green, for each PR in that set. Only "review only", "don't merge" or "don't push" in the human's words narrows it: then review, `comment-change` the findings, and stop. The production gate in step 6 still applies.
+
+## Handing it to another session
+
+Start it in the repo, in its own worktree, titled `Land #<n>: <short title>`, with one line quoting the human: `/swf:land-pr <PR URL>: review, fix minor issues, update with main, merge when green[, then deploy]. The human said: "<their words>".` A yes relayed later from another session may be refused, so the human's words go in the starting prompt.
+
+Don't, in the hand-off or the run:
+
+- brief it read-only ("don't push, comment or merge"), or borrow own-PR rules ("merge only on the human's click", "don't rewrite the author's branch");
+- write "no deploys" unless the human said so;
+- send a red lint or format check, a stale snapshot, a needed rebase or a conflict back to the author: fix it;
+- stop after a clean review to ask whether to merge;
+- land a clean diff that fixes the wrong cause (step 3).
+
+## 1. Take it in hand
+
+- Run `node ~/.claude/swf/bin/swf-profile.mjs --repo <repo>`; a missing or bad line follows [docs/profile.md](../../docs/profile.md) "When the block is missing or broken". You use `finish`, `main deploys`, `ci wait`, `review`, `verify`, `seed data`.
+- `read-change` it: description, author, branches, checks, conflicts, commits, diff. Closed, merged or a draft: report that and stop.
+- A teammate's queue: `search-changes` for their open PRs in the named repo. Land them one at a time, each after those it depends on (stacked on its branch, or "merge after #12"), otherwise oldest first. Independent ones can run side by side.
+- Check out its source branch in a separate worktree (`git fetch origin <branch>`, then a worktree off `origin/<branch>`), so no other work is touched.
+- `read` its card for the goal and acceptance criteria, then `claim <key> mark-only`: the card stays the author's. Name the card to the human with its key and title. No card: take the goal from the description, skip the card steps, and say so.
+- Read the repo's CLAUDE.md and contributor rules; find its pre-merge checks (build, typecheck, lint, format, tests, snapshots or baselines).
+
+## 2. Review it
+
+Use the profile's `review:` path if it names one. Otherwise one fresh-context reviewer on the strongest model reviews the diff once, adversarially, given the diff, the goal and the repo's CLAUDE.md (not your reading of the change), with "Follow `~/.claude/swf/rules.md`" (plus `~/.claude/swf/windows.md` on Windows) and a scratch folder of its own: correctness, missed criteria, broken rules, security and data handling, missing or vacuous tests (`swf:write-tests`). If you can't start a fresh reviewer, review in a separate pass from those inputs alone and say in the final PR comment that the review wasn't independent.
+
+Check each finding against the code and sort it: **fix** or **dismiss** (with the reason).
+
+## 3. Check the diagnosis
+
+A clean diff can still fix the wrong thing.
+
+- **Verify the root cause.** Reproduce or trace the failure it claims to fix, and confirm the change removes the cause rather than hiding a symptom. If you can do neither (a production-only failure, no access), the diagnosis is unverified: say so in the final comment, and flag it if the next check also raises doubt.
+- **Read the history of the code it changes:** log and blame of the touched lines, and the cards and PRs they link. Be suspicious when it removes or reverses behaviour added on purpose (above all as a fix for a similar problem), or changes shared behaviour (every model, tenant or caller) for one case.
+
+Example: a PR cured failing chats by deleting the assistant's opening greeting for every model. The cause was one provider's model rejecting a conversation that opens with an assistant turn, which other models accept. Merging it would have made every model worse to work around one.
+
+When either check fails, don't fix it and don't send it back. Flag it to the human: what it does, what the real cause looks like, who wrote the original code and why, and your pick (decline, redirect the author, or an alternative fix). This stops landing even with clean code and green checks.
+
+## 4. Send back only for major rework
+
+Major rework is a wrong approach, a design or product change, or work bigger than the PR (it would double the diff, or touch an area the author has to decide). Then comment each finding on the PR, where it is and what would make it mergeable, change nothing else, and report. When the call is close, fix it yourself.
+
+## 5. Fix and update
+
+- Fix every **fix** finding on its branch, with a regression test wherever one can pin it, inside the PR's scope and the repo's style.
+- Update with the base: rebase and `git push --force-with-lease=<branch>:<head you read>` when the repo allows force-pushes to the branch; if the host refuses it, merge the base in and push normally. Resolve conflicts from both sides' intent; one that needs a product call is a stop.
+- Run the pre-merge checks locally, autofix lint and format first (one pass per file), and regenerate snapshots or baselines the change moves, reading each regenerated diff: it must show the intended change and nothing else.
+- Before each push, `read-change`: still open, head unchanged. If the author pushed meanwhile, review their new commits (steps 2 and 3), then put your fixes on top.
+- Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them. One you can't fix (an outside service, missing access, a failure that predates the PR) is a stop. A test that fails then passes on a rerun with no change is flaky: `file` it per rules.md unless an open card covers it.
+
+## 6. Merge and deploy
+
+- `merge-change` at the head you checked, once every check is green. A repo with no CI (`ci wait: none`): your local pre-merge run on that head is the gate, and the final comment says so. A required approval you can't give is a stop.
+- **Production gate.** With `main deploys: prod`, the land request covers the deploy the merge sets off by itself, and a deploy the human's words asked for. Any other production change (a manual deploy, a migration, a secret or a flag) needs the human's yes: ask it.
+- With `main deploys: prod` or `staging`, watch the deploy to the end, then verify: the running build is the merge commit, its health check passes, its logs show no new errors since the rollout, and the profile's `verify:` step (on `seed data:` data) shows the change working. With `main deploys: none` and no deploy asked for, merge and name the deploy under **Left open**.
+- A PR stacked on another: after its parent merges, `update-change` it to target the base, then `read-change` it again.
+
+## 7. Close out
+
+- `comment-change` on the PR: what you fixed (with commits), what you dismissed and why, how it was deployed and verified.
+- Move the card as far as the profile allows: `finish: review` → `review`; `finish: done` or `closed` → `close`, but where main deploys, only after the deploy is verified and an evidence `comment` is on the card (until then it stays in progress, named under **Left open**). Read it back, then `release` it.
+- Leftovers follow rules.md: fix what can be fixed now; the rest goes on at most one follow-up (`file`, `assign` to the human, `link` to this card).
+- Remove the worktree you made and any local branch for a merged PR.
+
+## When to stop for the human
+
+At the stops the steps name, and otherwise only for a real decision: a diagnosis that fails step 3, a product or design direction, a gated production change, a red check you can't fix, or a manual step only the human can do. Ask one question with your pick, and carry on with the rest of the set meanwhile. When another session started this one, put the question in your final recap's first sentence.
+
+## Check
+
+Before reporting, for each PR:
+
+- Every finding is fixed (with its commit and test, or why no test fits), dismissed (with the reason), or sent back; the diagnosis check names the cause you traced and the history you read.
+- Merged: a `read-change` after the merge shows it merged, and the merge commit is an ancestor of the base. Sent back or flagged: still open and unmerged, with the comment or question on record.
+- Deployed: step 6's evidence (build or commit, health result, log query and its window, verify result). A deploy you couldn't verify is reported as unverified, never as done.
+- The card read back is no further than the profile's `finish:` allows, and carries no claim of this session once finished.
+
+Report one line per PR: merged and deployed, merged, sent back, flagged, or stopped, each with why.
