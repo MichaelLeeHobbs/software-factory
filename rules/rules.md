@@ -22,6 +22,11 @@ Default: none. Keep one only when code and types can't say it: a reason, an outs
 - Prefer a test whose name states the fact.
 - Delete restating comments in code you touch; don't sweep whole files unasked.
 
+## Before you add or change
+
+- **So what:** before adding a fix, warning, alarm or card, answer three questions. What's the root cause, and does this stop it recurring? Who acts on it, and what do they do? If nobody, or nothing, don't add it. What else changes? Example of a failure: a warning that a partner's certificate issuer expires in 60 days, which nobody watches and whose only action is telling the partner what they already know.
+- **Assume it's deliberate:** the repo's conventions and designed flows outrank ecosystem habits. Treat unusual code or flow as deliberate until you learn otherwise. If a change would bypass a designed flow, gate or failure path, stop and raise it instead of routing around it. Example of a failure: hooking in at an earlier step so a message still goes out when an upstream step fails by design.
+
 ## Corrections become checks
 
 When the human corrects code, or a review finding repeats, enforce it with a tool before writing prose:

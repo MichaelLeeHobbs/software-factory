@@ -6,7 +6,7 @@ description: >-
   cleanup", or names a job: duplicate helpers or components, contract drift between client and server,
   dead code or dead CSS, overlapping dependencies, design-token drift, naming drift, theme contrast,
   convention coverage, CSS overrides, TODO and suppression debt, type scale, static assets, slow or
-  flaky tests, over-commented code, stale docs, stale TODOs. Picks one entry, asks for scope, and runs it
+  flaky tests, low-value tests to delete, over-commented code, stale docs, stale TODOs. Picks one entry, asks for scope, and runs it
   with one cost approval. Expensive: run only when the user asks, never on a schedule, a loop or another
   skill's automation. NOT for reviewing a diff or PR (use /code-review), fixing finder or census findings
   (they become cards; the gardeners edit only with your yes), or a security audit.
@@ -14,7 +14,7 @@ description: >-
 
 # Upkeep
 
-Eighteen cleanup methods and a router in one skill: **finders** prove a set of specific problems, **censuses** count
+Nineteen cleanup methods and a router in one skill: **finders** prove a set of specific problems, **censuses** count
 how a whole scope is doing against a convention or a trend, **gardeners** weed and tend a corner of the
 repo and may edit it with the user's yes. This file routes to one entry and holds the steps every entry
 shares; each entry's own method is a reference file.
@@ -65,6 +65,7 @@ stay as they were so existing ledgers and catalogs keep working.
 | [type-rhythm](references/censuses/type-rhythm.md) | census | Rendered font sizes, weights, line heights and spacing per role against the scale | "the type feels inconsistent"; source literals go to find-token-drift |
 | [asset-garden](references/gardeners/asset-garden.md) | gardener | Duplicate, unused and oversized images, fonts and SVGs; one meaning drawn by several icon sets | "audit the public folder"; deletes nothing |
 | [test-garden](references/gardeners/test-garden.md) | gardener | Slow tests by CI cost, flaky tests from CI history, assertions mutants survive, duplicated fixtures | "find flaky tests", "which tests cannot fail"; not for writing one test |
+| [test-purge](references/gardeners/test-purge.md) | gardener | Deletes tests that would not catch a real break, each with its proof, as one PR | "the suite is bloated", "which tests can go"; commits on its own branch |
 | [optimize-comments](references/gardeners/optimize-comments.md) | gardener | Cuts comments to the few that state what code and types cannot | "this file is over-commented"; edits comments |
 | [optimize-docs](references/gardeners/optimize-docs.md) | gardener | Grades prose docs against the repo; deletes what code says, fixes what it contradicts | "our docs are out of date"; not for comments or agent instruction files |
 | [triage-todos](references/gardeners/triage-todos.md) | gardener | Judges each TODO against its issue, history and current code; edits on approval | "are these TODOs still real"; counting them is debt-ledger |
