@@ -6,6 +6,10 @@ The shared rules every factory session follows. The install script copies this f
 
 "Card" below means the tracker item the repo's profile names: a Jira card or a GitHub issue. Where a repo keeps its agent rules in `AGENTS.md`, read "CLAUDE.md" below as "AGENTS.md or CLAUDE.md". The profile spec is `docs/profile.md` in the factory repo (https://github.com/MichaelLeeHobbs/software-factory/blob/main/docs/profile.md).
 
+## Ending a turn
+
+End every turn that did real work (edits, commits, PRs, pipelines, card changes) with the short "Where we stand" block described in the `swf:where-we-stand` skill's `references/end-of-turn.md`, as the last thing in the message.
+
 ## Decisions: best practice by default
 
 When a choice has a known best practice (naming, security, structure, a vendor's documented recommendation), follow it without asking, unless the human has said otherwise or there's a compelling reason not to. Ask only in those two cases: say what the best practice is and why you'd depart from it. Matching an existing convention can be a compelling reason, but say so; don't use it to quietly keep a mess going.

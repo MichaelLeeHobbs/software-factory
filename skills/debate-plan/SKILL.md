@@ -1,0 +1,94 @@
+---
+name: debate-plan
+description: >-
+  Turn a vague card, screen or idea into buildable work by having panels of agents argue it out:
+  builders design and rebut each other, real users and guardians (architecture, volume, access, data
+  leaving the system) review, and the result comes back as a recommended design, slices in build order and
+  numbered decisions with defaults. Use for "debate this", "get a panel on this card", "have agents design
+  and rebut", "plan this screen properly", or a card too vague to build. Read-only until the human
+  approves. NOT for a single either/or question or open option-finding (swf:thinking), planning with the
+  human in short loops (swf:shape-plan, which calls this skill), or judging an existing card
+  (swf:triage-card).
+---
+
+# Debate plan
+
+A vague card becomes a design, slices and a short list of decisions, argued by people who would build it, use it and guard it. You are the coordinator: you brief the panels, run the rounds, settle facts in the code and write the report.
+
+**Read-only.** No edits, no branches, no cards moved until the human approves the report. If the request already says to build it ("plan it and build it"), the approval is in the request.
+
+**Called from `swf:shape-plan`:** the report goes back to it; it reviews the human's answers and files the cards.
+
+## 0. Load the project's conventions
+
+Run the [conventions pass](references/conventions-pass.md) for every repo the design touches. It ends with a conventions sheet and, where a convention is unwritten, one question to the human with your assumed default. Ask it before any panel starts: a panel built on a wrong assumption redoes the whole debate. If the project has an orchestration skill or guide, follow it for briefing and running agents.
+
+## 1. Pick the depth
+
+- **Standard** (default): builders, users, builders, guardians, builders.
+- **Critical**: builders, then users and builders up to three times, then guardians and builders up to twice. For screens people work in all day, permissions and sensitive data, data integrity, and core operational monitoring.
+
+If the card makes the depth obvious, say which in one line and start. If not, ask once, with your recommendation, and whether they want a persona added.
+
+## 2. Ground it
+
+Write one shared brief before any agent starts. Every panel member reads it first. It holds:
+
+- the request and the human's own notes, word for word;
+- scale: users, rows, traffic, and its pattern (office hours or round the clock);
+- facts checked against the code, each with its file path;
+- the conventions sheet word for word, with the skills or docs each member must read for their part;
+- when a screen is being replaced, the old screen's job inventory.
+
+For a whole system, have one agent (`Explore`, or the fast model) map how it works today before the panels start. If grounding finds a real defect, it gets its own card (with the verbs, on the human's yes); fix it only if the human says so. Sensitive data shown to the wrong audience goes to the top.
+
+## 3. Panels
+
+Each brief opens with who the agent is, what their day looks like and what they fight for. [Panels](references/panels.md) has the casting guide, the brief template and the word caps. Panel members and the chair run on the configured model; fact-finding agents run as `Explore` or on the fast model.
+
+- **Builders (3 to 4):** the maintainer, a designer when there is a screen, the operator or data owner, and always one skeptic who argues what not to build.
+- **Users (2 to 3, whenever there is a screen):** real users of this product, cast with their day and stakes.
+- **Guardians:** architecture fit and conventions (always); performance and logic at real volume (always); safety and access (sensitive data or permissions); data steward (data leaving the system).
+
+## 4. Rounds
+
+1. **Builders open:** what is wrong today, citing files; the design through a real example; an ASCII mockup per state for any screen (empty, loading, normal, error, no access); the data behind each part and its cost; must, should, won't.
+2. **Builders rebut:** each attacks the others' openings with concrete failure scenarios checked in the code, adopts better ideas, concedes and revises. Every opening is rebutted by at least one other builder.
+3. **The chair merges** into one draft and settles disputed facts by reading the code. Real disagreements stay as options.
+4. **Users and guardians review** the draft from their seat; builders revise after each review round. Round counts are caps: when a round raises nothing new, skip the rest of that loop.
+
+Keep a round log (who spoke, who rebutted whom, what changed). The check reads it.
+
+## 5. Report
+
+In this order:
+
+1. **What is wrong today**, including defects found, each claim citing a file.
+2. **The recommended design**, with mockups for any screen.
+3. **Slices in build order**, rough sizes, each naming its conventions-sheet row and the files it owns.
+4. **Won't build and deferred.** Each deferral names the trigger that brings it back.
+5. **Numbered decisions**, each with a default, so the human can answer "1 yes, 2 drop, 3 default". Every convention break is one. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
+
+KISS and YAGNI apply. A need the human stated stays in, even if large; a "we could" with no plan goes to deferred or is dropped. A decision that is a genuine either/or and expensive to get wrong: offer to settle it with `swf:thinking` in steelman mode.
+
+## 6. Check the report before you send it
+
+Run the [self-test](references/final-check.md#self-test) once, then every item in [the final check](references/final-check.md) against the report and the round log. An item you can't evaluate fails. Fix and re-run, or send the report with the failing items at the top. Never send it silently.
+
+## 7. After the human answers
+
+Don't run the debate again. Revise, then have one fresh subagent review only the parts the answers changed, adversarially. Tell the human what it changed, then record the result with the verbs (unless `swf:shape-plan` called you; then it records):
+
+- the design and decisions as a `comment` on the card, or on the epic for a multi-card plan;
+- the card re-scoped (`edit`), or slice cards filed in build order (`file`, `nest`, `link` blocks), read back on both sides;
+- parked ideas in the card's or epic's description;
+- an architecture decision in the project's decision record if it keeps one, with the deferral triggers, the losing option's strongest point and the condition that would reverse it;
+- SRS rows per section 6 of the conventions pass.
+
+## If you can't run work in parallel
+
+Run each member in turn as a distinct persona. Write each opening in its own pass from the brief alone, without re-reading the others. Only the rebuttal pass reads the others. Say in the report that the debate ran serially.
+
+## It is working if
+
+The check passes, and the final design holds at least one idea or failure scenario that no single builder's opening had.

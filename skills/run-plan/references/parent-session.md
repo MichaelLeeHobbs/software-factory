@@ -1,0 +1,11 @@
+# Started by another session
+
+When another session (a manager, find-work's hand-off) started this one, it sees only your final recap,
+cut short.
+
+- Put any question for the human (a merge, a deploy, a decision) in the recap's first sentence, with your
+  pick.
+- Mark the session blocked where the app allows it (for example a `wrap_up` box with `blocked: true`).
+- Never ask with an interactive question tool (AskUserQuestion): the parent receives nothing from one.
+- A yes relayed later through the parent may be refused, so a go-ahead the work needs belongs in the
+  starting prompt, quoting the human's words.

@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const skill = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'upkeep');
+const fixtures = join(skill, 'assets', 'fixtures');
+
+const hasInFiles = (dir) => existsSync(dir) && readdirSync(dir).some((f) => f.endsWith('.in'));
+
+test('every entry with a tool contract ships its fixtures', () => {
+  const missing = [];
+  for (const group of ['finders', 'censuses', 'gardeners']) {
+    for (const e of readdirSync(join(skill, 'references', group), { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      assert.ok(existsSync(join(skill, 'references', group, `${e.name}.md`)), `${e.name}.md missing`);
+      if (!existsSync(join(skill, 'references', group, e.name, 'CONTRACT.md'))) continue;
+      if (!hasInFiles(join(fixtures, e.name))) missing.push(e.name);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test("the router's ledger tool has its contract and fixtures", () => {
+  assert.ok(existsSync(join(skill, 'references', 'ledger', 'CONTRACT.md')), 'references/ledger/CONTRACT.md missing');
+  assert.ok(hasInFiles(join(fixtures, 'ledger')), 'assets/fixtures/ledger/ has no .in fixtures');
+});
+
+// A tool fixture is .in + .out + .exit. A page fixture (type-rhythm's collector, COLLECTOR.md) is
+// .html + .params + .out.
+test('every fixture is a complete set, and no .out or .exit is orphaned', () => {
+  const problems = [];
+  const walk = (dir) => {
+    const names = readdirSync(dir);
+    for (const n of names) if (statSync(join(dir, n)).isDirectory()) walk(join(dir, n));
+    const has = (stem, ext) => names.includes(`${stem}.${ext}`);
+    for (const n of names) {
+      const m = /^(.*)\.(in|out|exit|html|params)$/.exec(n);
+      if (!m) continue;
+      const stem = m[1];
+      const page = has(stem, 'html') || has(stem, 'params');
+      const need = page ? ['html', 'params', 'out'] : ['in', 'out', 'exit'];
+      for (const ext of need) if (!has(stem, ext)) problems.push(`${join(dir, n)}: no ${stem}.${ext}`);
+    }
+  };
+  walk(fixtures);
+  assert.deepEqual([...new Set(problems)], []);
+});
+
+test('fixtures keep their bytes: .gitattributes turns off line-ending conversion', () => {
+  const lines = readFileSync(join(fixtures, '.gitattributes'), 'utf8').split(/\r?\n/).map((l) => l.trim());
+  assert.ok(lines.includes('* -text'), 'assets/fixtures/.gitattributes must contain "* -text"');
+});
+
+test('the index in SKILL.md lists every entry file', () => {
+  const index = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+  for (const group of ['finders', 'censuses', 'gardeners']) {
+    for (const f of readdirSync(join(skill, 'references', group)).filter((n) => n.endsWith('.md'))) {
+      assert.ok(index.includes(`(references/${group}/${f})`), `${group}/${f} not in the index`);
+    }
+  }
+});
+
+test('the entry count in SKILL.md matches the index rows', () => {
+  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+    'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+    'twenty', 'twenty-one', 'twenty-two', 'twenty-three', 'twenty-four', 'twenty-five'];
+  const text = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+  const m = /^([A-Za-z-]+|\d+) cleanup methods/m.exec(text);
+  assert.ok(m, 'SKILL.md should open with "<count> cleanup methods"');
+  const claimed = /^\d+$/.test(m[1]) ? Number(m[1]) : words.indexOf(m[1].toLowerCase());
+  const rows = text.split(/\r?\n/).filter((l) => /^\| \[[^\]]+\]\(references\/(finders|censuses|gardeners)\//.test(l));
+  assert.equal(claimed, rows.length, `SKILL.md says "${m[1]}" but the index has ${rows.length} rows`);
+});

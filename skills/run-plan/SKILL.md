@@ -1,0 +1,81 @@
+---
+name: run-plan
+description: Use when the human asks to run, build or execute a plan from a card that shape-plan, open-card or explore filed ("/run-plan APP-123", "run the plan on APP-12", "build epic APP-40", "run-plan #42"), or to build several small cards as one batch ("batch these up", "one PR for all of these", "do these five cards", find-work's Easy picks). A single card or epic must be labelled plan-ready with a run brief; a batch card may instead be a small card whose description is specific enough to build from. Builds the slices wave by wave with parallel builders, runs one review and one test run, verifies, opens the PRs and moves each card as far as the profile's finish state allows; slow-CI mode ships several cards as one batch branch and one PR. NOT for a lone card without a run brief or a vague batch card (triage-card or open-card first), picking which cards to build (find-work), someone else's PR (land-pr), or design work (shape-plan).
+---
+
+# Run a plan from a card
+
+The run brief is the plan: follow it, don't redesign it. Where it contradicts an owning project skill, stop and ask rather than build around it. Every card and PR step is done **with the verbs** ([verbs](../verbs/SKILL.md)); never call a tracker or host CLI directly.
+
+## 0. Profile and gate
+
+- Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for each repo in the brief.
+- You use: `finish`, `main deploys`, `ci wait` (through `ci-wait`), `review`, `verify`, `seed data`. If `verify:` or `seed data:` isn't declared, ask once before wave 1 and offer the line; never guess a command.
+- **Batch cards** (slow-CI mode, step 1) may skip the label and brief when each is a small card that is specific enough to build from, as [slow-ci-mode.md](references/slow-ci-mode.md#cards-without-a-run-brief) defines. A batch of one is still a batch: a single such card (find-work's one Easy pick) is built in this mode with its own branch and PR, under the same test. Anything vaguer goes to `swf:triage-card`. Every other card passes the gate below.
+- `read` each card and check: it carries `plan-ready`; its description has a line starting `## Run brief` (any version suffix, e.g. `(swf v1)`) with every one of the [required parts](../shape-plan/references/run-brief.md#rules); for an epic, every card in the slices table exists, is nested under the epic, isn't closed, and its `blocks` links match `Needs`.
+- Any check fails: stop and say which. No label or brief goes to `swf:triage-card` or `swf:open-card`; a broken brief goes back to `swf:shape-plan`. Don't patch the plan yourself.
+
+## 1. Pick the mode
+
+- **Normal.** One card: one branch, one PR. An epic: each slice on its own branch, merged locally into the epic's integration branch (`<epic-key>-<slug>`), one PR per repo.
+- **Slow-CI mode.** Several separate cards in one batch branch with one PR, when the human asks for a batch or the repo's CI is slow; also a single card without a run brief that passes the batch test (a batch of one). How to judge "slow", what to leave out, the branch shape, integration, dropping a card and clean-up: [references/slow-ci-mode.md](references/slow-ci-mode.md). Read it before step 3 whenever this mode is in play.
+
+## 2. Load the project
+
+- A project copy of `run-plan` (`.claude/skills/` or `.agents/skills/`) wins over this file; check every time. Move the session to the project repo if it isn't there. A **Repos** path that doesn't exist here: find the repo by its remote, and ask once if it isn't cloned.
+- Run the [conventions pass](../debate-plan/references/conventions-pass.md) per repo. If an owning skill changed since the plan was written, the skill wins: `edit` the brief with a dated line under `### Changes during the run`.
+- Commit any drafted SRS rows the brief carries on the build branch, as your own docs commit, before wave 1.
+- The coordinator is this session. If it isn't on the strongest model, say so before wave 1.
+
+## 3. Claim and set up
+
+- `claim` every card you'll work (the epic and each child, or every batch card). A card a running session holds is skipped and reported; anything that needs it waits.
+- `start` the epic now, and each child when its wave starts.
+- Cut branches from a freshly fetched base, each in its own worktree. Work in another repo gets its own branch and PR there.
+
+## 4. Run the waves
+
+A wave is the set of slices whose `Needs` are all merged into the integration (or batch) branch. For each wave:
+
+1. **Brief one builder per slice** with [references/builder-brief.md](references/builder-brief.md): the rules line, the shared-pieces note, the conventions sheet, the [isolated agent rules](references/isolated-agent-rules.md), and the slice's **Model** cell passed through.
+2. **Run the wave's builders in parallel**, one slice each. Split a large slice only along file lines that don't overlap. Without parallel agents, build the slices one at a time in wave order with the same brief as your checklist.
+3. **Wait idle.** An interim notice that a builder is still running gets no turn of work: no status block, no re-check.
+4. **Integrate each result as it lands:** read the diff against the acceptance criteria and the sheet, then merge the slice branch (`--no-ff`). A wrong slice goes back to its builder. Don't rerun a builder's tests yourself: its report plus the review is the check, CI the backstop. The coordinator writes no slice's code; it owns claims, cards, merges, the review, the test run and the PRs.
+5. **Escalate a stuck builder** (the same error after two honest tries, or it asks for help; rule out a flaky or pre-existing failure first): it commits and hands off, and the next model up (`sonnet` → `opus`, then `opus` at effort `high`) continues on the same branch from its handoff. A fast-model scope stop is answered from the brief or the human first. Note each override or escalation for the report.
+6. **Keep the cards true:** `comment` on a card when its slice lands; a plan change goes into the brief with `edit`, dated, with the reason.
+7. **Check the whole screen.** When a screen spans slices, after each wave that touches it a fresh agent renders it as each role, runs the UI skill's checks and the sign-off tasks that should work by now, and keeps screenshots for the review. At the first wave after which the screen works end to end, stop and ask the human to try the **Sign-off** tasks; later waves don't build on it until they have.
+
+## 5. Stop and ask
+
+Only for: the brief's **Stop and ask** items, an irreversible action (a data delete, a production change, a force-push to a shared branch), a product call the brief doesn't settle, a builder's visual-language proposal, a builder's report that the brief contradicts an owning skill (both sides and your pick), the walkthrough, and a merge that needs the human's yes (step 6). Batch the questions, each with a default.
+
+## 6. Review, test, verify, ship
+
+1. **Review** once per PR, after the last change: the profile's `review:` path when it names one, otherwise one fresh-context adversarial review (rules.md) on the strongest model, given the diff, the cards' goals and acceptance criteria, the sheet, the repo's CLAUDE.md and the rules line, never your reasoning. It checks correctness, the criteria, and that each owning pattern was used with no second way invented. Fix findings with regression tests (slow-CI mode: on the owning card's branch).
+2. **One test run** on the final branch, per the project's policy and the brief's **Verify**: redirected to a file, exit status recorded, each package's result read. After merging the base in, rerun only the packages the incoming commits touched.
+3. **Verify** with the profile's `verify:` step, on data from `seed data:` (never a copy of real records), and check each card's acceptance in the running app. Keep the evidence for the PR. With `verify: none`, say so in the PR.
+4. **Ship:** clean up test stacks, push once, `open-change` each PR and `tie` its cards. Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them on the owning branch (slow-CI mode: or drop the card). A test that fails then passes on a rerun with no change is flaky: `file` it per rules.md unless an open card covers it.
+5. **Merge** only when the human's request or the brief grants it; otherwise stop at open PRs. With `main deploys: prod`, a merge is a production deploy: it needs the human's yes for that PR unless the brief's **Decided** list grants it in words. Merge with `merge-change` (a merge commit in slow-CI mode, never a squash). After a deploying merge, wait for the deploy and run the brief's live checks.
+
+## 7. Close out
+
+- Move each card only once its PR is merged and, where `main deploys` is `prod` or `staging`, the deploy is verified with an evidence `comment`; then `close <key> done` (with `finish: review` that lands it in Review, which is finished), read it back, and `release` it. Until then it stays in progress, keeps its claim, and the report says what it waits on (an open PR, a merge yes, a deploy).
+- Close the epic only after every child is finished. A child the human agreed to drop is noted in the brief.
+- Leftovers follow rules.md: do it now if you can, otherwise `file` at most one follow-up with a checklist, `assign` it to the human, name the closing card and PR, and `link` it.
+- `unlabel plan-ready` only when the epic, or the single card, closes; until then it marks the plan as resumable.
+
+## Resuming
+
+The cards are the state. A new run reads each child's state, its PR and the integration or batch branch, checks claims first (never take over a running session's cards), then carries on from the first wave not merged.
+
+## Reporting to a parent session
+
+When another session started this one, follow [references/parent-session.md](references/parent-session.md).
+
+## Report
+
+**Done:** what was delivered in the epic's terms, including anything not delivered. **PRs:** each with its cards and their states, and a line per slice with its planned model and the one it ran on (with the reason for any change). **Heads up:** anything a deploy needs. **Next:** review, merge or deploy steps left for the human. Each PR description lists its slices' models.
+
+## Check
+
+Run [references/check.md](references/check.md) before the report: checks 1 to 6 always, 7 to 12 in slow-CI mode.

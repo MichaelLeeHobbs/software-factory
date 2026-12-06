@@ -1,0 +1,73 @@
+---
+name: explore
+description: >-
+  Run a metric-driven moonshot between shaping and building: build a benchmark for the exact complaint,
+  set a target number, iterate boldly on a do-not-merge branch within a token or time budget, write a
+  findings note, then file small distill cards that swf:run-plan builds as normal PRs. Use for "explore
+  how far we can push X", "cut load time 80%", "make this 10x faster", "halve the test suite", "moonshot
+  this", or a goal that is a number with no known path to it. NOT for a change with a known design
+  (swf:shape-plan, then swf:run-plan), a single bug fix, or a fuzzy quality with no metric.
+---
+
+# Explore
+
+A bold, measured run whose branch is never merged. The branch is a proof of concept; what ships is the distill cards it produces, each built as a small, normal PR.
+
+Card steps are done **with the verbs** (`swf:verbs`), never a tracker or host CLI directly.
+
+## 0. Load
+
+- Read the profile: do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile).
+- Run the [conventions pass](../debate-plan/references/conventions-pass.md). A project copy of `explore` wins.
+- Find or write the **explore brief** ([references/brief.md](references/brief.md)) in the card's description under `## Explore brief`. `swf:shape-plan` may have filed it; otherwise draft it with the human and `file` or `edit` the card. It never gets `plan-ready`: run-plan doesn't build explore cards.
+- `read` the card, then `claim` and `start` it.
+
+## 1. Ambition, and push back first on big asks
+
+The brief states the ambition level, word for word: **"exploratory, be bold"** (big rewrites, deleting code and doing our own thing are all fair game; models undershoot without it) or **"minimal change"**.
+
+For a big ask ("10x", "rewrite", "delete half"), push back before any work: have a fresh agent read the ask and the code and answer "How unrealistic is this? Push back: what does it cost, what breaks, what would you cut?" Bring the answer to the human in a few lines and cut scope where the trade-offs are real.
+
+## 2. Data: seeded, on the branch only
+
+Treat the repo as **sensitive** unless the human confirms it holds no personal or customer data, whatever `main deploys` says. In a sensitive repo:
+
+- All data comes from the profile's `seed data:` step, on the explore branch or a local throwaway database. Never real records, a production copy, a prod connection or a prod credential.
+- `seed data:` not declared: ask once, before round 1, whether the repo holds personal or customer data and how to get safe data, and offer to add the line (the profile flow). Until the human answers, use no data beyond what the code and its tests already create. Don't improvise from real data.
+
+## 3. Build the benchmark for the exact complaint, first
+
+- Read the profile's `benches:`. Not declared: ask and offer to add the line. Pick the bench that measures **the exact complaint** ("slow to reopen after the laptop sleeps" is not "slow cold start"). None fits: write one on the explore branch.
+- Show the human, in two lines, what the bench measures and how; get a yes that it is their complaint. A bench that measures the wrong case wastes the whole run.
+- Run the baseline 3 times. The spread is the noise floor; a gain smaller than it isn't a gain.
+
+## 4. Set the target and the budget
+
+Freeze with the human before round 1: the **target number** (e.g. "p95 reopen under 300 ms", "payload down 80%"), the **budget** (tokens or wall-clock time, plus a round cap), the guardrails that must still hold (tests or behaviour the human named), and the stop rule: target hit, budget spent, or 3 rounds in a row with no gain.
+
+## 5. Iterate on a do-not-merge branch
+
+- Branch `explore-<key>-<slug>` from the base: the key lowercased, without `#` (`explore-app-123-reopen`, `explore-42-payload`). Keep it flat: some tools reject a slash. Push it, but open no PR for it, and put `DO NOT MERGE` in the first commit's message.
+- **Exempt here:** the pre-PR review and the leftovers rule in `~/.claude/swf/rules.md`. Everything else in it still applies, and nothing deploys.
+- Each round: one idea, run the bench, keep it only if it beats the best by more than the noise floor and no guardrail broke; otherwise revert. Commit each kept step as `explore r<n>: <change> (<old> -> <new>)`.
+- Builder agents get the brief, the bench command, the current best and the line "Follow `~/.claude/swf/rules.md` (and `windows.md` on Windows); the pre-PR review and leftovers rules don't apply on this branch." Parallel candidates each work in their own worktree.
+- When progress stalls, try another model or another angle before stopping. A switch doesn't reset the stop rule's count: only a round with a gain does.
+- Post the score line in chat every few rounds (`baseline 8.5 MB: 6.1, 4.0, 2.2`) so the human can stop you.
+
+## 6. End with a findings note
+
+Write the note ([references/note-template.md](references/note-template.md)) as `EXPLORE-FINDINGS.md` at the root of the explore branch and push it. `comment` a short version on the card: target, baseline, best, the ranked wins, the branch name and the note's path.
+
+## 7. File distill cards
+
+- Rank the wins by gain against size. Each worth shipping becomes one card a builder can finish as a small PR; the bench itself is usually the first.
+- Show the list to the human (title, expected gain, size) and file on their yes: `file` each, `link` it `relates` to the explore card (not `nest`: the explore card closes while its distill cards are still open), `link` blocks where one needs another, `edit` its description to hold a single-card [run brief](../shape-plan/references/run-brief.md) whose **Design** names the findings note and the explore commits, whose **Ambition** is "minimal change", and whose **Verify** includes the bench and the gain the card must hold. `read` each back, then `label` it `plan-ready`.
+- Keep the explore branch until the last distill card is finished; say so on the explore card.
+
+## 8. Close
+
+`close` the explore card once the findings are commented and the distill cards are filed, then `release` it. Offer `/swf:run-plan <KEY>` on the first distill card.
+
+## Report
+
+The target, baseline and best confirmed number; the distill cards, each with key, title and expected gain; the branch name. Run the verbs' check (every write with its read-back).

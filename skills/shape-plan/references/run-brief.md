@@ -1,0 +1,69 @@
+# The run brief
+
+The run brief is the contract between the planning skills (`swf:shape-plan`, `swf:open-card` for one small card, `swf:explore` for its distill cards) and `swf:run-plan`. It lives in the **description** of the epic or single card, never in a comment, because comments go stale. `run-plan` refuses a card that lacks the `plan-ready` label or whose brief is missing one of the [required parts](#rules).
+
+Write it so that a fresh session with no memory of the planning can build the work from the brief and the files it names. Keep it under about 1,500 words. A long design goes in a linked doc or a card comment that the brief points to. On a public tracker, name repos by URL, never a local path.
+
+## Template
+
+```markdown
+## Run brief (swf v1)
+
+**Goal:** two or three sentences on the outcome, in the human's terms.
+
+**Repos:** app (`<path or URL>`, base `main`); worker (`<path or URL>`, base `master`). A path is the filer's machine; `run-plan` finds the repo by its remote where the path doesn't exist.
+
+**Design:** where the full design lives (a card comment, a doc path, a decision record; for a distill card, the findings note and the explore commits).
+
+**Ambition:** minimal change. (Or "exploratory, be bold" where the human asked for it. Absent means minimal change.)
+
+### Decided, don't reopen
+- One line per decision the human made, in their terms. Where the repo keeps `docs/srs/`, each line ends with its rows (`SRS: AUTH-07, AUTH-08`), the drafted rows, or `SRS: none` (see the conventions pass, section 6).
+
+### Out of scope
+- What this plan will not build, and the card that holds it, if there is one.
+
+### Conventions
+- The conventions sheet in short: for each area, the owning skill or doc and the pattern to copy. For example: "UI: the UI skill and the grid skill, copy `src/pages/orders/OrderGrid.tsx`."
+
+### Slices
+| Wave | Card | Repo | Owns (files/areas) | Skills | Model | Needs |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | APP-101 Order desk scope | app | `src/orders/routes/*` | route skill, test skill | sonnet | none |
+| 1 | APP-102 Order contract | app | `packages/contracts/order/*` | route skill | opus | none |
+| 2 | APP-103 Intake and storage | app | `src/orders/intake/*`, migration | migration doc | opus | APP-102 |
+
+Each child card holds its own acceptance criteria. Size each slice so one builder finishes in about 80 tool calls; split anything bigger. Slices in the same wave must not own the same files. When a screen is replaced, each screen slice's acceptance names the inventory jobs it carries.
+
+### Sign-off
+- **Screen:** its name, the slices that build it, and the first wave after which it can be used end to end. One line per screen. "None: no screen" when the plan has none.
+- The tasks the human will do by hand to accept it, one per line, with click counts where they matter. For a replacement, every job in the old screen's inventory.
+
+### Verify
+- The single test run (which suites), typecheck and lint of the touched packages, the profile's `verify:` step where the change is visible in the app, any bench and target the work must hold, and any live check (a probe, a log query) that runs after deploy.
+
+### Stop and ask
+- The product or irreversible calls the build must bring back to the human rather than decide alone. Anything else follows the design's defaults.
+```
+
+## Model rule
+
+The **Model** cell is the model the builder runs on, passed straight to it, optionally followed by an effort level.
+
+- The fast model (`sonnet`): a small change touching a few files.
+- The strongest model (`opus`): many files, complex logic, security, data integrity or database work, CI/CD.
+
+## Rules
+
+- **The heading starts `## Run brief`.** Together with the `plan-ready` label, it is what lets `run-plan` accept a card. The factory writes `## Run brief (swf v1)`; `run-plan` accepts any `## Run brief` line.
+- **Required parts.** A brief passes the gate when, under that heading, it has all of:
+  - the fields **Goal:**, **Repos:** and **Design:**, each with text after it;
+  - the headings `### Decided, don't reopen`, `### Out of scope`, `### Conventions`, `### Slices`, `### Sign-off`, `### Verify` and `### Stop and ask`, each with at least one line under it (`- None` counts);
+  - under `### Slices`, a table with the columns Wave, Card, Repo, Owns, Skills and Needs, and at least one row.
+
+  Optional: **Ambition:** (absent means minimal change), the **Model** column (absent means `opus`), and `### Changes during the run`.
+- **For an epic, every child in the slices table exists,** is nested under the epic, and carries `blocks` links that match the `Needs` column.
+- **For a single card, the slices table has one row: the card itself,** wave 1, `Needs` none, and the card holds its own acceptance criteria. **Design** can point at its own description.
+- **The epic stays open until every child is finished** (the profile's `finish:` state). Only `run-plan` moves the epic, after its last child.
+- **When the plan changes during a run,** `run-plan` updates the brief in place and adds a dated line under a `### Changes during the run` heading, so the brief stays true.
+- **Never "update the SRS when built".** Rows are written with the decision (conventions pass, section 6).
