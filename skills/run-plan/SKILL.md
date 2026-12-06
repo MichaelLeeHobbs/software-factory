@@ -10,7 +10,7 @@ The run brief is the plan: follow it, don't redesign it. Where it contradicts an
 ## 0. Profile and gate
 
 - Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for each repo in the brief.
-- You use: `finish`, `main deploys`, `ci wait` (through `ci-wait`), `review`, `verify`, `seed data`. If `verify:` or `seed data:` isn't declared, ask once before wave 1 and offer the line; never guess a command.
+- You use: `finish`, `main deploys`, `merge`, `ci wait` (through `ci-wait`), `review`, `verify`, `seed data`. If `verify:` or `seed data:` isn't declared, ask once before wave 1 and offer the line; never guess a command.
 - **Batch cards** (slow-CI mode, step 1) may skip the label and brief when each is a small card that is specific enough to build from, as [slow-ci-mode.md](references/slow-ci-mode.md#cards-without-a-run-brief) defines. A batch of one is still a batch: a single such card (find-work's one Easy pick) is built in this mode with its own branch and PR, under the same test. Anything vaguer goes to `swf:triage-card`. Every other card passes the gate below.
 - `read` each card and check: it carries `plan-ready`; its description has a line starting `## Run brief` (any version suffix, e.g. `(swf v1)`) with every one of the [required parts](../shape-plan/references/run-brief.md#rules); for an epic, every card in the slices table exists, is nested under the epic, isn't closed, and its `blocks` links match `Needs`.
 - Any check fails: stop and say which. No label or brief goes to `swf:triage-card` or `swf:open-card`; a broken brief goes back to `swf:shape-plan`. Don't patch the plan yourself.

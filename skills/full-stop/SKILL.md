@@ -9,7 +9,7 @@ description: >-
 
 # Full stop
 
-Do the work of [swf:full-send](../full-send/SKILL.md): its steps, its testing permission and its proof, review and see-it-through rules. Its merge step and its report are replaced by the rules below, which win where the two differ.
+Do the work of [swf:full-send](../full-send/SKILL.md): its steps, its testing permission and its proof, review and see-it-through rules. Its merge step and its report are replaced by the rules below.
 
 ## Never merge
 

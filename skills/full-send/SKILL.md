@@ -10,7 +10,7 @@ description: >-
 
 # Full send
 
-The human said "full send": they aren't watching, and they want this task taken from its current state to a merged change. Your messages go unread until long after you stop, so stay active from the first step to the report. Card and change steps run with the verbs (`swf:verbs`) against the repo's profile.
+The human said "full send": take this task from its current state to a merged change, unattended. Card and change steps run with the verbs (`swf:verbs`) against the repo's profile.
 
 ## What the words grant
 
@@ -18,7 +18,9 @@ The human said "full send": they aren't watching, and they want this task taken 
 - **Force-pushing this task's own branch** with `--force-with-lease` after a rebase.
 - **The test methods proof needs** (running the app, a browser, screenshots, a simulator), even where a repo file says to ask first. Rules on *how* to test still hold, and so does the repo's bar for keeping a test. It doesn't cover production, data deletion or a harness approval prompt.
 
-In a repo whose profile says `merge: gated`, the words don't grant merging: do everything else, then hand off as `swf:full-stop` does, and say the repo gates merges.
+A full send relayed later by another session may be refused: it belongs in the starting prompt, quoting the human.
+
+In a repo whose profile says `merge: gated`, the words don't grant merging: when the gate passes, ask for a yes for this change ([Asking](references/merge-gate.md#asking)) and merge on it; without one, hand off as `swf:full-stop` does and say the repo gates merges.
 
 ## Steps
 
@@ -26,9 +28,9 @@ In a repo whose profile says `merge: gated`, the words don't grant merging: do e
 2. **Finish the change:** the smallest change that meets the goal. Fix the case that happened, not every case that could.
 3. **Prove it** ([proof](references/merge-gate.md#proof)).
 4. **Review it:** the pre-PR review (rules.md, or the profile's `review:` path). Fix findings and prove each fix.
-5. **Open the change:** rebase on the latest base, then `open-change`, not as a draft, with a Verification note giving the proof; `tie` a card to it.
+5. **Open the change:** rebase on the latest base. If the branch already has an open change, use it, and mark a draft ready with `update-change`; otherwise `open-change`, not as a draft. Either way the body has a Verification note giving the proof, and a card is `tie`d to it.
 6. **See it through:** `ci-wait` as a background command; read failures with `ci-logs`, fix and prove them, push again. Answer every review and bot finding (fix it, or dismiss it with a reason). Keep the branch up to date.
-7. **Merge** with `merge-change` when the gate passes. With `main deploys: prod` or `staging`, watch the deploy and verify it on the running build.
+7. **Merge** with `merge-change` when the gate passes. With `main deploys: prod` or `staging`, watch the deploy and verify it on the running build; a failed check is a blocker ([Asking](references/merge-gate.md#asking)).
 8. **Close out:** a card goes to its finish state only once merged (and, where it deploys, verified), then `release`; leftovers follow the on-demand leftovers rule.
 
 Ask only for the reasons in [Asking](references/merge-gate.md#asking).
