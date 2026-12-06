@@ -10,6 +10,9 @@ host: github
 finish: closed
 main deploys: none
 review: default
+verify: npm test (no app to run; the tests install into a temp dir)
+seed data: none
+benches: none
 ```
 
 The format is in [docs/profile.md](docs/profile.md).

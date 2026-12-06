@@ -6,7 +6,7 @@ It packages three things:
 
 - **Skills** for each step of the flow below, called as `swf:<skill>`.
 - **Shared rules** ([rules/rules.md](rules/rules.md), plus [rules/windows.md](rules/windows.md) on Windows) that every session and every subagent follows: reuse before you write, comments that defend rather than describe, corrections that become checks, one fresh-context review before each PR, what to do with leftovers, and a few more.
-- **Adapters** for where the work lives. Trackers: Jira and GitHub issues. Hosts: Bitbucket and GitHub. Skills call adapter verbs (create a card, open a PR, wait for CI); a short profile in each repo's `CLAUDE.md` picks the adapters. See [docs/profile.md](docs/profile.md).
+- **Adapters** for where the work lives. Trackers: Jira and GitHub issues. Hosts: Bitbucket and GitHub. Skills call adapter verbs (create a card, open a PR, wait for CI); a short profile in each repo's `CLAUDE.md` picks the adapters and says how to verify a change, where safe seed data comes from and which benchmarks exist. See [docs/profile.md](docs/profile.md).
 
 The repo is private and shared by invite.
 

@@ -16,6 +16,9 @@ finish: review
 main deploys: prod
 ci wait: node tools/wait-pipeline.mjs --pr <n>
 review: .claude/skills/review/SKILL.md
+verify: .claude/skills/e2e/SKILL.md
+seed data: pnpm db:seed --synthetic
+benches: pnpm bench (see docs/benchmarks.md)
 ```
 ````
 
@@ -31,6 +34,11 @@ Keys are lowercase; a value runs to the end of its line. Lines may come in any o
 | `main deploys` | `prod`, `staging` or `none` | no | `none` | What a merge to the main branch sets off. With `prod`, merging is a production deploy and needs the same yes as one. |
 | `ci wait` | a command, or `none` | GitHub: no. Bitbucket: yes, until the factory's shared waiter lands | `gh pr checks <n> --watch` (GitHub) | How to wait for a PR's checks. `<n>` is replaced with the PR number. `none` means the repo has no CI. |
 | `review` | `default`, or a path to the repo's own review skill or doc | no | `default` | The pre-PR review step. `default` is the single fresh-context review in `rules.md`. A path means the repo's own step wins. |
+| `verify` | a command or a path to a skill or doc, or `none` | no | not declared | How an agent runs the app or the end-to-end tests to see a change working. |
+| `seed data` | a command or a path to a skill or doc, or `none` | no | not declared | How to get realistic data that holds no real personal, health or customer records (PHI- and PII-safe). |
+| `benches` | a command or a path to a skill or doc, or `none` | no | not declared | Which benchmarks exist and how to run them. |
+
+`verify`, `seed data` and `benches` are read by run-plan, explore mode and where-we-stand instead of guessing. `none` says the repo has none; a line that isn't declared means nobody has said. A skill that needs one of these and finds it not declared asks and offers to add the line (the flow below); it never guesses a command.
 
 ## When the block is missing or broken
 
@@ -46,7 +54,7 @@ It never falls back to a guess, and never writes the lines without asking. A mis
 
 ### Jira and Bitbucket
 
-A service on a Jira board whose main branch deploys to production, with a repo-owned CI waiter and review skill:
+A service on a Jira board whose main branch deploys to production, with a repo-owned CI waiter, review skill, end-to-end suite, synthetic seed data and benchmarks:
 
 ```
 tracker: jira APP
@@ -55,6 +63,9 @@ finish: done
 main deploys: prod
 ci wait: node tools/wait-pipeline.mjs --pr <n>
 review: .claude/skills/review/SKILL.md
+verify: pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)
+seed data: pnpm db:seed --synthetic (generated patients, never a prod copy)
+benches: pnpm bench:api, pnpm bench:ingest
 ```
 
 A library on a board where finished cards stop in Review:
@@ -73,6 +84,9 @@ A repo that tracks its own work in GitHub issues (the factory itself uses this):
 ```
 tracker: github-issues
 host: github
+verify: npm test
+seed data: none
+benches: none
 ```
 
 A GitHub repo whose work is tracked on a Jira board:
@@ -81,4 +95,7 @@ A GitHub repo whose work is tracked on a Jira board:
 tracker: jira WEB
 host: github acme/web
 main deploys: staging
+verify: npm run dev, then npx playwright test
+seed data: npm run seed (fixtures in test/fixtures)
+benches: none
 ```
