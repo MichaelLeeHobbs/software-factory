@@ -1,0 +1,12 @@
+{
+  "name": "software-factory",
+  "owner": { "name": "Michael Lee Hobbs" },
+  "description": "A Claude Code software factory: the process from idea to verified change, with tracker and host adapters.",
+  "plugins": [
+    {
+      "name": "swf",
+      "source": "./",
+      "description": "Software factory skills, shared rules and adapters for Jira, GitHub issues, Bitbucket and GitHub."
+    }
+  ]
+}

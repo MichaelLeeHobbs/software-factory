@@ -1,0 +1,11 @@
+{
+  "name": "software-factory",
+  "description": "A Claude Code plugin marketplace: the software factory process, shared rules and adapters.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "install-files": "node scripts/install.mjs",
+    "test": "node --test \"test/**/*.test.mjs\""
+  }
+}

@@ -1,0 +1,24 @@
+# software-factory
+
+A Claude Code plugin marketplace with one plugin, `swf`: the factory's skills, shared rules (`rules/`), adapters and the install script. The README says what it is and how to install it; the build plan lives in this repo's GitHub issues, one per wave.
+
+## Factory profile
+
+```
+tracker: github-issues
+host: github
+finish: closed
+main deploys: none
+review: default
+```
+
+The format is in [docs/profile.md](docs/profile.md).
+
+## Rules for this repo
+
+- **Invite-only and portable.** Friends and coworkers are invited to this repo, so nothing employer-specific goes in: no company or product names, boards, people, cloud accounts, hostnames or internal repo notes. Examples use placeholders (`acme/app`, `APP`). Employer layers live in their own private plugins on top of this one.
+- **Follow [rules/rules.md](rules/rules.md)** (and [rules/windows.md](rules/windows.md) on Windows), the same file the install script places at `~/.claude/swf/rules.md`. Builder briefs point at the installed copy.
+- **The installed files are a contract.** `scripts/install.mjs` copies `rules/` and `bin/` into `~/.claude/swf/`. It must stay idempotent and must never overwrite a file the user edited without saying so; `test/install.test.mjs` pins both. Run `npm test` before a PR.
+- **Skills call adapter verbs, never `twg`, `gh` or REST directly.** Tool traps for a tracker or host live only in its adapter.
+- Plugin manifests are in `.claude-plugin/`. Bump `version` in `plugin.json` with every change users get, `rules/` included: Claude Code caches a plugin by version, so an unbumped change never reaches installed copies.
+- Branch from `main`, open a PR, one fresh-context review before it (see `rules.md`).
