@@ -44,9 +44,11 @@ beforeEach(() => {
 
 afterEach(() => rmSync(work, { recursive: true, force: true }));
 
-test('every on-demand rule file has a trigger in the scan, and every trigger a file', () => {
+test('every on-demand rule file has a trigger in the scan and a read-first line in rules.md, and every trigger a file', () => {
   const files = readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
   assert.deepEqual(Object.keys(RULES).sort(), files.sort());
+  const core = readFileSync(join(ROOT, 'rules', 'rules.md'), 'utf8');
+  for (const f of files) assert.ok(core.includes(`~/.claude/swf/on-demand/${f}.md`), `rules.md has no read-first line for ${f}`);
 });
 
 test('dependency commands: changes count, plain installs and other verbs do not', () => {
@@ -63,6 +65,13 @@ test('dependency commands: changes count, plain installs and other verbs do not'
     'go get example.com/mod',
     'pnpm add zod > out.txt 2>&1',
     'npm i --prefix web zod',
+    'pnpm -r add zod',
+    'pnpm install zod',
+    'sudo npm i zod',
+    'python -m pip install requests',
+    'uv pip install requests',
+    'bash -c "pnpm add zod"',
+    'pnpm add zod | tee "C:/logs/a b.txt"',
   ]) assert.equal(isDependencyCommand(c), true, c);
   for (const c of [
     'npm install',
@@ -70,6 +79,9 @@ test('dependency commands: changes count, plain installs and other verbs do not'
     'pnpm install --frozen-lockfile',
     'pnpm install --frozen-lockfile 2>&1',
     'npm install > "C:/tmp/install log.txt"',
+    'pnpm install --frozen-lockfile > "C:/tmp/i.txt" 2>&1; echo $?',
+    'pnpm --dir D:/src/app install --frozen-lockfile > C:/tmp/i.txt 2>&1; echo "install=$?"',
+    '(test -d node_modules || pnpm install --frozen-lockfile) > "C:/tmp/c.txt" 2>&1 && pnpm typecheck',
     'npm run add',
     'pnpm test',
     'echo pnpm add x',
@@ -77,11 +89,16 @@ test('dependency commands: changes count, plain installs and other verbs do not'
     'pip install -r requirements.txt',
     'pnpm worktree remove old',
     'npm install --prefix web',
+    'npm i -g typescript',
+    'pnpm add --global serve',
+    'git commit -m "bump: x && pnpm add zod"',
+    'yarn',
   ])
     assert.equal(isDependencyCommand(c), false, c);
 });
 
-test('repo config paths: repo settings, .gitignore or .mcp.json; not skills, the user .claude or a worktree', () => {
+test('repo config paths: repo or worktree settings, .gitignore or .mcp.json; not skills or the user .claude', () => {
+  assert.equal(isRepoConfigPath('D:/src/app/.claude/worktrees/x/.claude/settings.json', HOME), true);
   assert.equal(isRepoConfigPath('D:\\src\\app\\.claude\\settings.json', HOME), true);
   assert.equal(isRepoConfigPath('D:/src/app/.claude/settings.local.json', HOME), true);
   assert.equal(isRepoConfigPath('D:/src/app/.claude/skills/x/SKILL.md', HOME), false);
@@ -101,9 +118,9 @@ test('a rule read before its first trigger is read-first; after it, read-late; n
   transcript('p/start.jsonl', [...transition(7, 'In Progress')]);
   transcript('p/tests.jsonl', [call('Edit', { file_path: 'D:/src/app/web/page.test.tsx' })]);
   const result = await scanRules({ projectsDir: projects, home: HOME });
-  assert.deepEqual(result.rules.deps, { triggered: 2, 'read-first': 1, 'read-late': 1, missed: 0 });
-  assert.deepEqual(result.rules.ui, { triggered: 1, 'read-first': 0, 'read-late': 0, missed: 1 });
-  assert.deepEqual(result.rules.leftovers, { triggered: 1, 'read-first': 1, 'read-late': 0, missed: 0 });
+  assert.deepEqual(result.rules.deps, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 1, missed: 0 });
+  assert.deepEqual(result.rules.ui, { triggered: 1, sessions: 1, 'read-first': 0, 'read-late': 0, missed: 1 });
+  assert.deepEqual(result.rules.leftovers, { triggered: 1, sessions: 1, 'read-first': 1, 'read-late': 0, missed: 0 });
   assert.equal(result.rules['repo-config'].triggered, 0);
   assert.equal(result.misses.length, 2);
   assert.deepEqual(result.misses.find((m) => m.rule === 'ui').trigger, 'Edit page.tsx');
@@ -114,11 +131,36 @@ test('a read through Bash counts, and a subagent is checked on its own but repor
   transcript('p/s1/subagents/agent-a.jsonl', [bash('npm i zod')]);
   writeFileSync(join(projects, 'p', 's1', 'custom-title.json'), JSON.stringify({ title: 'Build APP-1' }));
   const result = await scanRules({ projectsDir: projects, home: HOME });
-  assert.deepEqual(result.rules.deps, { triggered: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
+  assert.deepEqual(result.rules.deps, { triggered: 2, sessions: 1, 'read-first': 1, 'read-late': 0, missed: 1 });
   assert.deepEqual(
     { session: result.misses[0].session, subagent: result.misses[0].subagent, title: result.misses[0].title },
     { session: 's1', subagent: true, title: 'Build APP-1' },
   );
+});
+
+test('PowerShell calls count as shell commands, and Grep or the repo copy count as reads', async () => {
+  transcript('p/ps.jsonl', [call('PowerShell', { command: 'Get-Content $HOME\\.claude\\swf\\on-demand\\deps.md' }), call('PowerShell', { command: 'pnpm add zod' })]);
+  transcript('p/grep.jsonl', [call('Grep', { pattern: 'x', path: 'D:/src/software-factory/rules/on-demand/ui.md' }), call('MultiEdit', { file_path: 'D:/src/app/a.vue' })]);
+  transcript('p/nb.jsonl', [call('NotebookEdit', { notebook_path: 'D:/src/app/page.html' })]);
+  const result = await scanRules({ projectsDir: projects, home: HOME });
+  assert.equal(result.rules.deps['read-first'], 1);
+  assert.deepEqual(result.rules.ui, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
+  assert.equal(result.misses[0].trigger, 'NotebookEdit page.html');
+});
+
+test('a Jira transition through the twg-json helper counts on a JSON finish status; Done with no read is missed', async () => {
+  transcript('p/tj.jsonl', [
+    call('Bash', { command: 'node "C:/Users/dev/.claude/swf/bin/twg-json.mjs" jira workitem transition --id APP-2 --transition-id 31 -o json' }, ago(1), 'tj1'),
+    result('tj1', '{"ok":true,"data":{"key":"APP-2","toName":"Done"}}'),
+  ]);
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(r.rules.leftovers, { triggered: 1, sessions: 1, 'read-first': 0, 'read-late': 0, missed: 1 });
+});
+
+test('a read made before the window still counts for a trigger inside it', async () => {
+  transcript('p/span.jsonl', [call('Read', { file_path: 'C:/Users/dev/.claude/swf/on-demand/deps.md' }, ago(200)), bash('pnpm add zod')]);
+  const r = await scanRules({ projectsDir: projects, hours: 168, home: HOME });
+  assert.equal(r.rules.deps['read-first'], 1);
 });
 
 test('calls before the window are ignored, and a bad line is counted without losing the file', async () => {
@@ -140,8 +182,8 @@ test('the report shows each rule with its rate and the misses, newest first', as
   transcript('p/s3.jsonl', [bash('pnpm add a', ago(3))]);
   transcript('p/s4.jsonl', [call('Write', { file_path: 'D:/src/app/.gitignore' }, ago(1))]);
   const md = renderMarkdown(await scanRules({ projectsDir: projects, home: HOME }));
-  assert.match(md, /\| deps \| 1 \| 0 \| 0 \| 1 \| 0% \|/);
-  assert.match(md, /\| ui \| 0 \| 0 \| 0 \| 0 \| - \|/);
+  assert.match(md, /\| deps \| 1 \| 1 \| 0 \| 0 \| 1 \| 0% \|/);
+  assert.match(md, /\| ui \| 0 \| 0 \| 0 \| 0 \| 0 \| - \|/);
   assert.ok(md.indexOf('repo-config, missed') < md.indexOf('deps, missed'));
 });
 
