@@ -163,8 +163,28 @@ export function newerRun(pipelines, target, buildNumber) {
 
 const HOLD = ['HALTED', 'PAUSED'];
 
+// Seen live: a step waiting on another run's deployment lock is PENDING with stage HALTED and
+// reason.type pipeline_step_halted_reason_concurrent_deployment, under a pipeline IN_PROGRESS/HALTED,
+// and stays halted after the lock clears until someone resumes it.
+const lockHeld = (step) => /concurrent_deployment$/.test(step?.state?.stage?.reason?.type ?? '');
+
+export function haltReason(step) {
+  const reason = step?.state?.stage?.reason;
+  if (lockHeld(step)) {
+    const env = reason.environment?.name;
+    return env ? `deployment lock: ${env}` : 'deployment lock';
+  }
+  if (/manual$/.test(step?.trigger?.type ?? '')) return 'manual step';
+  return undefined;
+}
+
 export function haltedSteps(pipeline) {
-  return (pipeline?.steps ?? []).filter((s) => HOLD.includes(s?.state?.stage?.name)).map((s) => s.name ?? 'unnamed step');
+  return (pipeline?.steps ?? [])
+    .filter((s) => HOLD.includes(s?.state?.stage?.name))
+    .map((s) => {
+      const why = haltReason(s);
+      return `${s.name ?? 'unnamed step'}${why ? ` (${why})` : ''}`;
+    });
 }
 
 function isActiveStep(step) {
@@ -201,7 +221,8 @@ export function classify(pipeline) {
   const halted = haltedSteps(pipeline);
   const anyActive = (pipeline?.steps ?? []).some(isActiveStep);
   if (pipelineHeld || (halted.length > 0 && !anyActive)) {
-    return { outcome: 'halted', steps: halted, held: pipeline?.state?.stage?.name ?? result ?? state };
+    const lock = (pipeline?.steps ?? []).some((s) => HOLD.includes(s?.state?.stage?.name) && lockHeld(s));
+    return { outcome: 'halted', steps: halted, held: pipeline?.state?.stage?.name ?? result ?? state, ...(lock ? { lock } : {}) };
   }
   return { outcome: 'running', halted };
 }

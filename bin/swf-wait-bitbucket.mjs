@@ -241,7 +241,9 @@ for (;;) {
     finish('STOPPED', EXIT.halted, {
       reason: verdict.held === 'PAUSED' ? 'paused' : 'halted',
       steps: verdict.steps.join('; '),
-      message: 'a manual step or deployment lock holds it (the automatic steps may all have passed); resuming starts a new pipeline for the same commit, so rerun this wait with --commit',
+      message: verdict.lock
+        ? 'another run held the deployment environment; once it finishes, resume this run in Bitbucket (that starts a new pipeline for the same commit), then rerun this wait with --commit'
+        : 'a manual step or deployment lock holds it (the automatic steps may all have passed); resuming starts a new pipeline for the same commit, so rerun this wait with --commit',
     });
   }
   if (verdict.outcome === 'failed') {

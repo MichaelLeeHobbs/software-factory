@@ -46,7 +46,7 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 | 2 | ERROR | Usage error, or no `--repo` and no Bitbucket profile line |
 | 3 | TIMEOUT | Still running after `--timeout` (90 min); wait again or look in Bitbucket |
 | 4 | STOPPED | Someone stopped it, or it expired before it ran |
-| 5 | STOPPED | Halted or paused: a manual step or a deployment lock. This can mean every automatic step passed and only a manual step (a deploy) waits: read the FINAL `steps=`. Resuming in Bitbucket starts a new pipeline for the same commit; rerun the wait with `--commit` to follow it |
+| 5 | STOPPED | Halted or paused: a manual step or a deployment lock. This can mean every automatic step passed and only a manual step (a deploy) waits: read the FINAL `steps=`, where a step says why it's held, `(manual step)` or `(deployment lock: <environment>)`. A lock-held step stays halted after the lock clears. Resuming in Bitbucket starts a new pipeline for the same commit; rerun the wait with `--commit` to follow it |
 | 6 | ERROR | No pipeline appeared within `--grace` (10 min), or the pull request doesn't exist: check the push reached Bitbucket and the pull request number |
 | 7 | ERROR | twg failed: auth (the step above), a rejected command, or five failures in a row |
 | 8 | ERROR | The waiter crashed; the stack is on stderr |

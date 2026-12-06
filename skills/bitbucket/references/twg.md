@@ -14,6 +14,7 @@ Read before parsing any `twg bb` output. Checked against twg 1.4.8.
 
 - `state.name`: PENDING, IN_PROGRESS, COMPLETED (also PAUSED or HALTED on some runs). `state.stage.name` HALTED or PAUSED while a deployment lock or manual step holds it. `state.result.name` once completed: SUCCESSFUL, FAILED, ERROR, STOPPED, EXPIRED.
 - `target.type`: `pipeline_pullrequest_target` (with `pullrequest.id`, `source`, `destination`) or `pipeline_ref_target` (with `ref_name`). `target.selector.type` `custom` marks a manually started custom pipeline. `target.commit.hash` is the full sha.
+- A step held by another run's deployment lock: `state.name` PENDING, `state.stage.name` HALTED, `state.stage.reason.type` `pipeline_step_halted_reason_concurrent_deployment`, the environment at `state.stage.reason.environment.name`. It stays halted after the lock clears until someone resumes it. A manual step has `trigger.type` `pipeline_step_trigger_manual`.
 - Each step: `name`, `state.name`, `state.stage.name`, `state.result.name` (SKIPPED and NOT_RUN are not failures), and `state.result.error.message` for a step that failed before its script ran (a merge conflict on clone, for one).
 
 ## Running twg

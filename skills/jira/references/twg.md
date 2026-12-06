@@ -17,6 +17,7 @@ twg jira workitem search "fuzzy text" --fields summary,status -n 10
 twg jira workitem similar <KEY>                                # neighbours of a card
 TJ jira workitem transition --id <KEY> -o json                 # no --transition-id: lists transitions, changes nothing
 TJ jira workitem field update-metadata --id <KEY> -o json      # editable fields; data.fields empty = archived or no permission
+TJ jira space status query --id-or-key <BOARD> -o json        # the board's statuses at data.statuses[].name
 twg user search <name>                                         # account ids
 ```
 

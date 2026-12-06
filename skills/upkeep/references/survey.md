@@ -36,6 +36,7 @@ comparability fields, its report) comes from the skill's own run record in the l
 | find-token-drift | design token drift | package | colour, spacing, radius, font-size, shadow or z-index values in styles or a theme file | a runtime with arbitrary-precision integers; **parser** for each style syntax (a hand-written fallback exists) | source | 25 commits |
 | pattern-census | convention coverage | package | a type-checker config (`tsconfig.json` or the language's equivalent) and a stated convention (agent context file, contributing guide, project skill or lint config) | **parser** with name resolution (a compiler or type-checker API) | source | 25 commits |
 | test-garden | slow, flaky and weak tests | repo | test files and a CI config file | the suite runs locally with per-test durations; **ci-history**: read access to the CI provider's runs for the flaky lane | runtime | 30 days |
+| test-purge | low-value tests | package | test files | the suite runs locally | none | never |
 | optimize-comments | comments | package | source files with comments | none | none | never |
 | optimize-docs | prose docs | repo | prose docs beyond agent instruction files (README, `docs/`, guides) | none | none | never |
 
