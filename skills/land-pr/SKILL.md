@@ -7,7 +7,7 @@ description: Use when the human hands over someone else's open PR, or a teammate
 
 You take each PR all the way: review, fix, update, merge, deploy where that is the route, close out. Every card and PR step is done **with the verbs** ([verbs](../verbs/SKILL.md)); never call a tracker or host CLI directly. The repo's own rules (CLAUDE.md, contributor guide, review or release skill) win where they differ.
 
-**Asking for a review is asking for this.** The request that names the PR (or the teammate) is the human's go-ahead to push fixes to its branch, `approve-change` it where the host requires an approval, and `merge-change` it once green, for each PR in that set, where main doesn't deploy to production. Only "review only", "don't merge" or "don't push" in the human's words narrows it: then review, `comment-change` the findings, and stop. With `main deploys: prod` a merge is a production deploy, and the land request doesn't cover it: step 6's production gate asks once per PR.
+**Asking for a review is asking for this.** The request that names the PR (or the teammate) is the human's go-ahead to push fixes to its branch, `approve-change` it where the host requires an approval, and `merge-change` it once green, for each PR in that set, where main doesn't deploy to production. Only "review only", "don't merge" or "don't push" in the human's words narrows it: then review, `comment-change` the findings, and stop. "Full stop" narrows it to everything but the merge: land it up to [the merge gate](../full-send/references/merge-gate.md#the-gate) and hand off with a verdict. With `main deploys: prod` a merge is a production deploy, and the land request doesn't cover it: step 6's production gate asks once per PR.
 
 ## Handing it to another session
 
@@ -61,7 +61,7 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 
 ## 6. Merge and deploy
 
-- `merge-change` at the head you checked, once every check is green. A repo with no CI (`ci wait: none`): your local pre-merge run on that head is the gate, and the final comment says so. A required approval you can't give is a stop.
+- `merge-change` at the head you checked, once [the merge gate](../full-send/references/merge-gate.md#the-gate) passes. A PR you don't merge is handed off as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. A required approval you can't give is a stop.
 - **Production gate.** With `main deploys: prod`, a merge is a production deploy (swf:verbs, "Merging"). Before `merge-change`, ask once for that PR, naming what ships (the PR, its card, the behaviour users will see), unless the human's own words for this PR already said deploy ("merge and deploy"). A queue request is not a deploy yes for each PR in it, and a yes for one PR is not a yes for the next. Any other production change (a manual deploy, a migration, a secret or a flag) also needs the human's yes: ask it.
 - With `main deploys: prod` or `staging`, watch the deploy to the end, then verify: the running build is the merge commit, its health check passes, its logs show no new errors since the rollout, and the profile's `verify:` step (on `seed data:` data) shows the change working. With `main deploys: none`, merge and name under **Left open** any manual release step the repo documents, if one exists.
 - A PR stacked on another: after its parent merges, `update-change` it to target the base, then `read-change` it again.
@@ -86,4 +86,4 @@ Before reporting, for each PR:
 - Deployed: step 6's evidence (build or commit, health result, log query and its window, verify result). A deploy you couldn't verify is reported as unverified, never as done.
 - The card read back is no further than the profile's `finish:` allows, and carries no claim of this session once finished.
 
-Report one line per PR: merged and deployed, merged, sent back, flagged, or stopped, each with why.
+Report one line per PR: merged and deployed, merged (with `main deploys: none`, "merged, not deployed: the next deploy ships it"), handed off with its verdict, sent back, flagged, or stopped, each with why.
