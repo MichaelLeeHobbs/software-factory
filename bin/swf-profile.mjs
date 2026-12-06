@@ -4,10 +4,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isMain } from './swf-cli.mjs';
 
-// Null until the shared Bitbucket waiter lands; setting it makes `ci wait` optional on Bitbucket.
 export { BITBUCKET_CI_WAIT_DEFAULT } from './swf-wait-bitbucket-logic.mjs';
 import { BITBUCKET_CI_WAIT_DEFAULT } from './swf-wait-bitbucket-logic.mjs';
-export const GITHUB_CI_WAIT_DEFAULT = 'gh pr checks <n> --watch';
+export const GITHUB_CI_WAIT_DEFAULT = 'gh pr checks <n> --watch --fail-fast';
 
 const HEADING = /^##\s+Factory profile\s*$/i;
 const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
@@ -231,11 +230,6 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
     if (fallback) {
       profile.ciWait = fallback;
       defaulted.push('ci wait');
-    } else if (hostKind === 'bitbucket') {
-      if (!typos.has('ci wait')) {
-        errors.push({ key: 'ci wait', message: '`ci wait` is required on Bitbucket (a command with `<n>` for the PR number, or `none`)' });
-        fixes.set('ci wait', PLACEHOLDER.ciWait);
-      }
     }
   }
 
@@ -304,12 +298,7 @@ function hostLineFromRemote(url) {
 
 export function proposeProfile(remoteUrl) {
   const r = parseRemote(remoteUrl);
-  const lines = [
-    r?.kind === 'github' ? 'tracker: github-issues' : PLACEHOLDER.tracker,
-    hostLineFromRemote(remoteUrl) ?? PLACEHOLDER.host,
-  ];
-  if (r?.kind === 'bitbucket' && !BITBUCKET_CI_WAIT_DEFAULT) lines.push(PLACEHOLDER.ciWait);
-  return section(lines);
+  return section([r?.kind === 'github' ? 'tracker: github-issues' : PLACEHOLDER.tracker, hostLineFromRemote(remoteUrl) ?? PLACEHOLDER.host]);
 }
 
 export function parseProfile(text, { remoteUrl = null, fileName = 'CLAUDE.md' } = {}) {

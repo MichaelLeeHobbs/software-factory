@@ -15,9 +15,10 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 
 ## Before the first write
 
-1. **Profile:** run `node ~/.claude/swf/bin/swf-profile.mjs`. `tracker: jira <BOARD>` names the board; `finish:` (`done` or `review`) names where a finished card goes. A missing or bad line: follow `docs/profile.md` "When the block is missing or broken".
-2. **Field ids:** read `~/.claude/swf/config.json`. If `jira.sessionsField` is absent, run `node ~/.claude/swf/bin/jira-claude-session.mjs discover <KEY>` on any editable card from the board. It finds the "Claude Sessions" and "Start date" fields by name and caches their ids (or `null` when the site has none).
-3. **Archived check:** before the first comment, link or edit on a card this session hasn't written to, run `TJ jira workitem field update-metadata --id <KEY> -o json`. Empty `data.fields` means archived or no permission: don't attempt the write. Put the note on the card you're working, naming the refused key, and tell the human.
+1. **Profile:** run `node ~/.claude/swf/bin/swf-profile.mjs`. `tracker: jira <BOARD>` names the board; `finish:` (`done` or `review`) names where a finished card goes. A missing or bad line: follow [the profile spec](https://github.com/MichaelLeeHobbs/software-factory/blob/main/docs/profile.md) "When the block is missing or broken".
+2. **Visibility:** treat the Jira site as private unless the project allows anonymous browsing (the project's permission scheme grants Browse Projects to "Anyone", or the board opens in a signed-out browser). Unsure: ask the human. A public project gets the public tracker rule in `swf:verbs`.
+3. **Field ids:** read `~/.claude/swf/config.json`. If `jira.sessionsField` is absent, run `node ~/.claude/swf/bin/jira-claude-session.mjs discover <KEY>` on any editable card from the board. It finds the "Claude Sessions" and "Start date" fields by name and caches their ids (or `null` when the site has none).
+4. **Archived check:** before the first comment, link or edit on a card this session hasn't written to, run `TJ jira workitem field update-metadata --id <KEY> -o json`. Empty `data.fields` means archived or no permission: don't attempt the write. Put the note on the card you're working, naming the refused key, and tell the human.
 
 ## Verb → command
 
@@ -63,7 +64,7 @@ The Claude Sessions field is a multi-value labels field listing the agent sessio
 
 1. `read` it. Assigned to someone other than the human: stop and ask. Unassigned: `update --id <KEY> --assignee me`. (`claim mark-only` skips this step and step 4.)
 2. Check the other ids in the Claude Sessions field (`TJ jira workitem get <KEY> --field <sessionsField>`). Look each up if your agent can (Claude desktop: `get_session`, or `list_sessions` with `include_archived`). Running: name it to the human and don't work the card. Finished or archived: `remove` its id and say so. Not found (maybe another person's machine): leave it and tell the human.
-3. `node ~/.claude/swf/bin/jira-claude-session.mjs add <KEY> <session id>`. Exit 1 means the read-back lost another id or missed yours: read the field and restore what's missing. Then comment one line with the session's id and link.
+3. `node ~/.claude/swf/bin/jira-claude-session.mjs add <KEY> <session id>`. Exit 5 means the read-back lost another id (`lost`) or yours never stuck (`missed`): read the field and restore what's missing. Exit 2 is a usage or config error, 4 a refused or failed twg call (quote it; don't retry), 3 and 77 are below. Then comment one line with the session's id and link.
 4. When building (not triaging), `start` it.
 
 **Release:** `node ~/.claude/swf/bin/jira-claude-session.mjs remove <KEY> <session id>`. The assignee stays.

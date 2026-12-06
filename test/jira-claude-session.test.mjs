@@ -43,11 +43,42 @@ describe('add and remove', () => {
     assert.ok(!ctx.state().log.some((a) => a[2] === 'update'));
   });
 
-  it("exits 1 when the read-back lost another session's id", () => {
+  it('reads the real bare-array get shape and the items shape alike', () => {
+    ctx = fakeTwgEnv({ fields: { 'APP-1': { [F]: ['other_1'] } }, getShape: 'items' });
+    assert.equal(run(['add', 'APP-1', 'local_abc', '--field', F]).status, 0);
+    assert.deepEqual(ctx.state().fields['APP-1'][F], ['other_1', 'local_abc']);
+  });
+
+  it("exits 5 when the read-back lost another session's id", () => {
     ctx = fakeTwgEnv({ fields: { 'APP-1': { [F]: ['other_1'] } }, dropOnUpdate: ['other_1'] });
     const r = run(['add', 'APP-1', 'local_abc', '--field', F]);
-    assert.equal(r.status, 1);
+    assert.equal(r.status, 5);
     assert.deepEqual(JSON.parse(r.stdout).lost, ['other_1']);
+  });
+
+  it('starts over when another id lands between the read and the write, and keeps both', () => {
+    ctx = fakeTwgEnv({ fields: { 'APP-1': { [F]: ['other_1'] } }, onGet: { 1: { 'APP-1': { [F]: ['other_1', 'other_b'] } } } });
+    const r = run(['add', 'APP-1', 'local_abc', '--field', F]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(ctx.state().fields['APP-1'][F], ['other_1', 'other_b', 'local_abc']);
+    assert.equal(JSON.parse(r.stdout).attempts, 2);
+    assert.equal(ctx.state().counts.update, 1, 'no write from the stale read');
+  });
+
+  it('adds again when a concurrent write overwrites its id after the write', () => {
+    ctx = fakeTwgEnv({ fields: { 'APP-1': { [F]: ['other_1'] } }, onUpdate: { 1: { 'APP-1': { [F]: ['other_1', 'other_b'] } } } });
+    const r = run(['add', 'APP-1', 'local_abc', '--field', F]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(ctx.state().fields['APP-1'][F], ['other_1', 'other_b', 'local_abc']);
+    assert.equal(JSON.parse(r.stdout).attempts, 2);
+  });
+
+  it('exits 5 with missed when its id never sticks', () => {
+    const clobber = { 'APP-1': { [F]: ['other_1'] } };
+    ctx = fakeTwgEnv({ fields: { 'APP-1': { [F]: ['other_1'] } }, onUpdate: { 1: clobber, 2: clobber, 3: clobber, 4: clobber } });
+    const r = run(['add', 'APP-1', 'local_abc', '--field', F]);
+    assert.equal(r.status, 5);
+    assert.equal(JSON.parse(r.stdout).missed, true);
   });
 
   it('a --field flag wins over the config', () => {
@@ -60,7 +91,7 @@ describe('add and remove', () => {
   it('refuses a session title passed in place of an id', () => {
     ctx = fakeTwgEnv({ fields: {} });
     const r = run(['add', 'APP-1', 'Fix the login page', '--field', F]);
-    assert.equal(r.status, 1);
+    assert.equal(r.status, 2);
     assert.match(r.stderr, /Usage/);
   });
 });
@@ -69,7 +100,7 @@ describe('field id', () => {
   it('without config or --field, says how to discover it', () => {
     ctx = fakeTwgEnv({ fields: {} });
     const r = run(['add', 'APP-1', 'local_abc']);
-    assert.equal(r.status, 1);
+    assert.equal(r.status, 2);
     assert.match(r.stderr, /discover APP-1/);
     assert.equal(ctx.state().log, undefined, 'twg must not run before the field id is known');
   });
@@ -101,9 +132,16 @@ describe('field id', () => {
   it('discover refuses a card with no editable fields (archived)', () => {
     ctx = fakeTwgEnv({ meta: {} });
     const r = run(['discover', 'APP-1']);
-    assert.equal(r.status, 1);
+    assert.equal(r.status, 4);
     assert.match(r.stderr, /archived/);
   });
+});
+
+it('exits 4 when a twg read fails for a reason other than auth', () => {
+  ctx = fakeTwgEnv({ fields: { 'APP-1': {} } });
+  const r = run(['add', 'APP-1', 'local_abc', '--field', F]);
+  assert.equal(r.status, 4);
+  assert.match(r.stderr, /returned no customfield_1/);
 });
 
 it('passes exit 77 (auth) through so the agent asks the human to re-run twg setup', () => {

@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { normalize, parseTwgOutput, twgCommand, TwgError, withJsonOutput } from '../bin/twg-json.mjs';
+import { normalize, parseTwgOutput, twgCommand, TwgError, unwrapData, withJsonOutput } from '../bin/twg-json.mjs';
 import { FAKE_TWG, fakeTwgEnv } from './fixtures/twg-env.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/twg-json.mjs', import.meta.url));
@@ -33,6 +33,20 @@ describe('parseTwgOutput', () => {
 
   it('refuses YAML text instead of guessing, even with a bracket inside a value', () => {
     assert.throws(() => parseTwgOutput('key: APP-1\ncomponents:\n  []\n'), (e) => e instanceof TwgError && e.status === 2);
+  });
+});
+
+describe('unwrapData', () => {
+  it('skips a banner line and returns the data of the -o json wrapper', () => {
+    assert.deepEqual(unwrapData(parseTwgOutput('Upgrade available\n{"apiVersion":1,"command":"bb.pipeline.query","data":[2]}')), [2]);
+    assert.deepEqual(unwrapData(parseTwgOutput('PR #7\n{"id":7}')), { id: 7 });
+  });
+
+  it('throws the error envelope as a TwgError carrying its statusCode', () => {
+    assert.throws(
+      () => unwrapData({ ok: false, error: { message: 'nope', statusCode: 404 } }),
+      (e) => e instanceof TwgError && e.message === 'nope' && e.statusCode === 404,
+    );
   });
 });
 

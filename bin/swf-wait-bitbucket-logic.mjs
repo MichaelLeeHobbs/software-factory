@@ -32,8 +32,10 @@ stops or reruns a pipeline. Run it as one background command; the last line is a
   FINAL <SUCCESSFUL|FAILED|STOPPED|ERROR|TIMEOUT> pipeline=<n|none> exit=<code> ...
 
   --repo      defaults to the host line of the repo profile (swf-profile.mjs) when that reads bitbucket.
-  --pr        the pull request's newest pipeline; add --commit <pushed sha> right after a push so the
-              previous run is not taken for it. Without --commit, a newer run of the PR is followed.
+  --pr        the pipeline of the pull request's head commit (read from the pull request), as a
+              pull-request run or a branch run on its source branch. Without --commit, a run that
+              ends while a newer push has moved the head is followed to the new head's run.
+              --commit <sha> pins the commit instead.
   --commit    the newest pipeline of that commit (any trigger except custom runs), on --branch if given.
   --pipeline  one pipeline by build number; never follows another run.
   --grace     how long to wait for the pipeline to appear before giving up.
@@ -45,14 +47,15 @@ Exit codes:
   2  ERROR    usage error
   3  TIMEOUT  --timeout passed with the pipeline still running
   4  STOPPED  someone stopped the pipeline, or it expired before it could run
-  5  STOPPED  halted or paused: a manual step or a deployment lock holds it. Resuming in Bitbucket
+  5  STOPPED  halted or paused: a manual step or a deployment lock holds it. This can mean every
+              automatic step passed and only a manual step (a deploy) waits. Resuming in Bitbucket
               starts a new pipeline for the same commit; rerun this wait with --commit to follow it
-  6  ERROR    no pipeline appeared within --grace, or the branch has no pipelines at all
+  6  ERROR    no pipeline appeared within --grace, or the pull request does not exist
   7  ERROR    twg failed: auth (exit 77 / AUTH_INVALID; run \`twg doctor\` once, then ask the human to
               run \`twg setup bitbucket --force\`), a rejected command, or ${DEFAULTS.maxErrors} failures in a row
   8  ERROR    the waiter itself crashed
 
-Environment: SWF_TWG overrides the twg executable (a .mjs or .js path runs with node);
+Environment: SWF_TWG overrides the twg executable (a .mjs, .cjs or .js path runs with node);
 SWF_PROFILE_BIN overrides the profile reader script.`;
 
 export class UsageError extends Error {}
@@ -110,31 +113,37 @@ export function parseArgs(argv) {
   return options;
 }
 
-// The profile reader's JSON shape is owned by swf-profile.mjs; accept a raw "bitbucket ws/repo" line or a parsed object.
-export function repoFromProfile(profile) {
-  const host = profile?.host;
-  if (typeof host === 'string') {
-    const m = host.trim().match(/^bitbucket\s+([^/\s]+\/[^/\s]+)$/);
-    return m ? m[1] : undefined;
-  }
-  if (host && typeof host === 'object') {
-    const kind = host.kind ?? host.type ?? host.adapter ?? host.name;
-    if (kind !== 'bitbucket') return undefined;
-    if (typeof host.repo === 'string' && host.repo.includes('/')) return host.repo;
-    if (typeof host.workspace === 'string' && typeof host.repo === 'string') return `${host.workspace}/${host.repo}`;
-    if (typeof host.slug === 'string' && host.slug.includes('/')) return host.slug;
-  }
-  return undefined;
+export function repoFromProfile(result) {
+  const host = result?.profile?.host;
+  return host?.kind === 'bitbucket' ? host.repo : undefined;
+}
+
+// swf-profile.mjs exits 1 with its JSON (errors[]) on stdout.
+export function profileFailure({ stdout = '', stderr = '', message = '' } = {}) {
+  try {
+    const first = JSON.parse(stdout)?.errors?.[0]?.message;
+    if (first) return first;
+  } catch {}
+  return `${stderr}\n${stdout}`.split(/\r?\n/).find((l) => l.trim()) ?? message;
+}
+
+// Bitbucket's pull request JSON gives a short (12-character) source.commit.hash; pipelines give the full one.
+export function prHead(pr) {
+  const commit = String(pr?.source?.commit?.hash ?? '').toLowerCase();
+  const branch = pr?.source?.branch?.name;
+  return /^[0-9a-f]{7,40}$/.test(commit) && branch ? { commit, branch } : undefined;
 }
 
 const commitOf = (p) => String(p?.target?.commit?.hash ?? '').toLowerCase();
 const isCustom = (p) => p?.target?.selector?.type === 'custom';
 const isPrRun = (p, pr) => p?.target?.type === 'pipeline_pullrequest_target' && Number(p?.target?.pullrequest?.id) === Number(pr);
+// A repo with only default/branches pipelines runs a PR's commits as ref runs on its source branch.
+const isSourceRun = (p, source) => p?.target?.type === 'pipeline_ref_target' && p?.target?.ref_name === source;
 
-function matchesTarget(p, { pr, commit, branch }) {
+function matchesTarget(p, { pr, commit, branch, source }) {
   if (isCustom(p)) return false;
   if (commit && !commitOf(p).startsWith(commit)) return false;
-  if (pr !== undefined) return isPrRun(p, pr);
+  if (pr !== undefined) return isPrRun(p, pr) || Boolean(commit && source !== undefined && isSourceRun(p, source));
   if (branch !== undefined) {
     return p?.target?.type === 'pipeline_pullrequest_target' ? p.target.source === branch : p?.target?.ref_name === branch;
   }
@@ -224,39 +233,6 @@ export function finalLine(state, { pipeline, exit, ...fields }) {
   return parts.join(' ');
 }
 
-export function stripBom(text) {
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-}
-
-export class TwgOutputError extends Error {
-  constructor(message, statusCode) {
-    super(message);
-    this.statusCode = statusCode;
-  }
-}
-
-// `-o json --output-summary none` prints bare JSON, but a version banner, a `{apiVersion, command, data}` wrapper
-// or an `{ok: false, error}` envelope also turn up, so every shape is handled here.
-export function parseTwgJson(text) {
-  const body = stripBom(String(text));
-  const start = body.search(/^[{[]/m);
-  if (start < 0) throw new TwgOutputError(`twg printed no JSON: ${body.trim().slice(0, 200) || '(empty)'}`);
-  let value;
-  try {
-    value = JSON.parse(body.slice(start));
-  } catch {
-    throw new TwgOutputError(`twg printed JSON that does not parse: ${body.slice(start, start + 200)}`);
-  }
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    if (value.ok === false) {
-      const error = value.error ?? {};
-      throw new TwgOutputError(String(error.message ?? error.code ?? 'unknown twg error'), error.statusCode);
-    }
-    if ('command' in value && 'data' in value) return value.data;
-  }
-  return value;
-}
-
 // exit 77 / AUTH_INVALID / 401 and a rejected command can't be fixed by retrying; a 404 on a build number
 // is "not there yet" while the grace period runs.
 export function classifyTwgFailure({ status, code, stdout = '', stderr = '', statusCode } = {}) {
@@ -272,7 +248,7 @@ export function classifyTwgFailure({ status, code, stdout = '', stderr = '', sta
 export function logTails(text, lines) {
   const out = [];
   let current;
-  for (const line of stripBom(String(text)).split(/\r?\n/)) {
+  for (const line of String(text).split(/\r?\n/)) {
     const header = line.match(/^\s*---\s*Logs:\s*(.*?)\s*---\s*$/);
     if (header) {
       current = { step: header[1], lines: [] };

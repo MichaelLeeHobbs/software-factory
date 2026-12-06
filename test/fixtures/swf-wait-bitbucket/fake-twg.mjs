@@ -1,5 +1,6 @@
 // Stands in for twg in the waiter's end-to-end tests. FAKE_TWG_DIR holds scenario.json:
-// { "query": [response...], "get": [response...], "logs": [response...] }. Each call of a kind takes the next
+// { "pr": [response...], "query": [response...], "get": [response...], "logs": [response...] } (`pr` is
+// `pull-requests get`, `get` is `pipeline get`). Each call of a kind takes the next
 // response and the last one repeats. A response is { "json": <value> }, { "text": "..." } or
 // { "exit": <code>, "stdout": "...", "stderr": "..." }. Every call's arguments are appended to calls.jsonl.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -9,7 +10,7 @@ const dir = process.env.FAKE_TWG_DIR;
 const args = process.argv.slice(2);
 appendFileSync(join(dir, 'calls.jsonl'), `${JSON.stringify(args)}\n`);
 
-const kind = args.includes('--logs') ? 'logs' : args[2];
+const kind = args.includes('--logs') ? 'logs' : args[1] === 'pull-requests' ? 'pr' : args[2];
 const scenario = JSON.parse(readFileSync(join(dir, 'scenario.json'), 'utf8'));
 const responses = scenario[kind] ?? [];
 const counterFile = join(dir, `${kind}.count`);

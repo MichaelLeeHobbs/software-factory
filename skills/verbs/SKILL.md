@@ -32,7 +32,7 @@ node ~/.claude/swf/bin/swf-profile.mjs [--repo <dir>]
   `## Factory profile` section), filling any `<PROJECT>`-style placeholder by asking. On their yes, write
   it to the file the JSON's `source` names (the root `CLAUDE.md`, or `AGENTS.md` where the profile lives
   there or only that file exists) in the current change, rerun the reader, and carry on. Never guess a
-  board or host, and never write the lines without that yes (see `docs/profile.md`, "When the block is
+  board or host, and never write the lines without that yes (see [the profile spec](https://github.com/MichaelLeeHobbs/software-factory/blob/main/docs/profile.md), "When the block is
   missing or broken").
 - **Exit 2:** a bad argument or directory; fix the call.
 

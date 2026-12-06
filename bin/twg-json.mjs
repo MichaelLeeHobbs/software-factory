@@ -17,10 +17,12 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isMain } from './swf-cli.mjs';
 
+// `details` carries what callers classify on: `code` (spawn error), `stdout`/`stderr`, `statusCode`.
 export class TwgError extends Error {
-  constructor(message, status) {
+  constructor(message, status, details = {}) {
     super(message);
     this.status = status;
+    Object.assign(this, details);
   }
 }
 
@@ -30,9 +32,9 @@ export function twgCommand(env = process.env) {
 }
 
 // No shell: cmd.exe cuts multi-line arguments (bodies, JQL) and still exits 0.
-export function runTwg(args, { env = process.env } = {}) {
+export function runTwg(args, { env = process.env, timeout } = {}) {
   const [cmd, prefix] = twgCommand(env);
-  return spawnSync(cmd, [...prefix, ...args], { encoding: 'utf8', env, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  return spawnSync(cmd, [...prefix, ...args], { encoding: 'utf8', env, maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout });
 }
 
 export function withJsonOutput(args) {
@@ -84,11 +86,26 @@ export function normalize(result) {
   return result;
 }
 
-export function twgJson(args, { env = process.env } = {}) {
-  const r = runTwg(withJsonOutput(args), { env });
-  if (r.error) throw new TwgError(`Could not run twg: ${r.error.message}`, 2);
-  if (r.status !== 0) throw new TwgError(r.stdout + r.stderr, r.status ?? 1);
-  return normalize(parseTwgOutput(r.stdout));
+// For non-Jira commands: `-o json` wraps a success as {apiVersion, command, data} and some failures
+// exit 0 with an {ok: false, error} envelope.
+export function unwrapData(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    if (value.ok === false) {
+      const error = value.error ?? {};
+      throw new TwgError(String(error.message ?? error.code ?? 'unknown twg error'), 1, { statusCode: error.statusCode, stdout: JSON.stringify(value) });
+    }
+    if ('command' in value && 'data' in value) return value.data;
+  }
+  return value;
+}
+
+// `unwrap: true` returns unwrapData's result instead of the Jira-shaped normalize output.
+export function twgJson(args, { env = process.env, timeout, unwrap = false } = {}) {
+  const r = runTwg(withJsonOutput(args), { env, timeout });
+  if (r.error) throw new TwgError(`Could not run twg: ${r.error.message}`, 2, { code: r.error.code });
+  if (r.status !== 0) throw new TwgError(r.stdout + r.stderr, r.status ?? 1, { stdout: r.stdout, stderr: r.stderr });
+  const value = parseTwgOutput(r.stdout);
+  return unwrap ? unwrapData(value) : normalize(value);
 }
 
 function main(argv) {

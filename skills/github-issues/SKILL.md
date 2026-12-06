@@ -15,7 +15,7 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 
 ## Before the first write
 
-1. **Profile:** run `node ~/.claude/swf/bin/swf-profile.mjs`. `tracker: github-issues` means issues live in the repo itself; `finish:` is always `closed`. A missing or bad line: follow `docs/profile.md` "When the block is missing or broken".
+1. **Profile:** run `node ~/.claude/swf/bin/swf-profile.mjs`. `tracker: github-issues` means issues live in the repo itself; `finish:` is always `closed`. A missing or bad line: follow [the profile spec](https://github.com/MichaelLeeHobbs/software-factory/blob/main/docs/profile.md) "When the block is missing or broken".
 2. **Repo:** `<owner>/<repo>` from the profile's `host: github <owner>/<repo>` line; if the line has no repo, `gh repo view --json nameWithOwner --jq .nameWithOwner`. Pass `--repo <owner>/<repo>` to every `gh issue` and `gh label` call and write it into every `gh api` path, so the checkout's remote never decides.
 3. **gh version:** `gh issue edit --help`. If it lists `--parent` and `--add-blocked-by`, use the native forms below; if not, use the fallbacks and say so in the report.
 4. **Visibility:** `gh repo view <owner>/<repo> --json visibility --jq .visibility`. On `PUBLIC`, follow the public tracker rule in `swf:verbs`.

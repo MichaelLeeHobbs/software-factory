@@ -18,7 +18,8 @@ import {
   newerRun,
   nextInterval,
   parseArgs,
-  parseTwgJson,
+  prHead,
+  profileFailure,
   repoFromProfile,
   selectPipeline,
 } from '../bin/swf-wait-bitbucket-logic.mjs';
@@ -73,13 +74,22 @@ test('parseArgs takes exactly one target and rejects mixes that name two runs', 
   }
 });
 
-test('repoFromProfile reads a bitbucket host as a raw line or a parsed object, and nothing else', () => {
-  assert.equal(repoFromProfile({ host: 'bitbucket acme/app' }), 'acme/app');
-  assert.equal(repoFromProfile({ host: { kind: 'bitbucket', repo: 'acme/app' } }), 'acme/app');
-  assert.equal(repoFromProfile({ host: { type: 'bitbucket', workspace: 'acme', repo: 'app' } }), 'acme/app');
-  assert.equal(repoFromProfile({ host: 'github acme/app' }), undefined);
-  assert.equal(repoFromProfile({ host: { kind: 'github', repo: 'acme/app' } }), undefined);
-  assert.equal(repoFromProfile({}), undefined);
+test('repoFromProfile reads the bitbucket host from the profile reader output, and nothing else', () => {
+  assert.equal(repoFromProfile({ ok: true, profile: { host: { kind: 'bitbucket', repo: 'acme/app', adapter: 'swf:bitbucket' } } }), 'acme/app');
+  assert.equal(repoFromProfile({ ok: true, profile: { host: { kind: 'github', repo: 'acme/app' } } }), undefined);
+  assert.equal(repoFromProfile({ ok: false, errors: [] }), undefined);
+});
+
+test('profileFailure shows the profile reader first error, not a JSON brace', () => {
+  const stdout = JSON.stringify({ ok: false, errors: [{ message: '`host` is required' }] }, null, 2);
+  assert.equal(profileFailure({ stdout, stderr: '', message: 'Command failed' }), '`host` is required');
+  assert.equal(profileFailure({ stdout: '', stderr: 'boom\n', message: 'Command failed' }), 'boom');
+  assert.equal(profileFailure({ message: 'Command failed' }), 'Command failed');
+});
+
+test('prHead reads the short head sha and source branch of a pull request', () => {
+  assert.deepEqual(prHead({ source: { commit: { hash: 'ABC1234DEF56' }, branch: { name: 'app-1' } } }), { commit: 'abc1234def56', branch: 'app-1' });
+  assert.equal(prHead({ source: { branch: { name: 'app-1' } } }), undefined);
 });
 
 test('selectPipeline picks the newest matching run and never a custom one', () => {
@@ -92,6 +102,12 @@ test('selectPipeline picks the newest matching run and never a custom one', () =
   assert.equal(selectPipeline(runs, { commit: 'abc1234', branch: 'app-1-example-change' }).build_number, 11);
   assert.equal(selectPipeline(runs, { pr: 9 }), undefined);
   assert.equal(selectPipeline(undefined, { pr: 7 }), undefined);
+});
+
+test('selectPipeline in PR mode takes a branch run on the source branch at the head commit', () => {
+  const runs = [branchRun(30, SHA, 'app-1-example-change'), branchRun(31, 'fff0000', 'app-1-example-change'), branchRun(32, SHA, 'other')];
+  assert.equal(selectPipeline(runs, { pr: 7, commit: 'abc1234def56', source: 'app-1-example-change' }).build_number, 30);
+  assert.equal(selectPipeline(runs, { pr: 7, source: 'app-1-example-change' }), undefined, 'a branch run needs the head commit');
 });
 
 test('newerRun finds a resumed or re-pushed run only among the target runs', () => {
@@ -140,14 +156,6 @@ test('finalLine always starts with FINAL <state> pipeline= exit= and quotes valu
   assert.equal(finalLine('ERROR', { exit: 6 }), 'FINAL ERROR pipeline=none exit=6');
 });
 
-test('parseTwgJson handles bare JSON, a banner, the data wrapper and the error envelope', () => {
-  assert.deepEqual(parseTwgJson('[1]'), [1]);
-  assert.deepEqual(parseTwgJson('﻿Upgrade available\n{"a":1}'), { a: 1 });
-  assert.deepEqual(parseTwgJson('{"apiVersion":1,"command":"x","data":[2]}'), [2]);
-  assert.throws(() => parseTwgJson('{"ok":false,"error":{"message":"nope","statusCode":404}}'), /nope/);
-  assert.throws(() => parseTwgJson('hello'), /no JSON/);
-});
-
 test('classifyTwgFailure separates auth, rejected, not found, missing and transient failures', () => {
   assert.equal(classifyTwgFailure({ status: 77 }), 'auth');
   assert.equal(classifyTwgFailure({ status: 1, stdout: 'AUTH_INVALID' }), 'auth');
@@ -163,13 +171,13 @@ test('logTails keeps the last lines of each failed step and drops trailing blank
   assert.deepEqual(section.lines, ['', 'Uploading step metrics of 1 KiB.']);
 });
 
-function runWaiter(scenario, args, { profile } = {}) {
+function runWaiter(scenario, args, { profile, profileExit = 0 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'swf-wait-'));
   try {
     writeFileSync(join(dir, 'scenario.json'), JSON.stringify(scenario));
     const env = { ...process.env, SWF_TWG: FAKE_TWG, FAKE_TWG_DIR: dir, SWF_PROFILE_BIN: join(dir, 'missing-profile.mjs') };
     if (profile) {
-      writeFileSync(join(dir, 'profile.mjs'), `console.log(${JSON.stringify(JSON.stringify(profile))});\n`);
+      writeFileSync(join(dir, 'profile.mjs'), `console.log(${JSON.stringify(JSON.stringify(profile, null, 2))});\nprocess.exitCode = ${profileExit};\n`);
       env.SWF_PROFILE_BIN = join(dir, 'profile.mjs');
     }
     const r = spawnSync(process.execPath, [WAITER, ...args, '--interval', '0.01'], { env, encoding: 'utf8', timeout: 30_000 });
@@ -185,14 +193,70 @@ function runWaiter(scenario, args, { profile } = {}) {
 }
 
 const running = (build = 101) => ({ json: pipeline({ build, state: 'IN_PROGRESS', steps: [step('Unit tests', 'RUNNING')] }) });
+const NEW_SHA = 'bbb2222def5678900000000000000000000000bb';
+// `pull-requests get` prints a header line, then JSON with a 12-character head sha.
+const prGet = (hash = SHA, branch = 'app-1-example-change') => ({
+  text: `PR #7\n${JSON.stringify({ id: 7, state: 'OPEN', source: { branch: { name: branch }, commit: { hash: hash.slice(0, 12) } } }, null, 2)}`,
+});
+const prRun = (build, hash, extra = {}) => pipeline({ build, target: { commit: { hash } }, ...extra });
 
 test('CLI --pr finds the PR run, polls until it passes, and ends with one FINAL SUCCESSFUL line', () => {
-  const r = runWaiter({ query: [{ json: [pipeline()] }], get: [running(), running(), { json: pipeline({ result: 'SUCCESSFUL' }) }] }, ['--repo', 'acme/app', '--pr', '7']);
+  const r = runWaiter(
+    { pr: [prGet()], query: [{ json: [pipeline()] }], get: [running(), running(), { json: pipeline({ result: 'SUCCESSFUL' }) }] },
+    ['--repo', 'acme/app', '--pr', '7'],
+  );
   assert.equal(r.status, EXIT.successful, r.stdout + r.stderr);
   assert.equal(r.finals.length, 1);
   assert.match(r.final, /^FINAL SUCCESSFUL pipeline=101 exit=0 .*url=https:\/\/bitbucket\.org\/acme\/app\/pipelines\/results\/101$/);
-  const get = r.calls.find((c) => c[2] === 'get');
+  const get = r.calls.find((c) => c[1] === 'pipeline' && c[2] === 'get');
   assert.deepEqual(get.slice(get.indexOf('--repo'), get.indexOf('--repo') + 2), ['--repo', 'acme/app']);
+  const prCall = r.calls.find((c) => c[1] === 'pull-requests');
+  assert.ok(!prCall.includes('-o'), 'pull-requests get takes no -o json');
+});
+
+test('CLI --pr right after a push waits for the head commit run, not the previous green run', () => {
+  const failedNew = prRun(102, NEW_SHA, { result: 'FAILED' });
+  const r = runWaiter(
+    {
+      pr: [prGet(NEW_SHA)],
+      query: [{ json: [prRun(101, SHA, { result: 'SUCCESSFUL' })] }, { json: [failedNew, prRun(101, SHA, { result: 'SUCCESSFUL' })] }],
+      get: [{ json: failedNew }],
+      logs: [{ text: LOGS }],
+    },
+    ['--repo', 'acme/app', '--pr', '7'],
+  );
+  assert.equal(r.status, EXIT.failed, r.stdout + r.stderr);
+  assert.match(r.stdout, /no pipeline yet for PR 7, commit bbb2222def56/);
+  assert.match(r.final, /^FINAL FAILED pipeline=102 /);
+  assert.ok(!r.calls.some((c) => c[2] === 'get' && c.includes('101')), 'the old run is never read');
+});
+
+test('CLI --pr follows a newer PR run when the head moves while the run goes', () => {
+  const r = runWaiter(
+    {
+      pr: [prGet(SHA), prGet(NEW_SHA)],
+      query: [{ json: [prRun(101, SHA)] }, { json: [prRun(102, NEW_SHA), prRun(101, SHA)] }],
+      get: [{ json: prRun(101, SHA, { result: 'FAILED' }) }, { json: prRun(102, NEW_SHA, { result: 'SUCCESSFUL' }) }],
+    },
+    ['--repo', 'acme/app', '--pr', '7'],
+  );
+  assert.equal(r.status, EXIT.successful, r.stdout + r.stderr);
+  assert.match(r.stdout, /head moved to bbb2222def56/);
+  assert.match(r.stdout, /#101 ended but PR 7 has a newer run #102; following #102/);
+  assert.match(r.final, /^FINAL SUCCESSFUL pipeline=102 /);
+});
+
+test('CLI --pr on a repo with only branch pipelines waits on the source branch run at the head', () => {
+  const run = branchRun(40, SHA, 'app-1-example-change');
+  const r = runWaiter({ pr: [prGet()], query: [{ json: [branchRun(41, SHA, 'other'), run] }], get: [{ json: { ...run, steps: [] } }] }, ['--repo', 'acme/app', '--pr', '7']);
+  assert.equal(r.status, EXIT.successful, r.stdout + r.stderr);
+  assert.match(r.final, /pipeline=40 /);
+});
+
+test('CLI --pr exits 6 when the pull request does not exist', () => {
+  const r = runWaiter({ pr: [{ exit: 1, stderr: 'NOT_FOUND: pull request 7' }] }, ['--repo', 'acme/app', '--pr', '7']);
+  assert.equal(r.status, EXIT.notFound, r.stdout + r.stderr);
+  assert.match(r.final, /reason=no-pr/);
 });
 
 test('CLI failure prints the failed step, its log tail and exits 1', () => {
@@ -213,6 +277,19 @@ test('CLI --commit waits for the commit pipeline to appear', () => {
   assert.match(r.final, /pipeline=6 /);
 });
 
+test('CLI --commit --branch keeps waiting through an empty first query (grace, not exit 6)', () => {
+  const r = runWaiter({ query: [{ json: [] }, { json: [branchRun(6, SHA)] }], get: [{ json: { ...branchRun(6, SHA), steps: [] } }] }, [
+    '--repo',
+    'acme/app',
+    '--commit',
+    'abc1234',
+    '--branch',
+    'main',
+  ]);
+  assert.equal(r.status, EXIT.successful, r.stdout);
+  assert.match(r.final, /pipeline=6 /);
+});
+
 test('CLI gives up with exit 6 when no pipeline appears within the grace period', () => {
   const r = runWaiter({ query: [{ json: [branchRun(5, 'fff0000')] }] }, ['--repo', 'acme/app', '--commit', 'abc1234', '--grace', '0.002']);
   assert.equal(r.status, EXIT.notFound);
@@ -221,12 +298,12 @@ test('CLI gives up with exit 6 when no pipeline appears within the grace period'
 
 test('CLI a halted run with no newer run ends STOPPED exit 5; a resumed run is followed', () => {
   const halted = { json: pipeline({ state: 'IN_PROGRESS', stage: 'HALTED', steps: [step('deploy', 'PENDING', { stage: { name: 'HALTED' } })] }) };
-  const stuck = runWaiter({ query: [{ json: [pipeline({ result: 'FAILED' })] }], get: [halted] }, ['--repo', 'acme/app', '--pr', '7', '--commit', 'abc1234']);
+  const stuck = runWaiter({ pr: [prGet()], query: [{ json: [pipeline({ result: 'FAILED' })] }], get: [halted] }, ['--repo', 'acme/app', '--pr', '7', '--commit', 'abc1234']);
   assert.equal(stuck.status, EXIT.halted);
   assert.match(stuck.final, /^FINAL STOPPED pipeline=101 exit=5 .*reason=halted steps=deploy/);
 
   const resumed = runWaiter(
-    { query: [{ json: [pipeline()] }, { json: [pipeline({ build: 102 }), pipeline()] }], get: [halted, { json: pipeline({ build: 102, result: 'SUCCESSFUL' }) }] },
+    { pr: [prGet()], query: [{ json: [pipeline()] }, { json: [pipeline({ build: 102 }), pipeline()] }], get: [halted, { json: pipeline({ build: 102, result: 'SUCCESSFUL' }) }] },
     ['--repo', 'acme/app', '--pr', '7', '--commit', 'abc1234'],
   );
   assert.equal(resumed.status, EXIT.successful, resumed.stdout);
@@ -261,14 +338,21 @@ test('CLI retries transient twg failures, then gives up after five in a row', ()
 });
 
 test('CLI takes --repo from the profile, and without either is a usage error', () => {
-  const r = runWaiter({ get: [{ json: pipeline({ result: 'SUCCESSFUL' }) }] }, ['--pipeline', '101'], { profile: { host: 'bitbucket acme/app' } });
+  const bitbucket = { ok: true, profile: { host: { kind: 'bitbucket', repo: 'acme/app', adapter: 'swf:bitbucket' } } };
+  const r = runWaiter({ get: [{ json: pipeline({ result: 'SUCCESSFUL' }) }] }, ['--pipeline', '101'], { profile: bitbucket });
   assert.equal(r.status, EXIT.successful, r.stdout + r.stderr);
   assert.ok(r.calls[0].includes('acme/app'));
-  const github = runWaiter({}, ['--pipeline', '101'], { profile: { host: 'github acme/app' } });
+  const github = runWaiter({}, ['--pipeline', '101'], { profile: { ok: true, profile: { host: { kind: 'github', repo: 'acme/app' } } } });
   assert.equal(github.status, EXIT.usage);
   assert.match(github.final, /^FINAL ERROR pipeline=none exit=2 .*reason=usage/);
   const none = runWaiter({}, ['--pipeline', '101']);
   assert.equal(none.status, EXIT.usage);
+});
+
+test('CLI names the profile reader first error when it exits 1', () => {
+  const r = runWaiter({}, ['--pipeline', '101'], { profile: { ok: false, errors: [{ message: '`host` is required' }] }, profileExit: 1 });
+  assert.equal(r.status, EXIT.usage);
+  assert.match(r.final, /message="--repo is required: the profile reader failed: `host` is required"/);
 });
 
 test('CLI --help prints the exit codes and exits 0', () => {

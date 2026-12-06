@@ -31,12 +31,12 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 | `comment-change` | `twg bb pull-requests comment create <r> --pull-request <n> --text-file <file>` | `twg bb pull-requests comment query <n> <r>` lists your text |
 | `approve-change` | `twg bb pull-requests approve <n> <r>`. Bitbucket refuses an approval of your own pull request | `read-change`: your entry in `participants` has `approved: true` |
 | `merge-change` | See [merging](#merging) | `read-change`: `state` MERGED |
-| `ci-wait` | The profile's `ci wait` command; its default is `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --pr <n>` (add `--commit <pushed sha>` right after a push). Run it as one background command: no `cd`, redirect, `echo $?` or polling loop | Its last line, `FINAL <state> pipeline=<n> exit=<code> ...`, and its exit status are the result |
-| `ci-logs` | `twg bb pipeline get <r> --pipeline <n> --logs --failed-steps`. Search a long log: `twg bb pipeline grep "<text>" <r> --pipeline <n> [-i] [-C 3]`. A branch's newest failure: `twg bb pipeline latest-failure <r> --branch <branch>`. List runs: `twg bb pipeline query <r> [--branch <b>] [--status FAILED] -n 5 -o json` | You hold the failing step's output, or say which step's logs you could not read |
+| `ci-wait` | The profile's `ci wait` command; its default is `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --pr <n>`, which reads the pull request's head commit and waits for that commit's run. Run it as one background command: no `cd`, redirect, `echo $?` or polling loop | Its last line, `FINAL <state> pipeline=<n> exit=<code> ...`, and its exit status are the result |
+| `ci-logs` | `twg bb pipeline get <r> --pipeline <n> --logs --failed-steps`. `<n>` is the build number: the waiter's FINAL `pipeline=` value, or the number at the end of a `_statuses[].url` from `read-change`. Search a long log: `twg bb pipeline grep "<text>" <r> --pipeline <n> [-i] [-C 3]`. A branch's newest failure: `twg bb pipeline latest-failure <r> --branch <branch>`. List runs: `twg bb pipeline query <r> [--branch <b>] [--status FAILED] -n 5 -o json` | You hold the failing step's output, or say which step's logs you could not read |
 
 ## The shared waiter
 
-`swf-wait-bitbucket.mjs` waits on one pipeline and never starts, stops or reruns one. Targets: `--pr <n> [--commit <sha>]`, `--commit <sha> [--branch <b>]` (a merge commit's pipeline on the main branch), or `--pipeline <n>`. `--repo` defaults to the profile's host line. `--help` lists every option. Exit codes:
+`swf-wait-bitbucket.mjs` waits on one pipeline and never starts, stops or reruns one. Targets: `--pr <n>` (the head commit's run, as a pull-request run or a branch run on the source branch; `--commit <sha>` pins another commit), `--commit <sha> [--branch <b>]` (a merge commit's pipeline on the main branch), or `--pipeline <n>`. `--repo` defaults to the profile's host line. `--help` lists every option. Exit codes:
 
 | Exit | FINAL | Meaning and next step |
 | --- | --- | --- |
@@ -45,8 +45,8 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 | 2 | ERROR | Usage error, or no `--repo` and no Bitbucket profile line |
 | 3 | TIMEOUT | Still running after `--timeout` (90 min); wait again or look in Bitbucket |
 | 4 | STOPPED | Someone stopped it, or it expired before it ran |
-| 5 | STOPPED | Halted or paused: a manual step or a deployment lock. Resuming in Bitbucket starts a new pipeline for the same commit; rerun the wait with `--commit` to follow it |
-| 6 | ERROR | No pipeline appeared within `--grace` (10 min): check the push reached Bitbucket and the pull request exists |
+| 5 | STOPPED | Halted or paused: a manual step or a deployment lock. This can mean every automatic step passed and only a manual step (a deploy) waits: read the FINAL `steps=`. Resuming in Bitbucket starts a new pipeline for the same commit; rerun the wait with `--commit` to follow it |
+| 6 | ERROR | No pipeline appeared within `--grace` (10 min), or the pull request doesn't exist: check the push reached Bitbucket and the pull request number |
 | 7 | ERROR | twg failed: auth (the step above), a rejected command, or five failures in a row |
 | 8 | ERROR | The waiter crashed; the stack is on stderr |
 
@@ -60,11 +60,12 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 Merging is never implied. Run `merge-change` only after the human said to merge this pull request; a yes for one is not a yes for the next.
 
 1. `read-change` right before merging and note `source.commit.hash`. Stop and ask again if it moved since the human said yes.
-2. Refuse a draft, a pull request whose `_statuses` show a build not `SUCCESSFUL` (or none finished), and one that `conflicts` lists files for.
-3. **Stacked base:** if `destination.branch.name` is not the default branch, check whether that branch's own pull request merged: `twg bb pull-requests query <r> --source <destination branch> --state MERGED`. If it did, do not merge; offer to retarget with `update-change --dest <default branch>` on the human's yes, then start again.
-4. twg has no head-commit guard, so `read-change` once more immediately before the merge and confirm `source.commit.hash` still matches step 1.
-5. `twg bb pull-requests merge <r> --pull-request <n> --merge-strategy <merge_commit|squash|fast_forward> --wait`. The project's rules pick the strategy; with none, use the repo's default (`merge_commit`).
-6. Read back: `read-change` shows `state` MERGED and a `merge_commit`. Then move the card with the tracker verbs.
+2. Refuse a draft, and one that `conflicts` lists files for.
+3. **Green head:** `_statuses` can belong to older commits, so don't merge on them. Run the waiter for the head commit immediately before merging: `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs <r> --pr <n>` (it waits on `source.commit.hash`), or `--commit <source.commit.hash>`. Anything but exit 0 with `FINAL SUCCESSFUL`: refuse, and say why. A repo whose profile says `ci wait: none` skips this step.
+4. **Stacked base:** if `destination.branch.name` is not the default branch, check whether that branch's own pull request merged: `twg bb pull-requests query <r> --source <destination branch> --state MERGED`. If it did, do not merge; offer to retarget with `update-change --dest <default branch>` on the human's yes, then start again.
+5. twg has no head-commit guard, so `read-change` once more immediately before the merge and confirm `source.commit.hash` still matches step 1 and the commit step 3 saw green.
+6. `twg bb pull-requests merge <r> --pull-request <n> --wait`, adding `--merge-strategy <merge_commit|squash|fast_forward>` only when the project's rules name one; without it the repo's default strategy applies.
+7. Read back: `read-change` shows `state` MERGED and a `merge_commit`. Then move the card with the tracker verbs.
 
 ## Check
 
