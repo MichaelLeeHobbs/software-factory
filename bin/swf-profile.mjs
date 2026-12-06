@@ -18,6 +18,7 @@ const KEYS = {
   host: 'host',
   finish: 'finish',
   'main deploys': 'mainDeploys',
+  merge: 'merge',
   'ci wait': 'ciWait',
   review: 'review',
   verify: 'verify',
@@ -61,6 +62,7 @@ function parseHost(value) {
 
 const FINISH = { jira: ['done', 'review'], 'github-issues': ['closed'] };
 const DEPLOYS = ['prod', 'staging', 'none'];
+const MERGE = ['open', 'gated'];
 
 function findBlock(lines) {
   let fence = null;
@@ -222,6 +224,18 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
   } else {
     profile.mainDeploys = 'none';
     defaulted.push('main deploys');
+  }
+
+  if (values.merge) {
+    const v = values.merge.value;
+    if (MERGE.includes(v)) profile.merge = v;
+    else {
+      errors.push({ line: values.merge.line, key: 'merge', message: '`merge` must be `open` or `gated`' });
+      fixes.set('merge', 'merge: open');
+    }
+  } else {
+    profile.merge = 'open';
+    defaulted.push('merge');
   }
 
   if (values['ci wait']) profile.ciWait = values['ci wait'].value;

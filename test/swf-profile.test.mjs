@@ -56,6 +56,7 @@ describe('docs/profile.md examples', () => {
       host: { kind: 'bitbucket', repo: 'acme/app', adapter: 'swf:bitbucket' },
       finish: 'done',
       mainDeploys: 'prod',
+      merge: 'gated',
       ciWait: 'node tools/wait-pipeline.mjs --pr <n>',
       review: '.claude/skills/review/SKILL.md',
       verify: 'pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)',
@@ -75,7 +76,8 @@ describe('docs/profile.md examples', () => {
     assert.equal(p.ciWait, GITHUB_CI_WAIT_DEFAULT);
     assert.equal(p.review, 'default');
     assert.equal(p.seedData, 'none');
-    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'ci wait', 'review']);
+    assert.equal(p.merge, 'open');
+    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'merge', 'ci wait', 'review']);
     assert.match(p.notes[0], /gh repo view/);
   });
 
@@ -134,6 +136,7 @@ describe('errors', () => {
     ['finish review on github-issues', 'tracker: github-issues\nhost: github\nfinish: review', ['finish'], /`closed`/],
     ['finish closed on jira', 'tracker: jira APP\nhost: github\nfinish: closed', ['finish'], /`done` or `review`/],
     ['bad main deploys', 'tracker: github-issues\nhost: github\nmain deploys: yes', ['main deploys'], /prod/],
+    ['bad merge', 'tracker: github-issues\nhost: github\nmerge: never', ['merge'], /`open` or `gated`/],
     ['github-issues on bitbucket', 'tracker: github-issues\nhost: bitbucket acme/app\nci wait: none', ['tracker'], /needs `host: github`/],
     ['unknown key', 'tracker: github-issues\nhost: github\ncolour: blue', ['colour'], /unknown key/],
     ['repeated key', 'tracker: github-issues\nhost: github\nhost: github acme/app', ['host'], /repeats line 2/],
