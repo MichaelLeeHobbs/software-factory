@@ -36,13 +36,35 @@ Built in waves, each tracked as a GitHub issue in this repo:
 |---|---|---|
 | 0 | Quick wins | done |
 | 1 | Skeleton: manifests, `rules.md`, `windows.md`, profile spec, install script | done |
-| 2 | Tracker and host adapters, one shared Bitbucket CI waiter | planned |
-| 3 | Core skills rewritten to the adapter verbs | planned |
-| 4 | Conductor: managers, sweeps, nightly maintenance, scheduled tasks | planned |
+| 2 | Tracker and host adapters, one shared Bitbucket CI waiter | built |
+| 3 | Core skills rewritten to the adapter verbs | built |
+| 4 | Conductor: managers, sweeps, nightly maintenance, scheduled tasks | built (the manager's guard hooks move to wave 5) |
 | 5 | Cutover from the old setup | planned |
 | 6 | Prove it: a fresh install and one real card per path | planned |
 
-Until wave 3 the plugin carries rules and docs, but no skills yet.
+## Skills
+
+| Stage | Skill | What it does |
+|---|---|---|
+| shape | `swf:shape-plan` | Work an idea into a plan with the human, then file the card or epic with a run brief |
+| shape | `swf:thinking` | Brainstorm, or steelman both sides of a choice |
+| shape | `swf:debate-plan` | A panel of agents argues a design out in rounds |
+| shape | `swf:explore` | A metric-driven moonshot: benchmark, target, budgeted do-not-merge branch, findings, distill cards |
+| triage | `swf:triage-card` | Is this card still valid, what is it really about, how big is it |
+| triage | `swf:open-card` | File one small, plan-ready card |
+| pick | `swf:find-work` | Sort the board's open cards into tiers to pick from |
+| build | `swf:run-plan` | Build a plan-ready card wave by wave; slow-CI mode batches small cards into one PR |
+| build | `swf:write-tests` | Write tests that pin behaviour, and handle flaky ones |
+| merge | `swf:land-pr` | Review, fix, merge and verify someone else's PR |
+| verify | `swf:where-we-stand` | Check live state against the goal; the end-of-turn "Where we stand" format |
+| learn | `swf:upkeep` | On-demand code health: finders, censuses and gardeners (expensive; never scheduled) |
+| conduct | `swf:manager` | General, scoped or Global manager sessions, one ledger each |
+| conduct | `swf:sweep-sessions` | Is a session finished; save what's worth keeping; archive on a yes |
+| conduct | `swf:sweep-backlog` | Walk a backlog one card at a time |
+| conduct | `swf:maintenance` | Nightly token-efficiency review, stray-process cleanup, worktree prune |
+| adapters | `swf:verbs` | The verb contract every skill uses for cards and PRs |
+| adapters | `swf:jira`, `swf:github-issues` | Tracker adapters |
+| adapters | `swf:bitbucket`, `swf:github` | Host adapters |
 
 ## Install (by invite)
 
@@ -69,7 +91,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    node "$HOME\.claude\plugins\marketplaces\software-factory\scripts\install.mjs"
    ```
 
-   It copies `rules.md` (and `windows.md` on Windows) into `~/.claude/swf/`. A plugin update doesn't refresh those copies, so rerun the script after every update; it's idempotent. If you edit an installed file, the script keeps your copy, writes the new version beside it as `<file>.new`, says so and exits 3; `--force` replaces it after saving yours as `<file>.bak-<time>`.
+   It copies `rules.md` (and `windows.md` on Windows) and the helper scripts into `~/.claude/swf/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each (ask Claude to create it), then keeps its prompt current on later runs. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. A plugin update doesn't refresh those copies, so rerun the script after every update; it's idempotent. The script exits 3 when something needs you: an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
 4. **Import the rules** in your global `~/.claude/CLAUDE.md`:
 
    ```
@@ -80,13 +102,27 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    (Leave out the second line if you're not on Windows.)
 5. **Add a profile to each repo** you want the factory to work in: a `## Factory profile` block in its `CLAUDE.md` naming the tracker and host. The format and examples are in [docs/profile.md](docs/profile.md). A factory skill that finds no profile stops and offers to add it.
 
+## Configuration
+
+Optional settings live in `~/.claude/swf/config.json`; every key has a default, and each is documented in the skill that reads it.
+
+| Key | Skill | Meaning |
+|---|---|---|
+| `jira.sessionsField`, `jira.startDateField` | `swf:jira` | Field ids for claims, found by name with `jira-claude-session.mjs discover` |
+| `manager.ledgerHome` | `swf:manager` | Where manager ledgers live (default `~/.claude/swf/manager/`) |
+| `manager.repos` | `swf:manager` | Repo folders, to find which repo owns a board |
+| `maintenance.home` | `swf:maintenance` | Where nightly reports go (default `~/.claude/swf/maintenance/`) |
+| `maintenance.repoRoots`, `maintenance.watchRepos`, `maintenance.strayNames`, `maintenance.contextCeiling` | `swf:maintenance` | What the nightly run scans and its thresholds |
+
 ## Layout
 
 ```
-.claude-plugin/   marketplace.json and plugin.json
-rules/            rules.md and windows.md, installed to ~/.claude/swf/
-docs/             the profile spec
-scripts/          install.mjs
-bin/              helper scripts, installed to ~/.claude/swf/bin/ (from wave 2; top-level files only)
-test/             node:test tests (npm test)
+.claude-plugin/    marketplace.json and plugin.json
+skills/            the swf:<name> skills
+rules/             rules.md and windows.md, installed to ~/.claude/swf/
+docs/              the profile spec
+bin/               helper scripts, installed to ~/.claude/swf/bin/ (top-level files only)
+scheduled-tasks/   scheduled-task prompts and schedules.json
+scripts/           install.mjs
+test/              node:test tests (npm test)
 ```

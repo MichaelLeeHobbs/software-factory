@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  archiveCheck,
+  createLedger,
+  EXIT_OPEN_ROWS,
+  ledgerHome,
+  managerName,
+  openRows,
+  parseLedger,
+  scopeSlug,
+} from '../bin/swf-manager-ledger.mjs';
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-manager-ledger.mjs');
+const DATE = '2026-12-06';
+const YESTERDAY = '2026-12-05';
+
+let dir;
+let home;
+let env;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'swf-ledger-'));
+  home = join(dir, 'ledgers');
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ manager: { ledgerHome: home } }));
+  env = { ...process.env, SWF_CONFIG: join(dir, 'config.json') };
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const row = (card, state, notes = '') => `| ${card} | app | [s](#local_x) | | claude | pr | ${state} | | 10:00 | ${notes} |`;
+const writeLedger = (date, slug, header, rows) => {
+  const path = join(home, date, `${slug}.md`);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(
+    path,
+    [
+      `# Manager ledger ${date}: ${slug}`,
+      '',
+      ...Object.entries(header).map(([k, v]) => `${k}: ${v}`),
+      '',
+      '## Runs',
+      '',
+      '| Card | Repo | Session | Worktree | Who | Produces | State | PR | Last checked | Notes |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+      ...rows,
+      '',
+      '## Decisions pending',
+      '',
+      '| not | a | run |',
+      '| --- | --- | --- |',
+      '| x | y | running |',
+      '',
+    ].join('\r\n'),
+  );
+  return path;
+};
+const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8' });
+
+describe('ledger home', () => {
+  test('comes from manager.ledgerHome in the SWF_CONFIG file', () => {
+    assert.equal(ledgerHome(env), home);
+  });
+  test('defaults to ~/.claude/swf/manager when the config has no key or no file', () => {
+    assert.equal(ledgerHome({ SWF_CONFIG: join(dir, 'missing.json') }), join(homedir(), '.claude', 'swf', 'manager'));
+  });
+  test('expands a leading ~', () => {
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ manager: { ledgerHome: '~/notes/managers' } }));
+    assert.equal(ledgerHome(env), join(homedir(), 'notes', 'managers'));
+  });
+});
+
+describe('names and slugs', () => {
+  test('a general manager is "Manager <date>", and the second that day gets (2) and general-2', () => {
+    assert.deepEqual(
+      [managerName({ type: 'general', date: DATE, home }).title, managerName({ type: 'general', date: DATE, home }).slug],
+      [`Manager ${DATE}`, 'general'],
+    );
+    createLedger({ type: 'general', owner: 'local_a', date: DATE, home });
+    const second = managerName({ type: 'general', date: DATE, home });
+    assert.equal(second.title, `Manager ${DATE} (2)`);
+    assert.equal(second.slug, 'general-2');
+  });
+  test('a scoped manager is "Manager: <scope>" with a kebab-case slug', () => {
+    const n = managerName({ type: 'scoped', scope: 'Acme Rebuild!', date: DATE, home });
+    assert.equal(n.title, 'Manager: Acme Rebuild!');
+    assert.equal(n.slug, 'acme-rebuild');
+  });
+  test('the global manager is "Manager: global"', () => {
+    assert.equal(managerName({ type: 'global', date: DATE, home }).title, 'Manager: global');
+  });
+  test('scopes that would collide with the general or global slugs are refused', () => {
+    for (const s of ['general', 'General 2', 'global', 'global 2', '!!!']) assert.throws(() => scopeSlug(s));
+  });
+  test('a scope ending in a number is refused: "acme 2" would be the second acme manager\'s slug', () => {
+    assert.throws(() => scopeSlug('acme 2'), /ends in a number.*another scope name/);
+    assert.throws(() => scopeSlug('Q4-2026'), /ends in a number/);
+    assert.equal(scopeSlug('2026 planning'), '2026-planning');
+  });
+});
+
+describe('create', () => {
+  test('writes the four header lines and an empty Runs table', () => {
+    const r = createLedger({ type: 'scoped', scope: 'planning', owner: 'local_p', date: DATE, home });
+    assert.equal(r.created, true);
+    const { header, rows } = parseLedger(readFileSync(r.path, 'utf8'));
+    assert.deepEqual(header, { owner: 'local_p', title: 'Manager: planning', scope: 'planning', type: 'scoped' });
+    assert.deepEqual(rows, []);
+  });
+  test('is idempotent for the same owner, so a restarted skill reopens its own file', () => {
+    const first = createLedger({ type: 'general', owner: 'local_a', date: DATE, home });
+    const again = createLedger({ type: 'general', owner: 'local_a', date: DATE, home });
+    assert.equal(again.path, first.path);
+    assert.equal(again.created, false);
+  });
+  test('never overwrites another owner: a later scoped manager that day gets its own file', () => {
+    const first = createLedger({ type: 'scoped', scope: 'planning', owner: 'local_old', date: DATE, home });
+    const next = createLedger({ type: 'scoped', scope: 'planning', owner: 'local_new', date: DATE, home });
+    assert.notEqual(next.path, first.path);
+    assert.equal(parseLedger(readFileSync(first.path, 'utf8')).header.owner, 'local_old');
+  });
+  test('a manager running past midnight reopens its ledger from the day before, not a second one', () => {
+    const first = createLedger({ type: 'general', owner: 'local_a', date: YESTERDAY, home });
+    const next = createLedger({ type: 'general', owner: 'local_a', date: DATE, home });
+    assert.equal(next.path, first.path);
+    assert.equal(next.title, `Manager ${YESTERDAY}`);
+    assert.equal(next.created, false);
+  });
+});
+
+describe('open rows', () => {
+  test('lists open rows from every day up to today; closed and handed-over rows are not open', () => {
+    writeLedger('2026-12-01', 'general', { owner: 'local_old', type: 'general' }, [row('APP-1', 'running')]);
+    writeLedger(YESTERDAY, 'general', { owner: 'local_y', type: 'general' }, [
+      row('APP-2', 'blocked'),
+      row('APP-3', 'closed'),
+      row('APP-4', 'handed over', 'to 2026-12-06/general'),
+    ]);
+    writeLedger(DATE, 'acme', { owner: 'local_s', type: 'scoped', scope: 'acme' }, [row('APP-5', 'green, waiting on merge')]);
+    writeLedger('2026-12-07', 'general', { owner: 'local_t', type: 'general' }, [row('APP-6', 'running')]);
+    const result = openRows({ home, date: DATE });
+    assert.deepEqual(
+      result.map((l) => [l.ledger, l.rows.map((r) => r.card)]),
+      [
+        ['2026-12-01/general', ['APP-1']],
+        [`${YESTERDAY}/general`, ['APP-2']],
+        [`${DATE}/acme`, ['APP-5']],
+      ],
+    );
+  });
+  test('a gap day holding only a global ledger does not hide the open rows of the day before it', () => {
+    writeLedger('2026-12-04', 'general', { owner: 'local_1', type: 'general' }, [row('APP-1', 'running'), row('APP-2', 'blocked')]);
+    writeLedger(YESTERDAY, 'global', { owner: 'local_g', type: 'global' }, [row('- relay', 'closed')]);
+    assert.deepEqual(
+      openRows({ home, date: DATE, type: 'general' }).map((l) => [l.ledger, l.rows.map((r) => r.card)]),
+      [['2026-12-04/general', ['APP-1', 'APP-2']]],
+    );
+  });
+  test('an earlier row a later ledger already carries is not offered again, even once that copy is closed', () => {
+    writeLedger('2026-12-04', 'general', { owner: 'local_1', type: 'general' }, [row('APP-1', 'running'), row('APP-2', 'blocked')]);
+    writeLedger(YESTERDAY, 'general', { owner: 'local_2', type: 'general' }, [row('APP-1', 'closed', 'from 2026-12-04/general')]);
+    assert.deepEqual(
+      openRows({ home, date: DATE }).map((l) => [l.ledger, l.rows.map((r) => r.card)]),
+      [['2026-12-04/general', ['APP-2']]],
+    );
+  });
+  test('filters by type', () => {
+    writeLedger(DATE, 'acme', { owner: 'local_s', type: 'scoped' }, [row('APP-5', 'running')]);
+    assert.deepEqual(openRows({ home, date: DATE, type: 'general' }), []);
+  });
+  test('filters by the header scope, so a second manager of a scope (slug acme-2) is still that scope', () => {
+    writeLedger(YESTERDAY, 'acme-2', { owner: 'local_s2', type: 'scoped', scope: 'Acme' }, [row('APP-5', 'running')]);
+    writeLedger(YESTERDAY, 'acme-rebuild', { owner: 'local_r', type: 'scoped', scope: 'acme rebuild' }, [row('APP-6', 'running')]);
+    assert.deepEqual(
+      openRows({ home, date: DATE, type: 'scoped', scope: 'acme' }).map((l) => l.ledger),
+      [`${YESTERDAY}/acme-2`],
+    );
+  });
+});
+
+describe('table parsing', () => {
+  test('an escaped pipe in a title stays in its cell', () => {
+    const path = writeLedger(DATE, 'general', { owner: 'local_a', type: 'general' }, [row('APP-1 Fix a \\| b', 'closed')]);
+    const [r] = parseLedger(readFileSync(path, 'utf8')).rows;
+    assert.equal(r.card, 'APP-1 Fix a | b');
+    assert.equal(r.state, 'closed');
+  });
+  test('bold and code marks around the state are ignored', () => {
+    writeLedger(DATE, 'general', { owner: 'local_a', type: 'general' }, [row('APP-1', '**closed**'), row('APP-2', '`handed over`', 'to x')]);
+    assert.deepEqual(openRows({ home, date: DATE }), []);
+  });
+  test('closed and handed over match as whole words only', () => {
+    writeLedger(DATE, 'general', { owner: 'local_a', type: 'general' }, [row('APP-1', 'closedown pending'), row('APP-2', 'Closed, kept by choice')]);
+    assert.deepEqual(openRows({ home, date: DATE })[0].rows.map((r) => r.card), ['APP-1']);
+  });
+});
+
+describe('can-archive', () => {
+  test('refuses with exit 2 and names the open rows', () => {
+    writeLedger(DATE, 'general', { owner: 'local_a', type: 'general' }, [row('APP-7 Retire upload', 'running'), row('APP-8', 'closed')]);
+    const r = cli('can-archive', '--owner', 'local_a');
+    assert.equal(r.status, EXIT_OPEN_ROWS);
+    assert.match(r.stderr, /1 open row\(s\): APP-7 Retire upload/);
+    assert.equal(JSON.parse(r.stdout).mayArchive, false);
+  });
+  test('allows a ledger whose rows are all closed or handed over', () => {
+    const path = writeLedger(DATE, 'general', { owner: 'local_a', type: 'general' }, [row('APP-7', 'handed over', 'to x'), row('APP-8', 'closed')]);
+    assert.equal(cli('can-archive', '--ledger', path).status, 0);
+  });
+  test('checks every day the owner wrote a ledger', () => {
+    writeLedger(YESTERDAY, 'acme', { owner: 'local_a', type: 'scoped' }, [row('APP-9', 'running')]);
+    writeLedger(DATE, 'acme', { owner: 'local_a', type: 'scoped' }, []);
+    assert.equal(archiveCheck({ home, owner: 'local_a' }).mayArchive, false);
+  });
+  test('the global ledger is exempt: tomorrow\'s global manager carries it', () => {
+    writeLedger(DATE, 'global', { owner: 'local_g', type: 'global' }, [row('- relay', 'running')]);
+    assert.equal(archiveCheck({ home, owner: 'local_g' }).mayArchive, true);
+  });
+  test('a missing ledger path is an error, not a pass', () => {
+    assert.equal(cli('can-archive', '--ledger', join(dir, 'nope.md')).status, 1);
+  });
+});
+
+describe('CLI', () => {
+  test('create prints the title to set and the path to write', () => {
+    const r = cli('create', '--type', 'general', '--owner', 'local_a', '--date', DATE);
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.title, `Manager ${DATE}`);
+    assert.equal(out.path, join(home, DATE, 'general.md'));
+  });
+  test('bad input exits 1 with a message', () => {
+    const r = cli('name', '--type', 'boss');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /--type must be one of/);
+  });
+});

@@ -1,0 +1,144 @@
+# Runs, children, digests
+
+"The verbs" below are the tracker and host verbs of `swf:verbs`, run against the card's repo profile (SKILL.md, Tracker and host).
+
+## Every child brief carries
+
+- **The ask line**, word for word: `Any question for the human (a merge, a deploy, a decision, a sign-in) is the first sentence of your final message (in the desktop app: wrap_up with blocked: true). Never ask with AskUserQuestion: the app relays only a child's recap and last message to its starter, so that question never reaches the manager.`
+- **The tracking line:** `Tracked as who: <who>, produces: <produces>.` ([ledger.md](ledger.md)).
+- **The rules a child won't load:** follow `~/.claude/swf/rules.md` (and `~/.claude/swf/windows.md` on Windows); anything needing the human's authority (a permission change, a deletion, money, a prod change, anything outward-facing) comes back as a question, not an action; read-only steps it just runs; a refusal or "can't" from an earlier session doesn't carry over, it asks for the yes (through you) and tries again.
+- **The day's decisions** under **Decided** that bear on it, and its scope cuts.
+- `background`: `<title of this manager> started this. Report back here when it's done or needs a decision.`
+
+## 1. Start runs
+
+The human names cards, an epic or a board. Before the first run of the day, check `swf:run-plan` is in your skill listing; if not, say the swf plugin needs installing and start nothing. For each card:
+
+1. **Gate.** `read` the card. It needs the `plan-ready` label and a description holding a `## Run brief` heading. Missing either: one line, and suggest `swf:triage-card <KEY>` in its repo. For a board, `search` its plan-ready cards not yet at the profile's `finish:` state, and confirm the list before starting.
+2. **Not already claimed.** `read` shows who claims it (the adapter's claim: a sessions field or an assignee plus label). For each claiming session id, `get_session`: still running or waiting means don't start; name it as a link. Archived or finished claims are fine (run-plan cleans them up when it claims).
+3. **Repo.** The first repo on the brief's **Repos:** line is where run-plan starts; it handles the rest. Its path is the filer's machine: if it doesn't exist here, find the checkout by its remote, or ask.
+4. **Budget.** Before the batch, `get_usage`. Weekly usage past 75%: warn with the number and wait for a go. More than about 5 runs at once: ask first.
+5. **Start.** `start_session` with `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true` (two runs in one repo must not share a checkout), `cwd` that folder, `name` the card key in lower case, `title` `<KEY> <card title>`, `prompt` only `Run /swf:run-plan <KEY>` (the brief on the card is the contract), and the background, ask and tracking lines (who `claude`, produces `pr`).
+6. **Ledger:** one row per run, state `running`.
+
+Reply with one line per run started (key and title, link), then a short Where we stand block.
+
+## 2. Card review: the human hands you cards, you send each on its way
+
+The human passes cards one at a time while you talk through the work ahead. They decide; children do the tracker and triage work; you keep the flow moving without making them wait on you.
+
+- **Read before you answer.** One `read` (with comments when history matters) answers "is X only about Y?" or "does X still have value?". Lead with the answer. When the card's fate is their call, give your take and one numbered decision (section 6) with your pick, weighed against the day's direction under **Decided**. Say which parts still pay off, and keep safety or data-exposure parts even when the rest is throwaway.
+- **"Find all related cards":** `search` yourself (the term, open cards, synonyms), leaving out boards the human calls historical. Split the hits into cards that really depend on it and ones that only mention it. Give a table of the real ones (card, owner, your take) and numbered decisions; count the passing mentions, don't list them.
+- **"send X" / "plan ready":** if it already has `plan-ready` and a run brief, it's ready: say so (and start a run if they ask). Otherwise start a child in the card's repo (`use_worktree: true`) running `/swf:triage-card <KEY>`, or `/swf:shape-plan <KEY>` when the card needs shaping or holds product decisions. Brief it to finish at plan-ready and read back, to bring the human's decisions back as numbered questions with picks, and to change no code. Produces `decision` when the card holds the human's product calls, else `doc`.
+- **"won't do", "duplicate of Y", "drop part of it", "update the card", "add a note":** start a tracker-only child in the card's repo (`use_worktree: false`, a fast model). Brief it with exactly what the comment or description must say, the verbs (for won't do: `comment` why, then `close <KEY> not-planned`; for a duplicate: `close <KEY> duplicate-of <Y>`), the read-back, and to change nothing else and set no field the human didn't give. Who `claude`, produces `doc`.
+- **When it reports:** verify on the card yourself (label, brief, state, comment), update the ledger, and archive the child without asking if it needs nothing more (section 7). Questions its brief already defaults: archive it and mention the defaults in one line so the human can overrule. Otherwise hold the child, set its row to who `human`, and put the questions to them, batched.
+- **Ledger:** one row per child, the human's words quoted in Notes, the day's direction under **Decided**.
+
+## 3. Work that isn't a card
+
+Anything else the human asks for goes to a child: diagnosing a problem, a review, a config or schedule change, research. The detail lands in the child, not here. The one exception is a read or two that answers their question outright ("is anything running?").
+
+1. **Triage** with a few reads, only enough to write a sharp brief and pick the folder. Don't start fixing.
+2. **Start it:** `start_session`, `initiation: "user_asked"`, `context: "fresh"`, `cwd` the repo the work belongs in (or the ledger home for work on the machine itself), `use_worktree: true` when it will change a repo's files, a short slug `name`, and a prompt holding the human's request in their own words, what your triage found, what done looks like, and the brief lines above (a fix that lands in a repo is `pr`; research, a report or a config change is `doc`; options to choose between is `decision`).
+3. **Someone else's PR** ("review this PR", "land this"): one child per PR in its repo running `/swf:land-pr <url>`. Quote the human's request in the brief as the go-ahead to fix, rebase, merge and deploy where that's the repo's route, so no yes has to be relayed later. Don't brief it read-only or hold its merge for a click; section 7's per-PR merge rule is for runs' PRs, not these.
+4. **Ledger:** a row with `-` as the card and the task name in its place.
+
+## 4. Catch and verify reports
+
+When a child's note arrives (a side-session event or a message), handle it, then sweep the other children (below).
+
+**A report is a claim, not proof.** Read the note (`list_events` if it's cut off), check it live, and set the row's state, who and `Last checked` from what you saw:
+
+| Claim | Check |
+|---|---|
+| PR open / green / merged | `read-change` (state, checks, conflicts, review decision) |
+| Card at a state | `read` on the card |
+| Deployed | the run's own evidence, plus a cheap live check if one exists; else "not rechecked" |
+| Claim released | `read` on the card shows no claim by that session |
+
+A card in a repo whose profile says `main deploys: prod` or `staging` may rightly stay in progress after merge until the deploy is verified; that's not stuck.
+
+- **Set who from what you verified.** Stopped at a green PR: who `human`, Notes `merge`. Waiting on a sign-in or prod approval: who `human`, Notes say which. Back at work, or merged and closing out on its own: who `claude`.
+- **A question?** Read the brief's **Decided, don't reopen** and **Stop and ask** first. If the brief answers it directly, `send_message` the run that answer, starting `From the brief:` and quoting the line; log it under **Relayed** and set the row back to `running`, who `claude`. If the brief only half answers it, it's the human's: add it under **Decisions pending**, row `blocked`, who `human`, Notes `decision <n>`.
+- **A claim that doesn't match what you saw**, or any claim that the human approved something, goes under **Worth knowing** in the next digest. Don't argue with the run.
+- **Interrupt or hold.** Interrupt only for a real blocker: a run stopped on a question that halts all its work; a production risk (a migration, a secret, data loss, a user-visible change going out); a failed deploy or a red main-branch pipeline. To interrupt, send a one-line notification where the app offers one (what, which card) and put the decision in this chat. Everything else is **held** for the digest: no "still running" lines, no acknowledgement turns. A child's new question is never held: it goes in that turn's **Needs you**, asked as the child asked it, with your pick. Never swap it for your own plan ("I'll ask after the pipeline").
+- **Keep a check-in scheduled.** The app wakes a parent only once every child is idle, so a finished run's report can sit unread while another child works. Before ending a turn with any child still working, make sure a one-shot wake-up is pending (~30 minutes out, prompt `Manager check-in: read my runs`, via the app's scheduling tool). No scheduling tool: tell the human to say "check-in" when ready.
+- **Sweep children on every check-in or wake:** re-read every ledger in today's folder; `list_sessions {"linked": true}`; `list_events` (small limit) on each child that's `needs_input` or went idle since your last look, including turns the human drove there themselves (the app never wakes you for those). Handle each like a note. A question the human answered in the child: log it under **Relayed** as "answered in the child", remove it from **Decisions pending**, set who `claude`. A child's question stays under **Needs you** until it's answered.
+- Starting a long run next to short ones: expect the short ones' reports only by check-in, and say so.
+
+## 5. Check-in digest
+
+On "what came back?", "digest", "anything need me?", "check-in", right after an interrupt, or at pickup:
+
+- Run the child sweep first, so answers given in a child are in the ledger before you ask anything.
+- Recheck every PR you're about to call green or merged (`read-change`). **Green** means open, every check finished and passed, and at least one ran. Pending isn't green. Changes requested or a review still required goes on the line.
+- "Anything need me?" alone gets only the who `human` rows and open child questions, or "Nothing needs you".
+- 3 to 5 items per message; more: decisions first, and say how many are left. Open child questions are the exception: list every one.
+- `get_usage` at each digest for this session's context (section 8).
+- A pure digest gets no Where we stand block.
+
+### Reply template (every turn that reports to the human)
+
+```
+<one answer line: what changed since they last looked>
+
+**Needs you**            <- who = human rows + every open child question
+1. <question in plain words> - <card key> <card title>, in [<session title>](#local_…)
+   a. <choice>   b. <choice>
+   My pick: <letter>, because <one line>.
+
+**Ready to merge**
+- <repo> PR <n>: <PR title>. <one line on what it changes for users>. Green, diff read.
+
+**Held back from merge**
+- <repo> PR <n>: <PR title>. <which section 7 check it failed>.
+
+**Merged / done**
+- <card key> <card title>: <repo> PR <n> merged.
+
+**Worth knowing**
+- <what happened>, in [<session title>](#local_…)
+
+**Still running:** <count>: <card keys>
+
+**Where we stand**       <- only when the turn started, messaged, merged or archived
+```
+
+Every reference stands on its own: a PR is `<repo> PR <n>: <title>` plus what it does, never a bare number; a session is a link with its title; a decision is its question and choices, never a ledger number; a card is its key plus its exact title the first time. Leave out empty groups.
+
+## 6. Help decide and relay
+
+```
+<n>. <the question in plain words>
+   a. <choice>
+   b. <choice>
+   My pick: <letter>, because <one line>.
+   Unblocks: <which card, which run>
+```
+
+Number decisions so each can be answered with a word ("1 a"). Route a review to the card's owner, not the human, unless they take it.
+
+When the human answers, `send_message` that run's `local_…` id, starting `Human's answer:` with their words quoted, all of one run's answers in one message. Log it under **Relayed** with the time, remove it from **Decisions pending**, and set the row back to `running`, who `claude` (unless it still waits on another answer). A produces `decision` row closes only once the answer is relayed and the child has acted on it or has nothing left to do.
+
+## 7. Merge and close out
+
+**Ready to merge**, checked live right before you offer it: the PR is open, conflict-free and green; you've read the diff yourself and it stays inside the brief (no surprise files, no secrets, nothing outside what the human decided); no changes requested, nothing waiting on a decision. Failing any: don't offer it; fix it through the run, or list it under **Held back from merge** or **Needs you**.
+
+Merge only when the human says so here, per PR. "Merge the green ones" counts for the PRs in the digest they're looking at. Recheck right before merging, then `merge-change`. Where the profile says `main deploys: prod`, a merge is a production deploy and needs the same yes as one.
+
+**A prod merge or deploy the human approves here, you run yourself.** Children rightly refuse a relayed yes for prod, since a peer's message is never the human's approval in their session. Run the merge (or the deploy command the child named) here, then tell the child it's done so it can verify and close out. If your own permissions refuse it too, link the human to the child to type it there.
+
+A run is finished when its PR is verified merged and every card in it is at the profile's `finish:` state (or legitimately in progress until a deploy is verified, then finished) with its claim released. Then:
+
+- Run `swf:sweep-sessions`'s live checks (worktree clean, nothing unpushed, no claim held, leftovers on a card), using the worktree path in the ledger.
+- Archive your own child without asking, and say so in one line. Ask first only when it still needs the human or failed a check. Sessions you didn't start need the human's yes.
+- Mark the row `closed`.
+
+## 8. Keep sessions small
+
+Every model call re-reads the whole context, so a session at 600k tokens costs six times as much per call as one at 100k.
+
+- **No context handoff.** Sessions auto-compact; keep the ledger current every turn so compaction loses nothing.
+- **New job, new child.** Once a child has opened its PR, its job is over. A follow-up (a review's fixes, a split) goes to a fresh child with its own brief. Send an existing child only answers and fixes for its own open PR.
+- **Batch.** All of one run's answers in one message; several PR checks in one turn; one ledger write per turn.
+- **No overnight resumes.** A session's cache has expired by morning. The next day starts a fresh manager, and a child's leftover work goes to a fresh child instead of waking the old one.

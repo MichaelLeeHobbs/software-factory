@@ -10,3 +10,8 @@ export function isMain(moduleUrl) {
     return false;
   }
 }
+
+/** YYYY-MM-DD in local time: nightly runs start late, when the UTC date is often already tomorrow. */
+export function localDate(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}

@@ -7,7 +7,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -16,29 +15,65 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../bin/swf-cli.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STATE_FILE = '.install-state.json';
+// Version 1 keyed files relative to swf/; version 2 keys them relative to the claude dir.
+const STATE_VERSION = 2;
+const TASKS = 'scheduled-tasks';
 export const EXIT_NEEDS_ATTENTION = 3;
 
+const hashText = (data) => createHash('sha256').update(data).digest('hex');
+
 function sha256(path) {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
+  return hashText(readFileSync(path));
 }
 
-export function plannedFiles({ sourceDir, swfDir, platform }) {
-  const files = [{ src: join(sourceDir, 'rules', 'rules.md'), dest: join(swfDir, 'rules.md') }];
-  if (platform === 'win32') {
-    files.push({ src: join(sourceDir, 'rules', 'windows.md'), dest: join(swfDir, 'windows.md') });
-  }
+const posix = (p) => p.split('\\').join('/');
+
+function readSchedules(sourceDir) {
+  const path = join(sourceDir, TASKS, 'schedules.json');
+  if (!existsSync(path)) return new Map();
+  const list = JSON.parse(readFileSync(path, 'utf8'));
+  if (!Array.isArray(list)) throw new Error(`${path} must hold an array of schedules`);
+  return new Map(list.map((s) => [s.taskId, s]));
+}
+
+export function plannedFiles({ sourceDir, claudeDir, platform }) {
+  const swfDir = join(claudeDir, 'swf');
+  const files = [];
+  const swf = (src, rel, extra = {}) =>
+    files.push({ src, dest: join(swfDir, rel), key: `swf/${rel}`, root: 'swf', file: rel, kind: 'file', ...extra });
+
+  swf(join(sourceDir, 'rules', 'rules.md'), 'rules.md');
+  if (platform === 'win32') swf(join(sourceDir, 'rules', 'windows.md'), 'windows.md');
   const binDir = join(sourceDir, 'bin');
   if (existsSync(binDir)) {
     for (const name of readdirSync(binDir).sort()) {
       const src = join(binDir, name);
-      if (statSync(src).isFile()) files.push({ src, dest: join(swfDir, 'bin', name) });
+      if (statSync(src).isFile()) swf(src, `bin/${name}`);
+    }
+  }
+  swf(join(sourceDir, 'skills', 'manager', 'assets', 'global-CLAUDE.md'), 'global/CLAUDE.md', { optional: true });
+
+  const tasksDir = join(sourceDir, TASKS);
+  if (existsSync(tasksDir)) {
+    const schedules = readSchedules(sourceDir);
+    for (const taskId of readdirSync(tasksDir).sort()) {
+      const src = join(tasksDir, taskId, 'SKILL.md');
+      if (!existsSync(src)) continue;
+      const schedule = schedules.get(taskId);
+      if (!schedule) throw new Error(`${TASKS}/${taskId} has no entry in ${TASKS}/schedules.json`);
+      if (Array.isArray(schedule.platforms) && !schedule.platforms.includes(platform)) continue;
+      const rel = `${TASKS}/${taskId}/SKILL.md`;
+      files.push({ src, dest: join(claudeDir, rel), key: rel, root: 'claude', file: rel, kind: 'task', taskId, schedule });
     }
   }
   return files;
 }
+
+class StateVersionError extends Error {}
 
 function readState(swfDir, notices) {
   const path = join(swfDir, STATE_FILE);
@@ -46,9 +81,17 @@ function readState(swfDir, notices) {
   try {
     const state = JSON.parse(readFileSync(path, 'utf8'));
     if (state && typeof state.files === 'object' && state.files !== null && !Array.isArray(state.files)) {
-      return { files: state.files };
+      if (state.version === STATE_VERSION) return { files: state.files };
+      if (state.version === undefined || state.version === 1) {
+        return { files: Object.fromEntries(Object.entries(state.files).map(([k, v]) => [`swf/${k}`, v])) };
+      }
+      throw new StateVersionError(
+        `${path} is state version ${JSON.stringify(state.version)}, which this install doesn't know (it reads up to ${STATE_VERSION}). Install from the factory version that wrote it, or move the file aside to treat every installed file as edited.`,
+      );
     }
-  } catch {}
+  } catch (e) {
+    if (e instanceof StateVersionError) throw e;
+  }
   renameSync(path, `${path}.bad`);
   notices.push(`${STATE_FILE} was unreadable; set aside as ${STATE_FILE}.bad. Every existing file is treated as edited this run.`);
   return { files: {} };
@@ -56,7 +99,7 @@ function readState(swfDir, notices) {
 
 function writeState(swfDir, state) {
   const path = join(swfDir, STATE_FILE);
-  writeFileSync(`${path}.tmp`, `${JSON.stringify(state, null, 2)}\n`);
+  writeFileSync(`${path}.tmp`, `${JSON.stringify({ version: STATE_VERSION, files: state.files }, null, 2)}\n`);
   renameSync(`${path}.tmp`, path);
 }
 
@@ -64,9 +107,70 @@ function backupName(dest, now) {
   return `${dest}.bak-${now.toISOString().replace(/[:.]/g, '-')}`;
 }
 
+// The desktop app rewrites a task's SKILL.md when the task is created or edited there, with its own
+// frontmatter and line endings. The frontmatter is the app's (title, description and schedule as the
+// user set them), so only the prompt body is compared, recorded and replaced.
+function splitTask(text) {
+  const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text);
+  return m ? { head: m[0], body: text.slice(m[0].length) } : { head: '', body: text };
+}
+
+const bodyHash = (text) => hashText(splitTask(text).body.replace(/\r\n/g, '\n').trim());
+
+function withBody(destText, srcText) {
+  const { head } = splitTask(destText);
+  if (!head) return srcText;
+  const { body } = splitTask(srcText);
+  return head + (head.includes('\r\n') ? body.replace(/\r?\n/g, '\r\n') : body);
+}
+
+function installTask({ src, dest, key }, state, { force, now, label, result }) {
+  const stale = `${dest}.new`;
+  const srcText = readFileSync(src, 'utf8');
+  const srcHash = bodyHash(srcText);
+  if (!existsSync(dest)) {
+    copyFileSync(src, dest);
+    state.files[key] = srcHash;
+    rmSync(stale, { force: true });
+    return result('installed');
+  }
+  if (!lstatSync(dest).isFile()) return result('blocked');
+  const destText = readFileSync(dest, 'utf8');
+  const destHash = bodyHash(destText);
+  if (destHash === srcHash) {
+    state.files[key] = srcHash;
+    rmSync(stale, { force: true });
+    return result('unchanged');
+  }
+  // Installs before body hashing recorded the whole file's hash.
+  if (destHash === state.files[key] || hashText(destText) === state.files[key]) {
+    writeFileSync(dest, withBody(destText, srcText));
+    state.files[key] = srcHash;
+    rmSync(stale, { force: true });
+    return result('updated');
+  }
+  if (force) {
+    const backup = backupName(dest, now);
+    copyFileSync(dest, backup);
+    writeFileSync(dest, withBody(destText, srcText));
+    state.files[key] = srcHash;
+    rmSync(stale, { force: true });
+    return result('replaced', { backup: label(backup) });
+  }
+  copyFileSync(src, stale);
+  return result('kept-edited', { newVersion: label(stale) });
+}
+
+function fromKey(key) {
+  return key.startsWith('swf/') ? { root: 'swf', file: key.slice(4) } : { root: 'claude', file: key };
+}
+
 /**
  * A destination whose hash matches neither the new source nor the hash recorded at the last
  * install is treated as user-edited (or pre-existing) and is never overwritten without `force`.
+ * A scheduled task's prompt is only written once the app has registered the task (its folder
+ * exists): the file alone schedules nothing. For a task only the prompt body is tracked; its
+ * frontmatter stays as the app wrote it.
  */
 export function install({
   sourceDir = REPO_ROOT,
@@ -76,7 +180,7 @@ export function install({
   now = new Date(),
 } = {}) {
   const swfDir = join(claudeDir, 'swf');
-  const planned = plannedFiles({ sourceDir, swfDir, platform });
+  const planned = plannedFiles({ sourceDir, claudeDir, platform }).filter((f) => !f.optional || existsSync(f.src));
   const missing = planned.filter(({ src }) => !existsSync(src));
   if (missing.length) {
     throw new Error(`Factory source files missing: ${missing.map(({ src }) => src).join(', ')}`);
@@ -88,9 +192,22 @@ export function install({
   const results = [];
   const plannedKeys = new Set();
 
-  for (const { src, dest } of planned) {
-    const key = relative(swfDir, dest).split('\\').join('/');
+  for (const entry of planned) {
+    const { src, dest, key, root, file } = entry;
+    const rootDir = root === 'swf' ? swfDir : claudeDir;
+    const label = (p) => posix(relative(rootDir, p));
+    const result = (action, extra = {}) => results.push({ file, root, action, ...extra });
     plannedKeys.add(key);
+
+    if (entry.kind === 'task') {
+      if (existsSync(dirname(dest))) installTask(entry, state, { force, now, label, result });
+      else {
+        delete state.files[key];
+        result('unregistered', { taskId: entry.taskId, schedule: entry.schedule, prompt: src });
+      }
+      continue;
+    }
+
     const srcHash = sha256(src);
     const stale = `${dest}.new`;
     mkdirSync(dirname(dest), { recursive: true });
@@ -99,48 +216,50 @@ export function install({
       copyFileSync(src, dest);
       state.files[key] = srcHash;
       rmSync(stale, { force: true });
-      results.push({ file: key, action: 'installed' });
+      result('installed');
       continue;
     }
 
     if (!lstatSync(dest).isFile()) {
-      results.push({ file: key, action: 'blocked' });
+      result('blocked');
       continue;
     }
 
     const destHash = sha256(dest);
     if (destHash === srcHash) {
-      state.files[key] = srcHash;
+      state.files[key] = destHash;
       rmSync(stale, { force: true });
-      results.push({ file: key, action: 'unchanged' });
+      result('unchanged');
     } else if (destHash === state.files[key]) {
       copyFileSync(src, dest);
       state.files[key] = srcHash;
       rmSync(stale, { force: true });
-      results.push({ file: key, action: 'updated' });
+      result('updated');
     } else if (force) {
       const backup = backupName(dest, now);
       copyFileSync(dest, backup);
       copyFileSync(src, dest);
       state.files[key] = srcHash;
       rmSync(stale, { force: true });
-      results.push({ file: key, action: 'replaced', backup: relative(swfDir, backup).split('\\').join('/') });
+      result('replaced', { backup: label(backup) });
     } else {
       copyFileSync(src, stale);
-      results.push({ file: key, action: 'kept-edited', newVersion: `${key}.new` });
+      result('kept-edited', { newVersion: label(stale) });
     }
   }
 
   for (const key of Object.keys(state.files)) {
     if (!plannedKeys.has(key)) {
       delete state.files[key];
-      results.push({ file: key, action: 'orphaned' });
+      results.push({ ...fromKey(key), action: 'orphaned' });
     }
   }
 
   writeState(swfDir, state);
-  const needsAttention = results.some((r) => r.action === 'kept-edited' || r.action === 'blocked');
-  return { swfDir, results, notices, needsAttention };
+  const needsAttention = results.some(
+    (r) => r.action === 'kept-edited' || r.action === 'blocked' || (r.action === 'unregistered' && r.schedule.enabled !== false),
+  );
+  return { swfDir, claudeDir, results, notices, needsAttention };
 }
 
 function parseArgs(argv) {
@@ -159,11 +278,15 @@ function parseArgs(argv) {
 
 const USAGE = `Usage: node scripts/install.mjs [--force] [--claude-dir <dir>]
 
-Copies the factory's shared files into <claude-dir>/swf (default ~/.claude/swf).
+Copies the factory's shared files into <claude-dir>/swf (default ~/.claude/swf), and
+keeps the prompts of the factory's scheduled tasks in <claude-dir>/scheduled-tasks
+once each task is registered in the desktop app.
 Safe to rerun. A file you edited is kept; the new version is written beside it as
 <file>.new. --force replaces edited files, saving your copy as <file>.bak-<time> first.
 
-Exit codes: 0 done, 1 failed, 2 bad arguments, 3 done but a file needs your attention.`;
+Exit codes: 0 done, 1 failed, 2 bad arguments, 3 done but something needs your attention:
+a file was kept (KEPT) or is blocked (BLOCKED), or a scheduled task that is on by default
+isn't registered in the desktop app yet (REGISTER).`;
 
 const MESSAGES = {
   installed: (r) => `installed  ${r.file}`,
@@ -173,19 +296,27 @@ const MESSAGES = {
   'kept-edited': (r) =>
     `KEPT       ${r.file}: it was edited since the last install. New version written to ${r.newVersion}; compare them, or rerun with --force to replace (your copy is saved first).`,
   blocked: (r) => `BLOCKED    ${r.file}: something other than a file is in the way. Move it and rerun.`,
-  orphaned: (r) => `orphaned   ${r.file}: no longer part of the factory. Left in place; delete it if you don't use it.`,
+  orphaned: (r) =>
+    r.root === 'swf'
+      ? `orphaned   ${r.file}: no longer part of the factory. Left in place; delete it if you don't use it.`
+      : `orphaned   ${r.file}: no longer part of the factory. Left in place; delete the task in the desktop app if you don't use it.`,
 };
 
-function isMain() {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
+function registration(r) {
+  const s = r.schedule;
+  const when = s.cronExpression ? `cron "${s.cronExpression}" (local time)` : 'no schedule (run by hand)';
+  const head = s.enabled === false
+    ? `optional   ${r.taskId}: off by default. ${s.description} To use it, register it with ${when}.`
+    : `REGISTER   ${r.taskId}: not scheduled yet. Register it with ${when}.`;
+  return [
+    head,
+    `           Ask Claude in the desktop app to create scheduled task "${r.taskId}" (title "${s.title}", description as in`,
+    `           its frontmatter, ${when}) with the prompt in ${r.prompt}, the text after the frontmatter.`,
+    '           Then rerun this install so it keeps the prompt up to date.',
+  ];
 }
 
-if (isMain()) {
+if (isMain(import.meta.url)) {
   let opts;
   try {
     opts = parseArgs(process.argv.slice(2));
@@ -197,12 +328,20 @@ if (isMain()) {
     console.log(USAGE);
   } else {
     try {
-      const { swfDir, results, notices, needsAttention } = install(opts);
+      const { swfDir, claudeDir, results, notices, needsAttention } = install(opts);
       console.log(`Software factory files in ${swfDir}`);
       for (const n of notices) console.log(`  NOTE       ${n}`);
-      for (const r of results) console.log(`  ${MESSAGES[r.action](r)}`);
+      for (const r of results.filter((x) => x.root === 'swf')) console.log(`  ${MESSAGES[r.action](r)}`);
+      const tasks = results.filter((x) => x.root === 'claude');
+      if (tasks.length) {
+        console.log(`Scheduled task prompts in ${join(claudeDir, TASKS)} (a prompt file alone schedules nothing; the desktop app holds the schedule)`);
+        for (const r of tasks) {
+          const lines = r.action === 'unregistered' ? registration(r) : [MESSAGES[r.action]({ ...r, file: r.file.slice(TASKS.length + 1) })];
+          for (const line of lines) console.log(`  ${line}`);
+        }
+      }
       if (needsAttention) {
-        console.log('Some files need your attention (see KEPT or BLOCKED above).');
+        console.log('Something needs your attention (see REGISTER, KEPT or BLOCKED above).');
         process.exitCode = EXIT_NEEDS_ATTENTION;
       }
     } catch (err) {
