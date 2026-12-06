@@ -23,7 +23,7 @@ A session owns a worktree when its `cwd` is the worktree's path or inside it (co
 2. **No uncommitted changes:** `git -C <wt> status --short` prints nothing.
 3. **Nothing unpushed:** either `git -C <wt> log --oneline @{u}..` exits 0 and prints nothing, or (it exits non-zero: no upstream, a gone upstream, or a detached HEAD) `git -C <wt> merge-base --is-ancestor HEAD origin/<default branch>` exits 0. Find the default branch with `git -C <repo> symbolic-ref --short refs/remotes/origin/HEAD`. Don't fetch, pull or push.
 4. **No open PR:** read the repo's profile (`node ~/.claude/swf/bin/swf-profile.mjs --repo <repo>`), then with the verbs (`swf:verbs`) run `search-changes` for open changes whose source branch is the worktree's branch. Any open change fails the condition. A repo whose profile is missing or broken fails it too (the PR state can't be established): count those per repo, and don't propose profile fixes from here. A detached HEAD has no branch, so it passes this condition.
-5. **Not kept:** the desktop app doesn't mark it kept: no owning session's `get_session` result says its worktree is kept, and the worktree isn't in the host's list of kept worktrees. The human kept it on purpose, so a kept worktree is never removed here; it goes under "For the human". Without a way to tell, it fails this condition.
+5. **Not kept or pinned:** `get_storage_usage` doesn't list it as a kept worktree (the app keeps an archived session's worktree that held uncommitted changes), and no owning session is pinned (`get_session`'s `pinned`). A kept or pinned worktree is never removed here; it goes under "For the human". Where those tools don't exist, condition 2 stands in for kept, and nothing is pinned.
 
 ## 4. Remove
 

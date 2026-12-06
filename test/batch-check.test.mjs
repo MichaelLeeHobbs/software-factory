@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { keysIn, parseArgs, runChecks } from '../bin/batch-check.mjs';
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'batch-check.mjs');
+
+let repo;
+const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+const commit = (file, msg) => {
+  writeFileSync(join(repo, file), `${msg}\n`);
+  git('add', file);
+  git('commit', '-q', '-m', msg);
+};
+const mergeCard = (branch, key) => git('merge', '-q', '--no-ff', branch, '-m', `${key}: ${branch} (batch merge)`);
+const cards = ['APP-1=app-1-sort', 'APP-2=app-2-export'];
+const opts = (extra = {}) => parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', ...cards.flatMap((c) => ['--card', c]), ...(extra.args ?? [])]);
+const failures = (out) => Object.entries(out).flatMap(([n, ps]) => ps.map((p) => `${n}: ${p}`));
+
+/** A batch with two cards merged --no-ff: every check passes. */
+function buildBatch() {
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 't@example.com');
+  git('config', 'user.name', 't');
+  git('config', 'commit.gpgsign', 'false');
+  commit('base.txt', 'base');
+  git('checkout', '-q', '-b', 'batch');
+  git('checkout', '-q', '-b', 'app-1-sort');
+  commit('a.txt', 'APP-1: sort newest first');
+  git('checkout', '-q', 'batch');
+  git('checkout', '-q', '-b', 'app-2-export');
+  commit('b.txt', 'APP-2: export filename');
+  git('checkout', '-q', 'batch');
+  mergeCard('app-1-sort', 'APP-1');
+  mergeCard('app-2-export', 'APP-2');
+}
+
+describe('batch-check', () => {
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), 'batch-check-'));
+    buildBatch();
+  });
+  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  test('a clean batch passes 7, 8 and 9', () => {
+    assert.deepEqual(failures(runChecks(opts())), []);
+  });
+
+  test('a merge of the base into the batch is allowed', () => {
+    git('checkout', '-q', 'main');
+    commit('c.txt', 'unrelated base change');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'main', '-m', 'Merge main into batch');
+    assert.deepEqual(failures(runChecks(opts())), []);
+  });
+
+  test('7 fails on a commit made directly on the batch', () => {
+    commit('d.txt', 'APP-1: quick fix on the batch');
+    assert.match(failures(runChecks(opts())).join('\n'), /^7: .*one parent/m);
+  });
+
+  test('7 fails on a merge naming an unlisted key, and 7 reports a card with no merge', () => {
+    git('checkout', '-q', '-b', 'app-9-x');
+    commit('e.txt', 'APP-9: stray');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-9-x', 'APP-9');
+    const f = failures(runChecks(parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1], '--card', 'APP-3=app-3-none'])));
+    assert.ok(f.some((l) => /^7: .*no listed key/.test(l)), f.join('\n'));
+    assert.ok(f.some((l) => /^7: APP-3 has no merge/.test(l)), f.join('\n'));
+  });
+
+  test('8 fails when a review fix on a card branch never merged back', () => {
+    git('checkout', '-q', 'app-1-sort');
+    commit('a2.txt', 'APP-1: review fix');
+    git('checkout', '-q', 'batch');
+    assert.match(failures(runChecks(opts())).join('\n'), /^8: APP-1/m);
+  });
+
+  test('9 fails when a card branch carries another card\'s key', () => {
+    git('checkout', '-q', '-b', 'app-3-mixed');
+    commit('f.txt', 'APP-2: sneaked in');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-3-mixed', 'APP-3');
+    const f = failures(runChecks(parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1], '--card', 'APP-3=app-3-mixed'])));
+    assert.ok(f.some((l) => /^9: merge .* \(APP-3\) brings in "APP-2: sneaked in"/.test(l)), f.join('\n'));
+  });
+
+  test('a card dropped by revert keeps its merge and revert', () => {
+    const merge = git('rev-parse', 'HEAD');
+    git('revert', '--no-edit', '-m', '1', merge);
+    assert.deepEqual(failures(runChecks(opts({ args: ['--dropped-reverted', 'APP-2'] }))), []);
+    assert.match(failures(runChecks(opts())).join('\n'), /^7: .*one parent/m);
+  });
+
+  test('a card dropped by rebuilding must not be in the batch', () => {
+    git('reset', '-q', '--hard', 'HEAD~1');
+    assert.deepEqual(failures(runChecks(opts({ args: ['--dropped-rebuilt', 'APP-2'] }))), []);
+    git('checkout', '-q', '-b', 'tmp');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-2-export', 'APP-2');
+    assert.match(failures(runChecks(opts({ args: ['--dropped-rebuilt', 'APP-2'] }))).join('\n'), /^8: APP-2 .*still in the batch/m);
+  });
+
+  test('the CLI exits 0 on pass, 1 on a failed check, 2 on bad arguments', () => {
+    const run = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const base = ['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1]];
+    const pass = run(base);
+    assert.equal(pass.status, 0, pass.stderr);
+    assert.equal(pass.stdout.trim(), '7 pass\n8 pass\n9 pass');
+    commit('g.txt', 'loose commit');
+    assert.equal(run(base).status, 1);
+    assert.equal(run(['--base', 'main']).status, 2);
+  });
+});
+
+test('keysIn matches whole keys only', () => {
+  assert.deepEqual(keysIn('APP-12: thing', ['APP-1', 'APP-12']), ['APP-12']);
+  assert.deepEqual(keysIn('XAPP-1 and app-1', ['APP-1']), ['APP-1']);
+  assert.deepEqual(keysIn('nothing here', ['APP-1']), []);
+});

@@ -130,6 +130,13 @@ test('classify: a halted or paused pipeline stage ends at once, naming the held 
   assert.equal(classify(pipeline({ state: 'IN_PROGRESS', stage: 'HALTED', steps: [] })).outcome, 'halted');
 });
 
+test('classify names why a step is held: a deployment lock (shape seen live) or a manual trigger', () => {
+  const locked = step('portal -> ECR', 'PENDING', { stage: { name: 'HALTED', reason: { type: 'pipeline_step_halted_reason_concurrent_deployment', environment: { name: 'ci-publish' } } } });
+  const manual = { ...step('deploy prod', 'PENDING', { stage: { name: 'PAUSED' } }), trigger: { type: 'pipeline_step_trigger_manual' } };
+  const verdict = classify(pipeline({ state: 'IN_PROGRESS', stage: 'HALTED', steps: [locked, manual] }));
+  assert.deepEqual(verdict.steps, ['portal -> ECR (deployment lock: ci-publish)', 'deploy prod (manual step)']);
+});
+
 test('classify: a halted step waits while a sibling still runs, and ends once none does', () => {
   const halted = step('deploy a', 'PENDING', { stage: { name: 'HALTED' } });
   const running = pipeline({ state: 'IN_PROGRESS', steps: [halted, step('deploy b', 'RUNNING')] });
