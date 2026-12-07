@@ -57,13 +57,17 @@ const ledgerChildren = (owner) => {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// The lines the human acts from: the 🟠 marker, or a "You:" / "Waiting on you" label.
-const isHumanLine = (l) => l.includes('🟠') || /waiting on you|(?:^|[\s*>(-])you:/i.test(l);
+// The lines the human acts from: the 🟠 marker, a "You:", "Waiting on you" or "your call" label, or a
+// numbered Needs you item. "Nothing waiting on you" is not one.
+const isHumanLine = (l) =>
+  l.includes('🟠') ||
+  (/waiting on you|your call|(?:^|[\s*>(-])you:/i.test(l) && !/\b(?:nothing|no one|not|no longer)\b[^.]{0,40}waiting on you/i.test(l));
+const isNeedsYouItem = (l) => /^\s*(?:\*\*)?\d+\.(?:\*\*)?\s/.test(l);
 
-// A child is named by its session title or its card key; a key must not run into a longer one (APP-1 in APP-12).
+// A child is named by its session title or its card key; neither may run into a longer word or key (APP-1 in APP-12).
+const MIN_TITLE = 8;
 const namesChild = (line, child) => {
-  const lower = line.toLowerCase();
-  if (child.title && child.title.length >= 4 && lower.includes(child.title.toLowerCase())) return true;
+  if (child.title && child.title.length >= MIN_TITLE && new RegExp(`(?<![\\w-])${escapeRe(child.title)}(?![\\w-])`, 'i').test(line)) return true;
   return !!child.key && new RegExp(`(?<![\\w#/-])${escapeRe(child.key)}(?!\\d)`, 'i').test(line);
 };
 
@@ -248,7 +252,7 @@ const decide = (input) => {
   const missing = open.filter((c) => !listed(c) && (fullList || !shown.has(askKey(c))));
   const orangeLines = message.split('\n').filter((l) => l.includes('🟠'));
   const stale = answered.filter((c) => orangeLines.some((l) => l.includes(`(#${c.localId})`)));
-  const humanLines = message.split('\n').filter(isHumanLine);
+  const humanLines = [...message.split('\n').filter(isHumanLine), ...section.split('\n').filter(isNeedsYouItem)];
   const unlinked = known.filter((c) => humanLines.some((l) => namesChild(l, c) && !l.includes(`(#${c.localId})`)));
   const cutOff = humanLines.filter((l) => CUT_OFF_QUOTE.test(l));
 

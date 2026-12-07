@@ -50,7 +50,7 @@ const setup = (children) => {
     const cli = `cli-child-${i + 1}`;
     writeFileSync(
       join(orgDir, `${id}.json`),
-      JSON.stringify({ sessionId: id, cliSessionId: cli, cwd: CHILD_CWD, title: `child ${i + 1}`, isArchived: !!c.archived, spawnedFrom: { sessionId: MANAGER_LOCAL } }),
+      JSON.stringify({ sessionId: id, cliSessionId: cli, cwd: CHILD_CWD, title: c.title ?? `child ${i + 1}`, isArchived: !!c.archived, spawnedFrom: { sessionId: MANAGER_LOCAL } }),
     );
     if (c.transcript !== null) {
       const dir = join(projectsDir, CHILD_CWD.replace(/[^a-zA-Z0-9]/g, '-'));
@@ -152,13 +152,29 @@ test("a line the human acts from that names a child's card key without its link 
 });
 
 test("a line naming a child's session title without its link is blocked", () => {
-  const env = setup([{ transcript: null }]);
-  assert.equal(run(env, { lastMessage: '🟠 You: archive child 1 from the sidebar.' })?.decision, 'block');
+  const env = setup([{ transcript: null, title: 'In-progress cards review' }]);
+  assert.equal(run(env, { lastMessage: '🟠 You: archive In-progress cards review from the sidebar.' })?.decision, 'block');
+});
+
+test('a short title, or a title inside a longer word, does not count as naming the child', () => {
+  assert.equal(run(setup([{ transcript: null, title: 'Docs' }]), { lastMessage: '🟠 You: read the Docs page.' }), null);
+  assert.equal(run(setup([{ transcript: null, title: 'Card review' }]), { lastMessage: '🟠 You: start the Card reviewer.' }), null);
 });
 
 test('a Waiting on you state line is a line the human acts from', () => {
   const env = setup([{ transcript: null }]);
   assert.equal(run(env, { lastMessage: '- **State:** Waiting on you: a yes to merge APP-1.' })?.decision, 'block');
+});
+
+test('a line saying nothing waits on the human is not a line they act from', () => {
+  const env = setup([{ transcript: null }]);
+  assert.equal(run(env, { lastMessage: '- **State:** APP-1 merged and verified; nothing waiting on you.' }), null);
+});
+
+test('a numbered Needs you item naming a child without its link is blocked', () => {
+  const env = setup([{ transcript: null }]);
+  const msg = '**Needs you**\n1. Keep the old upload URL for APP-1?\n   a. yes   b. no\n\n**Worth knowing**\n- x';
+  assert.equal(run(env, { lastMessage: msg })?.decision, 'block');
 });
 
 test('the same line with the session link passes', () => {
@@ -178,11 +194,11 @@ test('naming a child on a line the human does not act from needs no link', () =>
 
 test('a quoted fragment ending in an ellipsis on a line the human acts from is blocked', () => {
   for (const fragment of ['"Con…"', '“Con...”', '`Con…`']) {
-    const out = run(setup([]), { lastMessage: `- **Left open:** 🟠 Held by your call: MED-1006 and the ${fragment} card.` });
+    const out = run(setup([]), { lastMessage: `Held by your call: APP-1006 and the ${fragment} card.` });
     assert.equal(out?.decision, 'block', fragment);
     assert.match(out.reason, /cut off mid-word/);
   }
-  assert.equal(run(setup([]), { lastMessage: '- **Left open:** 🟠 Held by your call: MED-1006 and the operator-label truncation card.' }), null);
+  assert.equal(run(setup([]), { lastMessage: 'Held by your call: APP-1006 and the operator-label truncation card.' }), null);
 });
 
 test('a question sent to the parent with SendMessage is an open ask', () => {
