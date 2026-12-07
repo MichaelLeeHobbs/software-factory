@@ -1,0 +1,10 @@
+adapt --format jscpd
+{
+  "version": 1,
+  "fingerprints": {
+    "1872850ff604bd0e": 1,
+    "5ad4b2273d83d5a6": 3,
+    "df032f8a2f0a268c": 1,
+    "dff961957cfaea2c": 1
+  }
+}
