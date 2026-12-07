@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addedDeclarations, applyEdit, declaredNames, findReuse, globToRegExp, parseRule, RULE_KEYS } from '../bin/swf-guard.mjs';
+import { addedDeclarations, applyEdit, declaredNames, globToRegExp, parseRule, RULE_KEYS } from '../bin/swf-guard.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hook = join(root, 'hooks', 'swf-guard.mjs');
@@ -20,16 +20,9 @@ const RULE = {
 };
 
 const FILES = {
-  'package.json': '{"name":"acme-app"}\n',
   'src/shared/dates.ts': 'export function formatDate(d) {\n  return d.toISOString().slice(0, 10);\n}\n',
-  'src/shared/other.ts': '// a second copy\nexport const formatDate = (d) => String(d);\n',
   'src/a.ts': "import { formatDate } from './shared/dates';\nexport const a = () => formatDate(new Date());\n",
   'src/cli.ts': 'export function main() {}\n',
-  'src/index.ts': "import { main } from './cli';\nmain();\n",
-  'src/shared/only-tests.ts': 'export function testOnly() {}\n',
-  'src/only-tests.test.ts': "import { testOnly } from './shared/only-tests';\n",
-  'src/hidden.ts': 'function notExported() {}\n',
-  'src/uses-hidden.ts': "import { notExported } from './hidden';\n",
   'src/old.ts': 'export function formatDate(d) {\n  return String(d);\n}\n',
 };
 
@@ -43,18 +36,13 @@ const write = (dir, rel, text) => {
   writeFileSync(join(dir, rel), text);
 };
 
-const setup = ({ rules, stop, files = FILES, gitRepo = true, config } = {}) => {
+const setup = ({ rules, files = FILES, gitRepo = true, config } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'swf-guard-'));
   const repo = join(dir, 'repo');
   mkdirSync(repo);
   for (const [rel, text] of Object.entries(files)) write(repo, rel, text);
   if (rules) write(repo, '.claude/clean-code/guard/rules.jsonl', rules.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n');
-  if (stop) write(repo, '.claude/clean-code/guard/stop.txt', stop);
-  if (gitRepo) {
-    git(repo, 'init', '-q');
-    git(repo, 'add', '-A');
-    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'init');
-  }
+  if (gitRepo) git(repo, 'init', '-q');
   const configFile = join(dir, 'config.json');
   if (config !== undefined) writeFileSync(configFile, config);
   return { dir, repo, configFile, state: join(dir, 'state') };
@@ -75,7 +63,6 @@ const run = (env, { event = 'PreToolUse', tool = 'Write', file, input = {}, raw,
 };
 
 const reason = (out) => (out?.hookSpecificOutput?.permissionDecision === 'deny' ? out.hookSpecificOutput.permissionDecisionReason : null);
-const note = (out) => out?.hookSpecificOutput?.additionalContext ?? null;
 const logText = (env) => (existsSync(join(env.state, 'swf-guard.log')) ? readFileSync(join(env.state, 'swf-guard.log'), 'utf8') : '');
 const count = (text, re) => (text.match(new RegExp(re, 'g')) ?? []).length;
 
@@ -143,7 +130,7 @@ test('allowed-path globs', () => {
   assert.ok(!globToRegExp('src/a.ts').test('srcxa.ts'));
 });
 
-// ---- the rule tier, through the hook ----
+// ---- the hook ----
 
 test('a new copy of a ruled name outside its allowed paths is denied with the canonical home and the release', () => {
   const out = run(setup({ rules: [RULE] }), { file: 'src/new.ts', input: { content: DECL } });
@@ -169,8 +156,13 @@ test('rewriting a file that already holds an old copy passes', () => {
 
 test('a name with no rule never blocks, even when it is declared elsewhere', () => {
   const env = setup({ rules: [RULE] });
-  assert.equal(run(env, { file: 'src/new.ts', input: { content: 'export function main() {}\nexport function testOnly() {}\n' } }), null);
-  assert.equal(run(setup(), { file: 'src/new.ts', input: { content: DECL } }), null);
+  assert.equal(run(env, { file: 'src/new.ts', input: { content: 'export function main() {}\n' } }), null);
+});
+
+test('a repo with no rules file never blocks', () => {
+  const env = setup();
+  assert.equal(run(env, { file: 'src/new.ts', input: { content: DECL } }), null);
+  assert.equal(logText(env), '');
 });
 
 test('an Edit that adds a ruled declaration is denied, checked against the file on disk', () => {
@@ -193,74 +185,22 @@ test('a rule line the matcher does not understand is skipped and logged once per
   assert.equal(count(logText(env), 'skipped rule line 1'), 2);
 });
 
-// ---- the note tier, through the hook ----
-
-test('a newly declared name that another file exports and a non-test file imports gets one line', () => {
-  const out = run(setup(), { event: 'PostToolUse', file: 'src/new.ts', input: { content: DECL } });
-  assert.equal(out.hookSpecificOutput.hookEventName, 'PostToolUse');
-  assert.equal(note(out), '`formatDate` is already declared at `src/old.ts:1` and 2 more files. Reuse or extend it, or say how this one differs.');
-});
-
-test('the note comes once per session and name', () => {
-  const env = setup();
-  const post = (file, session = 's1') => note(run(env, { event: 'PostToolUse', file, input: { content: DECL }, session }));
-  assert.ok(post('src/new.ts'));
-  assert.equal(post('src/new2.ts'), null);
-  assert.ok(post('src/new3.ts', 's2'));
-});
-
-test('built-in stop names and the stop file silence the note', () => {
-  const env = setup();
-  assert.equal(note(run(env, { event: 'PostToolUse', file: 'src/new.ts', input: { content: 'export function main() {}\n' } })), null);
-  const quiet = setup({ stop: '# names declared per file on purpose\nformatDate  # each locale has one\n' });
-  assert.equal(note(run(quiet, { event: 'PostToolUse', file: 'src/new.ts', input: { content: DECL } })), null);
-});
-
-test('no note unless another file exports the name and a non-test file imports it', () => {
-  const env = setup();
-  const post = (content) => note(run(env, { event: 'PostToolUse', file: 'src/new.ts', input: { content } }));
-  assert.equal(post('export function testOnly() {}\n'), null);
-  assert.equal(post('export function notExported() {}\n'), null);
-  assert.equal(post('export function brandNew() {}\n'), null);
-});
-
-test('a declaration already in the committed file, or kept by an Edit, gets no note', () => {
-  const env = setup();
-  assert.equal(note(run(env, { event: 'PostToolUse', file: 'src/old.ts', input: { content: DECL } })), null);
-  assert.equal(note(run(env, { event: 'PostToolUse', tool: 'Edit', file: 'src/old.ts', input: { old_string: DECL, new_string: DECL + '\n' } })), null);
-  assert.ok(note(run(env, { event: 'PostToolUse', tool: 'Edit', file: 'src/index.ts', input: { old_string: 'main();', new_string: DECL } })));
-});
-
-test('the note lookup runs without a deadline when called outside the hook', () => {
-  const env = setup();
-  assert.deepEqual(findReuse(env.repo, join(env.repo, 'src', 'new.ts'), 'formatDate').map((l) => l.path), ['src/old.ts', 'src/shared/dates.ts', 'src/shared/other.ts']);
-});
-
 // ---- safety ----
 
-const recorder = (env) => {
-  const script = join(env.dir, 'fake-git.mjs');
-  writeFileSync(script, "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.FAKE_GIT_LOG, process.argv.slice(2).join(' ') + '\\n');\nprocess.exit(1);\n");
-  const logFile = join(env.dir, 'git-calls.log');
-  return { extraEnv: { SWF_GUARD_GIT: script, FAKE_GIT_LOG: logFile }, ran: () => existsSync(logFile) };
-};
-
-test('a non-code file is skipped before any git starts', () => {
-  const env = setup({ rules: [RULE] });
-  const fake = recorder(env);
-  for (const event of ['PreToolUse', 'PostToolUse']) {
-    assert.equal(run(env, { event, file: 'docs/notes.md', input: { content: DECL }, extraEnv: fake.extraEnv }), null);
-    assert.equal(run(env, { event, file: 'src/types.d.ts', input: { content: DECL }, extraEnv: fake.extraEnv }), null);
-  }
-  assert.equal(fake.ran(), false);
-  run(env, { event: 'PostToolUse', file: 'src/new.ts', input: { content: DECL }, extraEnv: fake.extraEnv });
-  assert.equal(fake.ran(), true);
+test('a non-code file, or an event other than PreToolUse, is let through without reading the rules', () => {
+  // An unreadable rule line is logged whenever the rules are read, so a quiet log means they were not.
+  const env = setup({ rules: ['{unreadable', RULE] });
+  assert.equal(run(env, { file: 'docs/notes.md', input: { content: DECL } }), null);
+  assert.equal(run(env, { file: 'src/types.d.ts', input: { content: DECL } }), null);
+  assert.equal(run(env, { event: 'PostToolUse', file: 'src/new.ts', input: { content: DECL } }), null);
+  assert.equal(logText(env), '');
+  assert.ok(reason(run(env, { file: 'src/new.ts', input: { content: DECL } })));
+  assert.match(logText(env), /skipped rule line 1/);
 });
 
 test('outside a git repo the hook does nothing', () => {
   const env = setup({ rules: [RULE], gitRepo: false });
   assert.equal(run(env, { file: 'src/new.ts', input: { content: DECL } }), null);
-  assert.equal(run(env, { event: 'PostToolUse', file: 'src/new.ts', input: { content: DECL } }), null);
   assert.equal(logText(env), '');
 });
 
@@ -269,10 +209,8 @@ test('the environment variable and the config key each turn the guard off', () =
   const input = { file: 'src/new.ts', input: { content: DECL } };
   assert.ok(reason(run(env, input)));
   assert.equal(run(env, { ...input, extraEnv: { SWF_GUARD: 'off' } }), null);
-  assert.equal(run(env, { ...input, event: 'PostToolUse', extraEnv: { SWF_GUARD: 'off' } }), null);
   const off = setup({ rules: [RULE], config: JSON.stringify({ guard: { enabled: false } }) });
   assert.equal(run(off, input), null);
-  assert.equal(run(off, { ...input, event: 'PostToolUse' }), null);
 });
 
 test('bad stdin, a bad config and a catalog conflict fail open, each logged once per session', () => {
@@ -283,28 +221,24 @@ test('bad stdin, a bad config and a catalog conflict fail open, each logged once
   const bad = setup({ rules: [RULE], config: '{not json' });
   assert.equal(run(bad, { file: 'src/new.ts', input: { content: DECL } }), null);
   assert.equal(run(bad, { file: 'src/new.ts', input: { content: DECL } }), null);
-  assert.equal(run(bad, { file: 'src/new.ts', input: { content: DECL } }), null);
   assert.equal(count(logText(bad), 'failed open: .*config\\.json is not valid JSON'), 1);
 
   const conflict = setup({ rules: [RULE] });
   write(conflict.repo, 'tools/clean-code/guard/rules.jsonl', JSON.stringify(RULE) + '\n');
   assert.equal(run(conflict, { file: 'src/new.ts', input: { content: DECL } }), null);
-  assert.equal(run(conflict, { event: 'PostToolUse', file: 'src/new.ts', input: { content: DECL } }), null);
+  assert.equal(run(conflict, { file: 'src/new2.ts', input: { content: DECL } }), null);
   assert.equal(count(logText(conflict), 'two clean-code catalog folders'), 1);
 });
 
-test('latency: the hook stays under its internal deadline on both events', (t) => {
+test('latency: the hook stays under its internal deadline', (t) => {
   const env = setup({ rules: [RULE] });
-  const median = (xs) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-  for (const event of ['PreToolUse', 'PostToolUse']) {
-    const times = [];
-    for (let i = 0; i < 7; i++) {
-      const start = process.hrtime.bigint();
-      run(env, { event, file: `src/lat${i}.ts`, input: { content: DECL }, session: `lat-${event}-${i}` });
-      times.push(Number(process.hrtime.bigint() - start) / 1e6);
-    }
-    const m = median(times);
-    t.diagnostic(`${event} median ${m.toFixed(0)} ms over ${times.length} runs (${process.platform})`);
-    assert.ok(m < 3000, `${event} median ${m} ms`);
+  const times = [];
+  for (let i = 0; i < 7; i++) {
+    const start = process.hrtime.bigint();
+    run(env, { file: `src/lat${i}.ts`, input: { content: DECL }, session: `lat-${i}` });
+    times.push(Number(process.hrtime.bigint() - start) / 1e6);
   }
+  const m = times.sort((a, b) => a - b)[Math.floor(times.length / 2)];
+  t.diagnostic(`PreToolUse median ${m.toFixed(0)} ms over ${times.length} runs (${process.platform})`);
+  assert.ok(m < 3000, `PreToolUse median ${m} ms`);
 });

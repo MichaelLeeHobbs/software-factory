@@ -97,14 +97,14 @@ test('hooks.json wires every guard through the plugin root', () => {
   assert.ok(!matcher.test('mcp__ccd_session_mgmt__unarchive_session'));
 });
 
-test('hooks.json runs the write guard before and after every Write and Edit, inside 5 seconds', () => {
+test('hooks.json runs the write guard once, before every Write and Edit, inside 5 seconds', () => {
   const { hooks } = JSON.parse(readFileSync(join(root, 'hooks', 'hooks.json'), 'utf8'));
-  for (const event of ['PreToolUse', 'PostToolUse']) {
-    const entries = hooks[event].filter((m) => m.hooks.some((h) => h.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-guard.mjs"'));
-    assert.equal(entries.length, 1, event);
-    const [entry] = entries;
-    assert.equal(entry.hooks[0].timeout, 5, event);
-    // The harness matches a name list exactly, not as an unanchored pattern.
-    assert.deepEqual(entry.matcher.split('|').sort(), ['Edit', 'Write'], event);
-  }
+  const guard = (event) => (hooks[event] ?? []).filter((m) => m.hooks.some((h) => h.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-guard.mjs"'));
+  for (const event of Object.keys(hooks).filter((e) => e !== 'PreToolUse')) assert.equal(guard(event).length, 0, event);
+  assert.equal(guard('PostToolUse').length, 0);
+  const entries = guard('PreToolUse');
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].hooks[0].timeout, 5);
+  // The harness matches a name list exactly, not as an unanchored pattern.
+  assert.deepEqual(entries[0].matcher.split('|').sort(), ['Edit', 'Write']);
 });
