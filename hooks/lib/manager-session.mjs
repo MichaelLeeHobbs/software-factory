@@ -24,10 +24,11 @@ export const log = (hook, msg) => {
 
 // The user-type entry that opened the current turn: a person, a peer message,
 // a task notification or a timer. Tool results are mid-turn.
+// Peer messages and scheduled check-ins are logged isMeta, yet each starts a turn: they carry origin or turnOrigin.
 export const turnStart = (entries) => {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (e.type !== 'user' || e.isSidechain || e.isMeta) continue;
+    if (e.type !== 'user' || e.isSidechain || (e.isMeta && !e.origin?.kind && !e.turnOrigin)) continue;
     const content = e.message?.content;
     if (Array.isArray(content) && content.every((b) => b.type === 'tool_result')) continue;
     return e;
@@ -91,6 +92,36 @@ export const userTexts = (entry) => {
   if (typeof content === 'string') return [content];
   if (!Array.isArray(content)) return [];
   return content.filter((b) => b.type === 'text').map((b) => b.text);
+};
+
+const AUTOMATED_PREFIXES = [
+  '<system-reminder',
+  '<task-notification',
+  '<local-command',
+  '<side-sessions-event',
+  '<ci-monitor-event',
+  '<command-name>',
+  '<command-message>',
+  'Caveat:',
+  '[Request interrupted',
+  'This session is being continued',
+  'Base directory for this skill',
+  'Stop hook feedback',
+];
+
+export const hasOwnText = (entry) =>
+  userTexts(entry).some((t) => {
+    const s = t.trim();
+    return s && !AUTOMATED_PREFIXES.some((p) => s.startsWith(p));
+  });
+
+// turnOrigin names the whole turn, so it holds after a compaction; older transcripts lack it, then
+// origin decides, and with neither the text prefixes do.
+export const humanStarted = (start) => {
+  if (!start) return false;
+  if (start.turnOrigin) return start.turnOrigin === 'human';
+  if (start.origin) return start.origin.kind === 'human';
+  return hasOwnText(start);
 };
 
 export const blocks = (entry, type) => {

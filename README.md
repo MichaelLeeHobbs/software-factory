@@ -10,6 +10,8 @@ It packages three things:
 
 The repo is private and shared by invite.
 
+**New here?** [Install it](#install-by-invite), then type `/swf:start` in Claude Code. It checks your setup and walks you through the sessions to start, the flow and the merge words, one short step at a time. `/swf:help` lists every skill.
+
 ## The flow
 
 ```
@@ -30,9 +32,9 @@ A **manager** session conducts across all stages: it starts working sessions, ca
 
 The plugin ships three guard hooks for manager sessions (`hooks/hooks.json`, active whenever the plugin is enabled; they act only in a session that loaded `swf:manager`, and any error lets the session carry on):
 
-- **Check-in timer** (Stop): a manager can't end a turn while a child it started is still working unless a `Manager check-in: read my runs` one-shot is scheduled, since the app wakes a parent only once every child is idle.
-- **Open asks** (Stop): a manager's final message must list under **Needs you** every question a child in its ledger's open rows still has open for the human, and must not re-ask one already answered in the child.
-- **Archive guard** (PreToolUse on `archive_session`): refuses to archive a manager whose ledger still has open rows, the same check as `swf-manager-ledger.mjs can-archive`.
+- **Check-in timer** (Stop): a manager can't end a turn while a child it started is still working, or its ledger has an open row (parked, proposed, waiting on the human), unless a `Manager check-in: read my runs` one-shot is scheduled, since the app wakes a parent only once every child is idle and never for an answer typed in a child.
+- **Open asks** (Stop): a manager's final message must list under **Needs you** every question a child in its ledger's open rows still has open for the human, and must not re-ask one already answered in the child. A line the human acts from (a 🟠 line, "You:", "Waiting on you", "your call", or a numbered **Needs you** item) must link every child it names by session title or card key, and must not quote a fragment ending in an ellipsis.
+- **Archive guard** (PreToolUse on `archive_session`): refuses to archive a manager whose ledger still has open rows, the same check as `swf-manager-ledger.mjs can-archive`, and refuses a manager's archive in a turn the human didn't start.
 
 It also ships a **write guard** (PreToolUse on `Write` and `Edit`; `hooks/swf-guard.mjs`, logic in `bin/swf-guard.mjs`) for JavaScript and TypeScript files inside a git repo. It does nothing in a repo with no rules file. When the repo's `clean-code/guard/rules.jsonl` (under the catalog home `bin/upkeep-lib.mjs` finds, normally `.claude/clean-code/`) has a `canonical` rule for a name, a write that adds a new declaration of that name outside the rule's allowed paths is refused, naming the canonical path, its signature and behaviour. A file that already holds a copy can still be written, and the release is changing the rule's allowed paths in a reviewed PR. A rule line is `{"kind":"canonical","name":"formatDate","path":"src/shared/dates.ts","signature":"formatDate(d: Date): string","behaviour":"Formats a date as YYYY-MM-DD.","allow":["src/legacy/**"]}`; a line the guard doesn't understand is skipped and logged. The guard calls no model. Synchronous file reads can't be interrupted, so it checks the time between steps and lets the write through once 3 seconds have passed since the hook started; that, and any error, is logged once per session to `swf-guard.log` in `swf-manager-hooks/` under the OS temp folder (or in `SWF_HOOK_STATE_DIR` when set).
 
@@ -54,29 +56,9 @@ Built in waves, each tracked as a GitHub issue in this repo:
 
 ## Skills
 
-| Stage | Skill | What it does |
-|---|---|---|
-| shape | `swf:shape-plan` | Work an idea into a plan with the human, then file the card or epic with a run brief |
-| shape | `swf:thinking` | Brainstorm, or steelman both sides of a choice |
-| shape | `swf:debate-plan` | A panel of agents argues a design out in rounds |
-| shape | `swf:explore` | A metric-driven moonshot: benchmark, target, budgeted do-not-merge branch, findings, distill cards |
-| triage | `swf:triage-card` | Is this card still valid, what is it really about, how big is it |
-| triage | `swf:open-card` | File one small, plan-ready card |
-| pick | `swf:find-work` | Sort the board's open cards into tiers to pick from |
-| build | `swf:run-plan` | Build a plan-ready card wave by wave; slow-CI mode batches small cards into one PR |
-| build | `swf:write-tests` | Write tests that pin behaviour, and handle flaky ones |
-| merge | `swf:land-pr` | Review, fix, merge and verify someone else's PR |
-| merge | `swf:full-send` | "Full send": take the task in hand to a merged PR, unattended, once the merge gate passes (modelled on [tstack](https://github.com/t3dotgg/tstack), MIT) |
-| merge | `swf:full-stop` | "Full stop": the same work, but never merge; hand off ready, waiting on approval, or blocked |
-| verify | `swf:where-we-stand` | Check live state against the goal; the end-of-turn "Where we stand" format |
-| learn | `swf:upkeep` | On-demand code health: finders, censuses and gardeners (expensive; never scheduled) |
-| conduct | `swf:manager` | General, scoped or Global manager sessions, one ledger each |
-| conduct | `swf:sweep-sessions` | Is a session finished; save what's worth keeping; archive on a yes |
-| conduct | `swf:sweep-backlog` | Walk a backlog one card at a time |
-| conduct | `swf:maintenance` | Nightly token-efficiency review, stray-process cleanup, worktree prune |
-| adapters | `swf:verbs` | The verb contract every skill uses for cards and PRs |
-| adapters | `swf:jira`, `swf:github-issues` | Tracker adapters |
-| adapters | `swf:bitbucket`, `swf:github` | Host adapters |
+Type `/swf:help` in Claude Code for every skill, grouped, with one line on what each does; `/swf:help <skill>` says more about one. The same list is in [skills/help/SKILL.md](skills/help/SKILL.md), and a test fails when a skill is missing from it.
+
+`swf:full-send` is modelled on [tstack](https://github.com/t3dotgg/tstack) (MIT).
 
 ## Install (by invite)
 
@@ -113,6 +95,27 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
 
    (Leave out the second line if you're not on Windows.)
 5. **Add a profile to each repo** you want the factory to work in: a `## Factory profile` block in its `CLAUDE.md` naming the tracker and host. The format and examples are in [docs/profile.md](docs/profile.md). A factory skill that finds no profile stops and offers to add it.
+6. **Take the tour:** start a new session and type `/swf:start`. It rechecks steps 2 to 5 and shows you how to run your day with the factory.
+
+### Unattended runs in auto mode
+
+In auto mode the permission check trusts your own words in the chat it is judging, not a copy another session quoted. So a manager's children may be refused `gh pr merge` under a full send, and a manager may be refused `archive_session` or `start_session`. The skills route around none of these. Instead:
+- A child hands its green PR back with its head commit. The manager merges it if your full send is in the manager's own chat; a relayed full send doesn't count.
+- The manager archives only in a turn you started, so finished children wait for one batched question in its digest.
+- When you name a queue, every card gets its session in your turn. Cards that can't run yet start parked at the gate and get a "Go" message later.
+- Work that turns up in a turn you didn't start (a check-in, a child's report) becomes a session card for you to click, plus a notification. The app refuses a start there whatever the settings say.
+
+Under a full send the manager also settles non-obvious decisions with `swf:thinking` instead of asking. Its digest lists every decision made for you, plain merges left out.
+
+For work nobody relies on yet (an unreleased project, or a do-not-merge run), start a manager with `send it: <task>`. It shapes and builds that one task through child sessions without asking you anything, never merges or deploys, and ends with a PR and two journals on its branch: `SEND-IT-DECISIONS.md` (every decision made for you, and why) and `SEND-IT-REVIEW.md` (what you should answer or look at). It refuses in a repo whose profile deploys main unless you say `send it, do not merge: <task>`.
+
+To skip the merge hop, you can add a narrow allow rule yourself; no factory session adds one for you. In `~/.claude/settings.json` (every repo) or a repo's `.claude/settings.local.json` (that repo only):
+
+```json
+{ "permissions": { "allow": ["Bash(gh pr merge:*)"] } }
+```
+
+Auto mode keeps narrow rules like this one. It then lets every session in that scope merge without the permission check's review, so the skills' merge gate and your "full send" are the only guard left.
 
 ## Configuration
 
@@ -121,6 +124,8 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 | Key | Skill | Meaning |
 |---|---|---|
 | `jira.sessionsField`, `jira.startDateField` | `swf:jira` | Field ids for claims, found by name with `jira-claude-session.mjs discover` |
+| `formIdea.home` | `swf:form-idea` | Where idea folders and the default systems maps live (default `~/.claude/swf/ideas/`) |
+| `formIdea.systemsMaps` | `swf:form-idea` | Organization owner to systems-map path, for a map kept elsewhere, such as a private architecture repo (default `<home>/systems/<owner>.md`) |
 | `manager.ledgerHome` | `swf:manager` | Where manager ledgers live (default `~/.claude/swf/manager/`) |
 | `manager.repos` | `swf:manager` | Repo folders, to find which repo owns a board |
 | `maintenance.home` | `swf:maintenance` | Where nightly reports and scans go (default `~/.claude/swf/maintenance/`) |

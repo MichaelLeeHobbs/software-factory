@@ -104,3 +104,37 @@ test('the always-loaded rules stay under their size cap', () => {
   const size = ['rules.md', 'windows.md'].reduce((n, f) => n + readFileSync(join(root, 'rules', f)).length, 0);
   assert.ok(size <= CAP, `rules.md + windows.md are ${size} bytes, over the ${CAP} cap: trim, move a rule to rules/on-demand/, or raise CAP in this PR saying why the addition earns its place`);
 });
+
+function frontmatter(name) {
+  const text = readFileSync(join(skills, name, 'SKILL.md'), 'utf8');
+  return text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+}
+
+function humanOnly(name) {
+  return /^disable-model-invocation: true$/m.test(frontmatter(name));
+}
+
+test('form-idea stays human-invoked, so its long never-build session starts only on the human\'s word', () => {
+  assert.ok(humanOnly('form-idea'));
+});
+
+test('start and help stay human-invoked, so no agent runs the tour or the list on its own', () => {
+  assert.ok(humanOnly('start'));
+  assert.ok(humanOnly('help'));
+});
+
+test('the /swf:help list names every skill once, and only real ones, with who starts it', () => {
+  const folders = readdirSync(skills, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && existsSync(join(skills, e.name, 'SKILL.md')))
+    .map((e) => e.name)
+    .sort();
+  const rows = [...readFileSync(join(skills, 'help', 'SKILL.md'), 'utf8').matchAll(/^\| `swf:([a-z0-9-]+)` \|[^|]*\| ([^|]+?) \|/gm)]
+    .map(([, name, startedBy]) => ({ name, startedBy }));
+  const listed = rows.map((r) => r.name);
+  assert.deepEqual([...listed].sort(), folders, 'add the missing skill to the table in skills/help/SKILL.md, or remove the one that no longer exists');
+  assert.equal(new Set(listed).size, listed.length, 'a skill is listed twice in skills/help/SKILL.md');
+  const wrong = rows
+    .filter((r) => r.startedBy !== (humanOnly(r.name) ? 'you' : 'you or Claude'))
+    .map((r) => `${r.name}: "${r.startedBy}"`);
+  assert.deepEqual(wrong, [], 'a "Started by" cell disagrees with the skill\'s disable-model-invocation');
+});

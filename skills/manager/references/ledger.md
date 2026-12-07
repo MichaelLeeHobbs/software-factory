@@ -32,6 +32,10 @@ type: general
 1. APP-990: keep the old upload URL as a redirect, or drop it? a. redirect, b. drop. My pick: a, external bookmarks exist. Unblocks the APP-990 run.
 2. APP-1001: keep the card, or won't do? a. keep, b. won't do. My pick: b, the jobs stopped running in October. Unblocks the APP-1001 triage.
 
+## Decided for you
+
+- APP-753 Order desk facility scope: kept the old column as nullable, because two reports still read it. Made in [app-753](#local_…), under the full send. (Every decision made for the human under a full send, yours and the children's, for the digest; plain merges left out.)
+
 ## Relayed
 
 - 11:20 to [app-990](#local_…): Human's answer: "redirect it for 90 days"
@@ -50,7 +54,7 @@ type: general
 - (empty until handover; see handover.md)
 ```
 
-`swf-manager-ledger.mjs create` writes the title line, the header and the empty Runs table; add the other sections as you need them. Its `open` and `can-archive` commands read the Runs table by its header row, so keep the `State` column and the table under `## Runs`. The header's four `key: value` lines are what other managers read to tell whose file it is: `owner` is your own session id (from `list_sessions` or `get_session`), `type` is `general`, `scoped` or `global`. Leave out empty sections.
+`swf-manager-ledger.mjs create` writes the title line, the header and the empty Runs table; add the other sections as you need them. Its `open` and `can-archive` commands read the Runs table by its header row, so keep the `State` column and the table under `## Runs`. The header's four `key: value` lines are what other managers read to tell whose file it is: `owner` is your own session id (from `list_sessions` or `get_session`), `type` is `general`, `scoped`, `send-it` or `global`. Leave out empty sections.
 
 Card titles are the tracker's titles, unparaphrased. Session links use the real `local_…` id from `start_session` or `list_sessions`. Record the worktree path from `get_session` when you first see it; the archive checks need it. A row carried from another ledger ends its Notes with `from <date>/<slug>`.
 
@@ -63,7 +67,7 @@ Every row carries both, set when the child starts and kept current in the same w
 | Who | Means |
 |---|---|
 | `claude` | The child can finish alone. Nothing waits on the human. |
-| `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `merge`, `merge typed in child`, `sign-in` or `prod approval`. |
+| `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `merge`, `merge typed in child`, `click card`, `archive`, `sign-in` or `prod approval`. |
 
 "Anything need me?" is the rows where Who is `human`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
 
@@ -84,6 +88,8 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 
 | State | Means |
 |---|---|
+| `proposed` | Offered as a session card in a turn the human didn't start (runs.md section 4); becomes `running` once they click it. Who is `human`. |
+| `parked` | Started in the human's turn but held at the gate until you send `Go` (runs.md section 1). Who is `claude`. |
 | `running` | Started, no verified report waiting on anyone. Who is `claude`. |
 | `blocked` | Stopped on a question that's the human's; it's under Decisions pending. Who is `human`. |
 | `green, waiting on merge` | PR open, green and passed the merge checks, verified live. Who is `human`. |
@@ -91,6 +97,8 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 | `merged` | PR merged and deployed where that applies; cards may not be final yet. |
 | `failed` | The run ended without a PR it can stand behind; Notes say why. |
 | `handed over` | Absorbed by another manager; Notes name its ledger (`to 2026-12-06/general`). Counts as not open. |
+| `handed off` | A send-it run's full-stop handoff, verified live ([send-it.md](send-it.md) End); its PR waits on the human's own review, never a manager's merge offer. Counts as not open. |
+| `finished, archive pending` | Verified finished (runs.md section 7); waits on the digest's batched archive question. Who is `human`, Notes `archive`. |
 | `closed` | Cards final, claim released, archived or kept by the human's choice. |
 
-**Open** means any state except `closed` and `handed over`. `Last checked` is the local 24-hour time you last read the PR or card yourself, not the time a run reported.
+**Open** means any state except `closed`, `handed over` and `handed off`. `Last checked` is the local 24-hour time you last read the PR or card yourself, not the time a run reported.

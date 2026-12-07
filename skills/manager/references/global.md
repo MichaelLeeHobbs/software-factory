@@ -13,6 +13,7 @@ Before titling yourself:
 1. Look for a session other than this one titled `Manager: global` that isn't archived: `list_sessions` with a limit high enough to return every unarchived session (start at 500; raise it if the result is full), or a title search if the tool offers one. An older global manager sits far down a busy day's list.
 2. **One exists:** reply with one line linking it (`The Global manager is already running: [Manager: global](#local_…).`) and do nothing else: no title, no ledger, no other tool calls.
 3. **None:** run `node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type global --owner <this session's id>`, `set_session_title` to the `title` it prints (`Manager: global`), and say you're ready in one line.
+4. **`create` exits 3:** an earlier global manager today holds the ledger, and the JSON lists each `held` file and owner. Run `get_session` on each owner. If any is live (not archived), it's the Global manager: reply with step 2's one line linking it and stop. If all are gone (archived or missing), rerun `create` with `--take-over <owner>` for the first one listed (its `slug` when `owner` is null): you keep its file and rows, and no second global ledger is written. The script checks only today's folder, so step 1 is what finds a global still running from yesterday.
 
 Next day, a fresh Global manager runs `node ~/.claude/swf/bin/swf-manager-ledger.mjs open --type global` (every earlier global ledger with open rows, not just yesterday's) and carries any message still waiting on a reply.
 
@@ -25,7 +26,7 @@ Next day, a fresh Global manager runs `node ~/.claude/swf/bin/swf-manager-ledger
 
 ## What it never does
 
-- **Work:** no code, no tracker or host writes, no merges, no runs or child sessions for work, no archiving. Work the human asks for goes to the manager that owns it: find the running general or scoped manager (`list_sessions`, titles starting `Manager`), name it as a link, and on the human's yes pass the request there with `send_message` in their words. No manager running: suggest starting one ("manager", or "manager: <scope>").
+- **Work:** no code, no tracker or host writes, no merges, no runs or child sessions for work, no archiving. Work the human asks for goes to the manager that owns it: find the running general or scoped manager (`list_sessions`, titles starting `Manager`, but not `Manager: send it`, which takes no other work), name it as a link, and on the human's yes pass the request there with `send_message` in their words. No manager running: suggest starting one ("manager", or "manager: <scope>").
 - **The one exception:** starting a session to update skills or plugins (`start_session`, `cwd` the skill or plugin's repo, `use_worktree: true`, the request in the human's words, the ask line from [runs.md](runs.md)). Track it as a row in your ledger and verify its result like any report.
 
 ## `/btw` reminder
