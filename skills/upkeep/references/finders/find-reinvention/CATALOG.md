@@ -87,7 +87,7 @@ other record, so an error's `line` is the file's line.
 
 ## Re-running
 
-1. Enumerate and check coverage as on a first run (steps 0 and 1).
+1. Prove the tool, enumerate and check coverage as on a first run (steps 0 and 1).
 2. Run `reuse` with the saved `rows.jsonl` as `old` records and this run's inventory as `new` records,
    using `id` and the content hash.
    - `reuse`: copy the saved slots to the new ID.

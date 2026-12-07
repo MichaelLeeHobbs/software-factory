@@ -109,6 +109,17 @@ const FIELD_TYPES = {
 
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
+// JSON.parse rounds 9007199254740990.5 and 1e-400 to whole doubles, so wholeness is read from the number's text.
+const NUMBER = /^-?(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/;
+const wholeText = (text) => {
+  const m = NUMBER.exec(text);
+  if (!m) return false;
+  const digits = m[1] + (m[2] ?? '');
+  const point = m[1].length + Number(m[3] ?? 0);
+  return /^0*$/.test(digits.slice(Math.max(point, 0)));
+};
+const markFractions = (key, value, context) => (typeof value === 'number' && context?.source !== undefined && !wholeText(context.source) ? NaN : value);
+
 // `types` maps each record type this subcommand accepts to `{ fields: [[name, type]...], closed: { field: values } }`.
 // Returns `{ line, rec }` per input line, or throws the first line's error.
 export function readToolInput(bytes, types) {
@@ -130,7 +141,7 @@ export function readToolInput(bytes, types) {
 function parseLine(bytes, line, types) {
   let rec;
   try {
-    rec = JSON.parse(utf8.decode(bytes));
+    rec = JSON.parse(utf8.decode(bytes), markFractions);
   } catch {
     throw new ToolError(line, 'bad_json');
   }
@@ -173,12 +184,14 @@ const readStdin = async () => {
   return Buffer.concat(chunks);
 };
 
-// `main(argv, stdinBytes)` returns `{ records, exit }` or throws a ToolError. A crash is a bug in the tool, so it
-// exits 3, which no contract uses: a caller must never read it as 1, "problems found".
-export async function runTool(main, argv = process.argv.slice(2)) {
+// `parse(argv)` runs before standard input is read, so a usage error never waits on an open pipe. `run(parsed,
+// stdinBytes)` returns `{ records, exit }`. Either may throw a ToolError. A crash is a bug in the tool, so it exits
+// 3, which no contract uses: a caller must never read it as 1, "problems found".
+export async function runTool(parse, run, argv = process.argv.slice(2)) {
   let out;
   try {
-    const { records, exit } = main(argv, await readStdin());
+    const parsed = parse(argv);
+    const { records, exit } = run(parsed, await readStdin());
     out = { text: records.map((r) => `${encode(r)}\n`).join(''), exit };
   } catch (err) {
     if (!(err instanceof ToolError)) {

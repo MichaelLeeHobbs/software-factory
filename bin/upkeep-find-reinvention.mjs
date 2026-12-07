@@ -88,7 +88,7 @@ const TYPES = {
 
 const trim = (s) => s.replace(/^[ \t]+|[ \t]+$/g, '');
 
-export const tokens = (s) =>
+const tokens = (s) =>
   s
     .replace(/([a-z0-9])(?=[A-Z])/g, '$1 ')
     .replace(/([A-Z])(?=[A-Z][a-z])/g, '$1 ')
@@ -596,11 +596,10 @@ function tally(records) {
 const RUN = { slice, strings, group, reuse, accepted, tally };
 const VERIFY = { ids: verifyIds, rows: verifyRows, map: verifyMap, groups: verifyGroups, coverage: verifyCoverage };
 
-export function main(argv, stdin) {
-  const { command, options } = parseToolArgs(argv, COMMANDS);
+function run({ command, options }, stdin) {
   const name = command === 'verify' ? options.check : command;
   const records = readToolInput(stdin, TYPES[name]);
   return (command === 'verify' ? VERIFY : RUN)[name](records, options);
 }
 
-if (isMain(import.meta.url)) await runTool(main);
+if (isMain(import.meta.url)) await runTool((argv) => parseToolArgs(argv, COMMANDS), run);

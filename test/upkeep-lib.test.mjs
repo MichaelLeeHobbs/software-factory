@@ -139,7 +139,8 @@ test('tool input: the first failing check on a line decides its reason', () => {
 test('tool input: an int is a whole number from 0 to 2^53-1, and 1.0 counts as 1', () => {
   assert.equal(read('{"t":"row","id":"a","count":1.0,"tags":[],"note":"x"}\n')[0].rec.count, 1);
   assert.equal(read(`${row({ count: MAX_INT })}\n`)[0].rec.count, MAX_INT);
-  for (const count of ['1.5', '-1', '9007199254740992', '"1"', 'true']) {
+  for (const count of ['1E2', '1.50e1', '0.1e1', '0e-5', '7.000']) assert.equal(read(`${row({ count: 0 }).replace('"count":0', `"count":${count}`)}\n`).length, 1, count);
+  for (const count of ['1.5', '-1', '9007199254740992', '"1"', 'true', '9007199254740990.5', '1e-400', '5e-1', '12.5E-1']) {
     errorOn(`{"t":"row","id":"a","count":${count},"tags":[],"note":"x"}\n`, 1, 'bad_field');
   }
 });

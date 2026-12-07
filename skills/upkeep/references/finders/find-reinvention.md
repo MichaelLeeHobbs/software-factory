@@ -24,8 +24,9 @@ Describing rows: a cheaper model. Mapping and judging: the most capable model.
 
 ## 0. The tool
 
-R5: the tool ships. Run it as `node ~/.claude/swf/bin/upkeep-find-reinvention.mjs <subcommand>`, with
-records on standard input. The records each subcommand reads and prints are in
+R5: the tool ships. Prove it with `upkeep-prove.mjs find-reinvention`, then run it as
+`node ~/.claude/swf/bin/upkeep-find-reinvention.mjs <subcommand>`, with records on standard input. The
+records each subcommand reads and prints are in
 [CONTRACT.md](find-reinvention/CONTRACT.md) "Record types per subcommand"; exit 2 prints one error
 record naming the input line.
 

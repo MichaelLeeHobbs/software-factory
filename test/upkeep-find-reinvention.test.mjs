@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -68,6 +68,17 @@ test('a one-token name keeps a prefix word as its stem', () => {
     '{"t":"group","id":"G0001","key":"stem:format","members":["a.ts:1:format","b.ts:1:format"]}',
     '{"t":"summary","rows":2,"eligible":2,"groups":1,"stopstems":0}',
   ]);
+});
+
+test('a usage error exits at once, without waiting for standard input to close', async () => {
+  const child = spawn(process.execPath, [tool, 'bogus'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  let stdout = '';
+  child.stdout.on('data', (d) => (stdout += d));
+  const timer = setTimeout(() => child.kill(), 10000);
+  const status = await new Promise((done) => child.on('close', done));
+  clearTimeout(timer);
+  child.stdin.destroy();
+  assert.deepEqual([status, stdout], [2, '{"t":"error","line":0,"reason":"usage"}\n']);
 });
 
 test('nothing reaches standard error on success or on an input error', () => {
