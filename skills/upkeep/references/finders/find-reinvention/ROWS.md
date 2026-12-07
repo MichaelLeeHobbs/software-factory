@@ -29,8 +29,21 @@ row they re-export, and count them as importers of it.
 
 For every row record: `id` (`path:line:name`), `path`, `line`, `end` (last line), `name`, `kind`,
 `visibility`, `signature` (the parameter list and return type as written, whitespace collapsed; step 4
-splits oversize groups by it), a content hash of the function's source, `importers` (count) and
+splits oversize groups by it), `hash` (the content hash below), `importers` (count) and
 `imported_by` (files).
+
+## Content hash
+
+`hash` is a sha256, in lowercase hex, over the function's own tokens plus what it reads from its own file. `contentHash` in `bin/upkeep-lib.mjs` computes it with the target repo's own `typescript`, and `bin/upkeep-inventory.mjs` writes it into every row.
+
+- Line endings are normalised to LF first.
+- The function's tokens, in order, as the parser reads them. Comments, JSDoc and whitespace between tokens are dropped; whitespace inside a string, template or regular expression stays; JSX text keeps its words with each run of whitespace collapsed to one space; a trailing comma before a closing bracket is dropped, since a formatter adds or removes it when it reflows a list.
+- Then every top-level declaration in the same file that the function names, followed transitively (a helper it calls brings the constants that helper reads), with that declaration's tokens; and every import binding it names, as the module specifier and the imported name. Names match by text, property names aside, so a local that shadows a module name only makes the hash more sensitive.
+- Encoded as the JSON `{"fn":[tokens],"refs":[[name,"decl",[tokens]] or [name,"import","<specifier> <imported name>"]]}`, with `refs` sorted by name in byte order, then by position.
+
+So reformatting the body, editing a comment, or changing a declaration the function never names keeps the hash; changing a module constant it reads, or the module or name it imports, changes it. Fixtures: `test/fixtures/upkeep-hash/`.
+
+**Named gap:** a change inside a helper in another file does not change the hash, because an import counts only by its specifier and name. Reads through `this` (a method using another member) are not followed either.
 
 ## Coverage count pattern
 

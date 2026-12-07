@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -203,4 +204,95 @@ export async function runTool(parse, run, argv = process.argv.slice(2)) {
   }
   process.stdout.write(out.text);
   process.exitCode = out.exit;
+}
+
+// The content hash every stored answer is keyed by. Definition: find-reinvention/ROWS.md, "Content hash". `ts` is the
+// target repo's own typescript module (never imported here), and `sourceFile` was parsed with parent nodes set.
+
+const CLOSERS = new Set([')', ']', '}', '>']);
+const isJsDoc = (ts, node) => node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode;
+
+function hashTokens(ts, sf, node, out = []) {
+  const children = node.getChildren(sf);
+  if (children.length === 0) {
+    let text = sf.text.slice(node.getStart(sf), node.end).replace(/\r\n?/g, '\n');
+    // JSX text is whitespace-insensitive the way JSX renders it: runs collapse, blank text between tags vanishes.
+    if (node.kind === ts.SyntaxKind.JsxText) text = text.replace(/\s+/g, ' ').trim();
+    // A formatter adds or drops a trailing comma when it reflows a list.
+    if (CLOSERS.has(text) && out.at(-1) === ',') out.pop();
+    if (text !== '') out.push(text);
+    return out;
+  }
+  for (const child of children) if (!isJsDoc(ts, child)) hashTokens(ts, sf, child, out);
+  return out;
+}
+
+function bindingNames(ts, name, out = []) {
+  if (ts.isIdentifier(name)) out.push(name.text);
+  else for (const el of name.elements) if (!ts.isOmittedExpression(el)) bindingNames(ts, el.name, out);
+  return out;
+}
+
+function topLevelDeclarations(ts, sf) {
+  const decls = new Map();
+  const add = (name, entry) => decls.set(name, [...(decls.get(name) ?? []), entry]);
+  for (const st of sf.statements) {
+    if (ts.isImportDeclaration(st)) {
+      const clause = st.importClause;
+      if (!clause) continue;
+      const from = st.moduleSpecifier.text;
+      if (clause.name) add(clause.name.text, { spec: `${from} default` });
+      const bindings = clause.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) add(bindings.name.text, { spec: `${from} *` });
+      if (bindings && ts.isNamedImports(bindings))
+        for (const el of bindings.elements) add(el.name.text, { spec: `${from} ${(el.propertyName ?? el.name).text}` });
+    } else if (ts.isVariableStatement(st)) {
+      for (const d of st.declarationList.declarations) for (const name of bindingNames(ts, d.name)) add(name, { node: d });
+    } else if (st.name && ts.isIdentifier(st.name)) {
+      add(st.name.text, { node: st });
+    }
+  }
+  return decls;
+}
+
+const isNameOnly = (ts, id) => {
+  const p = id.parent;
+  return (
+    ((ts.isPropertyAccessExpression(p) || ts.isQualifiedName(p)) && (p.name ?? p.right) === id) ||
+    ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isMethodDeclaration(p) || ts.isPropertySignature(p)) && p.name === id)
+  );
+};
+
+function referencedNames(ts, node) {
+  const names = new Set();
+  const visit = (n) => {
+    if (ts.isIdentifier(n) && !isNameOnly(ts, n)) names.add(n.text);
+    ts.forEachChild(n, visit);
+  };
+  visit(node);
+  return names;
+}
+
+export function contentHash(ts, sourceFile, node) {
+  const decls = topLevelDeclarations(ts, sourceFile);
+  const encloses = (outer) => outer.pos <= node.pos && node.end <= outer.end;
+  const refs = [];
+  const seen = new Set();
+  const queue = [node];
+  while (queue.length) {
+    for (const name of referencedNames(ts, queue.shift())) {
+      for (const entry of decls.get(name) ?? []) {
+        if (seen.has(entry) || (entry.node && encloses(entry.node))) continue;
+        seen.add(entry);
+        refs.push({ name, entry });
+        if (entry.node) queue.push(entry.node);
+      }
+    }
+  }
+  refs.sort((a, b) => byteCompare(a.name, b.name) || (a.entry.node?.pos ?? -1) - (b.entry.node?.pos ?? -1));
+  const payload = {
+    fn: hashTokens(ts, sourceFile, node),
+    refs: refs.map(({ name, entry }) => (entry.node ? [name, 'decl', hashTokens(ts, sourceFile, entry.node)] : [name, 'import', entry.spec])),
+  };
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
