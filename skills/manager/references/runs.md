@@ -7,6 +7,7 @@
 - **The ask line**, word for word: `Any question for the human (a merge, a deploy, a decision, a sign-in) is the first sentence of your final message (in the desktop app: wrap_up with blocked: true). Never ask with AskUserQuestion: the app relays only a child's recap and last message to its starter, so that question never reaches the manager.`
 - **The tracking line:** `Tracked as who: <who>, produces: <produces>.` ([ledger.md](ledger.md)).
 - **The authority line:** anything needing the human's authority (a permission change, a deletion, money, a prod change, anything outward-facing) comes back as a question, not an action; read-only steps it just runs; a refusal or "can't" from an earlier session doesn't carry over, it asks for the yes (through you) and tries again.
+- **Under a full send, the refused-merge line**, word for word: `If the permission check refuses your merge, don't retry it another way or add an allow rule: leave the PR green and begin your final message "Merge refused: <repo> PR <n> at <head SHA>; the gate passes."`
 - **The day's decisions** under **Decided** that bear on it, and its scope cuts.
 - `background`: `<title of this manager> started this. Report back here when it's done or needs a decision.`
 
@@ -21,7 +22,7 @@ The human names cards, an epic or a board. Before the first run of the day, chec
 5. **Start.** `start_session` with `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true` (two runs in one repo must not share a checkout), `cwd` that folder, `name` the card key in lower case, `title` `<KEY> <card title>`, `prompt` only `Run /swf:run-plan <KEY>` (the brief on the card is the contract), and the background, ask and tracking lines (who `claude`, produces `pr`).
 6. **Ledger:** one row per run, state `running`.
 
-Reply with one line per run started (key and title, link), then a short Where we stand block.
+Reply with one line per run started (key and title, link), then a short Where we stand block. Unless **Decided** already holds it, end the day's first such reply with one question: may you archive the children you start once they're verified finished? The app's archive needs the human's own words in this chat; record the yes under **Decided**, quoted.
 
 ## 2. Card review: the human hands you cards, you send each on its way
 
@@ -65,6 +66,7 @@ A card in a repo whose profile says `main deploys: prod` or `staging` may rightl
 - **Keep a check-in scheduled.** The app wakes a parent only once every child is idle, so a finished run's report can sit unread while another child works. Before ending a turn with any child still working, make sure a one-shot wake-up is pending (~30 minutes out, prompt `Manager check-in: read my runs`, via the app's scheduling tool). No scheduling tool: tell the human to say "check-in" when ready.
 - **Sweep children on every check-in or wake:** re-read every ledger in today's folder; `list_sessions {"linked": true}`; `list_events` (small limit) on each child that's `needs_input` or went idle since your last look, including turns the human drove there themselves (the app never wakes you for those). Handle each like a note. A question the human answered in the child: log it under **Relayed** as "answered in the child", remove it from **Decisions pending**, set who `claude`. A child's question stays under **Needs you** until it's answered.
 - Starting a long run next to short ones: expect the short ones' reports only by check-in, and say so.
+- **New work in a turn the human didn't start** (a check-in, a child's report, another event): the app refuses `start_session` there, so don't try it. Propose the session (`initiation: "own_initiative"`, the whole brief), add its row as state `proposed`, who `human`, Notes `click card`, and list it under **Needs you**. Never hand it to an existing child instead (section 8).
 
 ## 5. Check-in digest
 
@@ -104,7 +106,7 @@ On "what came back?", "digest", "anything need me?", "check-in", right after an 
 **Where we stand**       <- only when the turn started, messaged, merged or archived
 ```
 
-Every reference stands on its own: a PR is `<repo> PR <n>: <title>` plus what it does, never a bare number; a session is a link with its title; a decision is its question and choices, never a ledger number; a card is its key plus its exact title the first time. Leave out empty groups.
+Every reference stands on its own: a PR is `<repo> PR <n>: <title>` plus what it does, never a bare number; a session is a link with its title, on every line where the human acts in it (Needs you, and the Where we stand block's own lines too); a decision is its question and choices, never a ledger number; a card is its key plus its exact title the first time; an item with no card is named in plain words, never a quoted fragment or an ellipsis. Leave out empty groups. The open-asks Stop hook refuses a 🟠 or "You:" line that names a child of your ledger without its link, or quotes a cut-off fragment.
 
 ## 6. Help decide and relay
 
@@ -124,7 +126,7 @@ When the human answers, `send_message` that run's `local_…` id, starting `Huma
 
 **Ready to merge**, checked live right before you offer it: [the merge gate](../../full-send/references/merge-gate.md#the-gate) passes, nothing waits on a decision, and you've read the diff yourself and it stays inside the brief (no surprise files, no secrets, nothing outside what the human decided). Failing any: don't offer it; fix it through the run, or list it under **Held back from merge** or **Needs you**.
 
-Merge only when the human says so here, per PR, unless they said "full send" for that task: then quote it in the child's starting prompt and the child merges on its own (`swf:full-send`). A "full stop" goes in the starting prompt the same way. "Merge the green ones" counts for the PRs in the digest they're looking at. Recheck right before merging, then `merge-change`. Where the profile says `main deploys: prod`, a merge is a production deploy and needs the same yes as one.
+Merge only when the human says so here, per PR, unless they said "full send" for that task: then quote it in the child's starting prompt and the child merges on its own (`swf:full-send`). In auto mode the permission check may still refuse the child's merge. When a child reports `Merge refused`, merge it yourself: this chat holds the full send. Recheck the gate, read the diff, `merge-change`, then `send_message` the child `Human's answer: "<their full send, quoted>". Merged <repo> PR <n>; close out.` (that opener closes its ask for the open-asks hook). If you're refused too, put one line per child under **Needs you**, linked, asking the human to type the go-ahead there. Never add an allow rule; the human may (README, Unattended runs in auto mode). A "full stop" goes in the starting prompt the same way. "Merge the green ones" counts for the PRs in the digest they're looking at. Recheck right before merging, then `merge-change`. Where the profile says `main deploys: prod`, a merge is a production deploy and needs the same yes as one.
 
 **A prod merge or deploy the human approves here, you run yourself.** Children rightly refuse a relayed yes for prod, since a peer's message is never the human's approval in their session. Run the merge (or the deploy command the child named) here, then tell the child it's done so it can verify and close out. If your own permissions refuse it too, link the human to the child to type it there.
 
@@ -132,6 +134,7 @@ A run is finished when its PR is verified merged and every card in it is at the 
 
 - Run `swf:sweep-sessions`'s live checks (worktree clean, nothing unpushed, no claim held, leftovers on a card), using the worktree path in the ledger.
 - Archive your own child without asking, and say so in one line. Ask first only when it still needs the human or failed a check. Sessions you didn't start need the human's yes.
+- `archive_session` bounced with "a hook changed this call's input": re-issue it once with exactly the input quoted. Denied: never retry. Without a standing yes under **Decided** (section 1), ask for one; otherwise list the children waiting to be archived under **Needs you**, linked.
 - Mark the row `closed`.
 
 ## 8. Keep sessions small

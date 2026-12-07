@@ -47,7 +47,12 @@ first mention in a message, the bare key is fine.
 - **Don't go quiet.** Never end with "I'll merge when it's green". Either wait for it and report, or make
   the State a "Waiting on" line naming what it waits on and how the human will know.
 - **Link what you hand off.** Something left for another repo, session or card gets a link, or an offer to
-  file the card.
+  file the card. A line the human acts from whose action happens in another session links that session,
+  `[title](#local_<id>)`, on that line: one link per session, its items grouped behind it.
+  - Failing: `You: the three APP-12 questions, archiving In-progress cards review.`
+  - Passing: `You: answer the three APP-12 questions in [APP-12 Order desk scope](#local_…); archive [In-progress cards review](#local_…) from the sidebar.`
+- **Name an item with no card in plain words** that stand alone ("the operator-label truncation card"),
+  never by a quoted fragment or an ellipsis, which reads as a message cut off mid-word.
 - **One line per decision.** Each decision or question waiting on the human (on a card, a change, or in
   the session) is one line, in the State or under Left open: the question, its choices if there are only
   a few, and your pick. For example: "APP-123: which amber? darken the current one to pass contrast, or

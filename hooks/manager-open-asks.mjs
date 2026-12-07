@@ -1,6 +1,7 @@
 // Stop hook: a manager session may not end a turn until its final message lists,
 // under **Needs you**, every question a child in its ledger's open rows has open
-// for the human, and no 🟠 line names a question already answered in the child.
+// for the human, no 🟠 line names a question already answered in the child, every
+// line the human acts from links each child it names, and none quotes a cut-off fragment.
 // The app relays only a child's recap and last message (400 chars), so a wrap_up
 // ask without blocked: true, or an AskUserQuestion, never reaches the manager.
 // Any error or missing data lets the turn end: this hook must never trap a session.
@@ -36,17 +37,42 @@ const readTail = (path) => {
 };
 
 // Only this manager's own ledgers: another manager's children report to that manager.
+const LINK = /\[([^\]]*)\]\(#(local_[0-9a-f-]{36})\)/g;
+const CARD_KEY = /^(?:[A-Za-z][A-Za-z0-9]*-\d+|(?:[\w.-]+\/[\w.-]+)?#\d+)$/;
+
 const ledgerChildren = (owner) => {
   const ids = new Map();
   for (const ledger of findLedgers({ home: ledgerHome(), owner })) {
     for (const row of ledger.rows.filter(isOpen)) {
-      for (const m of Object.values(row).join(' | ').matchAll(/\[([^\]]*)\]\(#(local_[0-9a-f-]{36})\)/g)) {
-        if (!ids.has(m[2])) ids.set(m[2], m[1]);
+      const first = String(row.card ?? '').trim().split(/\s+/)[0];
+      const key = CARD_KEY.test(first) ? first : null;
+      const session = String(row.session ?? '');
+      for (const m of Object.values(row).join(' | ').matchAll(LINK)) {
+        if (!ids.has(m[2])) ids.set(m[2], { label: m[1], key: session.includes(`(#${m[2]})`) ? key : null });
       }
     }
   }
   return ids;
 };
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The lines the human acts from: the 🟠 marker, a "You:", "Waiting on you" or "your call" label, or a
+// numbered Needs you item. "Nothing waiting on you" is not one.
+const isHumanLine = (l) =>
+  l.includes('🟠') ||
+  (/waiting on you|your call|(?:^|[\s*>(-])you:/i.test(l) && !/\b(?:nothing|no one|not|no longer)\b[^.]{0,40}waiting on you/i.test(l));
+const isNeedsYouItem = (l) => /^\s*(?:\*\*)?\d+\.(?:\*\*)?\s/.test(l);
+
+// A child is named by its session title or its card key; neither may run into a longer word or key (APP-1 in APP-12).
+const MIN_TITLE = 8;
+const namesChild = (line, child) => {
+  if (child.title && child.title.length >= MIN_TITLE && new RegExp(`(?<![\\w-])${escapeRe(child.title)}(?![\\w-])`, 'i').test(line)) return true;
+  return !!child.key && new RegExp(`(?<![\\w#/-])${escapeRe(child.key)}(?!\\d)`, 'i').test(line);
+};
+
+// "Con…" or "the "Con..." card" reads as a message cut off mid-word.
+const CUT_OFF_QUOTE = /(["“‘`])[^"”’`\n]{0,60}(?:…|\.\.\.)\s*["”’`]/;
 
 // Claude Code names a project folder after its cwd with every non-alphanumeric character as '-'.
 const transcriptPath = (record) => {
@@ -176,7 +202,8 @@ const decide = (input) => {
   }
   const open = [];
   const answered = [];
-  for (const [localId, label] of ledgerChildren(myId)) {
+  const known = [];
+  for (const [localId, { label, key }] of ledgerChildren(myId)) {
     if (localId === myId) continue;
     const record = appRecord(localId);
     if (!record) {
@@ -184,6 +211,7 @@ const decide = (input) => {
       continue;
     }
     if (record.isArchived) continue;
+    known.push({ localId, title: record.title || label, key });
     const path = transcriptPath(record);
     if (!path) {
       log(`no transcript for ${localId}`);
@@ -224,8 +252,11 @@ const decide = (input) => {
   const missing = open.filter((c) => !listed(c) && (fullList || !shown.has(askKey(c))));
   const orangeLines = message.split('\n').filter((l) => l.includes('🟠'));
   const stale = answered.filter((c) => orangeLines.some((l) => l.includes(`(#${c.localId})`)));
+  const humanLines = [...message.split('\n').filter(isHumanLine), ...section.split('\n').filter(isNeedsYouItem)];
+  const unlinked = known.filter((c) => humanLines.some((l) => namesChild(l, c) && !l.includes(`(#${c.localId})`)));
+  const cutOff = humanLines.filter((l) => CUT_OFF_QUOTE.test(l));
 
-  if (missing.length === 0 && stale.length === 0) {
+  if (missing.length === 0 && stale.length === 0 && unlinked.length === 0 && cutOff.length === 0) {
     const stillOpen = new Set(open.map(askKey));
     const nowShown = [...shown].filter((k) => stillOpen.has(k)).concat(open.filter(listed).map(askKey));
     save({ ...state, shown: [...new Set(nowShown)] });
@@ -244,6 +275,18 @@ const decide = (input) => {
     parts.push(
       'The human answered these in the child. Drop any 🟠 line that asks them this question again:',
       ...stale.map((c) => `- [${c.title}](#${c.localId}): "${clip(c.text)}" (answered ${hhmm(c.closed.at)})`),
+    );
+  }
+  if (unlinked.length) {
+    parts.push(
+      'A line the human acts from names a session without linking it. Put the link on that line, once per session, so they can open it with a click:',
+      ...unlinked.map((c) => `- [${c.title}](#${c.localId})${c.key ? ` (${c.key})` : ''}`),
+    );
+  }
+  if (cutOff.length) {
+    parts.push(
+      'A quoted fragment ending in an ellipsis reads as a message cut off mid-word. Name the item in plain words that stand alone (e.g. "the operator-label truncation card"):',
+      ...cutOff.map((l) => `- ${clip(l)}`),
     );
   }
   return { reason: parts.join('\n'), turn };
