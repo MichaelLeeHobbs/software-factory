@@ -195,11 +195,47 @@ test('a method with nested generics is seen', () => {
   assert.deepEqual(declaredNames('class A {\n  formatDate<T extends Array<string>>(d: T): string {\n  }\n}\n').map((d) => d.name), ['A', 'formatDate']);
 });
 
-test('a file of unterminated import lines is read in linear time', () => {
-  const text = 'import x\n'.repeat(20000) + 'function f() {}\nexport { f as formatDate };\n';
-  const start = Date.now();
-  assert.deepEqual(declaredNames(text).map((d) => d.name), ['f', 'formatDate']);
-  assert.ok(Date.now() - start < 1000, `took ${Date.now() - start} ms`);
+const unterminatedImports = (n) => 'import x\n'.repeat(n) + 'function f() {}\nexport { f as formatDate };\n';
+
+// Process CPU time, not wall time: other processes competing for the machine don't add to it.
+const cpuMs = (run) => {
+  const start = process.cpuUsage();
+  run();
+  const { user, system } = process.cpuUsage(start);
+  return (user + system) / 1000;
+};
+
+// One file of 8n lines against eight files of n lines: the same total input, so linear work costs about the
+// same (ratio near 1) and quadratic work 8 times as much. Both sides run long enough that the timer's
+// resolution (about 16 ms on Windows) is noise, and each is the fastest of three interleaved rounds.
+const growth = (fn, n) => {
+  const small = unterminatedImports(n);
+  const large = unterminatedImports(8 * n);
+  fn(small);
+  let eightSmall = Infinity;
+  let oneLarge = Infinity;
+  for (let round = 0; round < 3; round++) {
+    eightSmall = Math.min(eightSmall, cpuMs(() => Array.from({ length: 8 }, () => fn(small))));
+    oneLarge = Math.min(oneLarge, cpuMs(() => fn(large)));
+  }
+  return oneLarge / eightSmall;
+};
+
+const LINEAR_BOUND = 3;
+
+// A scan worse than quadratic would otherwise hang the suite instead of failing it.
+test('a file of unterminated import lines is read in linear time', { timeout: 30_000 }, (t) => {
+  assert.deepEqual(declaredNames(unterminatedImports(8000)).map((d) => d.name), ['f', 'formatDate']);
+  const ratio = growth(declaredNames, 1000);
+  t.diagnostic(`declaredNames: one 8,000-line file costs ${ratio.toFixed(2)}x eight 1,000-line files`);
+  assert.ok(ratio < LINEAR_BOUND, `one 8,000-line file cost ${ratio.toFixed(2)}x eight 1,000-line files`);
+});
+
+test('the growth check flags the quadratic import scan the guard used to have', (t) => {
+  const preFixScan = (text) => [...text.matchAll(/^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/gm)];
+  const ratio = growth(preFixScan, 500);
+  t.diagnostic(`pre-fix scan: one 4,000-line file costs ${ratio.toFixed(2)}x eight 500-line files`);
+  assert.ok(ratio > LINEAR_BOUND, `one 4,000-line file cost only ${ratio.toFixed(2)}x eight 500-line files`);
 });
 
 test('declared names: `export { local as name }` gives the file that name; re-exports do not', () => {
@@ -267,13 +303,13 @@ test('allowed-path globs', () => {
   assert.ok(!globToRegExp('src/a.ts').test('srcxa.ts'));
 });
 
-test('a glob with repeated **/ matches like one and does not backtrack on a deep path', () => {
+test('a glob with repeated **/ compiles to the same pattern as one, so it does not backtrack on a deep path', () => {
   const glob = '**/'.repeat(8) + 'x.ts';
   const deep = Array.from({ length: 40 }, (_, i) => `d${i}`).join('/');
-  const start = Date.now();
+  assert.equal(globToRegExp(glob).source, globToRegExp('**/x.ts').source);
+  assert.equal(globToRegExp('src/**/**/x.ts').source, globToRegExp('src/**/x.ts').source);
   assert.ok(!globToRegExp(glob).test(`${deep}/y.ts`));
   assert.ok(globToRegExp(glob).test(`${deep}/x.ts`));
-  assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);
 });
 
 test('the rule tier gives up, logs and allows the write once its time has run out', () => {
