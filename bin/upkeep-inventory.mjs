@@ -1,0 +1,461 @@
+#!/usr/bin/env node
+// find-reinvention's inventory: the rows ROWS.md defines, built with the target repo's own typescript (decision 7 of
+// issue #16), so no parser ships with the factory.
+import { spawnSync } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, posix, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { isMain } from './swf-cli.mjs';
+import { byteCompare, byteSort, contentHash } from './upkeep-lib.mjs';
+
+export const TS_RANGE = '>=5.0.0 <7.0.0';
+
+export const USAGE = `Usage: upkeep-inventory.mjs --root <repo root> [--package <folder in the repo, default .>]
+
+Prints find-reinvention's inventory as JSON Lines, in this order: one parser record,
+then file, row, alias, count and excluded records, then one summary. Files are the
+ones git lists under the package (tracked, plus untracked files not ignored).
+
+  {"t":"parser","name":"typescript","version":"6.0.3"}
+  {"t":"file","path":"src/a.ts","bytes":120}
+  {"t":"row","id":"src/a.ts:3:fmt","path":"src/a.ts","line":3,"end":5,"name":"fmt","kind":"utility",
+   "visibility":"exported","signature":"(n: number): string","hash":"<sha256>","importers":1,"imported_by":["src/b.ts"]}
+  {"t":"alias","id":"src/index.ts:1:fmt","alias_of":"src/a.ts:3:fmt"}
+  {"t":"count","path":"src/a.ts","parser":2,"pattern":2}
+  {"t":"excluded","reason":"callback","count":4}
+  {"t":"summary","files":2,"rows":3,"aliases":1,"excluded":4}
+
+Excluded reasons: callback and object-property, per function; test, story, generated,
+declaration, vendored and build, per whole file, counting its named callables. A count
+record covers each file not excluded whole: parser is its named callables before any
+exclusion. importers counts the in-scope files that import a row, directly, through a
+re-export or by a namespace import, resolving relative specifiers only.
+
+The parser is the typescript package resolved from the package folder. Supported:
+${TS_RANGE} (the classic compiler API; 7.x ships without it). When none resolves, or its version is
+outside that range, the only record is {"t":"degraded","reason":"parser","detail":...}
+and the exit code is 4.
+
+Exit codes: 0 inventory printed; 2 usage error or not a git work tree; 3 internal error;
+4 degraded: parser.`;
+
+const EXIT ={ ok: 0, usage: 2, internal: 3, degraded: 4 };
+
+export function loadTypescript(fromDir) {
+  let ts;
+  try {
+    ts = createRequire(join(resolve(fromDir), 'noop.js'))('typescript');
+  } catch {
+    return { degraded: 'no typescript package resolves from the package folder' };
+  }
+  const version = typeof ts?.version === 'string' ? ts.version : 'of unknown version';
+  const major = Number(version.split('.')[0]);
+  if (!(major >= 5 && major < 7) || typeof ts.createSourceFile !== 'function')
+    return { degraded: `typescript ${version} is outside the supported range ${TS_RANGE}` };
+  return { ts };
+}
+
+const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const RESOLVE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+const VENDORED = new Set(['node_modules', 'vendor', 'vendors', 'third_party', 'third-party']);
+const BUILD = new Set(['dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.output']);
+const TESTS = new Set(['__tests__', '__mocks__', '__fixtures__', 'test', 'tests', 'e2e', 'fixtures']);
+const GENERATED = new Set(['generated', '__generated__']);
+
+export function fileExclusion(path, text) {
+  const segs = path.split('/');
+  const dirs = segs.slice(0, -1);
+  const name = segs.at(-1);
+  if (/\.d\.[cm]?ts$/.test(name)) return 'declaration';
+  if (segs.some((s) => VENDORED.has(s))) return 'vendored';
+  if (dirs.some((s) => BUILD.has(s)) || /\.min\.[cm]?js$/.test(name)) return 'build';
+  if (dirs.some((s) => TESTS.has(s)) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(name)) return 'test';
+  if (/\.(stories|story)\.[cm]?[jt]sx?$/.test(name)) return 'story';
+  if (dirs.some((s) => GENERATED.has(s)) || /\.(gen|generated)\.[cm]?[jt]sx?$/.test(name) || /@generated|do not edit/i.test(text.slice(0, 1000)))
+    return 'generated';
+  return null;
+}
+
+const PATTERNS = [
+  /^\s*(export\s+)?(default\s+)?(async\s+)?function\b/,
+  /^\s*(export\s+)?(const|let|var)\s+[A-Za-z_$][\w$]*\s*(:[^=]+)?=\s*(async\s+)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*(:[^=]+)?=>/,
+  /^\s*(export\s+)?const\s+[A-Za-z_$][\w$]*\s*=\s*(React\.)?(useCallback|memo|forwardRef)\(/,
+];
+
+export function patternCount(text) {
+  let n = 0;
+  for (const line of text.split('\n')) {
+    if (!PATTERNS.some((re) => re.test(line))) continue;
+    const t = line.trim();
+    if (t.endsWith(';') && !t.includes('{') && !t.includes('=>')) continue;
+    n++;
+  }
+  return n;
+}
+
+const WRAPPERS = new Set(['useCallback', 'memo', 'forwardRef']);
+const OVERRIDES = new Set([
+  'render', 'toString', 'valueOf', 'toJSON', 'componentDidMount', 'componentDidUpdate', 'componentWillUnmount',
+  'shouldComponentUpdate', 'getSnapshotBeforeUpdate', 'componentDidCatch', 'ngOnInit', 'ngOnChanges', 'ngDoCheck',
+  'ngAfterContentInit', 'ngAfterContentChecked', 'ngAfterViewInit', 'ngAfterViewChecked', 'ngOnDestroy',
+  'connectedCallback', 'disconnectedCallback', 'adoptedCallback', 'attributeChangedCallback',
+]);
+const HOOK = /^use[A-Z0-9]/;
+
+const calleeName = (ts, expr) => (ts.isIdentifier(expr) ? expr.text : ts.isPropertyAccessExpression(expr) ? expr.name.text : null);
+
+function scriptKind(ts, path) {
+  if (/\.tsx$/.test(path)) return ts.ScriptKind.TSX;
+  if (/\.jsx$/.test(path)) return ts.ScriptKind.JSX;
+  if (/\.[cm]?js$/.test(path)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
+const propName = (ts, sf, name) => (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name) ? name.text : name.getText(sf));
+
+const hasModifier = (ts, node, kind) => (ts.canHaveModifiers(node) ? ts.getModifiers(node) ?? [] : []).some((m) => m.kind === kind);
+
+// Where an arrow or function expression's value lands decides its name, or the reason it is excluded.
+function expressionName(ts, sf, fn) {
+  let child = fn;
+  let p = fn.parent;
+  while (
+    ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p) || ts.isNonNullExpression(p) ||
+    (ts.isCallExpression(p) && p.arguments.includes(child) && WRAPPERS.has(calleeName(ts, p.expression) ?? ''))
+  ) {
+    child = p;
+    p = p.parent;
+  }
+  if (ts.isVariableDeclaration(p) && p.initializer === child && ts.isIdentifier(p.name)) return { name: p.name.text, nameNode: p.name, kind: 'function', decl: p };
+  if (ts.isPropertyDeclaration(p) && p.initializer === child) return { name: propName(ts, sf, p.name), nameNode: p.name, kind: 'method', decl: p };
+  if (ts.isExportAssignment(p)) return { name: 'default', nameNode: fn, kind: 'function', decl: p, exported: true };
+  if (ts.isPropertyAssignment(p) && p.initializer === child) return { excluded: 'object-property' };
+  if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.right === child && ts.isPropertyAccessExpression(p.left)) {
+    const target = p.left.expression.getText(sf);
+    if (target === 'exports' || target === 'module.exports') return { name: p.left.name.text, nameNode: p.left.name, kind: 'function', decl: p, exported: true };
+  }
+  return { excluded: 'callback' };
+}
+
+function collectCallables(ts, sf) {
+  const found = [];
+  const visit = (node, fnParent, cls) => {
+    let me = null;
+    if (ts.isFunctionDeclaration(node) && node.body) {
+      me = { node, name: node.name?.text ?? 'default', nameNode: node.name ?? node, kind: 'function', decl: node };
+    } else if ((ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && node.body) {
+      me = { node, ...expressionName(ts, sf, node) };
+    } else if (ts.isMethodDeclaration(node) && node.body) {
+      me = ts.isObjectLiteralExpression(node.parent)
+        ? { node, excluded: 'object-property' }
+        : { node, name: propName(ts, sf, node.name), nameNode: node.name, kind: 'method', decl: node };
+    } else if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
+      const name = node.name?.text;
+      if (name && /^[A-Z]/.test(name) && containsJsx(ts, node)) me = { node, name, nameNode: node.name, kind: 'class', decl: node };
+      cls = node;
+    }
+    if (me) {
+      me.fnParent = fnParent;
+      me.cls = me.kind === 'method' ? cls : null;
+      me.anonymous = !!me.excluded;
+      found.push(me);
+    }
+    const nextFn = me && me.kind !== 'class' ? me : ts.isFunctionLike(node) && node.body ? { anonymous: true, node, fnParent } : fnParent;
+    ts.forEachChild(node, (c) => visit(c, nextFn, cls));
+  };
+  visit(sf, null, null);
+  return found;
+}
+
+function containsJsx(ts, node) {
+  let hit = false;
+  const visit = (n) => {
+    if (hit) return;
+    if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n) || ts.isJsxFragment(n)) hit = true;
+    else ts.forEachChild(n, visit);
+  };
+  visit(node);
+  return hit;
+}
+
+function callsHook(ts, fn) {
+  let hit = false;
+  const visit = (n) => {
+    if (hit) return;
+    if (n !== fn && ts.isFunctionLike(n)) return;
+    if (ts.isCallExpression(n) && HOOK.test(calleeName(ts, n.expression) ?? '')) hit = true;
+    else ts.forEachChild(n, visit);
+  };
+  visit(fn);
+  return hit;
+}
+
+function localExports(ts, sf) {
+  const names = new Map();
+  for (const st of sf.statements) {
+    if (ts.isExportDeclaration(st) && !st.moduleSpecifier && st.exportClause && ts.isNamedExports(st.exportClause))
+      for (const el of st.exportClause.elements) names.set(el.name.text, (el.propertyName ?? el.name).text);
+    if (ts.isExportAssignment(st) && !st.isExportEquals && ts.isIdentifier(st.expression)) names.set('default', st.expression.text);
+  }
+  return names;
+}
+
+const isTopLevel = (ts, decl) => {
+  let p = decl.parent;
+  if (ts.isVariableDeclaration(decl)) p = decl.parent?.parent?.parent;
+  return !!p && ts.isSourceFile(p);
+};
+
+function visibilityOf(ts, c, exportedLocals) {
+  if (c.fnParent) return 'inner';
+  if (c.kind === 'method') {
+    const cls = c.cls;
+    if (!cls || !ts.isClassDeclaration(cls) || !ts.isSourceFile(cls.parent)) return 'inner';
+    return hasModifier(ts, cls, ts.SyntaxKind.ExportKeyword) || exportedLocals.has(cls.name?.text) ? 'exported' : 'private';
+  }
+  if (c.exported) return 'exported';
+  if (!isTopLevel(ts, c.decl)) return 'private';
+  const holder = ts.isVariableDeclaration(c.decl) ? c.decl.parent.parent : c.decl;
+  return hasModifier(ts, holder, ts.SyntaxKind.ExportKeyword) || exportedLocals.has(c.name) ? 'exported' : 'private';
+}
+
+function kindOf(ts, c, parentRow) {
+  if (/^[A-Z]/.test(c.name) && containsJsx(ts, c.node)) return 'component';
+  if (c.kind !== 'class' && (HOOK.test(c.name) || callsHook(ts, c.node))) return 'framework-bound';
+  if (c.kind === 'method' && (OVERRIDES.has(c.name) || hasModifier(ts, ts.isPropertyDeclaration(c.decl) ? c.decl : c.node, ts.SyntaxKind.OverrideKeyword))) return 'override';
+  if (parentRow?.kind === 'component' && /^(handle|on)[A-Z]/.test(c.name)) return 'handler';
+  if (c.kind === 'method') return 'method';
+  return 'utility';
+}
+
+function signatureOf(ts, sf, node) {
+  if (!node.parameters) return '';
+  const params = sf.text.slice(node.parameters.pos, node.parameters.end).replace(/\s+/g, ' ').trim().replace(/,$/, '');
+  const ret = node.type ? `: ${node.type.getText(sf).replace(/\s+/g, ' ')}` : '';
+  return `(${params})${ret}`;
+}
+
+const lineOf = (sf, pos) => sf.getLineAndCharacterOfPosition(pos).line + 1;
+
+function readText(abs) {
+  return readFileSync(abs, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+}
+
+function listFiles(root, pkg) {
+  const r = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', pkg], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  if (r.error || r.status !== 0) return null;
+  return [...new Set(r.stdout.split('\0').filter(Boolean))];
+}
+
+function resolveSpecifier(from, spec, files) {
+  if (!spec.startsWith('./') && !spec.startsWith('../') && spec !== '.' && spec !== '..') return null;
+  const base = posix.normalize(posix.join(posix.dirname(from), spec));
+  const stems = [base];
+  const js = base.match(/^(.*)\.(js|jsx|mjs|cjs)$/);
+  if (js) stems.push(`${js[1]}.${{ js: 'ts', jsx: 'tsx', mjs: 'mts', cjs: 'cts' }[js[2]]}`);
+  const candidates = [...stems, ...RESOLVE_EXTS.map((e) => base + e), ...RESOLVE_EXTS.map((e) => `${base}/index${e}`)];
+  return candidates.find((c) => files.has(c)) ?? null;
+}
+
+export function inventory({ root, pkg = '.', ts }) {
+  const listed = listFiles(root, pkg);
+  if (!listed) return null;
+  const sources = byteSort(listed.filter((p) => SOURCE.test(p)));
+  const excluded = new Map();
+  const bump = (reason, n = 1) => n && excluded.set(reason, (excluded.get(reason) ?? 0) + n);
+  const parsed = new Map();
+  const fileRecs = [];
+  const counts = [];
+  const rows = [];
+
+  for (const path of sources) {
+    const abs = join(root, path);
+    let text;
+    let bytes;
+    try {
+      bytes = statSync(abs).size;
+      text = readText(abs);
+    } catch {
+      continue;
+    }
+    const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKind(ts, path));
+    const callables = collectCallables(ts, sf);
+    const wholeFile = fileExclusion(path, text);
+    if (wholeFile) {
+      bump(wholeFile, callables.filter((c) => c.excluded !== 'callback').length);
+      continue;
+    }
+    fileRecs.push({ t: 'file', path, bytes });
+    const exportedLocals = new Set(localExports(ts, sf).values());
+    const fileRows = [];
+    const byCallable = new Map();
+    for (const c of callables) {
+      if (c.excluded) {
+        bump(c.excluded);
+        continue;
+      }
+      let parent = c.fnParent;
+      while (parent?.anonymous) parent = parent.fnParent;
+      const row = {
+        t: 'row',
+        id: '',
+        path,
+        line: lineOf(sf, c.nameNode.getStart(sf)),
+        end: lineOf(sf, c.node.end),
+        name: c.name,
+        kind: kindOf(ts, c, parent ? byCallable.get(parent) : null),
+        visibility: visibilityOf(ts, c, exportedLocals),
+        signature: signatureOf(ts, sf, c.node),
+        hash: contentHash(ts, sf, c.node),
+        importers: 0,
+        imported_by: [],
+      };
+      row.id = `${path}:${row.line}:${row.name}`;
+      byCallable.set(c, row);
+      fileRows.push({ row, callable: c });
+    }
+    counts.push({ t: 'count', path, parser: callables.filter((c) => c.excluded !== 'callback').length, pattern: patternCount(text) });
+    rows.push(...fileRows.map((r) => r.row));
+    parsed.set(path, { sf, fileRows });
+  }
+
+  const files = new Set(parsed.keys());
+  const exportsOf = new Map();
+  for (const [path, { sf, fileRows }] of parsed) {
+    const own = new Map();
+    const topRows = new Map();
+    for (const { row, callable } of fileRows) if (!callable.fnParent && callable.kind !== 'method' && !topRows.has(row.name)) topRows.set(row.name, row);
+    for (const { row, callable } of fileRows) {
+      if (row.visibility !== 'exported' || callable.kind === 'method') continue;
+      const isDefault = ts.isExportAssignment(callable.decl) || hasModifier(ts, callable.decl, ts.SyntaxKind.DefaultKeyword);
+      own.set(isDefault ? 'default' : row.name, row);
+    }
+    for (const [exported, local] of localExports(ts, sf)) if (topRows.has(local)) own.set(exported, topRows.get(local));
+    const named = new Map();
+    const stars = [];
+    for (const st of sf.statements) {
+      if (!ts.isExportDeclaration(st) || !st.moduleSpecifier) continue;
+      const target = resolveSpecifier(path, st.moduleSpecifier.text, files);
+      if (!target) continue;
+      if (st.exportClause && ts.isNamedExports(st.exportClause))
+        for (const el of st.exportClause.elements) named.set(el.name.text, { target, name: (el.propertyName ?? el.name).text });
+      else if (!st.exportClause) stars.push(target);
+    }
+    exportsOf.set(path, { own, named, stars });
+  }
+
+  const resolveExport = (path, name, depth = 0) => {
+    const ex = exportsOf.get(path);
+    if (!ex || depth > 20) return null;
+    if (ex.own.has(name)) return ex.own.get(name);
+    if (ex.named.has(name)) {
+      const n = ex.named.get(name);
+      return resolveExport(n.target, n.name, depth + 1);
+    }
+    for (const star of ex.stars) {
+      const hit = name === 'default' ? null : resolveExport(star, name, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  // `export *` passes on every export but the default one; a namespace import sees the default too.
+  const allExports = (path, withDefault, depth = 0, acc = new Set()) => {
+    const ex = exportsOf.get(path);
+    if (!ex || depth > 20) return acc;
+    for (const [name, row] of ex.own) if (withDefault || name !== 'default') acc.add(row);
+    for (const name of ex.named.keys()) {
+      const row = withDefault || name !== 'default' ? resolveExport(path, name) : null;
+      if (row) acc.add(row);
+    }
+    for (const star of ex.stars) allExports(star, false, depth + 1, acc);
+    return acc;
+  };
+
+  const importers = new Map();
+  const imports = (row, from) => {
+    if (row.path === from) return;
+    if (!importers.has(row)) importers.set(row, new Set());
+    importers.get(row).add(from);
+  };
+  const aliases = [];
+  for (const [path, { sf }] of parsed) {
+    for (const st of sf.statements) {
+      if (ts.isImportDeclaration(st) && st.importClause && ts.isStringLiteral(st.moduleSpecifier)) {
+        const target = resolveSpecifier(path, st.moduleSpecifier.text, files);
+        if (!target) continue;
+        const clause = st.importClause;
+        if (clause.name) {
+          const row = resolveExport(target, 'default');
+          if (row) imports(row, path);
+        }
+        const b = clause.namedBindings;
+        if (b && ts.isNamespaceImport(b)) for (const row of allExports(target, true)) imports(row, path);
+        if (b && ts.isNamedImports(b))
+          for (const el of b.elements) {
+            const row = resolveExport(target, (el.propertyName ?? el.name).text);
+            if (row) imports(row, path);
+          }
+      }
+      if (ts.isExportDeclaration(st) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
+        const target = resolveSpecifier(path, st.moduleSpecifier.text, files);
+        if (!target) continue;
+        if (st.exportClause && ts.isNamedExports(st.exportClause)) {
+          for (const el of st.exportClause.elements) {
+            const row = resolveExport(target, (el.propertyName ?? el.name).text);
+            if (!row) continue;
+            imports(row, path);
+            aliases.push({ t: 'alias', id: `${path}:${lineOf(sf, el.name.getStart(sf))}:${el.name.text}`, alias_of: row.id });
+          }
+        } else for (const row of allExports(target, !!st.exportClause)) imports(row, path);
+      }
+    }
+  }
+  for (const [row, from] of importers) {
+    row.imported_by = byteSort(from);
+    row.importers = row.imported_by.length;
+  }
+
+  rows.sort((a, b) => byteCompare(a.path, b.path) || a.line - b.line || byteCompare(a.name, b.name));
+  aliases.sort((a, b) => byteCompare(a.id, b.id));
+  const excludedRecs = byteSort(excluded.keys()).map((reason) => ({ t: 'excluded', reason, count: excluded.get(reason) }));
+  const summary = { t: 'summary', files: fileRecs.length, rows: rows.length, aliases: aliases.length, excluded: excludedRecs.reduce((s, r) => s + r.count, 0) };
+  return [{ t: 'parser', name: 'typescript', version: ts.version }, ...fileRecs, ...rows, ...aliases, ...counts, ...excludedRecs, summary];
+}
+
+function main(argv) {
+  let values;
+  try {
+    ({ values } = parseArgs({ args: argv, strict: true, options: { root: { type: 'string' }, package: { type: 'string' } } }));
+  } catch (e) {
+    process.stderr.write(`${e.message}\n\n${USAGE}\n`);
+    return EXIT.usage;
+  }
+  if (!values.root) {
+    process.stderr.write(`--root is required\n\n${USAGE}\n`);
+    return EXIT.usage;
+  }
+  const root = resolve(values.root);
+  const pkg = posix.normalize((values.package ?? '.').replace(/\\/g, '/'));
+  const loaded = loadTypescript(join(root, pkg));
+  if (loaded.degraded) {
+    process.stdout.write(JSON.stringify({ t: 'degraded', reason: 'parser', detail: loaded.degraded }) + '\n');
+    return EXIT.degraded;
+  }
+  const records = inventory({ root, pkg, ts: loaded.ts });
+  if (!records) {
+    process.stderr.write(`${root} is not a git work tree, or git is not installed\n`);
+    return EXIT.usage;
+  }
+  process.stdout.write(records.map((r) => JSON.stringify(r) + '\n').join(''));
+  return EXIT.ok;
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (e) {
+    process.stderr.write(`internal error: ${e?.stack ?? e}\n`);
+    process.exitCode = EXIT.internal;
+  }
+}

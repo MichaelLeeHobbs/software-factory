@@ -1,0 +1,33 @@
+{"t":"parser","name":"typescript","version":"6.0.3"}
+{"t":"file","path":"src/Page.tsx","bytes":506}
+{"t":"file","path":"src/dates.ts","bytes":356}
+{"t":"file","path":"src/format.ts","bytes":851}
+{"t":"file","path":"src/index.ts","bytes":77}
+{"t":"file","path":"src/legacy.cjs","bytes":91}
+{"t":"file","path":"src/report.ts","bytes":117}
+{"t":"row","id":"src/Page.tsx:5:Row","path":"src/Page.tsx","line":5,"end":5,"name":"Row","kind":"component","visibility":"private","signature":"(props: { label: string })","hash":"3a81347ff9f144d837e68941e9537e3c478d6befe6336c517fb884194a4d1e2c","importers":0,"imported_by":[]}
+{"t":"row","id":"src/Page.tsx:7:Page","path":"src/Page.tsx","line":7,"end":14,"name":"Page","kind":"component","visibility":"exported","signature":"({ size }: { size: number })","hash":"6250f73c3b7bedcfcf2354578217758faf8a86bbce1c9cc8682cd5692391e015","importers":0,"imported_by":[]}
+{"t":"row","id":"src/Page.tsx:9:handleClick","path":"src/Page.tsx","line":9,"end":9,"name":"handleClick","kind":"handler","visibility":"inner","signature":"()","hash":"51acc47e5c21126b56a136f2dba7f1ec843e3d7aa99983fdd4ae742052603f01","importers":0,"imported_by":[]}
+{"t":"row","id":"src/Page.tsx:10:label","path":"src/Page.tsx","line":10,"end":12,"name":"label","kind":"utility","visibility":"inner","signature":"(): string","hash":"8a0222c6dc8d8ecb602a307f900b08766228a0b858bfd661e87564a4bb316579","importers":0,"imported_by":[]}
+{"t":"row","id":"src/dates.ts:1:formatDate","path":"src/dates.ts","line":1,"end":1,"name":"formatDate","kind":"utility","visibility":"exported","signature":"(iso: string | null): string","hash":"85ea37e4be57230f90186527c35f07ebfe180131c5714223e49c4c405fd26704","importers":3,"imported_by":["src/Page.tsx","src/index.ts","src/report.ts"]}
+{"t":"row","id":"src/dates.ts:3:parseDate","path":"src/dates.ts","line":3,"end":5,"name":"parseDate","kind":"utility","visibility":"exported","signature":"(text: string): string","hash":"8b5a75155b44d4cf5e5fe1d576248e19903b381f03e4685cd96c6d04519703eb","importers":2,"imported_by":["src/Page.tsx","src/report.ts"]}
+{"t":"row","id":"src/dates.ts:7:daysBetween","path":"src/dates.ts","line":7,"end":9,"name":"daysBetween","kind":"utility","visibility":"exported","signature":"(a: Date, b: Date): number","hash":"317c32d83fde611e4cef4442f75dce333b9e22ceb2b4d1b9e9234fe4f6b5673c","importers":2,"imported_by":["src/index.ts","src/report.ts"]}
+{"t":"row","id":"src/format.ts:3:clamp","path":"src/format.ts","line":3,"end":3,"name":"clamp","kind":"utility","visibility":"private","signature":"(n: number, max: number): number","hash":"915b92e432c403709bfad1087514f900412d74287563d2a2a47f08418de2e671","importers":0,"imported_by":[]}
+{"t":"row","id":"src/format.ts:7:formatBytes","path":"src/format.ts","line":7,"end":18,"name":"formatBytes","kind":"utility","visibility":"exported","signature":"(bytes: number, digits = 1): string","hash":"b50851ea3d20a50957bfe2305adf9a32e86613a8175166e3f450315884225949","importers":2,"imported_by":["src/Page.tsx","src/index.ts"]}
+{"t":"row","id":"src/format.ts:27:useBytes","path":"src/format.ts","line":27,"end":29,"name":"useBytes","kind":"framework-bound","visibility":"exported","signature":"(n: number)","hash":"cac819c2b0398dbef5eba8921148bcd035a18f281af9765904da060d09698cf9","importers":0,"imported_by":[]}
+{"t":"row","id":"src/format.ts:34:toString","path":"src/format.ts","line":34,"end":36,"name":"toString","kind":"override","visibility":"exported","signature":"(): string","hash":"7793c0a75a31fe543e8836eb8046883e1ff749fd70940b0155cd44c34f731b2a","importers":0,"imported_by":[]}
+{"t":"row","id":"src/format.ts:38:half","path":"src/format.ts","line":38,"end":40,"name":"half","kind":"method","visibility":"exported","signature":"(): Size","hash":"debd8ddc344e9d6f31bd758b75102dbec3dad03af611ec0efe649ea6ceb150a9","importers":0,"imported_by":[]}
+{"t":"row","id":"src/legacy.cjs:1:pad","path":"src/legacy.cjs","line":1,"end":3,"name":"pad","kind":"utility","visibility":"exported","signature":"(s)","hash":"c8864ee631007b23a1182156644b8f6b8e1d4a81d00771144c2803aa9df39cea","importers":0,"imported_by":[]}
+{"t":"row","id":"src/legacy.cjs:5:trim","path":"src/legacy.cjs","line":5,"end":5,"name":"trim","kind":"utility","visibility":"exported","signature":"(s)","hash":"00ee83be4f063781f446bfa5ace4b947bc09306b3441bca45e234f565825712f","importers":0,"imported_by":[]}
+{"t":"row","id":"src/report.ts:3:report","path":"src/report.ts","line":3,"end":5,"name":"report","kind":"utility","visibility":"exported","signature":"(when: string): string","hash":"6a08c6adc132455838cd48f96a5369312c4a0449b93d7537aecff0f9abacb865","importers":0,"imported_by":[]}
+{"t":"alias","id":"src/index.ts:1:fmtBytes","alias_of":"src/format.ts:7:formatBytes"}
+{"t":"count","path":"src/Page.tsx","parser":4,"pattern":4}
+{"t":"count","path":"src/dates.ts","parser":3,"pattern":3}
+{"t":"count","path":"src/format.ts","parser":7,"pattern":3}
+{"t":"count","path":"src/index.ts","parser":0,"pattern":0}
+{"t":"count","path":"src/legacy.cjs","parser":2,"pattern":0}
+{"t":"count","path":"src/report.ts","parser":1,"pattern":1}
+{"t":"excluded","reason":"callback","count":1}
+{"t":"excluded","reason":"object-property","count":2}
+{"t":"excluded","reason":"test","count":1}
+{"t":"summary","files":6,"rows":15,"aliases":1,"excluded":4}
