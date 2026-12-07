@@ -48,7 +48,7 @@ Built in waves, each tracked as a GitHub issue in this repo:
 | 3 | Core skills rewritten to the adapter verbs | done |
 | 4 | Conductor: managers, sweeps, nightly maintenance, scheduled tasks | done |
 | 5 | Cutover from the old setup | done |
-| 6 | Prove it: a fresh install and one real card per path | done, except a Jira + Bitbucket card and a second person's install, which live use proves |
+| 6 | Prove it: a fresh install and one real card per path | install and GitHub path proven; a Jira + Bitbucket card and a second person's install wait on live use |
 
 ## Skills
 
