@@ -57,7 +57,8 @@ construction" does not replace them.
 ## Exits
 
 Brainstorming ends in one of these places. Offer the exit, let the user pick it. Called from
-`swf:shape-plan`, hand the choice back to it instead: it owns the next loop.
+`swf:shape-plan` or `swf:form-idea`, hand the choice back to it instead: it owns the next loop, and
+form-idea never takes the **Go** exit.
 
 - **Plan it.** The choice needs cards: go to `swf:shape-plan` (or back to it). If the goal is a number and
   the path to it is unknown, `swf:explore`.
