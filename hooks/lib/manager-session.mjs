@@ -93,6 +93,30 @@ export const userTexts = (entry) => {
   return content.filter((b) => b.type === 'text').map((b) => b.text);
 };
 
+const AUTOMATED_PREFIXES = [
+  '<system-reminder',
+  '<task-notification',
+  '<local-command',
+  '<side-sessions-event',
+  '<ci-monitor-event',
+  '<command-name>',
+  '<command-message>',
+  'Caveat:',
+  '[Request interrupted',
+  'This session is being continued',
+  'Base directory for this skill',
+  'Stop hook feedback',
+];
+
+export const hasOwnText = (entry) =>
+  userTexts(entry).some((t) => {
+    const s = t.trim();
+    return s && !AUTOMATED_PREFIXES.some((p) => s.startsWith(p));
+  });
+
+// Older transcripts have no origin; then the text prefixes decide.
+export const humanStarted = (start) => start?.origin?.kind === 'human' || (!!start && !start.origin && hasOwnText(start));
+
 export const blocks = (entry, type) => {
   const content = entry.message?.content;
   return Array.isArray(content) ? content.filter((b) => b.type === type) : [];

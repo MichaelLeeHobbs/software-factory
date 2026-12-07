@@ -40,7 +40,7 @@ Ask with the harness's question tool, so the session shows it's waiting; a quest
 - the goal is ambiguous in a way that changes the result;
 - another change makes this one obsolete.
 
-Decide everything else yourself and list each decision in the report. No question tool, or no answer: leave the change open and unmerged, and start your final message with the question.
+Decide everything else yourself, settling a non-obvious one (a real either/or, or several workable designs) with `swf:thinking` rather than asking, and list each decision in the report with a one-line reason. No question tool, or no answer: leave the change open and unmerged, and start your final message with the question.
 
 ## The handoff (when you don't merge)
 

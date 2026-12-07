@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ledgerText } from '../bin/swf-manager-ledger.mjs';
 
 const hook = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'manager-timer-guard.mjs');
 const MANAGER_CLI = 'cli-manager';
@@ -32,12 +33,22 @@ const checkinTimer = (fireAt, jobId = 'abc12345', createdAt = new Date()) => [
   toolResult('t1', `Scheduled one-shot task ${jobId} (${pinnedCron(fireAt)}). Next run: soon. Session-only.`, createdAt),
 ];
 
-const run = ({ transcript, children = [], stopHookActive = false, stateDir }) => {
+// rows: ledger Runs rows owned by the manager, as [card, state, session link target].
+const run = ({ transcript, children = [], rows = [], stopHookActive = false, stateDir }) => {
   const root = mkdtempSync(join(tmpdir(), 'mtg-'));
   const sessionsDir = join(root, 'sessions');
   const orgDir = join(root, 'app', 'account', 'org');
   mkdirSync(sessionsDir, { recursive: true });
   mkdirSync(orgDir, { recursive: true });
+  const home = join(root, 'ledgers');
+  mkdirSync(join(home, '2026-12-04'), { recursive: true });
+  const ledgerRows = rows.map(([card, state, target = 'local_child-x']) => `| ${card} | app | [s](#${target}) | | claude | pr | ${state} | | | |`);
+  writeFileSync(
+    join(home, '2026-12-04', 'general.md'),
+    ledgerText({ title: 'Manager 2026-12-04', slug: 'general', scope: 'everything', type: 'general', owner: MANAGER_LOCAL, date: '2026-12-04' }) + ledgerRows.join('\n') + '\n',
+  );
+  const config = join(root, 'config.json');
+  writeFileSync(config, JSON.stringify({ manager: { ledgerHome: home } }));
   const live = [{ pid: 1, sessionId: MANAGER_CLI, hostSessionId: MANAGER_LOCAL, status: 'busy' }];
   children.forEach((c, i) => {
     const localId = `local_child${i}`;
@@ -52,7 +63,7 @@ const run = ({ transcript, children = [], stopHookActive = false, stateDir }) =>
   writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join('\n') + '\n');
   const result = spawnSync(process.execPath, [hook], {
     input: JSON.stringify({ session_id: MANAGER_CLI, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: stopHookActive }),
-    env: { ...process.env, SWF_HOOK_SESSIONS_DIR: sessionsDir, SWF_HOOK_APP_DIR: join(root, 'app'), SWF_HOOK_SKIP_PID_CHECK: '1', SWF_HOOK_STATE_DIR: stateDir ?? join(root, 'state') },
+    env: { ...process.env, SWF_CONFIG: config, SWF_HOOK_SESSIONS_DIR: sessionsDir, SWF_HOOK_APP_DIR: join(root, 'app'), SWF_HOOK_SKIP_PID_CHECK: '1', SWF_HOOK_STATE_DIR: stateDir ?? join(root, 'state') },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
@@ -124,6 +135,23 @@ test('a one-shot with another prompt is not a check-in timer', () => {
     toolResult('t1', 'Scheduled one-shot task ffff0000 (x). Next run: soon.'),
   ];
   assert.equal(run({ transcript, children: [busy] })?.decision, 'block');
+});
+
+test('an open ledger row with no child working still needs a check-in', () => {
+  for (const state of ['parked', 'proposed', 'green, waiting on merge', 'finished, archive pending']) {
+    const out = run({ transcript: [MANAGER_START], children: [{ status: 'idle' }], rows: [['APP-1 Card', state]] });
+    assert.equal(out?.decision, 'block', state);
+    assert.match(out.reason, new RegExp(`1 open ledger row\\(s\\) \\(APP-1 Card: ${state}\\)`));
+  }
+});
+
+test('an open ledger row with a pending check-in passes', () => {
+  assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(25))], rows: [['APP-1 Card', 'parked']] }), null);
+});
+
+test("closed rows and the manager's own row need no check-in", () => {
+  const rows = [['APP-1 Card', 'closed'], ['APP-2 Card', 'handed over'], ['- manager', 'running', MANAGER_LOCAL]];
+  assert.equal(run({ transcript: [MANAGER_START], rows }), null);
 });
 
 test('manager whose children are all idle passes', () => {

@@ -28,8 +28,15 @@ const setup = ({ type = 'general', states = [], config } = {}) => {
   return { dir, sessionsDir, configFile };
 };
 
-const run = (env, { toolName = TOOL, sessionId = MANAGER, raw } = {}) => {
-  const input = raw ?? JSON.stringify({ session_id: CLI, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: { session_id: sessionId } });
+const run = (env, { toolName = TOOL, sessionId = MANAGER, raw, transcript } = {}) => {
+  let transcriptPath;
+  if (transcript) {
+    transcriptPath = join(env.dir, `t-${Math.random().toString(36).slice(2)}.jsonl`);
+    writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  }
+  const input =
+    raw ??
+    JSON.stringify({ session_id: CLI, transcript_path: transcriptPath, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: { session_id: sessionId } });
   const result = spawnSync(process.execPath, [hook], {
     input,
     env: { ...process.env, SWF_CONFIG: env.configFile, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1', SWF_HOOK_STATE_DIR: join(env.dir, 'state') },
@@ -56,6 +63,26 @@ test('"self" resolves to the calling session', () => {
 
 test('a manager whose rows are all closed or handed over may be archived', () => {
   assert.equal(run(setup({ states: ['closed', 'handed over'] })), null);
+});
+
+const CHILD = 'local_00000000-0000-0000-0000-000000000001';
+const MANAGER_START = { type: 'user', uuid: 'u0', origin: { kind: 'human' }, message: { role: 'user', content: '<command-message>swf:manager</command-message>\n<command-name>/swf:manager</command-name>' } };
+const turn = (kind, content) => ({ type: 'user', uuid: `u-${kind}`, origin: { kind }, message: { role: 'user', content } });
+
+test("a manager archiving a child in a turn the human didn't start is denied", () => {
+  for (const start of [turn('task-notification', '<task-notification>check-in</task-notification>'), turn('peer', 'Merge refused: app PR 3')]) {
+    const out = run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, start] });
+    assert.ok(denied(out), start.origin.kind);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /didn't start this turn.*batched archive question/);
+  }
+});
+
+test('a manager archiving a child in a turn the human started may', () => {
+  assert.equal(run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, turn('human', 'yes, archive them')] }), null);
+});
+
+test("a session that isn't a manager may archive in any turn", () => {
+  assert.equal(run(setup(), { sessionId: CHILD, transcript: [turn('human', 'sweep'), turn('task-notification', '<task-notification>x</task-notification>')] }), null);
 });
 
 test('a session with no ledger may be archived', () => {

@@ -295,6 +295,11 @@ test("the manager's nudge does not answer the ask; its relay of the human's answ
   assert.equal(run(relay, { lastMessage: 'All quiet.' }), null);
 });
 
+test("the manager's decision under a full send answers the ask", () => {
+  const env = setup([{ transcript: withLines('wrapup-not-blocked', userLine('Full send decision: keep the column, because two reports read it.', PARENT)) }]);
+  assert.equal(run(env, { lastMessage: 'All quiet.' }), null);
+});
+
 test('a task notification in the child does not answer the ask', () => {
   const env = setup([{ transcript: withLines('wrapup-not-blocked', userLine('pipeline done', { kind: 'task-notification' })) }]);
   assert.equal(run(env, { lastMessage: 'All quiet.' })?.decision, 'block');
