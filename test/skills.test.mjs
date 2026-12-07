@@ -104,3 +104,9 @@ test('the always-loaded rules stay under their size cap', () => {
   const size = ['rules.md', 'windows.md'].reduce((n, f) => n + readFileSync(join(root, 'rules', f)).length, 0);
   assert.ok(size <= CAP, `rules.md + windows.md are ${size} bytes, over the ${CAP} cap: trim, move a rule to rules/on-demand/, or raise CAP in this PR saying why the addition earns its place`);
 });
+
+test('form-idea stays human-invoked, so its long never-build session starts only on the human\'s word', () => {
+  const text = readFileSync(join(skills, 'form-idea', 'SKILL.md'), 'utf8');
+  const frontmatter = text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+  assert.match(frontmatter, /^disable-model-invocation: true$/m);
+});

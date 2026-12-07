@@ -27,6 +27,8 @@ Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI o
 
 Before proposing anything, read what exists in the code and say back, in a few lines: what you understood the human wants, in their terms; what is there today, with file paths, and where it diverges; what you'd need to know to go further.
 
+**From a formed idea:** when started with an `idea.md` from `swf:form-idea`, read it and the `brainstorming.md` beside it first. Its problem, goal, scope, systems and "must stay true" are agreed: build on them, and reopen one only with a reason the human hears. Its "for shape-plan" questions and the brainstorming's **For shape-plan** notes are where you start. Once the cards are filed, set its status line to `handed off <date> to <card key>`.
+
 The human's vision drives the design. When they explain how they see it ("the worker handles the parsing, the app only gets JSON"), restate it as rules and check every later idea against them.
 
 **Big ask? Push back first.** When the request is large or bold ("rewrite X", "make it 10x faster"), say how realistic it is, what it would cost and what you'd cut, before scoping. Agree the ambition level: "minimal change" (default) or "exploratory, be bold".

@@ -56,6 +56,7 @@ Built in waves, each tracked as a GitHub issue in this repo:
 
 | Stage | Skill | What it does |
 |---|---|---|
+| shape | `swf:form-idea` | Partner with the human to take a vague idea to a well-formed `idea.md` (what and why, never how); human-invoked, never builds |
 | shape | `swf:shape-plan` | Work an idea into a plan with the human, then file the card or epic with a run brief |
 | shape | `swf:thinking` | Brainstorm, or steelman both sides of a choice |
 | shape | `swf:debate-plan` | A panel of agents argues a design out in rounds |
@@ -139,6 +140,8 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 | Key | Skill | Meaning |
 |---|---|---|
 | `jira.sessionsField`, `jira.startDateField` | `swf:jira` | Field ids for claims, found by name with `jira-claude-session.mjs discover` |
+| `formIdea.home` | `swf:form-idea` | Where idea folders and the default systems maps live (default `~/.claude/swf/ideas/`) |
+| `formIdea.systemsMaps` | `swf:form-idea` | Organization owner to systems-map path, for a map kept elsewhere, such as a private architecture repo (default `<home>/systems/<owner>.md`) |
 | `manager.ledgerHome` | `swf:manager` | Where manager ledgers live (default `~/.claude/swf/manager/`) |
 | `manager.repos` | `swf:manager` | Repo folders, to find which repo owns a board |
 | `maintenance.home` | `swf:maintenance` | Where nightly reports and scans go (default `~/.claude/swf/maintenance/`) |
