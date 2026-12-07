@@ -1,0 +1,44 @@
+---
+name: help
+description: >-
+  List every factory skill with one line on what it does, grouped, or describe one skill in more detail
+  with /swf:help <skill>. Started only by the human with /swf:help. NOT the guided tour (/swf:start).
+disable-model-invocation: true
+---
+
+# Factory skills
+
+With no skill named after the command: print the table below as it stands, then one line: `New here? /swf:start is the tour. /swf:help <skill> says more about one.`
+
+With a skill named (`run-plan`, `swf:run-plan` or `/swf:run-plan`): read `../<name>/SKILL.md` beside this file and say in a few lines what it does, when to use it and when not, and how to start it. A name that isn't in the table: say so, and print the table.
+
+A skill started by "you or Claude" also runs when you ask for it in plain words; "you" means only typing `/swf:<name>` starts it.
+
+| Skill | Group | Started by | What it does |
+|---|---|---|---|
+| `swf:start` | Start here | you | The guided tour: setup check, session layout, the flow, the merge words, day one |
+| `swf:help` | Start here | you | This list, or more on one skill |
+| `swf:manager` | Managers and sessions | you or Claude | Run your day as a manager session: general (`manager`), scoped (`manager: <topic>`), send-it (`send it: <task>`) or Global (`global manager`) |
+| `swf:where-we-stand` | Managers and sessions | you or Claude | Check a session's work against live state; the end-of-turn "Where we stand" block |
+| `swf:sweep-sessions` | Managers and sessions | you or Claude | Is a session finished; save what's worth keeping; archive it on your yes |
+| `swf:form-idea` | Planning | you | Partner with you to take a vague idea to a well-formed `idea.md`; never builds |
+| `swf:thinking` | Planning | you or Claude | Brainstorm a problem, or steelman both sides of an either/or |
+| `swf:shape-plan` | Planning | you or Claude | Work an idea into an agreed plan, then file the card or epic with a run brief |
+| `swf:debate-plan` | Planning | you or Claude | A panel of agents argues a design out in rounds |
+| `swf:explore` | Planning | you or Claude | A moonshot with a number to hit: benchmark, budgeted do-not-merge branch, findings, cards |
+| `swf:run-plan` | Building | you or Claude | Build a plan-ready card or epic wave by wave and open the PRs; slow-CI mode batches small cards |
+| `swf:write-tests` | Building | you or Claude | Write tests that prove something, and handle flaky ones |
+| `swf:full-send` | Building | you or Claude | "Full send": take the task in hand to a merged PR once the merge gate passes |
+| `swf:full-stop` | Building | you or Claude | "Full stop": the same work, but never merge; hand off ready, waiting on approval, or blocked |
+| `swf:find-work` | Cards and PRs | you or Claude | Sort the board's open cards into tiers to pick from |
+| `swf:triage-card` | Cards and PRs | you or Claude | Is this card still valid, what is it really about, how big is it |
+| `swf:open-card` | Cards and PRs | you or Claude | File one small card a fresh session can build from alone |
+| `swf:sweep-backlog` | Cards and PRs | you or Claude | Walk a backlog one card at a time: keep, rescope, plan-ready, won't do or duplicate |
+| `swf:land-pr` | Cards and PRs | you or Claude | Review, fix, merge and verify someone else's PR |
+| `swf:upkeep` | Upkeep and maintenance | you or Claude | On-demand code health: finders, censuses and gardeners (expensive; never scheduled) |
+| `swf:maintenance` | Upkeep and maintenance | you or Claude | Nightly token-efficiency review, stray-process cleanup and worktree prune |
+| `swf:verbs` | Adapters | you or Claude | The verb contract every skill uses for cards and PRs |
+| `swf:jira` | Adapters | you or Claude | Tracker adapter for Jira |
+| `swf:github-issues` | Adapters | you or Claude | Tracker adapter for GitHub issues |
+| `swf:bitbucket` | Adapters | you or Claude | Host adapter for Bitbucket |
+| `swf:github` | Adapters | you or Claude | Host adapter for GitHub |

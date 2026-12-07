@@ -10,6 +10,8 @@ It packages three things:
 
 The repo is private and shared by invite.
 
+**New here?** [Install it](#install-by-invite), then type `/swf:start` in Claude Code. It checks your setup and walks you through the sessions to start, the flow and the merge words, one short step at a time. `/swf:help` lists every skill.
+
 ## The flow
 
 ```
@@ -54,30 +56,9 @@ Built in waves, each tracked as a GitHub issue in this repo:
 
 ## Skills
 
-| Stage | Skill | What it does |
-|---|---|---|
-| shape | `swf:form-idea` | Partner with the human to take a vague idea to a well-formed `idea.md` (what and why, never how); human-invoked, never builds |
-| shape | `swf:shape-plan` | Work an idea into a plan with the human, then file the card or epic with a run brief |
-| shape | `swf:thinking` | Brainstorm, or steelman both sides of a choice |
-| shape | `swf:debate-plan` | A panel of agents argues a design out in rounds |
-| shape | `swf:explore` | A metric-driven moonshot: benchmark, target, budgeted do-not-merge branch, findings, distill cards |
-| triage | `swf:triage-card` | Is this card still valid, what is it really about, how big is it |
-| triage | `swf:open-card` | File one small, plan-ready card |
-| pick | `swf:find-work` | Sort the board's open cards into tiers to pick from |
-| build | `swf:run-plan` | Build a plan-ready card wave by wave; slow-CI mode batches small cards into one PR |
-| build | `swf:write-tests` | Write tests that pin behaviour, and handle flaky ones |
-| merge | `swf:land-pr` | Review, fix, merge and verify someone else's PR |
-| merge | `swf:full-send` | "Full send": take the task in hand to a merged PR, unattended, once the merge gate passes (modelled on [tstack](https://github.com/t3dotgg/tstack), MIT) |
-| merge | `swf:full-stop` | "Full stop": the same work, but never merge; hand off ready, waiting on approval, or blocked |
-| verify | `swf:where-we-stand` | Check live state against the goal; the end-of-turn "Where we stand" format |
-| learn | `swf:upkeep` | On-demand code health: finders, censuses and gardeners (expensive; never scheduled) |
-| conduct | `swf:manager` | General, scoped, send-it or Global manager sessions, one ledger each |
-| conduct | `swf:sweep-sessions` | Is a session finished; save what's worth keeping; archive on a yes |
-| conduct | `swf:sweep-backlog` | Walk a backlog one card at a time |
-| conduct | `swf:maintenance` | Nightly token-efficiency review, stray-process cleanup, worktree prune |
-| adapters | `swf:verbs` | The verb contract every skill uses for cards and PRs |
-| adapters | `swf:jira`, `swf:github-issues` | Tracker adapters |
-| adapters | `swf:bitbucket`, `swf:github` | Host adapters |
+Type `/swf:help` in Claude Code for every skill, grouped, with one line on what each does; `/swf:help <skill>` says more about one. The same list is in [skills/help/SKILL.md](skills/help/SKILL.md), and a test fails when a skill is missing from it.
+
+`swf:full-send` is modelled on [tstack](https://github.com/t3dotgg/tstack) (MIT).
 
 ## Install (by invite)
 
@@ -114,6 +95,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
 
    (Leave out the second line if you're not on Windows.)
 5. **Add a profile to each repo** you want the factory to work in: a `## Factory profile` block in its `CLAUDE.md` naming the tracker and host. The format and examples are in [docs/profile.md](docs/profile.md). A factory skill that finds no profile stops and offers to add it.
+6. **Take the tour:** start a new session and type `/swf:start`. It rechecks steps 2 to 5 and shows you how to run your day with the factory.
 
 ### Unattended runs in auto mode
 
