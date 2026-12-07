@@ -38,8 +38,8 @@ a call is larger than any before it.
 Every stage prints one JSON summary line; detail goes to files in the work folder.
 
 Exit codes: 0 ok; 1 a check failed or ids are still failing; 2 usage or bad input; 3 internal
-error; 4 the cap stopped it with work left (a rerun resumes), or init found no parser, or group
-needs a model split and has no --cap; 10 to 16 swf-model's own needs-setup and stop codes.`;
+error; 4 the cap stopped it with work left (a rerun resumes), or init found no parser; 10 to 16
+swf-model's own needs-setup and stop codes.`;
 
 const EXIT = { ok: 0, failing: 1, usage: 2, internal: 3, cap: 4 };
 const ENTRY = 'find-reinvention';
@@ -795,8 +795,11 @@ async function mapStage(opts, env) {
         domains = d.domains;
         nojob = d.nojob;
         derived = true;
-      } else failing.push('derive: the answer is not a domain list');
-    }
+      } else {
+        failing.push('derive: the answer is not a domain list');
+        forgetAnswers(sp, [job.id]);
+      }
+    } else if (!sp.stopped) failing.push('derive: no answer');
   }
 
   const fresh = new Map();
@@ -843,6 +846,7 @@ async function mapStage(opts, env) {
           fresh.set(v, d.id);
         }
       });
+      if (review.some((v) => !fresh.has(v))) forgetAnswers(sp, [job.id]);
     }
   }
   for (const [v, d] of fresh) mapping.set(v, d);
@@ -1077,7 +1081,7 @@ async function group(opts, env) {
       const bytes = pending.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0);
       return {
         summary: { ...base, plan: true, calls: pending.length, bytes, estimate: estimate(bytes, bytes / 8), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [] },
-        exit: EXIT.cap,
+        exit: EXIT.ok,
       };
     }
   }
@@ -1086,12 +1090,16 @@ async function group(opts, env) {
     const answers = opts.cap === undefined ? answersOf(join(run.work, 'group.answers.jsonl')) : await ask(sp, splitJobs, { model, expect: 'json' });
     const real = [];
     const canary = [];
+    const rejected = [];
     for (const { g, pieces } of plans) {
       for (const p of pieces) {
         if (!p.model || p.stored) continue;
         const a = answers.get(p.job.id);
         p.parts = a ? readParts(a.answer, p.members, fits) : null;
-        if (a && !p.parts) failing.push(`${g.id}: the split answer does not cover its members in parts that fit`);
+        if (a && !p.parts) {
+          rejected.push(p.job.id);
+          failing.push(`${g.id}: the split answer does not cover its members in parts that fit`);
+        } else if (!a && !sp.stopped) failing.push(`${g.id}: no split answer`);
         if (!p.parts) continue;
         const answer = { parts: p.parts.map((part) => part.map(hashOf)) };
         const line = storeLine({ check: 'split', inputs: p.hashes, method: METHODS.split, tier: model, answer, path: g.id, tokens: Number.isInteger(a.weighted) ? a.weighted : 0 });
@@ -1100,14 +1108,18 @@ async function group(opts, env) {
     }
     writeStore(join(run.work, 'judgments.jsonl'), real);
     writeStore(join(run.canaries, 'judgments.jsonl'), canary);
-    if (sp.stopped) return { summary: { ...base, ...spendFields(sp, model), out: null, stopped: sp.stopped, failing }, exit: settle(sp, failing), line: sp.line };
+    forgetAnswers(sp, rejected);
+    // A group over the cap must never reach judge unsplit, and an older groups.jsonl is not this run's.
+    if (sp.stopped || failing.length) {
+      rmSync(groupsPath, { force: true });
+      return { summary: { ...base, ...spendFields(sp, model), out: null, stopped: sp.stopped, failing }, exit: settle(sp, failing), line: sp.line };
+    }
   }
 
   const parts = [];
   const cross = new Map();
   let split = 0;
   for (const { g, pieces } of plans) {
-    if (pieces.some((p) => p.model && !p.parts)) continue;
     const members = pieces.flatMap((p) => (p.model ? p.parts : [p.members]));
     split++;
     const anchors = [];
@@ -1620,6 +1632,11 @@ async function judge(opts, env) {
   for (const id of records.flatMap((r) => r.members ?? [])) if (!fns.has(id)) throw usage(`groups.jsonl names ${id}, which is not a described row: run group again`);
   const nojob = new Set(readJsonl(workOrEntry(run, 'nojob.jsonl')).map((n) => n?.domain));
   const units = judgeUnits(records, (id) => fns.get(id), nojob);
+  for (const u of units) {
+    const bytes = u.members.reduce((n, id) => n + Buffer.byteLength(fns.get(id).source) + 1, 0);
+    if (u.members.length > GROUP_MEMBERS || bytes > GROUP_BYTES)
+      throw usage(`groups.jsonl unit ${u.id} holds ${u.members.length} functions, ${bytes} bytes, over ${GROUP_MEMBERS} or ${GROUP_BYTES}: run group again`);
+  }
   const set = readCalibration(calibrationPath(opts, run), fns);
   const ctx = {
     run,

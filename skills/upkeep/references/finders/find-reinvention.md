@@ -122,7 +122,10 @@ then, for a part still over it, by one model call whose answer is stored. Each p
 from the rows, and one cross-part group holds the parts' anchors (JUDGE.md says what follows when it
 finds a match). Then `verify --check groups`; a problem fails the run.
 
-`group` spends nothing unless a split needs the model and no stored answer covers it.
+`group` spends nothing unless a split needs the model and no stored answer covers it. A split answer
+that is missing, or does not put every member in a part that fits, fails `group` (exit 1) with no
+`groups.jsonl`: run `group` again, and only that split is asked again. `judge` refuses a group over the
+cap.
 
 ## 5. Judge
 

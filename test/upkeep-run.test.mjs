@@ -360,6 +360,31 @@ describe('upkeep-run map', () => {
     assert.equal(text(join(work, 'mapping.jsonl')), expected('mapping.jsonl'));
     assert.deepEqual(jsonl(join(work, 'spend.jsonl')).filter((s) => s.stage === 'map').map((s) => s.weighted), [50000, 100000]);
   });
+
+  it('a derive answer that is no domain list is forgotten, so the rerun asks again', () => {
+    const { work } = initAndAnswer();
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    ctx.setState({ match: [{ contains: DERIVE, reply: JSON.stringify({ domains: 'byte size' }) }] });
+    const before = ctx.calls().length;
+    const bad = stage(['map', '--work', work, '--cap', '100000']);
+    assert.deepEqual([bad.status, bad.summary.calls, bad.summary.failing[0]], [1, 1, 'derive: the answer is not a domain list']);
+    answer(work);
+    const r = stage(['map', '--work', work, '--cap', '100000']);
+    assert.deepEqual([r.status, r.summary.derived], [0, true], JSON.stringify(r.summary));
+    assert.ok(callsSince(before)[1].prompt.includes(DERIVE), 'the derive call was not made again');
+  });
+
+  it('a review answer that leaves a string unmatched is forgotten, so the rerun asks the review again', () => {
+    const { work } = initAndAnswer({ review: [] });
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    const bad = stage(['map', '--work', work, '--cap', '100000']);
+    assert.deepEqual([bad.status, bad.summary.failing], [1, ['timestamp']]);
+    answer(work, { strings: ['timestamp'] });
+    const before = ctx.calls().length;
+    const r = stage(['map', '--work', work, '--cap', '100000']);
+    assert.equal(r.status, 0, JSON.stringify(r.summary));
+    assert.deepEqual(callsSince(before).map((c) => c.prompt.includes(REVIEW)), [false, true], 'the batch, then the same review again');
+  });
 });
 
 describe('upkeep-run group', () => {
@@ -380,7 +405,7 @@ describe('upkeep-run group', () => {
     assert.equal(verify.status, 0, verify.stdout);
   });
 
-  it('asks the model for a split no rule can make: a plan and exit 4 without --cap, then parts that pass verify', () => {
+  it('asks the model for a split no rule can make: a plan and exit 0 without --cap, then parts that pass verify', () => {
     const paths = setup();
     assert.equal(stage(['init', '--root', paths.root, '--work', paths.work]).status, 0);
     const pads = eligibleRows(paths.work).filter((row) => row.name.startsWith('padLeft')).map((row) => row.id).sort();
@@ -389,7 +414,7 @@ describe('upkeep-run group', () => {
     assert.equal(stage(['map', '--work', paths.work, '--cap', '100000']).status, 0);
     const before = ctx.calls().length;
     const plan = stage(['group', '--work', paths.work]);
-    assert.deepEqual([plan.status, plan.summary.plan, plan.summary.calls], [4, true, 1]);
+    assert.deepEqual([plan.status, plan.summary.plan, plan.summary.calls], [0, true, 1]);
     assert.equal(ctx.calls().length, before);
     const r = stage(['group', '--work', paths.work, '--cap', '100000']);
     assert.equal(r.status, 0, r.stderr);
@@ -416,6 +441,39 @@ describe('upkeep-run group', () => {
     for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', work2, '--cap', '100000']).status, 0, s);
     assert.deepEqual(callsSince(before).map((c) => c.prompt.slice(0, 40)), []);
     assert.equal(text(join(work2, 'groups.jsonl')), text(join(paths.work, 'groups.jsonl')));
+  });
+
+  it('a split reply that is not JSON, or parts that miss members, fails group with no groups.jsonl, and the rerun asks again', () => {
+    const paths = setup();
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work]).status, 0);
+    const pads = eligibleRows(paths.work).filter((row) => row.name.startsWith('padLeft')).map((row) => row.id).sort();
+    const splitWith = (reply) => answer(paths.work, { padVerb: 'format', extra: [{ contains: SPLIT, reply }] });
+    splitWith('Here are the parts you asked for.');
+    assert.equal(stage(['describe', '--work', paths.work, '--cap', '100000']).status, 0);
+    assert.equal(stage(['map', '--work', paths.work, '--cap', '100000']).status, 0);
+    const groupsPath = join(paths.work, 'groups.jsonl');
+    const prose = stage(['group', '--work', paths.work, '--cap', '100000']);
+    assert.deepEqual([prose.status, prose.summary.calls, prose.summary.failing, existsSync(groupsPath)], [1, 1, ['G0002: no split answer'], false]);
+
+    splitWith(JSON.stringify({ parts: [pads.slice(0, 14)] }));
+    const short = stage(['group', '--work', paths.work, '--cap', '100000']);
+    assert.deepEqual([short.status, short.summary.calls, short.summary.failing, existsSync(groupsPath)], [1, 1, ['G0002: the split answer does not cover its members in parts that fit'], false]);
+
+    splitWith(JSON.stringify({ parts: [pads.slice(0, 14), pads.slice(14)] }));
+    const fixed = stage(['group', '--work', paths.work, '--cap', '100000']);
+    assert.deepEqual([fixed.status, fixed.summary.calls, fixed.summary.parts], [0, 1, 3], 'the rejected split answer was read again instead of asked');
+  });
+
+  it('judge refuses a groups.jsonl unit over the group cap rather than judge it whole', () => {
+    const paths = setup();
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work]).status, 0);
+    answer(paths.work, { padVerb: 'format' });
+    assert.equal(stage(['describe', '--work', paths.work, '--cap', '100000']).status, 0);
+    const pads = eligibleRows(paths.work).filter((row) => row.name.startsWith('padLeft')).map((row) => row.id).sort();
+    writeFileSync(join(paths.work, 'groups.jsonl'), `${JSON.stringify({ t: 'group', id: 'G0001', key: 'job:D0005>text', members: pads })}\n`);
+    const r = spawnSync(process.execPath, [CLI, 'judge', '--work', paths.work, '--cap', '100000'], { encoding: 'utf8', env: ctx.env });
+    assert.equal(r.status, 2, r.stdout);
+    assert.match(r.stderr, new RegExp(`^groups\\.jsonl unit G0001 holds ${pads.length} functions, .*: run group again\\n$`));
   });
 });
 
