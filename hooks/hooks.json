@@ -1,0 +1,15 @@
+{
+  "description": "swf:manager guards: keep a check-in timer while children work, list children's open asks, and refuse to archive a manager whose ledger has open rows.",
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/manager-timer-guard.mjs\"", "timeout": 15 }] },
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/manager-open-asks.mjs\"", "timeout": 15 }] }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__.*__archive_session$",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/manager-archive-guard.mjs\"", "timeout": 15 }]
+      }
+    ]
+  }
+}

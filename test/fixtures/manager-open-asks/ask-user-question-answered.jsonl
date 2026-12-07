@@ -1,0 +1,3 @@
+{"type":"user","timestamp":"2026-12-04T14:00:00.000Z","message":{"role":"user","content":"Triage APP-5"}}
+{"type":"assistant","timestamp":"2026-12-04T15:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Won't do APP-5?","header":"Fate","multiSelect":false,"options":[{"label":"Won't do","description":"close"},{"label":"Keep","description":"keep"}]}]}}]}}
+{"type":"user","timestamp":"2026-12-04T15:05:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"q1","content":"User answered: Won't do"}]}}
