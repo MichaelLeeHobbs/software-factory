@@ -1,5 +1,5 @@
-{"t":"entry","path":"1872850ff604bd0e","rule":"clone","count":1}
-{"t":"entry","path":"5ad4b2273d83d5a6","rule":"clone","count":3}
-{"t":"entry","path":"df032f8a2f0a268c","rule":"clone","count":1}
-{"t":"entry","path":"dff961957cfaea2c","rule":"clone","count":1}
+{"t":"entry","path":"1872850ff604bd0e","rule":"jscpd-clone","count":1}
+{"t":"entry","path":"5ad4b2273d83d5a6","rule":"jscpd-clone","count":3}
+{"t":"entry","path":"df032f8a2f0a268c","rule":"jscpd-clone","count":1}
+{"t":"entry","path":"dff961957cfaea2c","rule":"jscpd-clone","count":1}
 {"t":"summary","format":"jscpd","unit":"violations","entries":4,"units":6,"ruleoffs":0}

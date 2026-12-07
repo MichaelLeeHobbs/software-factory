@@ -73,7 +73,7 @@ Parse as JSON as for `eslint`. The value must be an object with an object field 
 Parse as JSON as for `eslint`. The value must be an object with an `int` field `version` equal to 1 and an
 object field `fingerprints` whose every key is non-empty and every value an `int` of at least 1; otherwise
 `bad_format`, line 0. Other fields are ignored. Emit one entry per key with `path` the fingerprint, `rule`
-`clone` and `count` the value. A fingerprint hashes the cloned code, not its location, so it is the only
+`jscpd-clone` and `count` the value. A fingerprint hashes the cloned code, not its location, so it is the only
 key the file gives.
 
 ### rubocop

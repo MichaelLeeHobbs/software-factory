@@ -74,7 +74,12 @@ leftovers and needs an exclusion reason.
 | Stylelint (`stylelint`) | `stylelint-disable-next-line r`, `stylelint-disable r` | inline; bare: blanket |
 | jscpd (`jscpd`), only where the repo has a jscpd config, script or baseline, in every language it scans | `jscpd:ignore-start` (exact case) | blanket, block |
 
-Re-enable directives (`eslint-enable`, `rubocop:enable`, `jscpd:ignore-end`) are not items. A language or linter missing here:
+Re-enable directives (`eslint-enable`, `rubocop:enable`, `jscpd:ignore-end`) are not items.
+
+jscpd honours `jscpd:ignore-start` anywhere in a line, string literals included, so its hits need no
+comment leader and are never excluded as `string literal`. A jscpd config's `ignorePattern` defines more
+markers: add each as a row in your run. Plant one `jscpd:ignore-start` block in each canary file where
+the row applies. A language or linter missing here:
 add a row in your run, name it in the report, and include its pattern in the pattern set.
 
 ## Loose pattern

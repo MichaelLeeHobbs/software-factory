@@ -107,9 +107,9 @@ Input: the baseline file. Output: `entry` records sorted by `path`, then `rule`;
 ```
 
 `unit` is `pairs` for `rubocop` and `violations` for the others. `ruleoffs` is 0 for every format but
-`rubocop`. A `jscpd` entry's `path` is a clone fingerprint and its `rule` is `clone`:
+`rubocop`. A `jscpd` entry's `path` is a clone fingerprint and its `rule` is `jscpd-clone`:
 ```
-{"t":"entry","path":"5ad4b2273d83d5a6","rule":"clone","count":3}
+{"t":"entry","path":"5ad4b2273d83d5a6","rule":"jscpd-clone","count":3}
 ```
 
 ## reuse
