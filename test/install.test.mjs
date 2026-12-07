@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { byHandSince } from '../hooks/lib/update-check.mjs';
 import { install } from '../scripts/install.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -156,6 +157,46 @@ test('a directory where a file belongs is reported, not crashed on', () => {
   const result = install({ sourceDir, claudeDir, platform: 'linux' });
   assert.equal(actions(result)['rules.md'], 'blocked');
   assert.equal(result.needsAttention, true);
+});
+
+test('the state file stamps the plugin version the files came from, and a rerun keeps it in step', () => {
+  const statePath = join(claudeDir, 'swf', '.install-state.json');
+  const first = install({ sourceDir, claudeDir, platform: 'linux' });
+  assert.equal(first.plugin, null);
+  assert.equal('plugin' in JSON.parse(readFileSync(statePath, 'utf8')), false);
+
+  writeSource('.claude-plugin/plugin.json', JSON.stringify({ name: 'swf', version: '1.2.0' }));
+  const second = install({ sourceDir, claudeDir, platform: 'linux' });
+  assert.deepEqual([second.previousPlugin, second.plugin], [null, '1.2.0']);
+  assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).plugin, '1.2.0');
+
+  writeSource('.claude-plugin/plugin.json', JSON.stringify({ name: 'swf', version: '1.3.0' }));
+  assert.equal(install({ sourceDir, claudeDir, platform: 'linux' }).previousPlugin, '1.2.0');
+  assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).plugin, '1.3.0');
+  assert.deepEqual(readdirSync(join(claudeDir, 'swf')).filter((f) => f.endsWith('.tmp')), []);
+});
+
+test('an upgrade lists the By hand steps of the releases it brings in; a first install and a rerun list none', () => {
+  writeSource('CHANGELOG.md', '# Changelog\n\n## 1.3.0 (2026-12-09)\n\nBy hand: register the new task.\n\n## 1.2.1 (2026-12-08)\n\nBy hand: nothing.\n\n## 1.2.0 (2026-12-07)\n\nBy hand: add the import line.\n');
+  writeSource('.claude-plugin/plugin.json', JSON.stringify({ version: '1.2.0' }));
+  assert.deepEqual(install({ sourceDir, claudeDir, platform: 'linux' }).byHand, []);
+
+  writeSource('.claude-plugin/plugin.json', JSON.stringify({ version: '1.3.0' }));
+  assert.deepEqual(install({ sourceDir, claudeDir, platform: 'linux' }).byHand, [{ version: '1.3.0', step: 'register the new task.' }]);
+  assert.deepEqual(install({ sourceDir, claudeDir, platform: 'linux' }).byHand, []);
+});
+
+test('the CLI prints the By hand lines of an upgrade', () => {
+  const script = join(REPO_ROOT, 'scripts', 'install.mjs');
+  runCli(script, ['--claude-dir', claudeDir]);
+  const statePath = join(claudeDir, 'swf', '.install-state.json');
+  const { version } = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).plugin, version);
+  const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  writeFileSync(statePath, JSON.stringify({ ...state, plugin: '0.0.1' }));
+  const expected = byHandSince(readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf8'), '0.0.1', version).map((s) => `  BY HAND    ${s.version}: ${s.step}`);
+  const printed = runCli(script, ['--claude-dir', claudeDir]).stdout.split(/\r?\n/).filter((l) => l.includes('BY HAND'));
+  assert.deepEqual(printed, expected);
 });
 
 test('a missing source file fails before anything is written', () => {

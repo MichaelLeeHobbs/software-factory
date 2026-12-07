@@ -16,6 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../bin/swf-cli.mjs';
+import { byHandSince, readChangelog } from '../hooks/lib/update-check.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STATE_FILE = '.install-state.json';
@@ -87,7 +88,7 @@ function readState(swfDir, notices) {
   try {
     const state = JSON.parse(readFileSync(path, 'utf8'));
     if (state && typeof state.files === 'object' && state.files !== null && !Array.isArray(state.files)) {
-      if (state.version === STATE_VERSION) return { files: state.files };
+      if (state.version === STATE_VERSION) return { files: state.files, plugin: state.plugin ?? null };
       if (state.version === undefined || state.version === 1) {
         return { files: Object.fromEntries(Object.entries(state.files).map(([k, v]) => [`swf/${k}`, v])) };
       }
@@ -103,10 +104,20 @@ function readState(swfDir, notices) {
   return { files: {} };
 }
 
-function writeState(swfDir, state) {
+// `plugin` is the swf version these files came from; the SessionStart hook compares it with the running plugin.
+function writeState(swfDir, state, plugin) {
   const path = join(swfDir, STATE_FILE);
-  writeFileSync(`${path}.tmp`, `${JSON.stringify({ version: STATE_VERSION, files: state.files }, null, 2)}\n`);
-  renameSync(`${path}.tmp`, path);
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ version: STATE_VERSION, ...(plugin && { plugin }), files: state.files }, null, 2)}\n`);
+  renameSync(tmp, path);
+}
+
+export function sourceVersion(sourceDir) {
+  try {
+    return JSON.parse(readFileSync(join(sourceDir, '.claude-plugin', 'plugin.json'), 'utf8')).version ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function backupName(dest, now) {
@@ -203,6 +214,7 @@ export function install({
   mkdirSync(swfDir, { recursive: true });
   const notices = [];
   const state = readState(swfDir, notices);
+  const upgrade = Object.keys(state.files).length > 0;
   const results = [];
   const plannedKeys = new Set();
 
@@ -269,12 +281,15 @@ export function install({
     }
   }
 
-  writeState(swfDir, state);
+  const plugin = sourceVersion(sourceDir);
+  writeState(swfDir, state, plugin);
   const imports = missingImports({ claudeDir, platform });
   const needsAttention = imports.length > 0 || results.some(
     (r) => r.action === 'kept-edited' || r.action === 'blocked' || (r.action === 'unregistered' && r.schedule.enabled !== false),
   );
-  return { swfDir, claudeDir, results, notices, imports, needsAttention };
+  const previousPlugin = state.plugin ?? null;
+  const byHand = upgrade && plugin && previousPlugin !== plugin ? byHandSince(readChangelog(sourceDir), previousPlugin, plugin) : [];
+  return { swfDir, claudeDir, results, notices, imports, needsAttention, plugin, previousPlugin, byHand };
 }
 
 function parseArgs(argv) {
@@ -346,7 +361,7 @@ if (isMain(import.meta.url)) {
     console.log(USAGE);
   } else {
     try {
-      const { swfDir, claudeDir, results, notices, imports, needsAttention } = install(opts);
+      const { swfDir, claudeDir, results, notices, imports, needsAttention, byHand } = install(opts);
       console.log(`Software factory files in ${swfDir}`);
       for (const n of notices) console.log(`  NOTE       ${n}`);
       for (const r of results.filter((x) => x.root === 'swf')) console.log(`  ${MESSAGES[r.action](r)}`);
@@ -360,6 +375,10 @@ if (isMain(import.meta.url)) {
           const lines = r.action === 'unregistered' ? registration(r) : [MESSAGES[r.action]({ ...r, file: r.file.slice(TASKS.length + 1) })];
           for (const line of lines) console.log(`  ${line}`);
         }
+      }
+      if (byHand.length) {
+        console.log('Steps by hand from the releases this install brought in (CHANGELOG.md):');
+        for (const s of byHand) console.log(`  BY HAND    ${s.version}: ${s.step}`);
       }
       if (needsAttention) {
         console.log('Something needs your attention (see IMPORT, REGISTER, KEPT or BLOCKED above).');

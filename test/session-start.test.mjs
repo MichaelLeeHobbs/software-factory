@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { byHandSince, compareVersions, mayTell, pluginRepo } from '../hooks/lib/update-check.mjs';
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const HOOK = join(REPO_ROOT, 'hooks', 'session-start.mjs');
+const FETCH = join(REPO_ROOT, 'hooks', 'update-fetch.mjs');
+const REPO_URL = 'https://github.com/acme/factory';
+
+let work;
+let claudeDir;
+let dataDir;
+let root;
+
+const writeJson = (path, value) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(value));
+};
+
+function plugin(version, { dir = join(claudeDir, 'plugins', 'cache', 'software-factory', 'swf', version), changelog = '' } = {}) {
+  writeJson(join(dir, '.claude-plugin', 'plugin.json'), { name: 'swf', version, repository: REPO_URL });
+  writeFileSync(join(dir, 'CHANGELOG.md'), changelog);
+  return dir;
+}
+
+const stamp = (version) => writeJson(join(claudeDir, 'swf', '.install-state.json'), { version: 2, plugin: version, files: {} });
+const state = () => JSON.parse(readFileSync(join(dataDir, 'update-check.json'), 'utf8'));
+const setState = (s) => writeJson(join(dataDir, 'update-check.json'), { checkedAt: new Date().toISOString(), ...s });
+
+function env(extra = {}) {
+  const e = { ...process.env };
+  for (const k of ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'SWF_NO_UPDATE_CHECK', 'SWF_GH']) delete e[k];
+  return {
+    ...e,
+    CLAUDE_PLUGIN_ROOT: root,
+    CLAUDE_PLUGIN_DATA: dataDir,
+    SWF_HOOK_CLAUDE_DIR: claudeDir,
+    SWF_CONFIG: join(work, 'config.json'),
+    SWF_HOOK_STATE_DIR: join(work, 'hook-logs'),
+    SWF_GH: join(work, 'fake-gh.mjs'),
+    ...extra,
+  };
+}
+
+// The text the person sees, or null when the hook printed nothing.
+function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' })) {
+  const r = spawnSync(process.execPath, [HOOK], { input: stdin, encoding: 'utf8', env: env(extra) });
+  assert.equal(r.status, 0, r.stderr);
+  if (!r.stdout) return null;
+  const out = JSON.parse(r.stdout);
+  assert.ok(out.hookSpecificOutput.additionalContext.includes(out.systemMessage));
+  assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
+  return out.systemMessage;
+}
+
+function fakeGh(body, status = 0) {
+  writeFileSync(join(work, 'fake-gh.mjs'), `process.stdout.write(${JSON.stringify(body)}); process.stderr.write('gh: bad'); process.exit(${status});\n`);
+}
+
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), 'swf-session-start-'));
+  claudeDir = join(work, 'claude');
+  dataDir = join(work, 'data');
+  root = plugin('1.0.0');
+  setState({});
+  fakeGh(JSON.stringify({ version: '9.9.9' }));
+});
+
+afterEach(() => rmSync(work, { recursive: true, force: true }));
+
+test('in step with the install and no newer release, a session start says nothing', () => {
+  stamp('1.0.0');
+  assert.equal(run(), null);
+});
+
+test('shared files from an older install get the install command at every session start until it runs', () => {
+  stamp('0.9.0');
+  for (let i = 0; i < 5; i++) {
+    const text = run();
+    assert.match(text, /swf 1\.0\.0 is installed, but the shared files in ~\/\.claude\/swf\/ are from swf 0\.9\.0/);
+    assert.ok(text.includes(`\n  node "${join(root, 'scripts', 'install.mjs')}"`), text);
+  }
+  stamp('1.0.0');
+  assert.equal(run(), null);
+});
+
+test('an install from before the stamp existed counts as stale', () => {
+  writeJson(join(claudeDir, 'swf', '.install-state.json'), { version: 2, files: {} });
+  assert.match(run(), /are from an older version/);
+  rmSync(join(claudeDir, 'swf'), { recursive: true });
+  assert.match(run(), /are from an older version/);
+});
+
+test('the stale notice lists each release\'s step by hand since the stamp, and leaves out "nothing"', () => {
+  const changelog = [
+    '# Changelog', '',
+    '## 1.0.0 (2026-12-09)', '- c', '', 'By hand: register the new task.', '',
+    '## 0.9.2 (2026-12-08)', '- b', '', 'By hand: nothing.', '',
+    '## 0.9.1 (2026-12-07)', '- a', '', 'By hand: add the new import line.', '',
+    '## 0.9.0 (2026-12-06)', '', 'By hand: already done.', '',
+  ].join('\r\n');
+  root = plugin('1.0.0', { changelog });
+  stamp('0.9.0');
+  const text = run();
+  assert.match(text, /steps by hand since 0\.9\.0:\n {2}0\.9\.1: add the new import line\.\n {2}1\.0\.0: register the new task\.$/);
+});
+
+test('a session on an older plugin than the shared files says nothing about them', () => {
+  stamp('1.1.0');
+  assert.equal(run(), null);
+});
+
+test('an inline --plugin-dir load is silent: its version says nothing about what to install', () => {
+  root = plugin('2.0.0', { dir: join(work, 'checkout') });
+  setState({ latest: '3.0.0' });
+  assert.equal(run(), null);
+});
+
+test('a newer release shows in 3 session starts a day, with the two commands one per line, and again for the next version', () => {
+  stamp('1.0.0');
+  setState({ latest: '1.1.0' });
+  const first = run();
+  assert.equal(first, 'swf 1.1.0 is out (you have 1.0.0). To update, run these in your own terminal, then start a new Claude session, which tells you the install step that follows:\n  claude plugin marketplace update software-factory\n  claude plugin update swf@software-factory');
+  assert.equal(run(), first);
+  assert.equal(run(), first);
+  assert.equal(run(), null);
+
+  writeJson(join(dataDir, 'update-check.json'), { ...state(), latest: '1.2.0' });
+  assert.match(run(), /^swf 1\.2\.0 is out/);
+});
+
+test('mayTell starts a new day once 24 hours have passed', () => {
+  const s = {};
+  const t0 = Date.parse('2026-12-07T00:00:00Z');
+  for (let i = 0; i < 3; i++) assert.equal(mayTell(s, '1.1.0', t0 + i), true);
+  assert.equal(mayTell(s, '1.1.0', t0 + 1000), false);
+  assert.equal(mayTell(s, '1.1.0', t0 + 864e5), true);
+});
+
+test('a newer marketplace copy counts even before any GitHub check', () => {
+  stamp('1.0.0');
+  plugin('1.0.5', { dir: join(claudeDir, 'plugins', 'marketplaces', 'software-factory') });
+  assert.match(run(), /^swf 1\.0\.5 is out \(you have 1\.0\.0\)/);
+});
+
+for (const [label, extra, config] of [
+  ['"updateCheck": false', {}, { updateCheck: false }],
+  ['SWF_NO_UPDATE_CHECK=1', { SWF_NO_UPDATE_CHECK: '1' }, {}],
+  ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1', { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, {}],
+]) {
+  test(`${label} turns off the newer-release notice and the check, not the stale-files notice`, () => {
+    writeJson(join(work, 'config.json'), config);
+    setState({ latest: '1.1.0', checkedAt: '2000-01-01T00:00:00Z' });
+    stamp('1.0.0');
+    assert.equal(run(extra), null);
+    assert.equal(state().checkedAt, '2000-01-01T00:00:00Z');
+    stamp('0.9.0');
+    assert.match(run(extra), /shared files/);
+  });
+}
+
+function waitFor(cond, ms = 10000) {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) return false;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+  return true;
+}
+
+test('a due check runs gh in the background once, and the next session start tells of the release it found', () => {
+  stamp('1.0.0');
+  setState({ checkedAt: '2000-01-01T00:00:00Z' });
+  assert.equal(run(), null);
+  assert.ok(waitFor(() => state().latest === '9.9.9'), JSON.stringify(state()));
+  assert.equal(state().error, null);
+  assert.match(run(), /^swf 9\.9\.9 is out \(you have 1\.0\.0\)/);
+});
+
+test('a failed check keeps the last version found, saves the error, and is not retried until tomorrow', () => {
+  setState({ latest: '1.1.0', checkedAt: '2000-01-01T00:00:00Z' });
+  fakeGh('', 1);
+  const r = spawnSync(process.execPath, [FETCH, dataDir, 'acme/factory'], { encoding: 'utf8', env: env() });
+  assert.equal(r.status, 0, r.stderr);
+  const s = state();
+  assert.equal(s.latest, '1.1.0');
+  assert.match(s.error, /gh exited 1: gh: bad/);
+  assert.ok(Date.now() - Date.parse(s.checkedAt) < 60000);
+
+  fakeGh('not json');
+  spawnSync(process.execPath, [FETCH, dataDir, 'acme/factory'], { env: env() });
+  assert.match(state().error, /JSON/);
+
+  spawnSync(process.execPath, [FETCH, dataDir, 'acme/factory'], { env: env({ SWF_GH: join(work, 'no-such-gh.exe') }) });
+  assert.match(state().error, /ENOENT/);
+  assert.equal(state().latest, '1.1.0');
+});
+
+test('the fetch refuses a repo that is not owner/name', () => {
+  spawnSync(process.execPath, [FETCH, dataDir, 'acme/factory;rm -rf'], { env: env() });
+  assert.match(state().error, /usage/);
+});
+
+test('bad input, a broken state file or a broken config says nothing beyond what it can, and exits 0', () => {
+  stamp('1.0.0');
+  assert.equal(run({}, 'not json'), null);
+  writeFileSync(join(dataDir, 'update-check.json'), '{broken');
+  writeFileSync(join(work, 'config.json'), '{broken');
+  assert.equal(run(), null);
+  assert.ok(waitFor(() => {
+    try {
+      return state().latest === '9.9.9';
+    } catch {
+      return false;
+    }
+  }));
+  stamp('0.9.0');
+  assert.match(run(), /shared files/);
+});
+
+test('compareVersions and byHandSince', () => {
+  assert.equal(compareVersions('0.10.0', '0.9.9'), 1);
+  assert.equal(compareVersions('1.0.0', '1.0.0'), 0);
+  assert.equal(compareVersions('x', '1.0.0'), 0);
+  const log = '## 0.3.0 (d)\nBy hand: three\n## 0.2.0 (d)\nBy hand: Nothing to do.\n## 0.1.0 (d)\nBy hand: one\n';
+  assert.deepEqual(byHandSince(log, '0.1.0', '0.3.0'), [{ version: '0.3.0', step: 'three' }]);
+  assert.deepEqual(byHandSince(log, null, '0.1.0'), [{ version: '0.1.0', step: 'one' }]);
+  assert.deepEqual(byHandSince(log, '0.3.0', '0.3.0'), []);
+  assert.equal(pluginRepo(root), 'acme/factory');
+});
+
+test('a subagent says nothing', () => {
+  stamp('0.9.0');
+  assert.equal(run({}, JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', agent_id: 'a1' })), null);
+});
+
+test('hooks.json runs the session-start notice on a new conversation (startup or /clear), through the plugin root', () => {
+  const { hooks } = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks', 'hooks.json'), 'utf8'));
+  assert.deepEqual(hooks.SessionStart, [
+    { matcher: 'startup|clear', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs"', timeout: 10 }] },
+  ]);
+});
+
+test('the changelog leads with plugin.json\'s version, and every release has exactly one By hand line', () => {
+  const log = readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
+  const { version, repository } = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  const sections = log.split(/^(?=## )/m).slice(1);
+  assert.ok(sections.length > 0);
+  assert.match(sections[0], new RegExp(`^## ${version.replace(/\./g, '\\.')} \\(\\d{4}-\\d{2}-\\d{2}\\)\\n`));
+  for (const s of sections) {
+    assert.match(s, /^## \d+\.\d+\.\d+ \(\d{4}-\d{2}-\d{2}\)\n/);
+    assert.equal(s.match(/^By hand: \S.*$/gm)?.length, 1, s.split('\n')[0]);
+  }
+  assert.equal(pluginRepo(REPO_ROOT), 'MichaelLeeHobbs/software-factory', repository);
+  assert.equal(existsSync(join(REPO_ROOT, 'scripts', 'install.mjs')), true);
+});
