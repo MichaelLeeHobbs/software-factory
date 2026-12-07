@@ -1,9 +1,11 @@
 // Stop hook: a manager session (one that loaded swf:manager) may not end a turn
-// while a child session it started is still working and no "Manager check-in"
-// one-shot is pending. The app wakes a parent only once every child is idle, so
-// without the timer finished runs' reports sit unread.
+// while a child session it started is still working, or its ledger has an open row
+// (parked, proposed, waiting on the human), and no "Manager check-in" one-shot is
+// pending. The app wakes a parent only once every child is idle, and never for an
+// answer the human types in a child, so without the timer that work sits unread.
 // Any error or missing data lets the turn end: this hook must never trap a session.
 import { existsSync, readFileSync } from 'node:fs';
+import { findLedgers, isOpen, ledgerHome } from '../bin/swf-manager-ledger.mjs';
 import { appRecord, blocks, liveSessions, loadsManager, log, mayBeManager, parseLines, resultText, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
 
 const HOOK = 'timer-guard';
@@ -67,18 +69,34 @@ const workingChildren = (cliSessionId, live) => {
     .map(({ session, record }) => record.title || session.name || session.hostSessionId);
 };
 
+// A failed row changes only by hand, and the human answers an archive question in this chat, which
+// wakes the manager itself: a timer would only re-ask them all night.
+const waitsOnNoCheckin = (r) => /^failed\b/i.test(r.state ?? '') || /^archive\b/i.test(String(r.notes ?? '').trim());
+
+const openRows = (owner) => {
+  if (!owner) return [];
+  return findLedgers({ home: ledgerHome(), owner })
+    .flatMap((l) => l.rows.filter(isOpen))
+    .filter((r) => !String(r.session ?? '').includes(`(#${owner})`) && !waitsOnNoCheckin(r))
+    .map((r) => `${r.card || r.session || '?'}: ${r.state || '?'}`);
+};
+
 const decide = (input) => {
   if (!input.transcript_path || !existsSync(input.transcript_path)) return null;
   const { isManager, pendingCheckin, turn } = scanTranscript(input.transcript_path);
   if (!isManager || pendingCheckin) return null;
-  const working = workingChildren(input.session_id, liveSessions());
-  if (working.length === 0) return null;
+  const live = liveSessions();
+  const working = workingChildren(input.session_id, live);
+  const open = working.length ? [] : openRows(live.find((s) => s.sessionId === input.session_id)?.hostSessionId);
+  if (working.length === 0 && open.length === 0) return null;
+  const what = working.length
+    ? `${working.length} child session(s) still working (${working.join('; ')})`
+    : `${open.length} open ledger row(s) (${open.join('; ')})`;
   const reason =
-    `Manager timer guard: ${working.length} child session(s) still working (${working.join('; ')}) ` +
-    `and no pending check-in timer. The app wakes you only when every child is idle, so finished ` +
-    `runs' reports would sit unread. Before ending this turn, call CronCreate with recurring: false, ` +
-    `a cron 20-30 minutes from now off the :00/:30 marks, and the prompt "${CHECKIN_PROMPT}". ` +
-    `Then end the turn.`;
+    `Manager timer guard: ${what} and no pending check-in timer. The app wakes you only when every ` +
+    `child is idle, and never for an answer typed in a child, so that work would sit unread. Before ending ` +
+    `this turn, call CronCreate with recurring: false, a cron 20-30 minutes from now off the :00/:30 marks, ` +
+    `and the prompt "${CHECKIN_PROMPT}". Then end the turn.`;
   return { reason, turn };
 };
 

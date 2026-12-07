@@ -28,8 +28,15 @@ const setup = ({ type = 'general', states = [], config } = {}) => {
   return { dir, sessionsDir, configFile };
 };
 
-const run = (env, { toolName = TOOL, sessionId = MANAGER, raw } = {}) => {
-  const input = raw ?? JSON.stringify({ session_id: CLI, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: { session_id: sessionId } });
+const run = (env, { toolName = TOOL, sessionId = MANAGER, raw, transcript } = {}) => {
+  let transcriptPath;
+  if (transcript) {
+    transcriptPath = join(env.dir, `t-${Math.random().toString(36).slice(2)}.jsonl`);
+    writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  }
+  const input =
+    raw ??
+    JSON.stringify({ session_id: CLI, transcript_path: transcriptPath, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: { session_id: sessionId } });
   const result = spawnSync(process.execPath, [hook], {
     input,
     env: { ...process.env, SWF_CONFIG: env.configFile, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1', SWF_HOOK_STATE_DIR: join(env.dir, 'state') },
@@ -56,6 +63,35 @@ test('"self" resolves to the calling session', () => {
 
 test('a manager whose rows are all closed or handed over may be archived', () => {
   assert.equal(run(setup({ states: ['closed', 'handed over'] })), null);
+});
+
+const CHILD = 'local_00000000-0000-0000-0000-000000000001';
+// The shapes Claude Code writes: peer messages and scheduled check-ins are isMeta and carry turnOrigin.
+const user = (content, extra) => ({ type: 'user', uuid: `u-${Math.random()}`, message: { role: 'user', content }, ...extra });
+const human = (content) => user(content, { origin: { kind: 'human' }, turnOrigin: 'human' });
+const peer = (content) => user(content, { isMeta: true, origin: { kind: 'peer', from: 'local_parent' }, turnOrigin: 'peer' });
+const scheduled = (content) => user(content, { isMeta: true, turnOrigin: 'scheduled' });
+const taskNote = (content) => user(content, { origin: { kind: 'task-notification' }, turnOrigin: 'task_notification' });
+const skillBody = user('Base directory for this skill: x', { isMeta: true });
+const MANAGER_START = human('<command-message>swf:manager</command-message>\n<command-name>/swf:manager</command-name>');
+
+test("a manager archiving a child in a turn the human didn't start is denied", () => {
+  const starts = { scheduled: scheduled('Manager check-in: read my runs'), peer: peer('Merge refused: app PR 3'), task: taskNote('<task-notification>x</task-notification>') };
+  for (const [name, start] of Object.entries(starts)) {
+    const out = run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, skillBody, human('check-in'), start] });
+    assert.ok(denied(out), name);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /didn't start this turn.*batched archive question/);
+  }
+});
+
+test('a manager archiving a child in a turn the human started may, after a skill load or a compaction', () => {
+  assert.equal(run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, human('yes, archive them'), skillBody] }), null);
+  const continued = user('This session is being continued from a previous conversation.', { turnOrigin: 'human' });
+  assert.equal(run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, human('yes, archive them'), continued] }), null);
+});
+
+test("a session that isn't a manager may archive in any turn", () => {
+  assert.equal(run(setup(), { sessionId: CHILD, transcript: [human('sweep'), scheduled('nightly')] }), null);
 });
 
 test('a session with no ledger may be archived', () => {

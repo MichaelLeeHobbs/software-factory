@@ -9,7 +9,7 @@ import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { findLedgers, isOpen, ledgerHome } from '../bin/swf-manager-ledger.mjs';
-import { appRecord, blocks, hookState, hostSessionId, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { appRecord, blocks, hasOwnText, hookState, hostSessionId, humanStarted, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
 
 const HOOK = 'open-asks';
 const TAIL_BYTES = 1024 * 1024;
@@ -93,36 +93,17 @@ const transcriptPath = (record) => {
   return null;
 };
 
-const AUTOMATED_PREFIXES = [
-  '<system-reminder',
-  '<task-notification',
-  '<local-command',
-  '<side-sessions-event',
-  '<ci-monitor-event',
-  '<command-name>',
-  '<command-message>',
-  'Caveat:',
-  '[Request interrupted',
-  'This session is being continued',
-  'Base directory for this skill',
-  'Stop hook feedback',
-];
-
 // skills/manager/references/runs.md tells the manager to relay with exactly these openers.
-const RELAY = /Human's answers?:|From the brief:/i;
-
-const hasOwnText = (entry) =>
-  userTexts(entry).some((t) => {
-    const s = t.trim();
-    return s && !AUTOMATED_PREFIXES.some((p) => s.startsWith(p));
-  });
+const RELAY = /Human's answers?:|From the brief:|Full send decision:/i;
 
 // Older transcripts have no origin; then the text prefixes decide.
 const answersInChild = (entry, parentId) => {
-  if (entry.type !== 'user' || entry.isSidechain || entry.isMeta || entry.isCompactSummary) return false;
+  if (entry.type !== 'user' || entry.isSidechain || entry.isCompactSummary) return false;
   const kind = entry.origin?.kind;
-  if (kind === 'human') return hasOwnText(entry);
+  // Peer messages are logged isMeta.
   if (kind === 'peer') return !!parentId && String(entry.origin.from ?? '') === parentId && RELAY.test(userTexts(entry).join('\n'));
+  if (entry.isMeta) return false;
+  if (kind === 'human') return hasOwnText(entry);
   if (kind) return false;
   return hasOwnText(entry);
 };
@@ -248,7 +229,7 @@ const decide = (input) => {
   const turn = turnKey(start);
   const { state, save } = hookState(HOOK, input.session_id ?? 'unknown');
   const shown = new Set(state.shown ?? []);
-  const fullList = start?.origin?.kind === 'human' || (!start?.origin && start && hasOwnText(start));
+  const fullList = humanStarted(start);
   const missing = open.filter((c) => !listed(c) && (fullList || !shown.has(askKey(c))));
   const orangeLines = message.split('\n').filter((l) => l.includes('🟠'));
   const stale = answered.filter((c) => orangeLines.some((l) => l.includes(`(#${c.localId})`)));

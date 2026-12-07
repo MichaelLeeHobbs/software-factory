@@ -27,8 +27,17 @@ const MANAGER_START = {
   message: { role: 'user', content: '<command-message>swf:manager</command-message>\n<command-name>/swf:manager</command-name>' },
 };
 const finalText = (text) => ({ type: 'assistant', timestamp: '2026-12-04T16:00:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+// Claude Code logs a peer message as isMeta, with turnOrigin "peer".
 const userLine = (text, origin, uuid = `u-${Math.random()}`) =>
-  JSON.stringify({ type: 'user', uuid, timestamp: '2026-12-04T15:30:00.000Z', ...(origin && { origin }), message: { role: 'user', content: text } });
+  JSON.stringify({
+    type: 'user',
+    uuid,
+    timestamp: '2026-12-04T15:30:00.000Z',
+    ...(origin && { origin }),
+    ...(origin?.kind === 'peer' && { isMeta: true, turnOrigin: 'peer' }),
+    message: { role: 'user', content: text },
+  });
+const MANAGER_SCHEDULED_TURN = { type: 'user', uuid: 'u-sched', timestamp: '2026-12-04T15:55:00.000Z', isMeta: true, turnOrigin: 'scheduled', message: { role: 'user', content: 'Manager check-in: read my runs' } };
 const MANAGER_HUMAN_TURN = { type: 'user', uuid: 'u-human', timestamp: '2026-12-04T15:40:00.000Z', origin: { kind: 'human' }, message: { role: 'user', content: 'check-in' } };
 const MANAGER_WAKE_TURN = { type: 'user', uuid: 'u-wake', timestamp: '2026-12-04T15:50:00.000Z', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>child idle</task-notification>' } };
 
@@ -295,6 +304,11 @@ test("the manager's nudge does not answer the ask; its relay of the human's answ
   assert.equal(run(relay, { lastMessage: 'All quiet.' }), null);
 });
 
+test("the manager's decision under a full send answers the ask", () => {
+  const env = setup([{ transcript: withLines('wrapup-not-blocked', userLine('Full send decision: keep the column, because two reports read it.', PARENT)) }]);
+  assert.equal(run(env, { lastMessage: 'All quiet.' }), null);
+});
+
 test('a task notification in the child does not answer the ask', () => {
   const env = setup([{ transcript: withLines('wrapup-not-blocked', userLine('pipeline done', { kind: 'task-notification' })) }]);
   assert.equal(run(env, { lastMessage: 'All quiet.' })?.decision, 'block');
@@ -322,6 +336,12 @@ test('a wake turn need not repeat asks already shown; a turn the human starts mu
   assert.equal(run(env, { lastMessage: needsYou(localId(1)) }), null);
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_WAKE_TURN], lastMessage: 'Relayed.' }), null);
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: 'Nothing needs you.' })?.decision, 'block');
+});
+
+test('a scheduled check-in after a human turn is a wake turn, not the human one', () => {
+  const env = setup([{ transcript: fixture('wrapup-blocked') }]);
+  assert.equal(run(env, { lastMessage: needsYou(localId(1)) }), null);
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN, MANAGER_SCHEDULED_TURN], lastMessage: 'Relayed.' }), null);
 });
 
 test('a wake turn must list an ask not shown before', () => {

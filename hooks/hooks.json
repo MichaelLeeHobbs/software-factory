@@ -1,5 +1,5 @@
 {
-  "description": "swf hooks: the swf:manager guards (keep a check-in timer while children work, list children's open asks, refuse to archive a manager whose ledger has open rows) and the write guard on every Write and Edit (refuse a new copy of a function a rule in the repo's rules file names).",
+  "description": "swf hooks: the swf:manager guards (keep a check-in timer while children work or ledger rows are open, list children's open asks and link the children a line names, refuse to archive a manager whose ledger has open rows, and refuse a manager's archive in a turn the human didn't start) and the write guard on every Write and Edit (refuse a new copy of a function a rule in the repo's rules file names).",
   "hooks": {
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/manager-timer-guard.mjs\"", "timeout": 15 }] },
