@@ -13,7 +13,7 @@ description: >-
 
 The human brings a problem, a feature or a feeling that something is wrong. Together you turn it into a plan they understand and agree with, then record it as cards a separate session can build without having been in this conversation.
 
-**Change nothing in the repo.** Research is fine: read code and history, search the tracker, write throwaway scripts in your scratchpad. The only writes are to the tracker (step 6), plus the project's decision record and SRS when it keeps them, through its own process (often a docs PR).
+**Change nothing in the repo.** Research is fine: read code and history, search the tracker, write throwaway scripts in your scratchpad. The only writes are to the tracker (step 6), plus the project's decision record and SRS when it keeps them, through its own process (often a docs PR), and the status line of the `idea.md` you started from, if any (step 1).
 
 Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI or API directly.
 
@@ -96,4 +96,4 @@ The plan in three to five lines; the cards, epic first, then children in build o
 
 ## Check
 
-Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`. For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.
+Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`. For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; an `idea.md` this plan started from reads `handed off` with the epic's or card's key; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.

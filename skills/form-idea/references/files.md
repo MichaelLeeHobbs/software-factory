@@ -62,6 +62,9 @@ Ideas and questions still in play, newest last.
 ## Research
 - <finding> (source: URL, repo path or subagent)
 
+## Map additions
+Systems, flows, owners and corrections the human gave that the systems map lacks or gets wrong, one line each. Offered back when the idea is formed.
+
 ## For shape-plan
 How-level notes parked while forming: approaches, names, rough sizes. Shape-plan starts here.
 ````
