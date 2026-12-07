@@ -91,6 +91,20 @@ describe('names and slugs', () => {
     assert.equal(n.title, 'Manager: Acme Rebuild!');
     assert.equal(n.slug, 'acme-rebuild');
   });
+  test('a send-it manager is "Manager: send it <task>" with a send-it- slug, numbered like a scope', () => {
+    const n = managerName({ type: 'send-it', scope: 'Forms MVP', date: DATE, home });
+    assert.deepEqual([n.title, n.slug, n.scope], ['Manager: send it Forms MVP', 'send-it-forms-mvp', 'Forms MVP']);
+    createLedger({ type: 'send-it', scope: 'Forms MVP', owner: 'local_s', date: DATE, home });
+    assert.equal(managerName({ type: 'send-it', scope: 'Forms MVP', date: DATE, home }).slug, 'send-it-forms-mvp-2');
+  });
+  test('a send-it task with no letters or digits, or ending in a number, is refused', () => {
+    assert.throws(() => managerName({ type: 'send-it', scope: '!!!', date: DATE, home }), /send-it manager needs a --scope naming its task/);
+    assert.throws(() => managerName({ type: 'send-it', scope: 'forms 2', date: DATE, home }), /ends in a number.*another task name/);
+  });
+  test('a scope may not take the send-it slugs', () => {
+    for (const s of ['send it', 'Send it forms']) assert.throws(() => scopeSlug(s), /reserved for the general, send-it and global managers/);
+    assert.equal(scopeSlug('sending'), 'sending');
+  });
   test('the global manager is "Manager: global"', () => {
     assert.equal(managerName({ type: 'global', date: DATE, home }).title, 'Manager: global');
   });

@@ -71,7 +71,7 @@ Built in waves, each tracked as a GitHub issue in this repo:
 | merge | `swf:full-stop` | "Full stop": the same work, but never merge; hand off ready, waiting on approval, or blocked |
 | verify | `swf:where-we-stand` | Check live state against the goal; the end-of-turn "Where we stand" format |
 | learn | `swf:upkeep` | On-demand code health: finders, censuses and gardeners (expensive; never scheduled) |
-| conduct | `swf:manager` | General, scoped or Global manager sessions, one ledger each |
+| conduct | `swf:manager` | General, scoped, send-it or Global manager sessions, one ledger each |
 | conduct | `swf:sweep-sessions` | Is a session finished; save what's worth keeping; archive on a yes |
 | conduct | `swf:sweep-backlog` | Walk a backlog one card at a time |
 | conduct | `swf:maintenance` | Nightly token-efficiency review, stray-process cleanup, worktree prune |
@@ -124,6 +124,8 @@ In auto mode the permission check trusts your own words in the chat it is judgin
 - Work that turns up in a turn you didn't start (a check-in, a child's report) becomes a session card for you to click, plus a notification. The app refuses a start there whatever the settings say.
 
 Under a full send the manager also settles non-obvious decisions with `swf:thinking` instead of asking. Its digest lists every decision made for you, plain merges left out.
+
+For work nobody relies on yet (an unreleased project, or a do-not-merge run), start a manager with `send it: <task>`. It shapes and builds that one task through child sessions without asking you anything, never merges or deploys, and ends with a PR and two journals on its branch: `SEND-IT-DECISIONS.md` (every decision made for you, and why) and `SEND-IT-REVIEW.md` (what you should answer or look at). It refuses in a repo whose profile deploys main unless you say `send it, do not merge: <task>`.
 
 To skip the merge hop, you can add a narrow allow rule yourself; no factory session adds one for you. In `~/.claude/settings.json` (every repo) or a repo's `.claude/settings.local.json` (that repo only):
 

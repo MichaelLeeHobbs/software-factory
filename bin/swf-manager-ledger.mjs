@@ -2,9 +2,9 @@
 // Manager ledgers: <ledger home>/<YYYY-MM-DD>/<slug>.md (format: skills/manager/references/ledger.md).
 //
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs home
-//   node ~/.claude/swf/bin/swf-manager-ledger.mjs name   --type general|scoped|global [--scope <s>] [--date D]
+//   node ~/.claude/swf/bin/swf-manager-ledger.mjs name   --type general|scoped|send-it|global [--scope <scope or task>] [--date D]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type ... [--scope <s>] --owner <session id> [--take-over <gone owner>] [--date D]
-//   node ~/.claude/swf/bin/swf-manager-ledger.mjs open   [--date D] [--type general|scoped|global] [--scope <s>]
+//   node ~/.claude/swf/bin/swf-manager-ledger.mjs open   [--date D] [--type general|scoped|send-it|global] [--scope <s>]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs can-archive (--owner <session id> | --ledger <path>)
 //
 // Prints JSON. Exit 1: bad input or a ledger that can't be written. Exit 2 (can-archive): open rows remain.
@@ -16,7 +16,7 @@ import { basename, dirname, join } from 'node:path';
 import { configPath, expandHome, readConfig } from './swf-config.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 
-export const TYPES = ['general', 'scoped', 'global'];
+export const TYPES = ['general', 'scoped', 'send-it', 'global'];
 export const EXIT_OPEN_ROWS = 2;
 export const EXIT_LEDGER_HELD = 3;
 const CLOSED_STATE = /^(closed|handed over)\b/i;
@@ -37,17 +37,25 @@ const kebab = (s) =>
     .replace(/^-+|-+$/g, '');
 
 // A trailing -<n> is how a second manager with the same base is numbered, so a scope may not end in one.
-export function scopeSlug(scope) {
+function baseSlug(scope, type) {
   const slug = kebab(scope);
-  if (!slug) throw new UsageError('A scoped manager needs a --scope with at least one letter or digit.');
-  if (/^(general|global)(-\d+)?$/.test(slug)) {
-    throw new UsageError(`"${scope}" is reserved for the general and global managers; ask the human for another scope name.`);
-  }
+  const noun = type === 'scoped' ? 'scope' : 'task';
+  if (!slug) throw new UsageError(`A ${type} manager needs a --scope naming its ${noun}, with at least one letter or digit.`);
   if (/-\d+$/.test(slug)) {
-    throw new UsageError(`"${scope}" ends in a number, which would read as a second manager's slug (${slug}); ask the human for another scope name.`);
+    throw new UsageError(`"${scope}" ends in a number, which would read as a second manager's slug (${slug}); ask the human for another ${noun} name.`);
   }
   return slug;
 }
+
+export function scopeSlug(scope) {
+  const slug = baseSlug(scope, 'scoped');
+  if (/^(general|global)(-\d+)?$|^send-it(-|$)/.test(slug)) {
+    throw new UsageError(`"${scope}" is reserved for the general, send-it and global managers; ask the human for another scope name.`);
+  }
+  return slug;
+}
+
+export const sendItSlug = (task) => `send-it-${baseSlug(task, 'send-it')}`;
 
 export function managerName({ type, scope, date, home }) {
   if (!TYPES.includes(type)) throw new UsageError(`--type must be one of ${TYPES.join(', ')}.`);
@@ -56,7 +64,7 @@ export function managerName({ type, scope, date, home }) {
   if (type === 'global') {
     return { type, scope: 'questions, second opinions, research, messages', title: 'Manager: global', slug: 'global', number: 1, path: join(dir, 'global.md') };
   }
-  const base = type === 'scoped' ? scopeSlug(scope) : type;
+  const base = { scoped: scopeSlug, 'send-it': sendItSlug }[type]?.(scope) ?? type;
   const taken = new Set(
     (existsSync(dir) ? readdirSync(dir) : [])
       .map((f) => new RegExp(`^${base}(?:-(\\d+))?\\.md$`).exec(f))
@@ -70,6 +78,7 @@ export function managerName({ type, scope, date, home }) {
   // Only general managers run side by side on one day, so only their titles carry the number;
   // a later scoped manager that day replaces one that's gone, under the same title.
   if (type === 'scoped') return { type, scope: String(scope).trim(), title: `Manager: ${String(scope).trim()}`, slug, number, path };
+  if (type === 'send-it') return { type, scope: String(scope).trim(), title: `Manager: send it ${String(scope).trim()}`, slug, number, path };
   return {
     type,
     scope: 'everything no running scoped manager claims',
