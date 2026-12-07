@@ -21,6 +21,9 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
   describe [--cap N] [--model sonnet]   describe utility, method and framework-bound rows
   map [--cap N] [--model opus]          map domain_in strings to domains
   group [--cap N] [--model opus]        group, merge and split (a model call only for a split no rule makes)
+  judge [--cap N] [--calibration <file>]
+                      calibrate each tier, choose the judge tier once per repo, judge every group
+                      per pair of functions; writes verdicts.jsonl and units.jsonl for tally
 
 A model stage without --cap spends nothing: it prints its plan (calls, bytes, an estimate in
 weighted tokens). With --cap N it spends at most about N weighted tokens through swf-model.mjs.
@@ -32,7 +35,7 @@ needs a model split and has no --cap; 10 to 16 swf-model's own needs-setup and s
 
 const EXIT = { ok: 0, failing: 1, usage: 2, internal: 3, cap: 4 };
 const ENTRY = 'find-reinvention';
-export const METHODS = { describe: 'describe-1', judge: 'judge-1', run: 'run-1' };
+export const METHODS = { describe: 'describe-1', split: 'split-1', judge: 'judge-1', run: 'run-1' };
 export const TIER_RANK = { haiku: 0, sonnet: 1, opus: 2 };
 const ELIGIBLE = new Set(['utility', 'method', 'framework-bound']);
 const SLOTS = ['verb', 'domain_in', 'domain_out', 'empty', 'invalid', 'zone_or_units', 'effects'];
@@ -143,13 +146,13 @@ export function readStore(path) {
 
 const storeKey = (check, inputs, method) => JSON.stringify([check, inputs, method]);
 
-// A hit is the same check, inputs and method from a tier at least as able as the one wanted: the most able tier,
-// then the first line in byte order.
+// A hit is the same check, inputs and method from a tier at least as able as the one wanted (only that tier when
+// exact, as the tier comparison needs): the most able tier, then the first line in byte order.
 export function storeFinder(stores) {
   const index = new Map();
   for (const s of stores) for (const e of s.entries) pushTo(index, storeKey(e.check, e.inputs, e.method), e);
-  return (check, inputs, method, tier) => {
-    const hits = (index.get(storeKey(check, inputs, method)) ?? []).filter((e) => TIER_RANK[e.tier] >= TIER_RANK[tier]);
+  return (check, inputs, method, tier, exact = false) => {
+    const hits = (index.get(storeKey(check, inputs, method)) ?? []).filter((e) => (exact ? e.tier === tier : TIER_RANK[e.tier] >= TIER_RANK[tier]));
     hits.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || byteCompare(a.raw, b.raw));
     return hits[0] ?? null;
   };
@@ -416,12 +419,6 @@ async function init(opts, env) {
   const pkg = posix.normalize((opts.package ?? '.').replace(/\\/g, '/'));
   const work = resolve(opts.work);
   const base = { stage: 'init', weighted: 0, cap: null };
-  try {
-    await check({ env });
-  } catch (e) {
-    if (!(e instanceof ModelError)) throw e;
-    return { summary: { ...base, out: null, stopped: STOPPED_BY_EXIT[e.exit] ?? 'setup', failing: [] }, exit: e.exit, line: e.message };
-  }
   let home;
   let entry;
   try {
@@ -436,15 +433,20 @@ async function init(opts, env) {
   if (loaded.degraded) return { raw: JSON.stringify({ t: 'degraded', reason: 'parser', detail: loaded.degraded }), exit: EXIT.cap };
   const records = inventory({ root, pkg, ts: loaded.ts });
   if (!records) throw usage(`${root} is not a git work tree, or git is not installed`);
-  writeJsonl(join(work, 'inventory.jsonl'), records);
   const rows = records.filter((r) => r.t === 'row');
   const files = records.filter((r) => r.t === 'file');
   const fail = (failing, extra = {}) => ({ summary: { ...base, rows: rows.length, files: files.length, ...extra, out: work, stopped: null, failing }, exit: EXIT.failing });
 
   const coverage = toolChecked(['verify', '--check', 'coverage'], records.filter((r) => r.t === 'count'));
-  writeJsonl(join(work, 'coverage-check.jsonl'), coverage.records);
   const covered = coverage.records.at(-1);
-  if (coverage.status !== 0) return fail(coverage.records.filter((r) => r.t === 'short').map((r) => r.path), { coverage: covered.coverage });
+  const writeInventory = () => {
+    writeJsonl(join(work, 'inventory.jsonl'), records);
+    writeJsonl(join(work, 'coverage-check.jsonl'), coverage.records);
+  };
+  if (coverage.status !== 0) {
+    writeInventory();
+    return fail(coverage.records.filter((r) => r.t === 'short').map((r) => r.path), { coverage: covered.coverage });
+  }
 
   const acceptedPath = join(entry, 'accepted.jsonl');
   if (existsSync(acceptedPath)) {
@@ -454,6 +456,14 @@ async function init(opts, env) {
       return fail([`accepted.jsonl line ${err.line}: ${err.reason}`], { coverage: covered.coverage });
     }
   }
+
+  try {
+    await check({ env });
+  } catch (e) {
+    if (!(e instanceof ModelError)) throw e;
+    return { summary: { ...base, out: null, stopped: STOPPED_BY_EXIT[e.exit] ?? 'setup', failing: [] }, exit: e.exit, line: e.message };
+  }
+  writeInventory();
 
   const cacheDir = canaryCache(env, root, pkg);
   const { canaries, replant } = plantCanaries(opts, cacheDir, rows, files);
@@ -953,6 +963,14 @@ function readParts(answer, members, fits) {
   return parts.map((p) => byteSort(p));
 }
 
+// A stored split names members by content hash; identical copies share a hash, so each takes the next id left.
+function partsByHash(parts, members, hashOf) {
+  if (!Array.isArray(parts)) return null;
+  const left = new Map();
+  for (const id of byteSort(members)) pushTo(left, hashOf(id), id);
+  return parts.map((part) => (Array.isArray(part) ? part.map((h) => left.get(h)?.shift() ?? null) : null));
+}
+
 async function group(opts, env) {
   const run = loadRun(opts.work);
   const model = opts.model ?? 'opus';
@@ -992,9 +1010,20 @@ async function group(opts, env) {
       const pieces = bySig.flatMap((p) => (fits(p) ? [p] : partition(p, (id) => rowById.get(id).verb)));
       return { g, pieces: pieces.map((members) => ({ members, model: !fits(members) })) };
     });
+  const s = stores(run);
+  const find = storeFinder([s.catalog, s.work, s.cache]);
+  const hashOf = (id) => rowById.get(id).hash;
+  for (const { pieces } of plans) {
+    for (const p of pieces.filter((x) => x.model)) {
+      p.hashes = byteSort(p.members.map(hashOf));
+      const hit = find('split', p.hashes, METHODS.split, model);
+      p.parts = hit ? readParts({ parts: partsByHash(hit.answer?.parts, p.members, hashOf) }, p.members, fits) : null;
+      p.stored = Boolean(p.parts);
+    }
+  }
   const splitJobs = plans.flatMap(({ g, pieces }) =>
     pieces
-      .filter((p) => p.model)
+      .filter((p) => p.model && !p.stored)
       .map((p) => {
         const lines = p.members.map((id) => {
           const r = rowById.get(id);
@@ -1025,14 +1054,22 @@ async function group(opts, env) {
   const failing = [];
   if (splitJobs.length) {
     const answers = opts.cap === undefined ? answersOf(join(run.work, 'group.answers.jsonl')) : await ask(sp, splitJobs, { model, expect: 'json' });
+    const real = [];
+    const canary = [];
     for (const { g, pieces } of plans) {
       for (const p of pieces) {
-        if (!p.model) continue;
+        if (!p.model || p.stored) continue;
         const a = answers.get(p.job.id);
         p.parts = a ? readParts(a.answer, p.members, fits) : null;
         if (a && !p.parts) failing.push(`${g.id}: the split answer does not cover its members in parts that fit`);
+        if (!p.parts) continue;
+        const answer = { parts: p.parts.map((part) => part.map(hashOf)) };
+        const line = storeLine({ check: 'split', inputs: p.hashes, method: METHODS.split, tier: model, answer, path: g.id, tokens: Number.isInteger(a.weighted) ? a.weighted : 0 });
+        (p.members.some((id) => rowById.get(id).canary) ? canary : real).push(line);
       }
     }
+    writeStore(join(run.work, 'judgments.jsonl'), real);
+    writeStore(join(run.canaries, 'judgments.jsonl'), canary);
     if (sp.stopped) return { summary: { ...base, ...spendFields(sp, model), out: null, stopped: sp.stopped, failing }, exit: settle(sp, failing), line: sp.line };
   }
 
@@ -1092,6 +1129,549 @@ async function group(opts, env) {
   };
 }
 
+// --- judge ---------------------------------------------------------------------------------------------------------
+
+const VERDICTS = ['SAME', 'VARIANT', 'DIFFERENT'];
+const JUDGE_SMALL_BYTES = 8000;
+const JUDGE_BATCH = 10;
+const TIER_SAMPLE = 60;
+const MANIFEST = ['id', 'kind', 'visibility', 'signature', ...SLOTS];
+const TALLIED = new Set(['group', 'part', 'residual']);
+
+// JUDGE.md "Judge brief"; test/upkeep-run.test.mjs pins both copies together.
+export const JUDGE_BRIEF =
+  'You are given one or more groups of functions: each function\'s full source and its manifest row. Rows can be wrong; trust the source. Each group names its anchor, or asks you to pick one: then pick the most typical member, the one whose behaviour most members share, preferring the most defensive one on bad input. For every other function in the group, give one verdict against the anchor, with the line numbers that decide it: SAME (the same job, and the same output on every input class), VARIANT (the same job, and a different output on at least one input class) or DIFFERENT (another job, whatever its name or vocabulary). Then fill a behaviour table: one column per function, one row per input class (empty, invalid, the boundary cases for this job\'s domain, time zone or units), each cell the output you predict from the code. Do not guess from names. Do not mark SAME unless every cell matches. When one function takes as a parameter a value the other fixes (a fallback text, a separator, a unit), it is a superset: give VARIANT, add a table row that passes a value the fixed one cannot produce, and name the function that does more in `note`. Reply as JSON lines and nothing else: one line per function other than the anchor, {"group","member","anchor","verdict","lines","note"} (`note` empty unless a superset), then one line per group, {"group","table":{"<input class>":{"<function id>":"<output>"}}}.';
+
+function judgeFn(row, read) {
+  let source;
+  return {
+    id: row.id,
+    hash: row.hash,
+    canary: row.canary,
+    name: row.name,
+    path: row.path,
+    kind: row.kind,
+    importers: row.importers ?? 0,
+    row,
+    manifest: Object.fromEntries(MANIFEST.filter((k) => row[k] !== undefined).map((k) => [k, row[k]])),
+    get source() {
+      source ??= read(row.path, row.canary).split('\n').slice(row.line - 1, row.end).join('\n');
+      return source;
+    },
+  };
+}
+
+const keyDomains = (key) => key.split('+').filter((k) => k.startsWith('job:')).map((k) => k.slice(4).split('>')[0]);
+
+function priority(members, key, fn, nojob) {
+  const rows = members.map(fn);
+  const files = new Set(rows.map((r) => r.path)).size;
+  const general = rows.filter((r) => r.kind === 'utility' || r.kind === 'method').length;
+  return {
+    last: keyDomains(key).some((d) => nojob.has(d)) ? 1 : 0,
+    primary: files >= 2 && general * 2 > rows.length ? 0 : 1,
+    importers: rows.reduce((n, r) => n + r.importers, 0),
+  };
+}
+const byPriority = (a, b) => a.prio.last - b.prio.last || a.prio.primary - b.prio.primary || b.prio.importers - a.prio.importers || byteCompare(a.id, b.id);
+
+// What gets judged: unsplit groups, the parts of split ones and their cross-part group, in priority order. A member a
+// keep pair shares is judged only in the higher-priority group of the pair.
+function judgeUnits(records, fn, nojob) {
+  const groups = records.filter((r) => r.t === 'group');
+  const parts = records.filter((r) => r.t === 'part');
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const keyOf = (g) => (g.cross ? (byId.get(g.cross)?.key ?? '') : g.key);
+  const ranked = groups.map((g) => ({ id: g.id, prio: priority(g.members, keyOf(g), fn, nojob) })).sort(byPriority);
+  const rank = new Map(ranked.map((g, i) => [g.id, i]));
+  const lost = new Map();
+  for (const k of records.filter((r) => r.t === 'keep')) {
+    const [a, b] = [byId.get(k.a), byId.get(k.b)];
+    if (!a || !b || a.cross === b.id || b.cross === a.id) continue;
+    const loser = rank.get(a.id) < rank.get(b.id) ? b : a;
+    for (const m of a.members) if (b.members.includes(m)) pushTo(lost, loser.id, m);
+  }
+  const kept = (g, members) => members.filter((m) => !(lost.get(g) ?? []).includes(m));
+  const rowById = { get: (id) => fn(id).row };
+  const units = [];
+  const add = (u, key) => units.push({ ...u, prio: priority(u.members, key, fn, nojob) });
+  for (const g of groups) {
+    if (g.cross) continue;
+    const own = parts.filter((p) => p.group === g.id);
+    if (!own.length) {
+      const members = kept(g.id, g.members);
+      if (members.length >= 2) add({ id: g.id, kind: 'group', group: g.id, members }, g.key);
+      continue;
+    }
+    const anchors = [];
+    for (const p of own) {
+      const members = kept(g.id, p.members);
+      if (members.length < 2) continue;
+      const anchor = members.includes(p.anchor) ? p.anchor : pickAnchor(members, rowById);
+      anchors.push(anchor);
+      add({ id: p.id, kind: 'part', group: g.id, members, anchor }, g.key);
+    }
+    const cross = groups.find((c) => c.cross === g.id);
+    if (cross && anchors.length >= 2) add({ id: cross.id, kind: 'cross', group: g.id, members: byteSort(anchors) }, g.key);
+  }
+  return units.sort(byPriority);
+}
+
+// A `pair` answer settles its pair in either order, so it wins over `verdict` lines; the tier comparison reads one
+// tier's own verdicts only.
+function judgeLookups(find, fn, tier, exact = false) {
+  const read = (hit) => (hit && VERDICTS.includes(hit.answer?.verdict) ? { verdict: hit.answer.verdict, check: hit.check } : null);
+  const pairOf = (a, m) => (exact ? null : read(find('pair', byteSort([fn(a).hash, fn(m).hash]), METHODS.judge, tier)));
+  const verdictOf = (a, m) => pairOf(a, m) ?? read(find('verdict', [fn(a).hash, fn(m).hash], METHODS.judge, tier, exact));
+  const anchorFor = (members) => {
+    let best = null;
+    let most = 0;
+    for (const c of byteSort(members)) {
+      const n = members.filter((m) => m !== c && verdictOf(c, m)).length;
+      if (n > most) [best, most] = [c, n];
+    }
+    return best;
+  };
+  return { verdictOf, pairOf, anchorFor };
+}
+
+// The anchor: the member stored verdicts already use for the most members, else the part's anchor, else the judge's
+// pick. Only members with no stored verdict against it are asked.
+function resolveJobs(units, look, full) {
+  const asks = [];
+  const jobs = [];
+  const visit = (u) => {
+    const anchor = u.fixed ?? look.anchorFor(u.members) ?? u.anchor ?? null;
+    const job = { ...u, anchor, verdicts: new Map(), complete: false };
+    jobs.push(job);
+    if (!anchor) {
+      asks.push({ label: u.id, kind: u.kind, anchor: null, members: u.members });
+      return job;
+    }
+    const others = u.members.filter((m) => m !== anchor);
+    for (const m of others) {
+      const v = u.kind === 'pair' ? look.pairOf(anchor, m) : look.verdictOf(anchor, m);
+      if (v) job.verdicts.set(m, v);
+    }
+    const missing = others.filter((m) => !job.verdicts.has(m));
+    if (missing.length) asks.push({ label: u.id, kind: u.kind, anchor, members: missing });
+    job.complete = !missing.length;
+    return job;
+  };
+  const sameAs = (job) => [...job.verdicts].filter(([, v]) => v.verdict !== 'DIFFERENT').map(([m]) => m);
+  const queue = [...units];
+  while (queue.length) {
+    const job = visit(queue.shift());
+    if (!full || !job.complete || !TALLIED.has(job.kind)) continue;
+    const different = [...job.verdicts].filter(([, v]) => v.verdict === 'DIFFERENT').map(([m]) => m);
+    if (different.length >= 2) queue.push({ id: `${job.id}.R`, kind: 'residual', group: job.group, members: byteSort(different) });
+  }
+  if (!full) return { asks, jobs };
+  for (const cross of jobs.filter((j) => j.kind === 'cross' && j.complete)) {
+    const parts = jobs.filter((j) => j.kind === 'part' && j.group === cross.group && j.complete);
+    const home = parts.find((p) => p.anchor === cross.anchor);
+    for (const [m, v] of cross.verdicts) {
+      const other = parts.find((p) => p.anchor === m);
+      if (!home || !other || v.verdict === 'DIFFERENT') continue;
+      other.linked = home.id;
+      for (const [x, y] of [[home, other], [other, home]]) {
+        const same = sameAs(x);
+        if (same.length) visit({ id: `${x.id}~${y.id}`, kind: 'check', group: x.group, members: same, fixed: y.anchor });
+      }
+    }
+  }
+  const seen = new Set();
+  for (const job of [...jobs]) {
+    for (const [m, v] of job.verdicts) {
+      const back = v.check === 'verdict' ? look.verdictOf(m, job.anchor) : null;
+      const [a, b] = byteSort([job.anchor, m]);
+      const key = `${a}\n${b}`;
+      if (!back || back.verdict === v.verdict || seen.has(key)) continue;
+      seen.add(key);
+      visit({ id: `P-${sha(key).slice(0, 12)}`, kind: 'pair', group: job.group, members: [b], fixed: a });
+    }
+  }
+  return { asks, jobs };
+}
+
+function judgePrompt(asks, fn) {
+  const order = (members) => {
+    const seed = sha(byteSort(members.map((m) => fn(m).hash)).join('\n'));
+    const key = new Map(members.map((m) => [m, sha(`${seed}\n${fn(m).hash}`)]));
+    return [...members].sort((a, b) => byteCompare(key.get(a), key.get(b)) || byteCompare(a, b));
+  };
+  const parts = [JUDGE_BRIEF];
+  for (const a of asks) {
+    const lines = [`## Group ${a.label}`, `Anchor: ${a.anchor ?? 'pick one'}`];
+    for (const id of a.anchor ? [a.anchor, ...order(a.members)] : order(a.members)) {
+      const f = fn(id);
+      const fc = fence(f.source);
+      lines.push(`### ${id}`, JSON.stringify(f.manifest), fc, f.source, fc);
+    }
+    parts.push(lines.join('\n'));
+  }
+  return `${parts.join('\n\n')}\n`;
+}
+
+function judgeJobs(asks, fn, prefix) {
+  const bytes = (a) => [a.anchor, ...a.members].filter(Boolean).reduce((n, id) => n + Buffer.byteLength(fn(id).source) + 1, 0);
+  const batches = [];
+  let small = [];
+  for (const a of asks) {
+    if (bytes(a) >= JUDGE_SMALL_BYTES) batches.push([a]);
+    else if (small.push(a) === JUDGE_BATCH) {
+      batches.push(small);
+      small = [];
+    }
+  }
+  if (small.length) batches.push(small);
+  return batches.map((b) => {
+    const prompt = judgePrompt(b, fn);
+    return { id: jobId(prefix, prompt), prompt, asks: b };
+  });
+}
+
+// Lines for another group, member or anchor are ignored; a judge-picked anchor is the first one a valid line names.
+function readJudged(asks, answer) {
+  const parsed = parseLines(answer);
+  const out = [];
+  const tables = [];
+  const short = [];
+  const valid = (l) => typeof l.member === 'string' && typeof l.anchor === 'string' && VERDICTS.includes(l.verdict);
+  for (const a of asks) {
+    const mine = parsed.filter((l) => l.group === a.label);
+    const anchor = a.anchor ?? mine.find((l) => valid(l) && a.members.includes(l.anchor))?.anchor ?? null;
+    const wanted = anchor ? a.members.filter((m) => m !== anchor) : a.members;
+    const got = new Map();
+    for (const l of mine) if (anchor && valid(l) && l.anchor === anchor && wanted.includes(l.member) && !got.has(l.member)) got.set(l.member, l);
+    for (const [member, l] of got) out.push({ ask: a, anchor, member, verdict: l.verdict, lines: l.lines ?? [], note: typeof l.note === 'string' ? l.note : '' });
+    const table = mine.find((l) => Object.hasOwn(l, 'table') && !Object.hasOwn(l, 'member'));
+    if (table && got.size) tables.push({ ask: a, anchor, members: byteSort(got.keys()), table: table.table });
+    short.push(...wanted.filter((m) => !got.has(m)));
+  }
+  return { out, tables, short };
+}
+
+function forgetAnswers(sp, ids) {
+  if (!ids.length) return;
+  const path = join(sp.work, `${sp.stage}.answers.jsonl`);
+  const drop = new Set(ids);
+  const keep = readLines(path).filter((l) => {
+    try {
+      return !drop.has(JSON.parse(l).id);
+    } catch {
+      return true;
+    }
+  });
+  writeText(path, keep.map((l) => `${l}\n`).join(''));
+}
+
+// An answer that left a member without a verdict is forgotten, so a rerun asks that job again.
+function recordJudged(sp, ctx, jobs, answers, tier) {
+  const real = [];
+  const canary = [];
+  const forget = [];
+  for (const job of jobs) {
+    const a = answers.get(job.id);
+    if (!a) continue;
+    const { out, tables, short } = readJudged(job.asks, a.answer);
+    const share = shareTokens(Number.isInteger(a.weighted) ? a.weighted : 0, [...out.map((v) => `${v.ask.label}\t${v.member}`), ...tables.map((t) => `${t.ask.label}\t`)]);
+    for (const v of out) {
+      const [fa, fm] = [ctx.fn(v.anchor), ctx.fn(v.member)];
+      const pair = v.ask.kind === 'pair';
+      const answer = { verdict: v.verdict, lines: v.lines, note: v.note, anchor: v.anchor, member: v.member };
+      const inputs = pair ? byteSort([fa.hash, fm.hash]) : [fa.hash, fm.hash];
+      (fa.canary || fm.canary ? canary : real).push(storeLine({ check: pair ? 'pair' : 'verdict', inputs, method: METHODS.judge, tier, answer, path: v.member, tokens: share.get(`${v.ask.label}\t${v.member}`) }));
+    }
+    for (const t of tables) {
+      const fs = [t.anchor, ...t.members].map(ctx.fn);
+      const inputs = [fs[0].hash, ...byteSort(fs.slice(1).map((f) => f.hash))];
+      const line = storeLine({ check: 'table', inputs, method: METHODS.judge, tier, answer: { anchor: t.anchor, members: t.members, table: t.table }, path: t.ask.label, tokens: share.get(`${t.ask.label}\t`) });
+      (fs.some((f) => f.canary) ? canary : real).push(line);
+    }
+    ctx.judged += out.length;
+    if (short.length) forget.push(job.id);
+  }
+  writeStore(join(ctx.run.work, 'judgments.jsonl'), real);
+  writeStore(join(ctx.run.canaries, 'judgments.jsonl'), canary);
+  forgetAnswers(sp, forget);
+}
+
+// Rounds until nothing new is asked: each round sees the answers stored by the last, so residual groups, cross-part
+// checks and conflicting pairs join as soon as the verdicts they rest on exist. An ask is sent once per invocation.
+async function judgeRounds(sp, ctx, units, { tier, exact = false, full = true }) {
+  const asked = new Set();
+  for (;;) {
+    const r = resolveJobs(units, judgeLookups(ctx.finder(), ctx.fn, tier, exact), full);
+    const asks = r.asks.filter((a) => !asked.has(JSON.stringify([a.label, a.anchor, a.members])));
+    if (!asks.length || sp.stopped) return r;
+    for (const a of asks) {
+      asked.add(JSON.stringify([a.label, a.anchor, a.members]));
+      ctx.sent += a.members.length;
+      if (a.kind === 'pair') ctx.conflicts++;
+    }
+    const jobs = judgeJobs(asks, ctx.fn, `judge-${tier}`);
+    recordJudged(sp, ctx, jobs, await ask(sp, jobs, { model: tier, expect: 'text' }), tier);
+  }
+}
+
+function readCalibration(path, fns) {
+  if (!existsSync(path)) throw usage(`no calibration set at ${path}`);
+  const canaries = [...fns.values()].filter((f) => f.canary);
+  const extra = new Map();
+  const pairs = readFileSync(path, 'utf8')
+    .split('\n')
+    .map((l, i) => ({ l: l.replace(/\r$/, ''), n: i + 1 }))
+    .filter(({ l }) => l.trim() !== '')
+    .map(({ l, n }) => {
+      let c;
+      try {
+        c = JSON.parse(l);
+      } catch {
+        throw usage(`calibration line ${n} is not JSON`);
+      }
+      const side = (v) => {
+        if (typeof v === 'string') {
+          if (!fns.has(v)) throw usage(`calibration line ${n} names ${v}, which is not a described row: write the set again`);
+          if (fns.get(v).canary) throw usage(`calibration line ${n} names the canary ${v}: a canary never enters calibration`);
+          return v;
+        }
+        if (v === null || typeof v !== 'object' || typeof v.id !== 'string' || v.id.split(':').length < 3 || typeof v.text !== 'string' || !v.text.trim())
+          throw usage(`calibration line ${n}: a and b are each a row id, or {"id":"<path>:<line>:<name>","text"} for a copy you wrote`);
+        if (fns.has(v.id)) throw usage(`calibration line ${n}: ${v.id} is a row id; give the copy you wrote an id of its own`);
+        const text = normalText(v.text);
+        const f = { id: v.id, hash: sha(text), canary: false, name: v.id.split(':').at(-1), manifest: { id: v.id }, source: text.replace(/\n+$/, '') };
+        if (canaries.some((k) => k.hash === f.hash || k.path === v.id.split(':').slice(0, -2).join(':')))
+          throw usage(`calibration line ${n}: ${v.id} is a canary: a canary never enters calibration`);
+        extra.set(v.id, f);
+        return v.id;
+      };
+      const pair = { a: side(c?.a), b: side(c?.b), known: c.known, superset: c.superset };
+      if (pair.a === pair.b || !VERDICTS.includes(pair.known) || ![undefined, 'a', 'b'].includes(pair.superset) || (pair.superset && pair.known !== 'VARIANT'))
+        throw usage(`calibration line ${n} needs two different functions a and b, known (SAME, VARIANT or DIFFERENT), and superset "a" or "b" only on a VARIANT pair`);
+      return { ...pair, line: JSON.stringify({ a: c.a, b: c.b, known: c.known, ...(c.superset ? { superset: c.superset } : {}) }) };
+    });
+  if (!pairs.length) throw usage(`the calibration set at ${path} is empty`);
+  return { pairs, extra };
+}
+
+function calibrationPath(opts, run) {
+  if (opts.calibration) return resolve(opts.calibration);
+  const work = join(run.work, 'calibration.jsonl');
+  return existsSync(work) ? work : join(run.entry, 'calibration.jsonl');
+}
+
+// Two fresh calls on the frozen brief; any verdict that differs between them or from the known answer, or a superset
+// note that does not name the parameterised member, fails. A pass is stored, so the same set is not asked again; it
+// is looked up for that tier only, since one tier passing says nothing of another.
+async function calibrate(sp, ctx, set, tier) {
+  const hashes = byteSort(new Set(set.pairs.flatMap((p) => [p.a, p.b]).map((id) => ctx.fn(id).hash)));
+  if (ctx.finder()('calibration', hashes, METHODS.judge, tier, true)?.answer?.pass === true) return { pass: true, failing: [] };
+  const asks = set.pairs.map((p, i) => ({ label: `C${String(i + 1).padStart(2, '0')}`, kind: 'calibration', anchor: p.a, members: [p.b] }));
+  const prompt = judgePrompt(asks, ctx.fn);
+  const jobs = [1, 2].map((k) => ({ id: jobId(`calibrate-${tier}-${k}`, prompt), prompt }));
+  const answers = await ask(sp, jobs, { model: tier, expect: 'text' });
+  if (!jobs.every((j) => answers.has(j.id))) return { pass: false, failing: sp.stopped ? [] : [`calibration on ${tier}: a run gave no answer`] };
+  const runs = jobs.map((j) => readJudged(asks, answers.get(j.id).answer).out);
+  const failing = [];
+  set.pairs.forEach((p, i) => {
+    const got = runs.map((out) => out.find((v) => v.ask === asks[i]));
+    const verdicts = got.map((v) => v?.verdict ?? 'none');
+    const named = p.superset && ctx.fn(p[p.superset]).name;
+    if (verdicts.some((v) => v !== p.known)) failing.push(`${tier} ${asks[i].label} ${ctx.fn(p.b).name}: ${verdicts.join(' then ')}, known ${p.known}`);
+    else if (named && got.some((v) => !v.note.includes(named))) failing.push(`${tier} ${asks[i].label}: the note does not name ${named}`);
+  });
+  if (failing.length) return { pass: false, failing };
+  const tokens = jobs.reduce((n, j) => n + (Number.isInteger(answers.get(j.id).weighted) ? answers.get(j.id).weighted : 0), 0);
+  writeStore(join(ctx.run.work, 'judgments.jsonl'), [storeLine({ check: 'calibration', inputs: hashes, method: METHODS.judge, tier, answer: { pass: true, differ: 0 }, path: 'calibration', tokens })]);
+  return { pass: true, failing: [] };
+}
+
+function readTier(run) {
+  for (const path of [join(run.work, 'judge-tier.jsonl'), join(run.home, ENTRY, 'judge-tier.jsonl')]) {
+    const rec = readJsonl(path).find((r) => Object.hasOwn(TIER_RANK, r?.tier ?? '') && r.method === METHODS.judge);
+    if (rec) return rec;
+  }
+  return null;
+}
+
+function tierSample(units) {
+  const out = [];
+  let need = 0;
+  for (const u of units) {
+    if (need >= TIER_SAMPLE) break;
+    out.push(u);
+    need += u.members.length - 1;
+  }
+  return out;
+}
+
+// Each tier's verdicts on the sample, against the anchors the opus round settled.
+async function chooseTier(sp, ctx, sample) {
+  const first = await judgeRounds(sp, ctx, sample, { tier: 'opus', full: false });
+  const fixed = first.jobs.filter((j) => j.anchor).map((j) => ({ id: j.id, kind: j.kind, group: j.group, members: j.members, fixed: j.anchor }));
+  await judgeRounds(sp, ctx, fixed, { tier: 'sonnet', exact: true, full: false });
+  const find = ctx.finder();
+  const [opus, sonnet] = ['opus', 'sonnet'].map((t) => judgeLookups(find, ctx.fn, t, true));
+  let compared = 0;
+  let differ = 0;
+  const missing = first.jobs.filter((j) => !j.anchor).flatMap((j) => j.members);
+  for (const j of fixed) {
+    for (const m of j.members.filter((x) => x !== j.fixed)) {
+      const [o, s] = [opus.verdictOf(j.fixed, m), sonnet.verdictOf(j.fixed, m)];
+      if (!o || !s) missing.push(m);
+      else {
+        compared++;
+        if (o.verdict !== s.verdict) differ++;
+      }
+    }
+  }
+  if (missing.length) return { missing };
+  return { tier: differ <= 1 ? 'sonnet' : 'opus', compared, differ, method: METHODS.judge, at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') };
+}
+
+function judgeOutputs(jobs, fn) {
+  const tallied = jobs.filter((j) => TALLIED.has(j.kind));
+  const jobOf = (j) => j.linked ?? j.id;
+  const verdicts = [];
+  const members = new Map();
+  for (const j of tallied) {
+    if (j.anchor) pushTo(members, jobOf(j), j.anchor);
+    for (const [m, v] of j.verdicts) {
+      verdicts.push({ t: 'verdict', job: jobOf(j), verdict: v.verdict, member: m });
+      if (v.verdict !== 'DIFFERENT') pushTo(members, jobOf(j), m);
+    }
+  }
+  for (const c of jobs.filter((j) => j.kind === 'cross')) {
+    for (const [m, v] of c.verdicts) {
+      const part = tallied.find((t) => t.kind === 'part' && t.group === c.group && t.anchor === m && t.linked);
+      if (part) verdicts.push({ t: 'verdict', job: part.linked, verdict: v.verdict, member: m });
+    }
+  }
+  const real = (id) => !fn(id).canary;
+  const units = [...members]
+    .map(([job, ids]) => ({ t: 'unit', job, members: byteSort(new Set(ids.filter(real))) }))
+    .filter((u) => u.members.length >= 2)
+    .sort((a, b) => byteCompare(a.job, b.job));
+  const failing = new Set();
+  for (const j of jobs) for (const m of j.members) if (m !== j.anchor && !j.verdicts.has(m)) failing.add(m);
+  const detail = jobs
+    .map((j) => ({
+      job: j.id,
+      kind: j.kind,
+      group: j.group,
+      anchor: j.anchor,
+      verdicts: Object.fromEntries(byteSort(j.members.filter((m) => m !== j.anchor)).map((m) => [m, j.verdicts.get(m)?.verdict ?? null])),
+      ...(TALLIED.has(j.kind) ? { counts_as: jobOf(j) } : {}),
+    }))
+    .sort((a, b) => byteCompare(a.job, b.job));
+  return {
+    verdicts: verdicts.filter((v) => real(v.member)).sort((a, b) => byteCompare(a.job, b.job) || byteCompare(a.member, b.member)),
+    units,
+    detail,
+    failing: byteSort(failing),
+  };
+}
+
+async function judge(opts, env) {
+  const run = loadRun(opts.work);
+  const groupsPath = join(run.work, 'groups.jsonl');
+  if (!existsSync(groupsPath)) throw usage(`no groups.jsonl in ${run.work}: run group first`);
+  const read = fileReader(run);
+  const fns = new Map(loadRows(run.work, true).map((r) => [r.id, judgeFn(r, read)]));
+  const records = readJsonl(groupsPath);
+  for (const id of records.flatMap((r) => r.members ?? [])) if (!fns.has(id)) throw usage(`groups.jsonl names ${id}, which is not a described row: run group again`);
+  const nojobPath = existsSync(join(run.work, 'nojob.jsonl')) ? join(run.work, 'nojob.jsonl') : join(run.entry, 'nojob.jsonl');
+  const nojob = new Set(readJsonl(nojobPath).map((n) => n?.domain));
+  const units = judgeUnits(records, (id) => fns.get(id), nojob);
+  const set = readCalibration(calibrationPath(opts, run), fns);
+  const ctx = {
+    run,
+    fn: (id) => fns.get(id) ?? set.extra.get(id),
+    bad: 0,
+    judged: 0,
+    sent: 0,
+    conflicts: 0,
+    finder() {
+      const s = stores(run);
+      ctx.bad = badLines(s);
+      return storeFinder([s.catalog, s.work, s.cache]);
+    },
+  };
+  const known = readTier(run);
+  const tiers = known ? [known.tier] : ['opus', 'sonnet'];
+  const model = known?.tier ?? 'opus';
+  const sp = spender(run, 'judge', opts, env);
+  const base = { stage: 'judge', tier: known?.tier ?? null, units: units.length };
+  const verdictsPath = join(run.work, 'verdicts.jsonl');
+
+  if (opts.cap === undefined) {
+    const find = ctx.finder();
+    const hashes = byteSort(new Set(set.pairs.flatMap((p) => [p.a, p.b]).map((id) => ctx.fn(id).hash)));
+    const uncalibrated = units.length ? tiers.filter((t) => find('calibration', hashes, METHODS.judge, t, true)?.answer?.pass !== true) : [];
+    const calibration = uncalibrated.length ? judgePrompt(set.pairs.map((p, i) => ({ label: `C${String(i + 1).padStart(2, '0')}`, anchor: p.a, members: [p.b] })), ctx.fn) : '';
+    const first = known ? resolveJobs(units, judgeLookups(find, ctx.fn, model), true) : resolveJobs(tierSample(units), judgeLookups(find, ctx.fn, 'opus'), false);
+    const jobs = judgeJobs(first.asks, ctx.fn, `judge-${model}`);
+    const copies = known ? 1 : 2;
+    const jobsPath = join(run.work, 'judge.jobs.jsonl');
+    writeJsonl(jobsPath, jobs.map(({ id, prompt }) => ({ id, prompt })));
+    const bytes = jobs.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0) * copies + Buffer.byteLength(calibration) * 2 * uncalibrated.length;
+    const members = first.asks.reduce((n, a) => n + a.members.length, 0) * copies + set.pairs.length * 2 * uncalibrated.length;
+    return {
+      summary: { ...base, plan: true, calibrate: uncalibrated, calls: jobs.length * copies + 2 * uncalibrated.length, bytes, estimate: estimate(bytes, members * 80), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: ctx.bad },
+      exit: EXIT.ok,
+    };
+  }
+
+  const stop = (fields, failing) => ({
+    summary: { ...base, ...fields, ...spendFields(sp, model), out: null, stopped: sp.stopped, failing, bad_lines: ctx.bad },
+    exit: settle(sp, failing),
+    line: sp.line,
+  });
+  if (units.length) {
+    for (const t of tiers) {
+      const c = await calibrate(sp, ctx, set, t);
+      if (!c.pass) return stop({ calibration: 'failed' }, c.failing);
+    }
+    writeText(join(run.work, 'calibration.jsonl'), set.pairs.map((p) => `${p.line}\n`).join(''));
+  }
+  let tier = known?.tier;
+  let choice = null;
+  if (!known && units.length) {
+    choice = await chooseTier(sp, ctx, tierSample(units));
+    if (choice.missing) return stop({ calibration: 'passed' }, choice.missing);
+    tier = choice.tier;
+    writeJsonl(join(run.work, 'judge-tier.jsonl'), [choice]);
+  }
+  const final = tier ? await judgeRounds(sp, ctx, units, { tier }) : { jobs: [] };
+  const out = judgeOutputs(final.jobs, ctx.fn);
+  writeJsonl(verdictsPath, out.verdicts);
+  writeJsonl(join(run.work, 'units.jsonl'), out.units);
+  writeJsonl(join(run.work, 'judged.jsonl'), out.detail);
+  const count = (kind) => final.jobs.filter((j) => j.kind === kind).length;
+  return {
+    summary: {
+      ...base,
+      tier: tier ?? null,
+      ...(choice ? { compared: choice.compared, differ: choice.differ } : {}),
+      residuals: count('residual'),
+      checks: count('check'),
+      conflicts: ctx.conflicts,
+      asked: ctx.sent,
+      judged: ctx.judged,
+      verdicts: out.verdicts.length,
+      unit_records: out.units.length,
+      ...spendFields(sp, tier ?? model),
+      out: verdictsPath,
+      stopped: sp.stopped,
+      failing: out.failing,
+      bad_lines: ctx.bad,
+    },
+    exit: settle(sp, out.failing),
+    line: sp.line,
+  };
+}
+
 // --- command line --------------------------------------------------------------------------------------------------
 
 const STAGES = {
@@ -1099,6 +1679,7 @@ const STAGES = {
   describe: { run: describe, options: ['work', 'cap', 'model'], required: ['work'] },
   map: { run: mapStage, options: ['work', 'cap', 'model'], required: ['work'] },
   group: { run: group, options: ['work', 'cap', 'model'], required: ['work'] },
+  judge: { run: judge, options: ['work', 'cap', 'calibration'], required: ['work'] },
 };
 
 function parseCli(argv) {

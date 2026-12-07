@@ -7,12 +7,14 @@
 //               { stderr, exit } prints to stderr only; absent: a success result answering "answer:<prompt>"
 //   byPrompt:   { "<prompt>": same shape as print } for one prompt
 //   match:      [{ contains, reply }]: when no byPrompt entry fits, the first entry whose contains is a substring of
-//               the prompt answers with a success result whose text is reply
+//               the prompt answers with a success result whose text is reply; { contains, module } answers with
+//               the text the module's default export returns for { prompt, args, state, n }, n counting earlier
+//               calls with the same prompt
 //   barrier:    hold each -p call until this many are running at once, or barrierMs pass (default 10000)
-// Each -p call appends {args, prompt, running} to calls.jsonl beside the state file.
+// Each -p call appends {args, prompt, running, pid} to calls.jsonl beside the state file.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const statePath = process.env.FAKE_CLAUDE_STATE;
@@ -65,7 +67,7 @@ if (args[0] === '-p') {
   const me = join(active, String(process.pid));
   writeFileSync(me, '');
   const running = readdirSync(active).length;
-  appendFileSync(join(dir, 'calls.jsonl'), JSON.stringify({ args, prompt, running }) + '\n');
+  appendFileSync(join(dir, 'calls.jsonl'), JSON.stringify({ args, prompt, running, pid: process.pid }) + '\n');
   if (state.barrier) {
     const released = join(dir, 'released');
     const until = Date.now() + (state.barrierMs ?? 10000);
@@ -75,7 +77,13 @@ if (args[0] === '-p') {
     }
   }
   const matched = state.match?.find((m) => prompt.includes(m.contains));
-  const code = reply(state.byPrompt?.[prompt] ?? (matched ? { matched: matched.reply } : state.print), prompt);
+  let spec = state.byPrompt?.[prompt] ?? (matched ? { matched: matched.reply } : state.print);
+  if (!state.byPrompt?.[prompt] && matched?.module) {
+    const same = readFileSync(join(dir, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.prompt === prompt);
+    const n = same.findIndex((c) => c.pid === process.pid);
+    spec = { matched: (await import(pathToFileURL(matched.module).href)).default({ prompt, args, state, n }) };
+  }
+  const code = reply(spec, prompt);
   rmSync(me, { force: true });
   process.exit(code);
 }

@@ -57,16 +57,7 @@ is BLOCKED.
 
 Give each judge call one group (or about ten small groups batched in one call) and this brief:
 
-> You are given the full source of several functions, shuffled, and their manifest rows. Rows can be
-> wrong; trust the source. The first function listed is the anchor. For every other function, give one
-> verdict, SAME, VARIANT or DIFFERENT, against the anchor, with the line numbers that decide it. Then fill a
-> behaviour table: one column per function, one row per input class (empty, invalid, the boundary
-> cases for this job's domain, time zone or units), each cell the output you predict from the code.
-> Do not guess from names. Do not mark SAME unless every cell matches. When one function takes as a
-> parameter a value the other fixes (a fallback text, a separator, a unit), it is a superset: give
-> VARIANT, add a table row that passes a value the fixed one cannot produce, and name the function
-> that does more in `note`. Reply as JSON lines: one `verdict` line per member with `group`, `member`,
-> `anchor`, `verdict`, `lines`, `note` (empty unless a superset), then one `table` line.
+> You are given one or more groups of functions: each function's full source and its manifest row. Rows can be wrong; trust the source. Each group names its anchor, or asks you to pick one: then pick the most typical member, the one whose behaviour most members share, preferring the most defensive one on bad input. For every other function in the group, give one verdict against the anchor, with the line numbers that decide it: SAME (the same job, and the same output on every input class), VARIANT (the same job, and a different output on at least one input class) or DIFFERENT (another job, whatever its name or vocabulary). Then fill a behaviour table: one column per function, one row per input class (empty, invalid, the boundary cases for this job's domain, time zone or units), each cell the output you predict from the code. Do not guess from names. Do not mark SAME unless every cell matches. When one function takes as a parameter a value the other fixes (a fallback text, a separator, a unit), it is a superset: give VARIANT, add a table row that passes a value the fixed one cannot produce, and name the function that does more in `note`. Reply as JSON lines and nothing else: one line per function other than the anchor, {"group","member","anchor","verdict","lines","note"} (`note` empty unless a superset), then one line per group, {"group","table":{"<input class>":{"<function id>":"<output>"}}}.
 
 Do not tell the judge which grouping key proposed the group or that canaries exist.
 

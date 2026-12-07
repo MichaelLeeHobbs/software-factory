@@ -1,18 +1,20 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { DESCRIBE_BRIEF, SLOT_TABLE, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, writeStore } from '../bin/upkeep-run.mjs';
+import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, writeStore } from '../bin/upkeep-run.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/upkeep-run.mjs', import.meta.url));
 const TOOL = fileURLToPath(new URL('../bin/upkeep-find-reinvention.mjs', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('./fixtures/upkeep-run/', import.meta.url));
 const ROWS_MD = fileURLToPath(new URL('../skills/upkeep/references/finders/find-reinvention/ROWS.md', import.meta.url));
+const JUDGE_MD = fileURLToPath(new URL('../skills/upkeep/references/finders/find-reinvention/JUDGE.md', import.meta.url));
+const JUDGE_MODEL = join(FIXTURE, 'judge-model.mjs');
 const TYPESCRIPT = dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
 const ELIGIBLE = new Set(['utility', 'method', 'framework-bound']);
 
@@ -22,6 +24,7 @@ const DERIVE = 'Derive one list of canonical domains';
 const MAP = 'Map each numbered string';
 const REVIEW = 'These strings matched no domain';
 const SPLIT = 'too large to judge at once';
+const JUDGE = 'You are given one or more groups of functions';
 
 let ctx;
 let temp;
@@ -177,6 +180,18 @@ describe('upkeep-run init', () => {
     assert.equal(r.status, 1);
     assert.deepEqual(r.summary.failing, ['accepted.jsonl line 1: bad_field']);
     assert.equal(existsSync(join(work, 'run.json')), false);
+  });
+
+  it('runs the free checks before the paid preflight: a parser out of range stops it with no call', () => {
+    const { root, work } = setup();
+    const ts = join(root, 'sub', 'node_modules', 'typescript');
+    mkdirSync(ts, { recursive: true });
+    writeFileSync(join(ts, 'package.json'), '{"name":"typescript","version":"1.0.0","main":"index.js"}');
+    writeFileSync(join(ts, 'index.js'), "module.exports = { version: '1.0.0' };\n");
+    const r = stage(['init', '--root', root, '--package', 'sub', '--work', work]);
+    assert.deepEqual([r.status, r.summary.t, r.summary.reason], [4, 'degraded', 'parser']);
+    assert.equal(ctx.calls().length, 0, 'the preflight probe was sent');
+    assert.equal(existsSync(work), false);
   });
 });
 
@@ -357,6 +372,252 @@ describe('upkeep-run group', () => {
     const parts = jsonl(join(paths.work, 'groups.jsonl')).filter((g) => g.t === 'part');
     assert.deepEqual(parts.map((p) => p.members.length), [14, 14, 2]);
   });
+
+  it('stores the model split by member hashes, so group in a fresh work folder asks nothing', () => {
+    const paths = setup();
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work]).status, 0);
+    const pads = eligibleRows(paths.work).filter((row) => row.name.startsWith('padLeft')).map((row) => row.id).sort();
+    answer(paths.work, { padVerb: 'format', extra: [{ contains: SPLIT, reply: JSON.stringify({ parts: [pads.slice(0, 14), pads.slice(14)] }) }] });
+    for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+    const split = jsonl(join(paths.work, 'judgments.jsonl')).filter((l) => l.check === 'split');
+    assert.deepEqual(split.map((l) => [l.method, l.tier, l.answer.parts.map((p) => p.length)]), [['split-1', 'opus', [14, 14]]]);
+
+    const entry = join(paths.catalog, 'find-reinvention');
+    mkdirSync(entry, { recursive: true });
+    for (const f of ['judgments.jsonl', 'mapping.jsonl', 'domains.jsonl', 'nojob.jsonl']) copyFileSync(join(paths.work, f), join(entry, f));
+    const work2 = join(temp, 'work2');
+    assert.equal(stage(['init', '--root', paths.root, '--work', work2]).status, 0);
+    const before = ctx.calls().length;
+    for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', work2, '--cap', '100000']).status, 0, s);
+    assert.deepEqual(callsSince(before).map((c) => c.prompt.slice(0, 40)), []);
+    assert.equal(text(join(work2, 'groups.jsonl')), text(join(paths.work, 'groups.jsonl')));
+  });
+});
+
+const RULES = { verdicts: { humanSize: 'VARIANT', getBytes: 'DIFFERENT', padTrim: 'VARIANT' }, notes: { padTrim: 'trimText takes the width' } };
+const PAD_TRIM = { id: 'src/pads.ts:40:padTrim', text: 'export function padTrim(s: string): string {\n  return s.trim().padStart(8);\n}\n' };
+
+function judgeAnswers(work, rules) {
+  ctx.setState({ judge: rules, match: [{ contains: JUDGE, module: JUDGE_MODEL }, ...describeReplies(work), ...mapReplies(REAL_STRINGS)] });
+}
+
+// Two pairs whose answer is read off the bodies, and a superset pair against a fixed copy written for the set.
+function writeCalibration(work) {
+  const id = (name) => eligibleRows(work).find((r) => r.name === name).id;
+  const set = [
+    { a: id('formatBytes'), b: id('humanSize'), known: 'VARIANT' },
+    { a: id('formatBytes'), b: id('getBytes'), known: 'DIFFERENT' },
+    { a: id('trimText'), b: PAD_TRIM, known: 'VARIANT', superset: 'a' },
+  ];
+  const path = join(temp, 'calibration.jsonl');
+  writeFileSync(path, set.map((l) => `${JSON.stringify(l)}\n`).join(''));
+  return path;
+}
+
+function writeTier(catalog, tier) {
+  mkdirSync(join(catalog, 'find-reinvention'), { recursive: true });
+  writeFileSync(join(catalog, 'find-reinvention', 'judge-tier.jsonl'), `${JSON.stringify({ tier, compared: 33, differ: 0, method: 'judge-1', at: '2026-12-01T00:00:00Z' })}\n`);
+}
+
+function grouped({ rules = RULES, tier } = {}) {
+  const paths = initAndAnswer();
+  for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+  if (tier) writeTier(paths.catalog, tier);
+  judgeAnswers(paths.work, rules);
+  return { ...paths, cal: writeCalibration(paths.work) };
+}
+
+const isCalibration = (c) => c.prompt.includes('\n## Group C01\n');
+const modelOf = (c) => c.args[c.args.indexOf('--model') + 1];
+const judgeRun = (work, cal, cap = '100000') => stage(['judge', '--work', work, ...(cap ? ['--cap', cap] : []), ...(cal ? ['--calibration', cal] : [])]);
+const storeOf = (work, check) => jsonl(join(work, 'judgments.jsonl')).filter((l) => l.check === check);
+const askedIn = (prompt) =>
+  prompt
+    .split('\n## Group ')
+    .slice(1)
+    .map((g) => g.split('\n').filter((l, i) => i === 0 || l.startsWith('Anchor: ') || l.startsWith('### ')));
+const rowId = (work, name) => eligibleRows(work).find((r) => r.name === name).id;
+
+describe('upkeep-run judge', () => {
+  it('calibrates both tiers, chooses sonnet when they agree, judges each member against its anchor, and writes the tally inputs', () => {
+    const { work, cal } = grouped();
+    const before = ctx.calls().length;
+    const missing = spawnSync(process.execPath, [CLI, 'judge', '--work', work], { encoding: 'utf8', env: ctx.env });
+    assert.equal(missing.status, 2);
+    assert.match(missing.stderr, /no calibration set at /);
+    const plan = judgeRun(work, cal, null);
+    assert.deepEqual([plan.status, plan.summary.plan, plan.summary.calibrate, plan.summary.calls, plan.summary.weighted], [0, true, ['opus', 'sonnet'], 6, 0]);
+    assert.deepEqual(callsSince(before), []);
+
+    const r = judgeRun(work, cal);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(
+      [r.summary.tier, r.summary.compared, r.summary.differ, r.summary.residuals, r.summary.checks, r.summary.conflicts, r.summary.verdicts, r.summary.unit_records, r.summary.failing],
+      ['sonnet', 33, 0, 0, 2, 0, 33, 4, []],
+    );
+    const calls = callsSince(before);
+    assert.deepEqual(calls.map((c) => `${isCalibration(c) ? 'calibrate' : 'judge'} ${modelOf(c)}`), [
+      'calibrate opus',
+      'calibrate opus',
+      'calibrate sonnet',
+      'calibrate sonnet',
+      'judge opus',
+      'judge sonnet',
+      'judge sonnet',
+    ]);
+    for (const c of calls) assert.ok(!/job:|stem:|cross:|canar/i.test(c.prompt), 'a judge prompt names a grouping key or canaries');
+    assert.deepEqual(storeOf(work, 'calibration').map((l) => [l.tier, l.answer.pass]), [['opus', true], ['sonnet', true]]);
+    assert.equal(text(join(work, 'calibration.jsonl')), text(cal));
+    assert.deepEqual(jsonl(join(work, 'judge-tier.jsonl')).map(({ at, ...t }) => t), [{ tier: 'sonnet', compared: 33, differ: 0, method: 'judge-1' }]);
+    const g1 = storeOf(work, 'verdict').filter((l) => l.answer.anchor === rowId(work, 'toBytes') && l.tier === 'opus');
+    assert.deepEqual(g1.map((l) => [l.answer.member, l.answer.verdict]).sort(), [
+      [rowId(work, 'getBytes'), 'DIFFERENT'],
+      [rowId(work, 'formatBytes'), 'SAME'],
+      [rowId(work, 'humanSize'), 'VARIANT'],
+    ]);
+    sameAs(join(work, 'verdicts.jsonl'), 'verdicts.jsonl');
+    sameAs(join(work, 'units.jsonl'), 'units.jsonl');
+
+    const tally = spawnSync(process.execPath, [TOOL, 'tally'], { input: text(join(work, 'verdicts.jsonl')), encoding: 'utf8' });
+    assert.equal(tally.status, 0, tally.stdout);
+    assert.match(tally.stdout, /\{"t":"verdicts","SAME":31,"VARIANT":1,"DIFFERENT":1\}\n\{"t":"evidence".*\n\{"t":"jobs","reinvented":4,"closed":0\}/);
+    const news = rowsOf(work).map((row) => `${JSON.stringify({ t: 'new', id: row.id, hash: row.hash })}\n`).join('');
+    const accepted = spawnSync(process.execPath, [TOOL, 'accepted'], { input: `${news}${text(join(work, 'units.jsonl'))}`, encoding: 'utf8' });
+    assert.equal(accepted.status, 0, accepted.stdout);
+    assert.match(accepted.stdout, /"t":"summary","lines":0,"units":4,/);
+  });
+
+  it('an immediate rerun makes no call and writes the same files', () => {
+    const { work, cal } = grouped();
+    assert.equal(judgeRun(work, cal).status, 0);
+    const files = ['judgments.jsonl', 'verdicts.jsonl', 'units.jsonl'].map((f) => text(join(work, f)));
+    const before = ctx.calls().length;
+    const r = judgeRun(work);
+    assert.deepEqual([r.status, r.summary.asked, r.summary.weighted, r.summary.failing], [0, 0, 0, []]);
+    assert.deepEqual(callsSince(before), []);
+    assert.deepEqual(['judgments.jsonl', 'verdicts.jsonl', 'units.jsonl'].map((f) => text(join(work, f))), files);
+  });
+
+  it('a calibration run that disagrees with the other stops with exit 1, stores no pass and judges nothing', () => {
+    const { work, cal } = grouped({ rules: { ...RULES, flipSecond: ['humanSize'] } });
+    const before = ctx.calls().length;
+    const r = judgeRun(work, cal);
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.summary.failing, ['opus C01 humanSize: VARIANT then SAME, known VARIANT']);
+    assert.deepEqual(callsSince(before).map(isCalibration), [true, true]);
+    assert.deepEqual([storeOf(work, 'calibration'), storeOf(work, 'verdict')], [[], []]);
+    assert.equal(existsSync(join(work, 'verdicts.jsonl')), false);
+    assert.equal(existsSync(join(work, 'judge-tier.jsonl')), false);
+  });
+
+  it('a superset pair fails calibration when its note does not name the parameterised member', () => {
+    const { work, cal } = grouped({ rules: { ...RULES, notes: { padTrim: 'the copy pads to 8' } } });
+    const r = judgeRun(work, cal);
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.summary.failing, ['opus C03: the note does not name trimText']);
+  });
+
+  const tierCase = (flipped, want) => () => {
+    const { work, cal } = grouped({ rules: { ...RULES, sonnet: Object.fromEntries(flipped.map((n) => [n, 'VARIANT'])) } });
+    const r = judgeRun(work, cal);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([r.summary.tier, r.summary.compared, r.summary.differ], [want, 33, flipped.length]);
+    assert.deepEqual(jsonl(join(work, 'judge-tier.jsonl')).map((t) => [t.tier, t.differ]), [[want, flipped.length]]);
+    const pad = storeOf(work, 'verdict').filter((l) => l.answer.member === rowId(work, flipped[0]) && l.answer.anchor === rowId(work, 'padLeft10'));
+    assert.deepEqual(pad.map((l) => [l.tier, l.answer.verdict]), [['opus', 'SAME'], ['sonnet', 'VARIANT']], 'both tiers\' answers are stored');
+    const before = ctx.calls().length;
+    const again = judgeRun(work);
+    assert.deepEqual([again.status, again.summary.tier, again.summary.compared], [0, want, undefined]);
+    assert.deepEqual(callsSince(before), [], 'the tier choice was made again');
+  };
+  it('the tier choice takes sonnet when one member verdict differs, records it, and is not repeated', tierCase(['padLeft03'], 'sonnet'));
+  it('the tier choice takes opus when two member verdicts differ', tierCase(['padLeft03', 'padLeft04'], 'opus'));
+
+  const edit = (root, file, from, to) => {
+    const path = join(root, 'src', file);
+    assert.ok(text(path).includes(from));
+    writeFileSync(path, text(path).replace(from, to));
+  };
+  const regroup = (root, work) => {
+    assert.equal(stage(['init', '--root', root, '--work', work]).status, 0);
+    for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', work, '--cap', '100000']).status, 0, s);
+  };
+
+  it('asks again only the changed member, against the stored anchor', () => {
+    const { root, work, cal } = grouped({ tier: 'opus' });
+    assert.equal(judgeRun(work, cal).status, 0);
+    edit(root, 'text.ts', ".join(' ')", ".join('  ')");
+    regroup(root, work);
+    const before = ctx.calls().length;
+    const r = judgeRun(work);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(callsSince(before).map((c) => askedIn(c.prompt)), [[['G0005', 'Anchor: src/pads.ts:30:trimText', '### src/pads.ts:30:trimText', '### src/text.ts:1:formatTrimText']]]);
+  });
+
+  it('a changed anchor sends the whole group to be judged again', () => {
+    const { root, work, cal } = grouped({ tier: 'opus' });
+    assert.equal(judgeRun(work, cal).status, 0);
+    edit(root, 'format.ts', '`${size} B`', '`${size}B`');
+    regroup(root, work);
+    const before = ctx.calls().length;
+    assert.equal(judgeRun(work).status, 0);
+    const [call, ...rest] = callsSince(before);
+    assert.deepEqual(rest, []);
+    const [group] = askedIn(call.prompt);
+    assert.deepEqual([group[0], group[1], group.slice(2).sort()], ['G0001', 'Anchor: pick one', ['formatBytes', 'getBytes', 'humanSize', 'toBytes'].map((n) => `### ${rowId(work, n)}`).sort()]);
+  });
+
+  it('an opus verdict satisfies a sonnet lookup: a switch to sonnet only calibrates sonnet', () => {
+    const { catalog, work, cal } = grouped({ tier: 'opus' });
+    assert.equal(judgeRun(work, cal).status, 0);
+    writeTier(catalog, 'sonnet');
+    const before = ctx.calls().length;
+    const r = judgeRun(work);
+    assert.deepEqual([r.status, r.summary.tier, r.summary.asked], [0, 'sonnet', 0]);
+    assert.deepEqual(callsSince(before).map((c) => `${isCalibration(c)} ${modelOf(c)}`), ['true sonnet', 'true sonnet']);
+  });
+
+  it('judges a residual group in the same invocation', () => {
+    const { work, cal } = grouped({ tier: 'opus', rules: { ...RULES, verdicts: { ...RULES.verdicts, 'toBytes>humanSize': 'DIFFERENT' } } });
+    const r = judgeRun(work, cal);
+    assert.deepEqual([r.status, r.summary.residuals], [0, 1]);
+    const residual = jsonl(join(work, 'judged.jsonl')).find((j) => j.job === 'G0001.R');
+    assert.deepEqual([residual.anchor, residual.verdicts], [rowId(work, 'getBytes'), { [rowId(work, 'humanSize')]: 'VARIANT' }]);
+    assert.deepEqual(jsonl(join(work, 'units.jsonl')).find((u) => u.job === 'G0001.R').members, [rowId(work, 'getBytes'), rowId(work, 'humanSize')]);
+  });
+
+  it('a cap stop exits 4 and the rerun asks only the rest', () => {
+    const { work, cal } = grouped({ tier: 'opus' });
+    const before = ctx.calls().length;
+    const capped = judgeRun(work, cal, '600');
+    assert.deepEqual([capped.status, capped.summary.stopped, capped.summary.weighted], [4, 'cap', 750]);
+    assert.ok(capped.summary.failing.length > 0);
+    assert.equal(callsSince(before).length, 3);
+    const mid = ctx.calls().length;
+    const rest = judgeRun(work, cal);
+    assert.equal(rest.status, 0, rest.stderr);
+    assert.deepEqual(callsSince(mid).map((c) => askedIn(c.prompt).map((g) => g[0])), [['G0002.01~G0002.02', 'G0002.02~G0002.01']]);
+    sameAs(join(work, 'verdicts.jsonl'), 'verdicts.jsonl');
+  });
+
+  it('judges a conflicting pair once more alone, and the pair answer settles it', () => {
+    const { work, cal } = grouped({ tier: 'opus' });
+    assert.equal(judgeRun(work, cal).status, 0);
+    const [date, label] = ['formatDate', 'toDateLabel'].map((n) => eligibleRows(work).find((r) => r.name === n));
+    const contrary = storeLine({ check: 'verdict', inputs: [label.hash, date.hash], method: 'judge-1', tier: 'opus', answer: { verdict: 'DIFFERENT', lines: [], note: '', anchor: label.id, member: date.id }, path: date.id, tokens: 0 });
+    writeFileSync(join(work, 'judgments.jsonl'), `${text(join(work, 'judgments.jsonl'))}${contrary}\n`);
+    const before = ctx.calls().length;
+    const r = judgeRun(work);
+    assert.deepEqual([r.status, r.summary.conflicts], [0, 1]);
+    const [call, ...rest] = callsSince(before);
+    assert.deepEqual(rest, []);
+    const [pair] = askedIn(call.prompt);
+    assert.deepEqual(pair.slice(1), [`Anchor: ${date.id}`, `### ${date.id}`, `### ${label.id}`]);
+    assert.deepEqual(storeOf(work, 'pair').map((l) => [l.inputs, l.answer.verdict]), [[[date.hash, label.hash].sort(), 'SAME']]);
+    const mid = ctx.calls().length;
+    assert.equal(judgeRun(work).status, 0);
+    assert.deepEqual(callsSince(mid), []);
+  });
 });
 
 describe('upkeep-run canaries', () => {
@@ -405,6 +666,34 @@ describe('upkeep-run canaries', () => {
     assert.ok(!prompts.some((p) => p.includes('src/lib/') || p.includes('size in bytes')), 'a canary was asked about again');
   });
 
+  it('judges canaries like any row, but keeps their answers in the cache and out of calibration and the tally inputs', () => {
+    const paths = setup();
+    const file = join(temp, 'canaries.jsonl');
+    writeFileSync(file, CANARIES.map((c) => JSON.stringify(c)).join('\n'));
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work, '--canaries', file]).status, 0);
+    answer(paths.work, { strings: canaryStrings });
+    for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+    writeTier(paths.catalog, 'opus');
+    judgeAnswers(paths.work, RULES);
+    const canary = 'src/lib/humanReadableSize.ts:1:humanReadableSize';
+    const planted = join(temp, 'planted.jsonl');
+    writeFileSync(planted, `${JSON.stringify({ a: rowId(paths.work, 'formatBytes'), b: canary, known: 'VARIANT' })}\n`);
+    const refused = spawnSync(process.execPath, [CLI, 'judge', '--work', paths.work, '--cap', '100000', '--calibration', planted], { encoding: 'utf8', env: ctx.env });
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /a canary never enters calibration/);
+
+    const before = ctx.calls().length;
+    const r = judgeRun(paths.work, writeCalibration(paths.work));
+    assert.equal(r.status, 0, r.stderr);
+    const prompts = callsSince(before).map((c) => c.prompt);
+    assert.ok(prompts.some((p) => p.includes(`### ${canary}\n`)), 'the canary was not judged');
+    assert.ok(!prompts.some((p) => /canar/i.test(p)), 'a judge prompt says canaries exist');
+    const run = JSON.parse(text(join(paths.work, 'run.json')));
+    const cached = jsonl(join(run.canaries, 'judgments.jsonl')).filter((l) => l.check === 'verdict');
+    assert.ok(cached.length > 0 && cached.every((l) => [l.answer.anchor, l.answer.member].some((id) => id.startsWith('src/lib/'))));
+    for (const f of ['judgments.jsonl', 'verdicts.jsonl', 'units.jsonl', 'calibration.jsonl']) assert.ok(!text(join(paths.work, f)).includes('src/lib/'), `${f} holds a canary`);
+  });
+
   it('names the canaries to replant when their source changed, and refuses a canary at a real path', () => {
     const paths = setup();
     const file = join(temp, 'canaries.jsonl');
@@ -432,6 +721,12 @@ describe('the briefs the code sends', () => {
     assert.equal(squash(brief), squash(DESCRIBE_BRIEF));
     const table = md.split('## Row slots')[1].split('\n').filter((l) => l.startsWith('|'));
     assert.equal(table.join('\n'), SLOT_TABLE);
+  });
+
+  it('agree with JUDGE.md: the judge brief blockquote', () => {
+    const section = text(JUDGE_MD).replace(/\r\n/g, '\n').split('## Judge brief')[1].split('\n## ')[0];
+    const brief = section.split('\n').filter((l) => l.startsWith('>')).map((l) => l.replace(/^>\s?/, '')).join(' ');
+    assert.equal(squash(brief), squash(JUDGE_BRIEF));
   });
 });
 
