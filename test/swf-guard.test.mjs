@@ -70,8 +70,6 @@ const count = (text, re) => (text.match(new RegExp(re, 'g')) ?? []).length;
 
 const DECL = 'export function formatDate(d) {\n  return "";\n}\n';
 
-// ---- the matcher ----
-
 test('declared names: functions, function-valued bindings and exports, and classes at column 0', () => {
   const text = [
     'export function a() {}',
@@ -124,6 +122,104 @@ test('declared names skip constants, calls, values in parentheses and indented c
     'class',
   ].join('\n');
   assert.deepEqual(declaredNames(text), []);
+});
+
+test('declared names: class and object methods, function-valued fields and properties', () => {
+  const text = [
+    'export class Dates {',
+    '  formatDate(d: Date): string {',
+    '    return String(d);',
+    '  }',
+    '  static async *walk<T>(',
+    '    root: T,',
+    '  ): AsyncGenerator<T> {',
+    '  }',
+    '  get label() {',
+    '  private parse = (s: string) => new Date(s);',
+    '  readonly fmt: Fn = (d) => d;',
+    '}',
+    'export const helpers = {',
+    '  pad(n) {',
+    '  },',
+    '  trim: function (s) {',
+    '  },',
+    '  lower: async (s) => {',
+    '  },',
+    '};',
+  ].join('\n');
+  assert.deepEqual(
+    declaredNames(text).map((d) => `${d.name}:${d.line}`),
+    ['Dates:1', 'formatDate:2', 'walk:5', 'label:9', 'parse:10', 'fmt:11', 'pad:14', 'trim:16', 'lower:18'],
+  );
+});
+
+test('declared names skip calls, control statements and interface members at any indent', () => {
+  const text = [
+    'function outer() {',
+    '  formatDate(d);',
+    '  if (ok) {',
+    '  } else if (x) {',
+    '  }',
+    '  for (const x of xs) {',
+    '  }',
+    "  describe('x', () => {",
+    '  });',
+    '  run(a,',
+    '    b);',
+    '  const local = () => 1;',
+    '  total = (a + b);',
+    '}',
+    'interface Formatter {',
+    '  formatDate: (d: Date) => string;',
+    '  parse(s: string): Date;',
+    '  toIso(d: Date): { iso: string };',
+    '  toParts: (d: Date) => { y: number };',
+    '}',
+    'abstract class Base {',
+    '  abstract render(d: Date): { html: string };',
+    '}',
+    "vi.mock('./shared/dates', () => ({",
+    "  formatDate: (d) => { return 'x'; },",
+    '}));',
+    'switch (k) {',
+    '  case 1: {',
+    '  }',
+    '  default: {',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(declaredNames(text), [{ name: 'outer', line: 1 }, { name: 'Base', line: 21 }]);
+});
+
+test('a method with nested generics is seen', () => {
+  assert.deepEqual(declaredNames('class A {\n  formatDate<T extends Array<string>>(d: T): string {\n  }\n}\n').map((d) => d.name), ['A', 'formatDate']);
+});
+
+test('a file of unterminated import lines is read in linear time', () => {
+  const text = 'import x\n'.repeat(20000) + 'function f() {}\nexport { f as formatDate };\n';
+  const start = Date.now();
+  assert.deepEqual(declaredNames(text).map((d) => d.name), ['f', 'formatDate']);
+  assert.ok(Date.now() - start < 1000, `took ${Date.now() - start} ms`);
+});
+
+test('declared names: `export { local as name }` gives the file that name; re-exports do not', () => {
+  const text = [
+    "import { formatDate as shared } from './shared/dates';",
+    "import fmt, { type Pattern } from './fmt';",
+    'function local() {}',
+    'export { local as formatDate, shared as sharedDate };',
+    'export {',
+    '  local as parseDate,',
+    '  fmt as fmtDate,',
+    '};',
+    "export { other as otherDate } from './other';",
+    'export { local };',
+    'export { local as default };',
+  ].join('\n');
+  assert.deepEqual(
+    declaredNames(text).map((d) => `${d.name}:${d.line}`),
+    ['local:3', 'formatDate:4', 'parseDate:5'],
+  );
 });
 
 test('a declaration on the first line of a file with a BOM is seen', () => {
@@ -189,8 +285,6 @@ test('the rule tier gives up, logs and allows the write once its time has run ou
   assert.deepEqual(logs.map(([key]) => key), ['deadline']);
   assert.match(logs[0][1], /ran out of time.*the write was allowed/);
 });
-
-// ---- the hook ----
 
 test('a new copy of a ruled name outside its allowed paths is denied with the canonical home and the release', () => {
   const out = run(setup({ rules: [RULE] }), { file: 'src/new.ts', input: { content: DECL } });
@@ -267,8 +361,6 @@ test('a rules file that starts with a BOM keeps its first rule', () => {
   assert.ok(reason(run(env, { file: 'src/new.ts', input: { content: DECL } })));
   assert.equal(logText(env), '');
 });
-
-// ---- safety ----
 
 test('a non-code file, or an event other than PreToolUse, is let through without reading the rules', () => {
   // An unreadable rule line is logged whenever the rules are read, so a quiet log means they were not.

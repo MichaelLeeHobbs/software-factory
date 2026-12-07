@@ -60,11 +60,14 @@ One numbered item per choice the team must make, each with a default:
 3. effect:fetch>fetch, 241 sites, @checkout. Default: migrate to C1 and add the lint rule below.
 ```
 
-## Prevention drafts
+## Prevention
 
-Drafts for the user to apply. The skill edits nothing.
-- **Lint rule** for the largest off-pattern family, for the linter the repo already uses (a restricted
-  import or syntax rule), with the convention's quote in the message.
+Each decision the owner settles ends as a guard rule, a lint entry in the repo's own config, or a
+written reason for none: the rule step in the upkeep skill's [R12](../../../SKILL.md#run-protocol-every-entry).
+For each settled convention, name the lint entry for its largest off-pattern family (a restricted import
+or syntax rule, with the convention's quote in the message).
+
+Also drafted, for the user to apply:
 - **Convention lines** for silent and vague jobs, written as the convention source's own style, each
   naming the module to use.
 

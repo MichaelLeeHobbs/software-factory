@@ -63,12 +63,15 @@ One line per `undecided` record from `cluster` in its order, top 10, then a note
 them (for example "40 rows over the --hero gradient on 2 screens: check by eye or flatten the gradient
 behind text").
 
-## Prevention drafts
+## Prevention
 
-Drafts for the user to apply. The skill edits nothing.
+Each decision the owner settles ends as a guard rule, a lint entry in the repo's own config, or a
+written reason for none: the rule step in the upkeep skill's [R12](../../../SKILL.md#run-protocol-every-entry).
+The usual entry is a rule that flags a colour literal in component styles, naming the token to use
+instead for each literal the run found.
 
-- A lint rule, for the linter the repo already uses, that flags a colour literal in component styles,
-  naming the token to use instead for each literal the run found.
+Also drafted, for the user to apply:
+
 - A token-pair test: for each pair the run proved, a check that their values in every theme stay above
   the need, written for the test runner the repo already uses.
 - A line for the repo's agent context file naming the theme files and the rule "never set a colour token

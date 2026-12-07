@@ -45,10 +45,13 @@ Numbered, one per real choice, each with a default:
    supported-browser list allows.
 ```
 
-## Prevention drafts
+## Prevention
 
-Drafts for the user to apply; the skill edits nothing:
-- A lint rule for the linter the repo already uses that flags imports from a non-primary icon source.
+Each decision the owner settles ends as a guard rule, a lint entry in the repo's own config, or a
+written reason for none: the rule step in the upkeep skill's [R12](../../../SKILL.md#run-protocol-every-entry).
+The usual entry is a rule that flags imports from a non-primary icon source.
+
+Also drafted, for the user to apply:
 - A size budget for the bundler the repo already uses, set from this run's largest confirmed findings.
 - Lines for the repo's agent context file: where icons come from and where new assets go.
 

@@ -48,13 +48,15 @@ Then one line each for COMPLEMENT fixes, DIFFERENT_JOB families and TRANSITIONAL
 - Tooling families (test runners, linters) kept to one line each: they cost install time, not bundle.
 - Non-literal dynamic imports and requires, with their files.
 
-## Prevention drafts
+## Prevention
 
-Drafts for the user to apply. The skill edits nothing.
+Each decision the owner settles ends as a guard rule, a lint entry in the repo's own config, or a
+written reason for none: the rule step in the upkeep skill's [R12](../../../SKILL.md#run-protocol-every-entry).
+For each settled keeper, name the lint entry restricting imports of each loser, with a message naming the
+keeper (`no-restricted-imports` style for JavaScript, a banned-import rule for Python).
 
-- **Lint rule**, ready to paste, for the linter the repo already uses: restrict imports of each loser,
-  with a message naming the keeper (`no-restricted-imports` style for JavaScript, a banned-import rule for
-  Python). Mark it valid only once the decision is settled.
+Also drafted, for the user to apply:
+
 - **Context-file lines** for the repo's agent context file, one per job with a keeper:
   ``Dates: use luxon (DateTime); moment is being removed. Formatting helpers live in src/lib/date.ts.``
 

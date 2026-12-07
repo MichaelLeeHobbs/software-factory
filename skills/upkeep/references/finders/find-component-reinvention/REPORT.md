@@ -67,15 +67,17 @@ One line each:
 G14  empty-state  3 members  2 VARIANT  canonical shared/ui/EmptyState.tsx  differs: default text, action placement
 ```
 
-## Prevention drafts
+## Prevention
 
-Drafts for the user to apply. The skill edits nothing.
+Each decision the owner settles ends as a guard rule, a lint entry in the repo's own config, or a
+written reason for none: the rule step in the upkeep skill's [R12](../../../SKILL.md#run-protocol-every-entry).
+For each settled family, name its lint entries: import rules forbidding the third-party components the
+design system wraps from outside it, and the retired copies' paths, each with the canonical import path
+in the message; and a literal-colour rule for the style linter when the decision list shows `hardcoded`
+styling driving the differences.
 
-- **Import rules**, ready to paste, for the linter the repo already uses: forbid importing the
-  third-party components the design system wraps from outside the design system, and forbid importing
-  the retired copies' paths, each with the canonical import path in the message.
-- **A literal-colour rule** for the style linter, if the repo has one, when the decision list shows
-  `hardcoded` styling driving the differences.
+Also drafted, for the user to apply:
+
 - **A migration map** per family from the frozen adapters: for each copy, which canonical props replace
   its props in each state.
 - **Catalog lines** for the repo's agent context file, one per canonical component: name, import path,

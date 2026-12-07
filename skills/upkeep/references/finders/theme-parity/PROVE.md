@@ -73,5 +73,5 @@ never PROVEN.
 ## 4. Fixed colours
 
 A `fixed` record whose `fails_in` is empty is not a finding: a brand banner that passes in every theme is
-fine. It goes in the appendix, and when its source is a literal, in the prevention drafts as a candidate
+fine. It goes in the appendix, and when its source is a literal, in the report's Prevention section as a candidate
 to tokenise. A fixed colour that fails is a target like any cluster.

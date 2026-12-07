@@ -77,9 +77,13 @@ For each owner in the `owner` list, up to 30:
 
 Write a trace as a lead to check, never as proof; only the rendered value is proven.
 
-## Prevention drafts
+## Prevention
 
-Drafts for the user to apply; the skill edits nothing. Lines for the repo's agent context file, one per
+Each decision the owner settles ends as a guard rule, a lint entry in the repo's own config, or a
+written reason for none: the rule step in the upkeep skill's [R12](../../../SKILL.md#run-protocol-every-entry).
+A style linter rule that pins font sizes to the scale is the usual entry; without one, the reason says so.
+
+Also drafted, for the user to apply: lines for the repo's agent context file, one per
 role, once the decisions are settled: `Body text: 14px or 16px, weight 400, line 20px (tokens: ...)`.
 If a component library sets an off-scale size by default, draft the theme override.
 
