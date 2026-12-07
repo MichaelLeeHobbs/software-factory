@@ -1,0 +1,119 @@
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, it } from 'node:test';
+import { fileExclusion, patternCount } from '../bin/upkeep-inventory.mjs';
+
+const CLI = fileURLToPath(new URL('../bin/upkeep-inventory.mjs', import.meta.url));
+const TOOL = fileURLToPath(new URL('../bin/upkeep-find-reinvention.mjs', import.meta.url));
+const FIXTURE = fileURLToPath(new URL('./fixtures/upkeep-inventory/', import.meta.url));
+const PKG = join(FIXTURE, 'pkg');
+const TYPESCRIPT = dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
+
+const inventory = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+const tool = (args, input) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', input });
+const records = (text) => text.trim().split('\n').map((l) => JSON.parse(l));
+
+let temp;
+afterEach(() => temp && rmSync(temp, { recursive: true, force: true }));
+
+function packageWithTypescript(pkgJson, indexJs) {
+  temp = mkdtempSync(join(tmpdir(), 'upkeep-inventory-'));
+  cpSync(PKG, temp, { recursive: true });
+  if (pkgJson) {
+    const ts = join(temp, 'node_modules', 'typescript');
+    mkdirSync(ts, { recursive: true });
+    writeFileSync(join(ts, 'package.json'), JSON.stringify(pkgJson));
+    writeFileSync(join(ts, 'index.js'), indexJs);
+  }
+  return temp;
+}
+
+describe('upkeep-inventory', () => {
+  it('prints the fixture package inventory byte for byte (expected.jsonl)', () => {
+    const r = inventory(['--root', PKG]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, readFileSync(join(FIXTURE, 'expected.jsonl'), 'utf8'));
+  });
+
+  it('prints the same inventory from a CRLF checkout, and lists no untracked file', () => {
+    temp = mkdtempSync(join(tmpdir(), 'upkeep-inventory-'));
+    cpSync(PKG, temp, { recursive: true });
+    const git = (...args) => assert.equal(spawnSync('git', ['-C', temp, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
+    git('init', '-q');
+    git('add', 'src');
+    for (const f of readdirSync(join(temp, 'src'))) {
+      const path = join(temp, 'src', f);
+      writeFileSync(path, readFileSync(path, 'utf8').replace(/\n/g, '\r\n'));
+    }
+    writeFileSync(join(temp, 'src', 'untracked.ts'), 'export function stray(): number {\n  return 1;\n}\n');
+    mkdirSync(join(temp, 'node_modules'));
+    symlinkSync(TYPESCRIPT, join(temp, 'node_modules', 'typescript'), 'junction');
+    const r = inventory(['--root', temp]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, readFileSync(join(FIXTURE, 'expected.jsonl'), 'utf8'));
+  });
+
+  it('records degraded: parser when no typescript resolves from the target', () => {
+    const r = inventory(['--root', packageWithTypescript()]);
+    assert.equal(r.status, 4);
+    assert.equal(r.stdout, '{"t":"degraded","reason":"parser","detail":"no typescript package resolves from the package folder"}\n');
+  });
+
+  it('records degraded: parser for a typescript without the classic compiler API (7.x)', () => {
+    const r = inventory(['--root', packageWithTypescript({ name: 'typescript', version: '7.0.2', main: 'index.js' }, "module.exports = { version: '7.0.2' };\n")]);
+    assert.equal(r.status, 4);
+    assert.equal(r.stdout, '{"t":"degraded","reason":"parser","detail":"typescript 7.0.2 is outside the supported range >=5.0.0 <7.0.0"}\n');
+  });
+
+  it('records degraded: parser below 5.0 even when the API is there', () => {
+    const r = inventory(['--root', packageWithTypescript({ name: 'typescript', version: '4.9.5', main: 'index.js' }, "module.exports = { version: '4.9.5', createSourceFile() {} };\n")]);
+    assert.equal(r.status, 4);
+    assert.match(r.stdout, /typescript 4\.9\.5 is outside the supported range/);
+  });
+
+  it('prints records the bookkeeping tool accepts as they are', () => {
+    const recs = records(inventory(['--root', PKG]).stdout);
+    const pick = (...types) => recs.filter((r) => types.includes(r.t)).map((r) => JSON.stringify(r) + '\n').join('');
+    const slice = tool(['slice'], pick('file', 'row'));
+    assert.equal(slice.status, 0, slice.stdout);
+    const tally = tool(['tally'], pick('row', 'excluded'));
+    assert.equal(tally.status, 0, tally.stdout);
+    const coverage = tool(['verify', '--check', 'coverage'], pick('count'));
+    assert.ok([0, 1].includes(coverage.status), coverage.stdout);
+    assert.equal(records(coverage.stdout).at(-1).t, 'summary');
+    const asNew = recs.filter((r) => r.t === 'row').map((r) => JSON.stringify({ t: 'new', id: r.id, hash: r.hash }) + '\n').join('');
+    assert.equal(tool(['reuse'], asNew).status, 0);
+  });
+});
+
+describe('coverage count pattern', () => {
+  it('counts declarations once per line and skips a body-less overload', () => {
+    const text = [
+      'export function a(x: number): string;',
+      'export function a(x: number): string {',
+      'const b = (x) => x;',
+      'export const C = memo(Inner);',
+      'export const D = React.forwardRef((p, ref) => null);',
+      'const value = useMemo(() => 1, []);',
+    ].join('\n');
+    assert.equal(patternCount(text), 3);
+  });
+});
+
+describe('whole-file exclusions', () => {
+  it('names the reason from the path or the generated marker', () => {
+    assert.equal(fileExclusion('src/types.d.ts', ''), 'declaration');
+    assert.equal(fileExclusion('src/a.test.ts', ''), 'test');
+    assert.equal(fileExclusion('src/__tests__/a.ts', ''), 'test');
+    assert.equal(fileExclusion('src/Button.stories.tsx', ''), 'story');
+    assert.equal(fileExclusion('src/api.ts', '// @generated by a tool\n'), 'generated');
+    assert.equal(fileExclusion('dist/index.js', ''), 'build');
+    assert.equal(fileExclusion('vendor/lib.js', ''), 'vendored');
+    assert.equal(fileExclusion('src/build.ts', ''), null);
+  });
+});

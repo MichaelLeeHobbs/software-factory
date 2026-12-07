@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+// Stand-in for `claude` in tests, run through SWF_CLAUDE. State is the JSON file named by env FAKE_CLAUDE_STATE:
+//   status:     the object `auth status --json` prints (default: a subscription sign-in with an email and an org)
+//   statusFile: a file in this folder to replay instead, byte for byte; statusRaw: text to print instead;
+//   statusExit: the exit code of either
+//   print:      how every -p call answers: { file, exit } replays a captured file, { raw, exit } prints text,
+//               { stderr, exit } prints to stderr only; absent: a success result answering "answer:<prompt>"
+//   byPrompt:   { "<prompt>": same shape as print } for one prompt
+//   barrier:    hold each -p call until this many are running at once, or barrierMs pass (default 10000)
+// Each -p call appends {args, prompt, running} to calls.jsonl beside the state file.
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const statePath = process.env.FAKE_CLAUDE_STATE;
+const state = JSON.parse(readFileSync(statePath, 'utf8'));
+const dir = dirname(statePath);
+const args = process.argv.slice(2);
+
+const SIGNED_IN = {
+  loggedIn: true,
+  authMethod: 'claude.ai',
+  apiProvider: 'firstParty',
+  loginExpiresAt: '2099-01-01T00:00:00.000Z',
+  email: 'user@example.com',
+  orgId: '00000000-0000-0000-0000-000000000000',
+  orgName: 'Example Org',
+};
+
+const reply = (spec, prompt) => {
+  if (!spec) {
+    process.stdout.write(JSON.stringify({
+      type: 'result', subtype: 'success', is_error: false, api_error_status: null, result: `answer:${prompt}`,
+      usage: { input_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 1000, output_tokens: 10 },
+    }));
+    return 0;
+  }
+  if (spec.file) process.stdout.write(readFileSync(join(here, spec.file)));
+  if (spec.raw !== undefined) process.stdout.write(spec.raw);
+  if (spec.stderr !== undefined) process.stderr.write(spec.stderr);
+  return spec.exit ?? 0;
+};
+
+if (args[0] === 'auth' && args[1] === 'status') {
+  if (state.statusFile) process.stdout.write(readFileSync(join(here, state.statusFile)));
+  else if (state.statusRaw !== undefined) process.stdout.write(state.statusRaw);
+  else process.stdout.write(JSON.stringify(state.status ?? SIGNED_IN, null, 2) + '\n');
+  process.exit(state.statusExit ?? 0);
+}
+
+if (args[0] === '-p') {
+  const prompt = readFileSync(0, 'utf8');
+  const active = join(dir, 'active');
+  mkdirSync(active, { recursive: true });
+  const me = join(active, String(process.pid));
+  writeFileSync(me, '');
+  const running = readdirSync(active).length;
+  appendFileSync(join(dir, 'calls.jsonl'), JSON.stringify({ args, prompt, running }) + '\n');
+  if (state.barrier) {
+    const released = join(dir, 'released');
+    const until = Date.now() + (state.barrierMs ?? 10000);
+    while (!existsSync(released) && Date.now() < until) {
+      if (readdirSync(active).length >= state.barrier) writeFileSync(released, '');
+      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  const code = reply(state.byPrompt?.[prompt] ?? state.print, prompt);
+  rmSync(me, { force: true });
+  process.exit(code);
+}
+
+process.stderr.write(`fake claude: unknown command ${args.join(' ')}\n`);
+process.exit(9);

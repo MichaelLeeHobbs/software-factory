@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -203,4 +204,146 @@ export async function runTool(parse, run, argv = process.argv.slice(2)) {
   }
   process.stdout.write(out.text);
   process.exitCode = out.exit;
+}
+
+// The content hash every stored answer is keyed by. Definition: find-reinvention/ROWS.md, "Content hash". `ts` is the
+// target repo's own typescript module (never imported here), and `sourceFile` was parsed with parent nodes set.
+
+const CLOSERS = new Set([')', ']', '}', '>']);
+const STATEMENT_END = '\u0000';
+const isJsDoc = (ts, node) => node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode;
+
+const isStatement = (ts, node) =>
+  (node.kind >= ts.SyntaxKind.FirstStatement && node.kind <= ts.SyntaxKind.LastStatement) ||
+  ts.isEmptyStatement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node) ||
+  ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node) || ts.isModuleDeclaration(node) || ts.isImportDeclaration(node) ||
+  ts.isImportEqualsDeclaration(node) || ts.isExportDeclaration(node) || ts.isExportAssignment(node) || ts.isPropertyDeclaration(node);
+
+// JSX's own rule: whitespace that holds a line break is dropped at the ends of the text and is one space inside it;
+// other whitespace is one space.
+const jsxText = (text) =>
+  text
+    .replace(/^\s+/, (ws) => (ws.includes('\n') ? '' : ' '))
+    .replace(/\s+$/, (ws) => (ws.includes('\n') ? '' : ' '))
+    .replace(/\s+/g, ' ');
+
+function hashTokens(ts, sf, node, out = []) {
+  const children = node.getChildren(sf);
+  if (children.length === 0) {
+    // JSX text has no trivia: its whitespace is content, which getStart would skip.
+    const isJsx = node.kind === ts.SyntaxKind.JsxText;
+    let text = sf.text.slice(isJsx ? node.pos : node.getStart(sf), node.end).replace(/\r\n?/g, '\n');
+    if (isJsx) text = jsxText(text);
+    // A formatter adds or drops a trailing comma when it reflows a list.
+    if (CLOSERS.has(text) && out.at(-1) === ',') out.pop();
+    if (text !== '') out.push(text);
+    return out;
+  }
+  // Each statement ends in a marker whether or not its `;` is written, so `x;` and an ASI `x` agree while
+  // `return\nx` (two statements) and `return x` do not.
+  const statement = isStatement(ts, node);
+  const last = children.at(-1);
+  for (const child of children) {
+    if (isJsDoc(ts, child) || (statement && child === last && child.kind === ts.SyntaxKind.SemicolonToken)) continue;
+    hashTokens(ts, sf, child, out);
+  }
+  if (statement) out.push(STATEMENT_END);
+  return out;
+}
+
+function bindingNames(ts, name, out = []) {
+  if (ts.isIdentifier(name)) out.push(name.text);
+  else for (const el of name.elements) if (!ts.isOmittedExpression(el)) bindingNames(ts, el.name, out);
+  return out;
+}
+
+function statementDeclarations(ts, statements, add) {
+  for (const st of statements) {
+    if (ts.isImportDeclaration(st)) {
+      const clause = st.importClause;
+      if (!clause) continue;
+      const from = st.moduleSpecifier.text;
+      if (clause.name) add(clause.name.text, { spec: `${from} default` });
+      const bindings = clause.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) add(bindings.name.text, { spec: `${from} *` });
+      if (bindings && ts.isNamedImports(bindings))
+        for (const el of bindings.elements) add(el.name.text, { spec: `${from} ${(el.propertyName ?? el.name).text}` });
+    } else if (ts.isVariableStatement(st)) {
+      for (const d of st.declarationList.declarations) for (const name of bindingNames(ts, d.name)) add(name, { node: d });
+    } else if (st.name && ts.isIdentifier(st.name)) {
+      add(st.name.text, { node: st });
+    }
+  }
+}
+
+// The names one scope node declares: a file's or block's statements, a function's parameters, a loop's or catch's
+// variables.
+function scopeDeclarations(ts, scope) {
+  const decls = new Map();
+  const add = (name, entry) => decls.set(name, [...(decls.get(name) ?? []), entry]);
+  if (ts.isSourceFile(scope) || ts.isBlock(scope) || ts.isModuleBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope))
+    statementDeclarations(ts, scope.statements, add);
+  if (ts.isFunctionLike(scope)) for (const p of scope.parameters ?? []) for (const name of bindingNames(ts, p.name)) add(name, { node: p });
+  const list = ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope) ? scope.initializer : null;
+  if (list && ts.isVariableDeclarationList(list)) for (const d of list.declarations) for (const name of bindingNames(ts, d.name)) add(name, { node: d });
+  if (ts.isCatchClause(scope) && scope.variableDeclaration)
+    for (const name of bindingNames(ts, scope.variableDeclaration.name)) add(name, { node: scope.variableDeclaration });
+  return decls;
+}
+
+const isNameOnly = (ts, id) => {
+  const p = id.parent;
+  return (
+    ((ts.isPropertyAccessExpression(p) || ts.isQualifiedName(p)) && (p.name ?? p.right) === id) ||
+    ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isMethodDeclaration(p) || ts.isPropertySignature(p)) && p.name === id)
+  );
+};
+
+function referencingIdentifiers(ts, node) {
+  const ids = [];
+  const visit = (n) => {
+    if (ts.isIdentifier(n) && !isNameOnly(ts, n)) ids.push(n);
+    ts.forEachChild(n, visit);
+  };
+  visit(node);
+  return ids;
+}
+
+export function contentHash(ts, sourceFile, node) {
+  const scopes = new Map();
+  const declarationsOf = (scope) => {
+    if (!scopes.has(scope)) scopes.set(scope, scopeDeclarations(ts, scope));
+    return scopes.get(scope);
+  };
+  // Each use resolves from where it stands: the innermost scope that declares the name wins.
+  const resolve = (id) => {
+    for (let scope = id.parent; scope; scope = scope.parent) {
+      const hit = declarationsOf(scope).get(id.text);
+      if (hit) return hit;
+    }
+    return [];
+  };
+  const inside = (outer, inner) => outer.pos <= inner.pos && inner.end <= outer.end;
+  const refs = [];
+  const seen = new Set();
+  const queue = [node];
+  while (queue.length) {
+    for (const id of referencingIdentifiers(ts, queue.shift())) {
+      const name = id.text;
+      for (const entry of resolve(id)) {
+        if (seen.has(entry)) continue;
+        seen.add(entry);
+        // A declaration holding the function, or held in it, is the function's own text or its container.
+        if (entry.node && (inside(entry.node, node) || inside(node, entry.node))) continue;
+        refs.push({ name, entry });
+        if (entry.node) queue.push(entry.node);
+      }
+    }
+  }
+  refs.sort((a, b) => byteCompare(a.name, b.name) || (a.entry.node?.pos ?? -1) - (b.entry.node?.pos ?? -1));
+  const payload = {
+    fn: hashTokens(ts, sourceFile, node),
+    refs: refs.map(({ name, entry }) => (entry.node ? [name, 'decl', hashTokens(ts, sourceFile, entry.node)] : [name, 'import', entry.spec])),
+  };
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
