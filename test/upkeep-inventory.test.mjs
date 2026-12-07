@@ -14,6 +14,9 @@ const FIXTURE = fileURLToPath(new URL('./fixtures/upkeep-inventory/', import.met
 const PKG = join(FIXTURE, 'pkg');
 const TYPESCRIPT = dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
 
+// typescript@7's root export holds only its version (issue #32).
+const TS7 = { pkg: { name: 'typescript', version: '7.0.2', main: 'index.js' }, index: "module.exports = { version: '7.0.2', versionMajorMinor: '7.0' };\n" };
+
 const inventory = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
 const tool = (args, input) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', input });
 const records = (text) => text.trim().split('\n').map((l) => JSON.parse(l));
@@ -61,13 +64,36 @@ describe('upkeep-inventory', () => {
   it('records degraded: parser when no typescript resolves from the target', () => {
     const r = inventory(['--root', packageWithTypescript()]);
     assert.equal(r.status, 4);
-    assert.equal(r.stdout, '{"t":"degraded","reason":"parser","detail":"no typescript package resolves from the package folder"}\n');
+    assert.equal(r.stdout, '{"t":"degraded","reason":"parser","detail":"neither typescript nor @typescript/typescript6 resolves from the package folder"}\n');
   });
 
-  it('records degraded: parser for a typescript without the classic compiler API (7.x)', () => {
-    const r = inventory(['--root', packageWithTypescript({ name: 'typescript', version: '7.0.2', main: 'index.js' }, "module.exports = { version: '7.0.2' };\n")]);
+  it('records degraded: parser, naming the fix, for a typescript 7.x with no 6.x beside it', () => {
+    const r = inventory(['--root', packageWithTypescript(TS7.pkg, TS7.index)]);
     assert.equal(r.status, 4);
-    assert.equal(r.stdout, '{"t":"degraded","reason":"parser","detail":"typescript 7.0.2 is outside the supported range >=5.0.0 <7.0.0"}\n');
+    assert.equal(
+      r.stdout,
+      '{"t":"degraded","reason":"parser","detail":"typescript 7.0.2 is outside the supported range >=5.0.0 <7.0.0; add @typescript/typescript6 as a devDependency"}\n',
+    );
+  });
+
+  it('reads a typescript 7.x repo through @typescript/typescript6, nested the way pnpm leaves it, with the same rows', () => {
+    const root = packageWithTypescript(TS7.pkg, TS7.index);
+    const git = (...args) => assert.equal(spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
+    git('init', '-q');
+    git('add', 'src');
+    // The real shim's whole body; its own 6.x is only reachable from inside its folder.
+    const shim = join(root, 'node_modules', '@typescript', 'typescript6');
+    mkdirSync(join(shim, 'lib'), { recursive: true });
+    writeFileSync(join(shim, 'package.json'), JSON.stringify({ name: '@typescript/typescript6', version: '6.0.2', main: './lib/typescript.js' }));
+    writeFileSync(join(shim, 'lib', 'typescript.js'), 'module.exports = require("@typescript/old");\n');
+    mkdirSync(join(shim, 'node_modules', '@typescript'), { recursive: true });
+    symlinkSync(TYPESCRIPT, join(shim, 'node_modules', '@typescript', 'old'), 'junction');
+    const r = inventory(['--root', root]);
+    assert.equal(r.status, 0, r.stderr);
+    const [parser, ...rest] = r.stdout.split('\n');
+    const [expectedParser, ...expectedRest] = readFileSync(join(FIXTURE, 'expected.jsonl'), 'utf8').split('\n');
+    assert.deepEqual(JSON.parse(parser), { ...JSON.parse(expectedParser), name: '@typescript/typescript6' });
+    assert.equal(rest.join('\n'), expectedRest.join('\n'));
   });
 
   it('records degraded: parser below 5.0 even when the API is there', () => {

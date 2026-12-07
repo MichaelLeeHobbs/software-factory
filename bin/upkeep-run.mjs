@@ -483,7 +483,7 @@ async function init(opts, env) {
   const loaded = loadTypescript(join(root, pkg));
   if (loaded.degraded) return { raw: JSON.stringify({ t: 'degraded', reason: 'parser', detail: loaded.degraded }), exit: EXIT.cap };
   const scope = scopeFiles(root, pkg);
-  const records = inventory({ root, pkg, ts: loaded.ts, scope });
+  const records = inventory({ root, pkg, ts: loaded.ts, parser: loaded.name, scope });
   if (!records) throw usage(`${root} is not a git work tree, or git is not installed`);
   const rows = records.filter((r) => r.t === 'row');
   const files = records.filter((r) => r.t === 'file');
