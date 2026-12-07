@@ -1,0 +1,63 @@
+import { spawnSync } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// The fixtures (test/upkeep-tools.test.mjs) are the spec's cases; these cover what no fixture reaches.
+const tool = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'bin', 'upkeep-find-reinvention.mjs');
+const MAX = 9007199254740991;
+
+const run = (args, records) => {
+  const res = spawnSync(process.execPath, [tool, ...args], { input: records.map((r) => `${JSON.stringify(r)}\n`).join('') });
+  return { status: res.status, lines: res.stdout.toString('utf8').split('\n').filter(Boolean), stderr: res.stderr.toString('utf8') };
+};
+
+test('sums past 2^53 stay exact (CONTRACT.md "Output format")', () => {
+  const slice = run(['slice', '--max-bytes', '1'], [
+    { t: 'file', path: 'a.ts', bytes: MAX },
+    { t: 'file', path: 'b.ts', bytes: MAX },
+    { t: 'row', id: 'a.ts:1:f', path: 'a.ts' },
+    { t: 'row', id: 'b.ts:1:g', path: 'b.ts' },
+  ]);
+  assert.equal(slice.status, 0);
+  assert.equal(slice.lines.at(-1), '{"t":"summary","slices":2,"files":2,"rows":2,"bytes":18014398509481982}');
+
+  const tally = run(['tally'], [
+    { t: 'excluded', reason: 'test', count: MAX },
+    { t: 'excluded', reason: 'test', count: 3 },
+    { t: 'spend', phase: 'judge', usd_cents: MAX },
+    { t: 'spend', phase: 'judge', usd_cents: MAX },
+    { t: 'cap', usd_cents: MAX },
+  ]);
+  assert.equal(tally.lines[1], '{"t":"excluded","total":9007199254740994,"by_reason":{"test":9007199254740994}}');
+  assert.equal(tally.lines[6], '{"t":"spend","total_cents":18014398509481982,"cap_cents":9007199254740991,"over_cap":true,"by_phase":{"judge":18014398509481982}}');
+
+  const coverage = run(['verify', '--check', 'coverage'], [
+    { t: 'count', path: 'a.ts', parser: MAX, pattern: MAX },
+    { t: 'count', path: 'b.ts', parser: MAX - 1, pattern: MAX },
+  ]);
+  assert.equal(coverage.lines.at(-1), '{"t":"summary","files":2,"adjusted":0,"parser":18014398509481981,"pattern":18014398509481982,"covered":18014398509481981,"coverage":"0.9999","adjusted_share":"0.0000","pass":true}');
+});
+
+test('a semantic error on an earlier line wins over a duplicate later on', () => {
+  const res = run(['slice'], [
+    { t: 'row', id: 'x.ts:1:f', path: 'x.ts' },
+    { t: 'file', path: 'a.ts', bytes: 1 },
+    { t: 'file', path: 'a.ts', bytes: 1 },
+  ]);
+  assert.deepEqual([res.status, res.lines], [2, ['{"t":"error","line":1,"reason":"unknown_path"}']]);
+});
+
+test('strings are escaped as JSON.stringify writes them, non-ASCII as itself', () => {
+  const value = `tab\there "quoted" ${String.fromCharCode(0x1f)} caf${String.fromCharCode(0xe9)}`;
+  const res = run(['strings'], [{ t: 'row', id: 'a', domain_in: value }]);
+  assert.equal(res.lines[0], `{"t":"string","value":${JSON.stringify(value)},"rows":1}`);
+  assert.ok(res.lines[0].includes('\\u001f') && res.lines[0].includes(String.fromCharCode(0xe9)));
+});
+
+test('nothing reaches standard error on success or on an input error', () => {
+  for (const [args, records] of [[['tally'], []], [['group'], [{ t: 'nope' }]], [['bogus'], []]]) {
+    assert.equal(run(args, records).stderr, '', args.join(' '));
+  }
+});
