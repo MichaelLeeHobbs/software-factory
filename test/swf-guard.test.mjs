@@ -202,6 +202,12 @@ test('declared names are still found after unterminated imports, export lists an
   assert.deepEqual(declaredNames(files.emptyBindings(100)).map((d) => `${d.name}:${d.line}`), ['a:100', 'f:101', 'formatDate:102']);
 });
 
+test('an `export {` list is read for aliases up to its 50th line, the same cap imports have', () => {
+  const list = (lines) => ['export {', ...Array.from({ length: lines - 3 },(_, k) => `  a${k},`), '  local as formatDate', '};', 'const local = 1;'].join('\n');
+  assert.deepEqual(declaredNames(list(50)).map((d) => d.name), ['formatDate']);
+  assert.deepEqual(declaredNames(list(51)), []);
+});
+
 for (const [shape, file, n] of [
   ['unterminated import lines', 'unterminatedImports', 1000],
   ['unterminated export lists', 'unterminatedExports', 4000],
