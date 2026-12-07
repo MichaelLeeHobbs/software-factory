@@ -28,6 +28,12 @@ capture → shape (idea → formed → plan) / intake → triage → pick → bu
 
 A **manager** session conducts across all stages: it starts working sessions, catches their reports, verifies them and holds the questions for the human in one short digest.
 
+The plugin ships three guard hooks for manager sessions (`hooks/hooks.json`, active whenever the plugin is enabled; they act only in a session that loaded `swf:manager`, and any error lets the session carry on):
+
+- **Check-in timer** (Stop): a manager can't end a turn while a child it started is still working unless a `Manager check-in: read my runs` one-shot is scheduled, since the app wakes a parent only once every child is idle.
+- **Open asks** (Stop): a manager's final message must list under **Needs you** every question a child in its ledger's open rows still has open for the human, and must not re-ask one already answered in the child.
+- **Archive guard** (PreToolUse on `archive_session`): refuses to archive a manager whose ledger still has open rows, the same check as `swf-manager-ledger.mjs can-archive`.
+
 ## Status
 
 Built in waves, each tracked as a GitHub issue in this repo:
@@ -38,8 +44,8 @@ Built in waves, each tracked as a GitHub issue in this repo:
 | 1 | Skeleton: manifests, `rules.md`, `windows.md`, profile spec, install script | done |
 | 2 | Tracker and host adapters, one shared Bitbucket CI waiter | built |
 | 3 | Core skills rewritten to the adapter verbs | built |
-| 4 | Conductor: managers, sweeps, nightly maintenance, scheduled tasks | built (the manager's guard hooks move to wave 5) |
-| 5 | Cutover from the old setup | planned |
+| 4 | Conductor: managers, sweeps, nightly maintenance, scheduled tasks | built |
+| 5 | Cutover from the old setup | in progress (the manager's guard hooks ship with the plugin) |
 | 6 | Prove it: a fresh install and one real card per path | planned |
 
 ## Skills
@@ -124,6 +130,7 @@ skills/            the swf:<name> skills
 rules/             rules.md, windows.md and on-demand/, installed to ~/.claude/swf/
 docs/              the profile spec
 bin/               helper scripts, installed to ~/.claude/swf/bin/ (top-level files only)
+hooks/             hooks.json and the manager guard hooks, run from the plugin itself
 scheduled-tasks/   scheduled-task prompts and schedules.json
 scripts/           install.mjs
 test/              node:test tests (npm test)

@@ -1,0 +1,262 @@
+// Stop hook: a manager session may not end a turn until its final message lists,
+// under **Needs you**, every question a child in its ledger's open rows has open
+// for the human, and no 🟠 line names a question already answered in the child.
+// The app relays only a child's recap and last message (400 chars), so a wrap_up
+// ask without blocked: true, or an AskUserQuestion, never reaches the manager.
+// Any error or missing data lets the turn end: this hook must never trap a session.
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { findLedgers, isOpen, ledgerHome } from '../bin/swf-manager-ledger.mjs';
+import { appRecord, blocks, hookState, hostSessionId, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+
+const HOOK = 'open-asks';
+const TAIL_BYTES = 1024 * 1024;
+
+const projectsDir = process.env.SWF_HOOK_PROJECTS_DIR ?? join(homedir(), '.claude', 'projects');
+
+const log = (msg) => logTo(HOOK, msg);
+
+const hhmm = (ts) => {
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? '?' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+const readTail = (path) => {
+  const fd = openSync(path, 'r');
+  try {
+    const { size } = fstatSync(fd);
+    const start = Math.max(0, size - TAIL_BYTES);
+    const buf = Buffer.alloc(size - start);
+    readSync(fd, buf, 0, buf.length, start);
+    return { text: buf.toString('utf8'), truncated: start > 0 };
+  } finally {
+    closeSync(fd);
+  }
+};
+
+// Only this manager's own ledgers: another manager's children report to that manager.
+const ledgerChildren = (owner) => {
+  const ids = new Map();
+  for (const ledger of findLedgers({ home: ledgerHome(), owner })) {
+    for (const row of ledger.rows.filter(isOpen)) {
+      for (const m of Object.values(row).join(' | ').matchAll(/\[([^\]]*)\]\(#(local_[0-9a-f-]{36})\)/g)) {
+        if (!ids.has(m[2])) ids.set(m[2], m[1]);
+      }
+    }
+  }
+  return ids;
+};
+
+// Claude Code names a project folder after its cwd with every non-alphanumeric character as '-'.
+const transcriptPath = (record) => {
+  const cliIds = [...new Set([record.lastAssistantCliSessionId, record.cliSessionId].filter(Boolean))];
+  for (const cli of cliIds) {
+    for (const cwd of [record.cwd, record.originCwd].filter(Boolean)) {
+      const p = join(projectsDir, cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${cli}.jsonl`);
+      if (existsSync(p)) return p;
+    }
+  }
+  if (!existsSync(projectsDir)) return null;
+  for (const dir of readdirSync(projectsDir)) {
+    for (const cli of cliIds) {
+      const p = join(projectsDir, dir, `${cli}.jsonl`);
+      if (existsSync(p)) return p;
+    }
+  }
+  return null;
+};
+
+const AUTOMATED_PREFIXES = [
+  '<system-reminder',
+  '<task-notification',
+  '<local-command',
+  '<side-sessions-event',
+  '<ci-monitor-event',
+  '<command-name>',
+  '<command-message>',
+  'Caveat:',
+  '[Request interrupted',
+  'This session is being continued',
+  'Base directory for this skill',
+  'Stop hook feedback',
+];
+
+// skills/manager/references/runs.md tells the manager to relay with exactly these openers.
+const RELAY = /Human's answers?:|From the brief:/i;
+
+const hasOwnText = (entry) =>
+  userTexts(entry).some((t) => {
+    const s = t.trim();
+    return s && !AUTOMATED_PREFIXES.some((p) => s.startsWith(p));
+  });
+
+// Older transcripts have no origin; then the text prefixes decide.
+const answersInChild = (entry, parentId) => {
+  if (entry.type !== 'user' || entry.isSidechain || entry.isMeta || entry.isCompactSummary) return false;
+  const kind = entry.origin?.kind;
+  if (kind === 'human') return hasOwnText(entry);
+  if (kind === 'peer') return !!parentId && String(entry.origin.from ?? '') === parentId && RELAY.test(userTexts(entry).join('\n'));
+  if (kind) return false;
+  return hasOwnText(entry);
+};
+
+const isWrapUp = (name) => name === 'wrap_up' || name.endsWith('__wrap_up');
+
+const findAsk = (entries, parentId) => {
+  let ask = null;
+  for (const entry of entries) {
+    if (entry.isSidechain) continue;
+    if (entry.type === 'assistant') {
+      for (const u of blocks(entry, 'tool_use')) {
+        const input = u.input ?? {};
+        let found = null;
+        if (isWrapUp(u.name)) {
+          if (input.ask) found = { via: input.blocked ? 'wrap_up, blocked' : 'wrap_up, not blocked', text: input.ask };
+          else if (ask && !ask.closed) ask.closed = { by: 'superseded', at: entry.timestamp };
+        } else if (u.name === 'AskUserQuestion') {
+          const text = (input.questions ?? []).map((q) => q.question).filter(Boolean).join(' / ');
+          if (text) found = { via: 'AskUserQuestion', text, toolUseId: u.id };
+        } else if (u.name === 'SendMessage') {
+          const text = String(input.message ?? '');
+          const to = String(input.to ?? '');
+          if (text.includes('?') && (parentId ? to.includes(parentId) : to.startsWith('local_'))) {
+            found = { via: 'SendMessage to parent', text };
+          }
+        }
+        if (found) ask = { ...found, at: entry.timestamp, closed: null };
+      }
+    } else if (ask && !ask.closed) {
+      const toolAnswer =
+        ask.toolUseId && blocks(entry, 'tool_result').some((r) => r.tool_use_id === ask.toolUseId && !r.is_error);
+      if (toolAnswer || answersInChild(entry, parentId)) ask.closed = { by: 'answered', at: entry.timestamp };
+    }
+  }
+  return ask;
+};
+
+const lastAssistantText = (entries) => {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e.type !== 'assistant' || e.isSidechain) continue;
+    const text = blocks(e, 'text').map((b) => b.text).join('\n').trim();
+    if (text) return text;
+  }
+  return '';
+};
+
+// Ends at the next heading or column-0 bold label (**Ready to merge**), not at **1.** or an indented **a.**.
+const needsYouSection = (message) => {
+  const lines = message.split('\n');
+  const start = lines.findIndex((l) => /^\s*(#{1,6}\s*|\*\*)\s*needs you/i.test(l));
+  if (start === -1) return '';
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^(#{1,6}\s|\*\*[^*\d\s][^*]*\*\*)/.test(l));
+  return (end === -1 ? rest : rest.slice(0, end)).join('\n');
+};
+
+const clip = (s, n = 140) => {
+  const flat = s.replace(/\s+/g, ' ').trim();
+  return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat;
+};
+
+const askKey = (c) => `${c.localId}@${c.at}`;
+
+const decide = (input) => {
+  if (!input.transcript_path || !existsSync(input.transcript_path)) return null;
+  const raw = readFileSync(input.transcript_path, 'utf8');
+  if (!mayBeManager(raw)) return null;
+  const entries = parseLines(raw);
+  if (!entries.some(loadsManager)) return null;
+
+  const myId = hostSessionId(input.session_id);
+  if (!myId) {
+    log(`no live session record for ${input.session_id}`);
+    return null;
+  }
+  const open = [];
+  const answered = [];
+  for (const [localId, label] of ledgerChildren(myId)) {
+    if (localId === myId) continue;
+    const record = appRecord(localId);
+    if (!record) {
+      log(`no app record for ${localId}`);
+      continue;
+    }
+    if (record.isArchived) continue;
+    const path = transcriptPath(record);
+    if (!path) {
+      log(`no transcript for ${localId}`);
+      continue;
+    }
+    const tail = readTail(path);
+    const ask = findAsk(parseLines(tail.text), record.spawnedFrom?.sessionId);
+    if (!ask) {
+      if (tail.truncated) log(`no ask in the last ${TAIL_BYTES} bytes of ${localId}; an older one would be missed`);
+      continue;
+    }
+    const child = { localId, title: record.title || label || localId, ...ask };
+    if (!ask.closed) open.push(child);
+    else if (ask.closed.by === 'answered') answered.push(child);
+  }
+
+  const message =
+    typeof input.last_assistant_message === 'string' && input.last_assistant_message.trim()
+      ? input.last_assistant_message
+      : lastAssistantText(entries);
+  const section = needsYouSection(message);
+  const listed = (c) => section.includes(`(#${c.localId})`);
+
+  // A wake from a child, timer or event need not repeat asks the human has already
+  // been shown; a turn they started, or a new ask, gets the full list.
+  const start = turnStart(entries);
+  const turn = turnKey(start);
+  const { state, save } = hookState(HOOK, input.session_id ?? 'unknown');
+  const shown = new Set(state.shown ?? []);
+  const fullList = start?.origin?.kind === 'human' || (!start?.origin && start && hasOwnText(start));
+  const missing = open.filter((c) => !listed(c) && (fullList || !shown.has(askKey(c))));
+  const orangeLines = message.split('\n').filter((l) => l.includes('🟠'));
+  const stale = answered.filter((c) => orangeLines.some((l) => l.includes(`(#${c.localId})`)));
+
+  if (missing.length === 0 && stale.length === 0) {
+    const stillOpen = new Set(open.map(askKey));
+    const nowShown = [...shown].filter((k) => stillOpen.has(k)).concat(open.filter(listed).map(askKey));
+    save({ ...state, shown: [...new Set(nowShown)] });
+    return null;
+  }
+
+  const parts = ['Manager open asks: rewrite your final message before ending the turn.'];
+  if (missing.length) {
+    parts.push(
+      'These child questions are open for the human and must appear under **Needs you**, each with its session link ' +
+        '[title](#local_…), the question in plain words, and its choices:',
+      ...missing.map((c) => `- [${c.title}](#${c.localId}): "${clip(c.text)}" (${c.via}, asked ${hhmm(c.at)})`),
+    );
+  }
+  if (stale.length) {
+    parts.push(
+      'The human answered these in the child. Drop any 🟠 line that asks them this question again:',
+      ...stale.map((c) => `- [${c.title}](#${c.localId}): "${clip(c.text)}" (answered ${hhmm(c.closed.at)})`),
+    );
+  }
+  return { reason: parts.join('\n'), turn };
+};
+
+try {
+  const input = JSON.parse(readFileSync(0, 'utf8'));
+  let result = decide(input);
+  if (result && typeof input.last_assistant_message !== 'string') {
+    // The transcript is written asynchronously; give this turn's final text a moment to land.
+    await new Promise((r) => setTimeout(r, 400));
+    result = decide(input);
+  }
+  if (result) {
+    if (takeBlock(HOOK, input.session_id ?? 'unknown', result.turn)) {
+      process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
+    } else {
+      log(`allowed stop after the per-turn block cap: ${result.reason.replace(/\n/g, ' | ')}`);
+    }
+  }
+} catch (err) {
+  log(`failed open: ${err?.stack ?? err}`);
+}

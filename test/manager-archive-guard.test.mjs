@@ -1,0 +1,92 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ledgerText } from '../bin/swf-manager-ledger.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const hook = join(root, 'hooks', 'manager-archive-guard.mjs');
+const TOOL = 'mcp__ccd_session_mgmt__archive_session';
+const MANAGER = 'local_00000000-0000-0000-0000-00000000aaaa';
+const CLI = 'cli-manager';
+
+const setup = ({ type = 'general', states = [], config } = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mag-'));
+  const home = join(dir, 'ledgers');
+  const date = '2026-12-04';
+  mkdirSync(join(home, date), { recursive: true });
+  const rows = states.map((s, i) => `| APP-${i + 1} Card | app | [c](#local_x) | | claude | pr | ${s} | | | |`);
+  writeFileSync(join(home, date, `${type}.md`), ledgerText({ title: 'Manager', slug: type, scope: 's', type, owner: MANAGER, date }) + rows.join('\n') + '\n');
+  const sessionsDir = join(dir, 'sessions');
+  mkdirSync(sessionsDir);
+  writeFileSync(join(sessionsDir, '1.json'), JSON.stringify({ pid: 1, sessionId: CLI, hostSessionId: MANAGER }));
+  const configFile = join(dir, 'config.json');
+  writeFileSync(configFile, config ?? JSON.stringify({ manager: { ledgerHome: home } }));
+  return { dir, sessionsDir, configFile };
+};
+
+const run = (env, { toolName = TOOL, sessionId = MANAGER, raw } = {}) => {
+  const input = raw ?? JSON.stringify({ session_id: CLI, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: { session_id: sessionId } });
+  const result = spawnSync(process.execPath, [hook], {
+    input,
+    env: { ...process.env, SWF_CONFIG: env.configFile, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1', SWF_HOOK_STATE_DIR: join(env.dir, 'state') },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout ? JSON.parse(result.stdout) : null;
+};
+
+const denied = (out) => out?.hookSpecificOutput?.permissionDecision === 'deny';
+
+test('archiving a manager with open rows is denied, naming the rows', () => {
+  const out = run(setup({ states: ['running', 'closed', 'blocked'] }));
+  assert.ok(denied(out));
+  assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse');
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /2 open row\(s\): APP-1 Card; APP-3 Card/);
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /can-archive --owner local_/);
+});
+
+test('"self" resolves to the calling session', () => {
+  assert.ok(denied(run(setup({ states: ['running'] }), { sessionId: 'self' })));
+});
+
+test('a manager whose rows are all closed or handed over may be archived', () => {
+  assert.equal(run(setup({ states: ['closed', 'handed over'] })), null);
+});
+
+test('a session with no ledger may be archived', () => {
+  assert.equal(run(setup({ states: ['running'] }), { sessionId: 'local_someone-else' }), null);
+});
+
+test("a global manager's open rows don't block its archive", () => {
+  assert.equal(run(setup({ type: 'global', states: ['running'] })), null);
+});
+
+test('other tools are left alone', () => {
+  const env = setup({ states: ['running'] });
+  assert.equal(run(env, { toolName: 'mcp__ccd_session_mgmt__unarchive_session' }), null);
+  assert.equal(run(env, { toolName: 'mcp__ccd_session_mgmt__get_session' }), null);
+});
+
+test('errors and missing data allow the call', () => {
+  assert.equal(run(setup({ states: ['running'], config: '{not json' })), null);
+  assert.equal(run(setup({ states: ['running'] }), { raw: 'not json' }), null);
+  assert.equal(run(setup({ states: ['running'] }), { raw: JSON.stringify({ tool_name: TOOL }) }), null);
+  const env = setup({ states: ['running'] });
+  writeFileSync(join(env.sessionsDir, '1.json'), '{}');
+  assert.equal(run(env, { sessionId: 'self' }), null);
+});
+
+test('hooks.json wires every guard through the plugin root', () => {
+  const { hooks } = JSON.parse(readFileSync(join(root, 'hooks', 'hooks.json'), 'utf8'));
+  const commands = Object.values(hooks).flat().flatMap((m) => m.hooks.map((h) => h.command));
+  for (const name of ['manager-timer-guard', 'manager-open-asks', 'manager-archive-guard']) {
+    assert.ok(commands.some((c) => c.includes(`"\${CLAUDE_PLUGIN_ROOT}/hooks/${name}.mjs"`)), name);
+  }
+  const matcher = new RegExp(hooks.PreToolUse[0].matcher);
+  assert.ok(matcher.test(TOOL));
+  assert.ok(!matcher.test('mcp__ccd_session_mgmt__unarchive_session'));
+});

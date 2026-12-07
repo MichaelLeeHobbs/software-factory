@@ -1,0 +1,2 @@
+{"type":"user","timestamp":"2026-12-04T14:00:00.000Z","message":{"role":"user","content":"Triage APP-4"}}
+{"type":"assistant","timestamp":"2026-12-04T15:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Keep the old upload URL as a redirect?","header":"Redirect","multiSelect":false,"options":[{"label":"Redirect","description":"90 days"},{"label":"Drop","description":"now"}]}]}}]}}
