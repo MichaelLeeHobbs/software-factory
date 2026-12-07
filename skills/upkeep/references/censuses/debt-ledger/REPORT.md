@@ -38,7 +38,10 @@ eslint-suppressions.json  violations  1,120 -> 1,090  (gross in 41, gross out 71
   in:  grew 25, added 16
 ```
 
-Add "fixed unreliable: the linter or a preset changed version" when `fixed_reliable` is false. For
+Add "fixed unreliable: the linter or a preset changed version" when `fixed_reliable` is false. Under a
+`jscpd` source, add "ignore blocks <n> (<change>)", counting `jscpd` blanket items: a clone hidden by one
+leaves the baseline as `fixed`. Under a `stylelint` or `jscpd` source whose file did not change since the
+last run, add "file not rewritten since last run: fixes show only after its update command". For
 `pairs` sources write "file and rule pairs" instead of "violations". List rule-offs (`ruleoff` records)
 under their source, with any that are new since the last run marked.
 

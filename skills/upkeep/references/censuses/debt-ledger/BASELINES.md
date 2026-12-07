@@ -25,12 +25,12 @@ re-run, a cop that is a rule-off now and was not last run counts as `config-chan
 entries: add a `config` record holding the cop's name.
 
 stylelint and jscpd keep stale entries until their update command rewrites the file (`stylelint
---suppress`, `jscpd --update-baseline`), so a fix shows in the ledger only after that. Say so under the
-source in the report when its file did not change since the last run.
+--suppress`, `jscpd --update-baseline`), so a fix shows in the ledger only after that.
 
 A jscpd fingerprint hashes the cloned code, not where it is, so renaming or moving a file keeps it, and
 editing a cloned block replaces it (one `fixed` and one `added`). No drop can be tied to a deleted file or
-an inline suppression, so jscpd's `fixed` counts every drop not explained by config. When jscpd's settings
+an inline suppression, so jscpd's `fixed` counts every drop not explained by config; a clone hidden by a
+`jscpd:ignore-start` block shows only as a blanket item (PATTERNS.md), which the report sets beside it. When jscpd's settings
 changed since the last run (`.jscpd.json`, a `jscpd` key in `package.json`, or the options of the jscpd
 command in a script), add a `config` record holding `clone`, so its drops count as `config-changed`.
 
