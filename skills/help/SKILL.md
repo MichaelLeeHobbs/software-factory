@@ -12,7 +12,7 @@ With no skill named after the command: print the table below as it stands, then 
 
 With a skill named (`run-plan`, `swf:run-plan` or `/swf:run-plan`): read `../<name>/SKILL.md` beside this file and say in a few lines what it does, when to use it and when not, and how to start it. A name that isn't in the table: say so, and print the table.
 
-Every skill also runs when you ask for it in plain words; "Started by: you" means only typing `/swf:<name>` starts it.
+A skill started by "you or Claude" also runs when you ask for it in plain words; "you" means only typing `/swf:<name>` starts it.
 
 | Skill | Group | Started by | What it does |
 |---|---|---|---|

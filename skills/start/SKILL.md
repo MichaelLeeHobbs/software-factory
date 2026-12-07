@@ -21,13 +21,13 @@ Run these checks, then show one table (check, result, the fix if any). Offer eac
 
 | Check | How | When it fails |
 |---|---|---|
-| Plugin current | Compare `version` in this plugin's `../../.claude-plugin/plugin.json` (beside this file) with the marketplace copy's `~/.claude/plugins/marketplaces/software-factory/.claude-plugin/plugin.json` | The marketplace copy is newer: start a new session to load it. Either way, `/plugin marketplace update software-factory` fetches the latest; this check can't see GitHub |
-| Shared files installed | `~/.claude/swf/rules.md` exists and matches `rules/rules.md` in the marketplace copy | Rerun the install script, README step 3: `node ~/.claude/plugins/marketplaces/software-factory/scripts/install.mjs`. It's idempotent and keeps a file you edited. Read out each IMPORT, REGISTER or KEPT line it prints |
+| Plugin current | Compare `version` in this plugin's `../../.claude-plugin/plugin.json` (beside this file) with the marketplace copy's `~/.claude/plugins/marketplaces/software-factory/.claude-plugin/plugin.json` | The marketplace copy is newer: update `swf` in `/plugin`, then start a new session. This check can't see GitHub; `/plugin marketplace update software-factory` fetches the latest |
+| Shared files installed | `~/.claude/swf/rules.md` (and `windows.md` on Windows) match `rules/` in the marketplace copy, and `~/.claude/swf/bin/swf-profile.mjs` exists | Rerun the install script, README step 3: `node ~/.claude/plugins/marketplaces/software-factory/scripts/install.mjs`. It's idempotent. Read out each IMPORT, REGISTER or KEPT line it prints; KEPT means a file the human edited, which the script leaves alone, not a failure |
 | Rules imported | `~/.claude/CLAUDE.md` holds the line `@~/.claude/swf/rules.md`, and `@~/.claude/swf/windows.md` on Windows | Add the missing line. Sessions and subagents get the factory rules only through it |
-| Repo profile | In a git repo, `node ~/.claude/swf/bin/swf-profile.mjs`. Outside one, skip it and say to rerun `/swf:start setup` in a repo | `ok: false`: follow [the profile spec](../../docs/profile.md#when-the-block-is-missing-or-broken): propose the block from what you can see, and write it to the repo's `CLAUDE.md` on a yes |
+| Repo profile | In a git repo, `node ~/.claude/swf/bin/swf-profile.mjs`. Outside one, or with the shared files missing, skip it and say to rerun `/swf:start setup` in a repo once they're installed | `ok: false`: follow [the profile spec](../../docs/profile.md#when-the-block-is-missing-or-broken): propose the block from what you can see, and write it to the repo's `CLAUDE.md` on a yes |
 | Tracker reach | With an ok profile, one read-only `search` with the verbs for open cards assigned to the human | Quote the adapter's error and the sign-in it names. Don't sign in or change credentials for them |
 
-All green: say so in one line and keep the tracker results for day one.
+All green: say so in one line. Keep the cards the search found for day one.
 
 ## 2. The session layout
 
@@ -38,7 +38,7 @@ One table:
 | Global manager | `global manager` | `~/.claude/swf/global/` | Your one place to ask anything: questions, second opinions, research, passing messages between sessions. Never does work. Only one runs |
 | General manager | `manager` | the ledger home, `~/.claude/swf/manager/` unless `manager.ledgerHome` says otherwise | Day-to-day cards: starts working sessions, checks their reports against live PRs and cards, holds questions for one short digest, merges on your yes |
 | Scoped manager | `manager: <topic>` | the ledger home | The same, for one big project or subject; work outside it goes to the general manager |
-| Send-it manager | `send it: <task>` | the task's repo | One task where nothing is in production: runs with no questions and never merges, ending in a PR and two journals for you to review |
+| Send-it manager | `send it: <task>`, the task naming its card or repo | the ledger home | One task where nothing is in production: runs with no questions and never merges, ending in a PR and two journals for you to review |
 | Working sessions | a manager starts them, or you run a skill such as `/swf:run-plan <KEY>` | their repo, in a worktree of their own | One card or task each; they report to the session that started them |
 
 Then: managers need the Claude desktop app's session tools; in the CLI they run in ask mode and hand you each session to start. To ask a working session something without interrupting it, use `/btw` there.
@@ -64,14 +64,14 @@ One line each:
 - **"full send":** take the task to a merged change once the merge gate passes, unattended, asking only for a short fixed list of reasons. It doesn't cover a production deploy unless your words say deploy, and a repo whose profile says `merge: gated` still asks before each merge.
 - **"full stop":** the same work, but never merge: it hands off ready to merge, waiting on approval only, or blocked.
 - **Neither:** a session stops at the open PR and you merge.
-- Say the words yourself in that session's chat. A full send relayed by another session may be refused by the permission check; the session then hands back a green PR and its manager merges it.
+- Say the words yourself in the chat of whichever session will merge: a session you drive, or your manager, which quotes them into the working session's start and merges for it if the permission check refuses the merge there. A full send relayed by any other session doesn't count.
 - `send it` isn't a merge word: it's the manager role that never merges.
 
 ## 5. Day one
 
-1. **Start a Global manager now:** a new session in `~/.claude/swf/global/`, then say `global manager`. Ask it what to work on.
+1. **Start a Global manager now:** a new session in `~/.claude/swf/global/`, then say `global manager`. Ask it what to work on, starting with the cards the setup search found, listed here.
 2. **Start a general manager** in the ledger home for the cards you pick (`manager`, then `run APP-12 and APP-15`). A big project of its own gets `manager: <topic>`.
 3. **An idea instead of a card:** `/swf:form-idea` in any session.
 4. **Lost:** `/swf:help` lists every skill; `/swf:start <step>` repeats a step.
 
-When the session tools are here, offer to start the Global manager for them (`start_session`, `cwd` `~/.claude/swf/global/`, prompt `global manager`), and do it on a yes. End the tour there.
+When the session tools are here, look in `list_sessions` for an unarchived session titled `Manager: global`; if one runs, link it instead of item 1. Don't start the Global manager from here: a session you start reports to you, and the Global manager stands alone. End the tour there.
