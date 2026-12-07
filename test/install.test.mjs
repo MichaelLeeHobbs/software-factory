@@ -443,6 +443,86 @@ test('the stray-process task is offered on Windows only: its scan is PowerShell 
   assert.deepEqual(schedules.find((s) => s.taskId === 'swf-daily-stray-processes').platforms, ['win32']);
 });
 
+// Each plugin owns its own folder: ~/.claude/bin is antibody's (issue #48), not the factory's.
+function seedOtherOwners() {
+  const files = {
+    'bin/twg-json.mjs': 'antibody twg-json\r\n',
+    'bin/jira-claude-session.mjs': 'antibody jira-claude-session\n',
+    'antibody/learned.md': '# Learned rules\n',
+    'plugins/data/other-plugin/state.json': '{"other":true}',
+    'settings.json': '{"permissions":{}}\n',
+  };
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(claudeDir, rel)), { recursive: true });
+    writeFileSync(join(claudeDir, rel), text);
+  }
+}
+
+function snapshotOutside(owned) {
+  const out = {};
+  const walk = (rel) => {
+    for (const e of readdirSync(join(claudeDir, rel), { withFileTypes: true })) {
+      const path = rel ? `${rel}/${e.name}` : e.name;
+      if (owned.includes(path)) continue;
+      if (e.isDirectory()) {
+        out[`${path}/`] = 'dir';
+        walk(path);
+      } else out[path] = createHash('sha256').update(readFileSync(join(claudeDir, path))).digest('hex');
+    }
+  };
+  walk('');
+  return out;
+}
+
+test("install, rerun, a kept edit, --force and a dropped file leave ~/.claude/bin and another plugin's folder byte-for-byte as they were", () => {
+  seedOtherOwners();
+  writeSource('bin/twg-json.mjs', 'factory twg-json\n');
+  writeSource('bin/dropped.mjs', 'soon gone\n');
+  writeTask('swf-a', 'prompt v1\n');
+  register('swf-a');
+  const owned = ['swf', 'scheduled-tasks/swf-a'];
+  const before = snapshotOutside(owned);
+
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  install({ sourceDir, claudeDir, platform: 'linux' });
+  writeFileSync(join(claudeDir, 'swf', 'bin', 'twg-json.mjs'), 'edited\n');
+  writeSource('bin/twg-json.mjs', 'factory twg-json v2\n');
+  rmSync(join(sourceDir, 'bin', 'dropped.mjs'));
+  assert.equal(actions(install({ sourceDir, claudeDir, platform: 'linux' }))['bin/twg-json.mjs'], 'kept-edited');
+  install({ sourceDir, claudeDir, platform: 'linux', force: true });
+
+  assert.equal(read('bin/twg-json.mjs'), 'factory twg-json v2\n');
+  assert.deepEqual(snapshotOutside(owned), before);
+});
+
+test("the real install writes nothing outside swf/ and the registered tasks' folders", () => {
+  seedOtherOwners();
+  const schedules = JSON.parse(readFileSync(join(REPO_ROOT, 'scheduled-tasks', 'schedules.json'), 'utf8'));
+  for (const s of schedules) register(s.taskId);
+  const owned = ['swf', ...schedules.map((s) => `scheduled-tasks/${s.taskId}`)];
+  const before = snapshotOutside(owned);
+
+  const run = runCli(join(REPO_ROOT, 'scripts', 'install.mjs'), ['--claude-dir', claudeDir]);
+  assert.ok(existsSync(join(claudeDir, 'swf', 'bin', 'twg-json.mjs')), run.stdout + run.stderr);
+  assert.deepEqual(snapshotOutside(owned), before);
+});
+
+test('no factory script names ~/.claude/bin, which belongs to another plugin', () => {
+  const offenders = [];
+  const scan = (dir) => {
+    for (const e of readdirSync(join(REPO_ROOT, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) scan(rel);
+      else if (/\.(mjs|cjs|js|ps1|sh)$/.test(e.name)) {
+        const text = readFileSync(join(REPO_ROOT, rel), 'utf8');
+        if (/\.claude[\\/]+bin\b|['"]\.claude['"]\s*,\s*['"]bin['"]/.test(text)) offenders.push(rel);
+      }
+    }
+  };
+  for (const dir of ['scripts', 'bin', 'hooks', 'skills', 'scheduled-tasks']) if (existsSync(join(REPO_ROOT, dir))) scan(dir);
+  assert.deepEqual(offenders, [], 'the factory keeps its scripts in ~/.claude/swf/bin and never touches another plugin\'s folder');
+});
+
 test("the repo's scheduled tasks match schedules.json and the app's SKILL.md layout", () => {
   const dir = join(REPO_ROOT, 'scheduled-tasks');
   const schedules = JSON.parse(readFileSync(join(dir, 'schedules.json'), 'utf8'));
