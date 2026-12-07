@@ -45,7 +45,9 @@ a package scope, `clean-code/find-reinvention/<repo path of the package>/`), hol
 the fields `id`, `path`, `name`, `kind`, `importers`, `imported_by`, `alias_of`, recorded at the same
 commit, read the handler's row for `imported_by` and subtract the registering files. Otherwise treat the
 catalog as absent, say so in the report header, and count references with the parser; never read a
-legacy `reinvention/` folder. This skill never needs that catalog.
+legacy `reinvention/` folder. This skill never needs that catalog. Its `rows.jsonl` is git-ignored and
+exists only where find-reinvention has run in this checkout; to use it anyway, run find-reinvention's
+`init` and `describe` first and read `rows.jsonl` from their work folder.
 
 ## Dynamic registrations
 

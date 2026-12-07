@@ -1,30 +1,33 @@
 # The report
 
 Keep it under 150 lines and save it in the catalog folder as `report.md`. Everything else goes in the
-appendix. Take every number from tool output or the run tables, never from memory or a worker's summary:
-coverage lines from the `verify --check coverage` summary; rows, exclusions, slices, spend and the jobs
-metric from `tally`; the since-last-run line from `reuse`; accepted, out-of-scope and reopened counts
-from the `accepted` summary; executed groups and canaries from the run
-tables. Canary rows never enter `tally`, groups or decisions.
+appendix. Take every number from a stage's summary line, the files it names, or the run tables, never
+from memory or a worker's summary: coverage from `init`; the since-last-run line from `coverage` run
+before `finish`; groups from `judge`; rows, exclusions, files described, the jobs metric, accepted,
+out-of-scope and reopened counts, executed groups, canaries and `tokens` from `finish` (its
+`tally.out.jsonl` and `accepted.out.jsonl` hold the detail). Canary rows never enter `tally`, groups or
+decisions.
 
 ## Header
 
 ```
 Reinvention audit: <package>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
-Since last run: <reused> reused, <changed> changed, <added> added, <removed> removed | first run
+Since last run: <current> files unchanged, <changed> changed, <never> new | first run
 Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS | FAIL
 Rows: <total> (<by kind>; <private> private)   Excluded: <total> (<by reason>)
-Slices: <done> done, <blocked> blocked
-Groups: <judged> judged of <candidates> (rest cut by priority); residuals judged <n> of <m>
-Spend: $<total> of $<cap> cap (measured | estimated from tokens)
-Canaries: <n> of 4 behaved as planted   PASS | FAIL
-Executed: <n> of 10 top groups   Network off: yes | no
+Files described: <done> done, <blocked> blocked
+Groups: <units> judged on <tier>, <residuals> residual; unjudged: none | <judge's failing ids>
+Spend: <tokens> of <run cap> model-weighted tokens (estimate <estimate>)
+Canaries: <ok> of <planted> behaved as planted   PASS | FAIL
+Executed: <executed> of <top> top groups   Network off: yes | no
 Jobs implemented 2+ times: <n> (last run: <n> | first run); <a> accepted, <o> out of scope, reopened <r>
 ```
 
-`<n>` is `tally`'s `reinvented`, which leaves out closed groups. Without `accepted.jsonl`, end the line
-after the parenthesis.
+Since last run is `coverage`'s `describe` counts. Files described is `finish`'s `slices`, one per file
+with a describable row. Spend is `finish`'s `tokens` against the run cap the owner approved (plus any
+later approval); stored answers cost nothing, so a re-run's spend is what changed. `<n>` is `finish`'s `reinvented`,
+which leaves out closed groups. Without `accepted.jsonl`, end the line after the parenthesis.
 
 If any line says FAIL, say first, above the header, that the run failed and which check.
 
@@ -95,15 +98,15 @@ Also drafted, for the user to apply:
 
 ## Appendix (catalog folder, not the report)
 
-- Every group with its verdicts and tables (`verdicts.jsonl`).
-- Removed since last run: the functions `reuse` reported removed, and any group they leave with one
-  member, which is a resolved duplicate.
+- Every judged group with its anchor and verdicts (`judged.jsonl` from the work folder) and its table
+  (the `table` lines in `judgments.jsonl`).
+- The union lines for `.gitattributes`, `init`'s `union_lines` when it said `union: missing`
+  (CATALOG.md "What is committed").
 - Closed groups: each `closed` record with its line's reason.
 - Unmatched `accepted.jsonl` lines. With an empty `present`, every copy is gone and the user may delete
   the line. Otherwise the group still exists but was not judged this run (cut by priority or the cap)
   or is no longer counted; keep the line.
 - Draft lines: one per `draft` record, as a ready-to-paste `accepted.jsonl` line with the group ID,
   `members`, `hashes`, and `bucket` and `reason` left for the user to fill.
-- Per-key unique hits: for each grouping key and optional source, how many confirmed groups only it
-  found. A key that finds nothing unique over two runs is a candidate to drop.
+- Per-key unique hits: for each grouping key, how many confirmed groups only it found. A key that finds nothing unique over two runs is a candidate to drop.
 - The domain mapping and its version.

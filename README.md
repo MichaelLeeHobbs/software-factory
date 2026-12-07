@@ -158,6 +158,7 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 | `model.maxCap` | `swf-model.mjs` | The largest token cap a lean run may pass as its required `--cap`, in usage-scan weighted tokens (default 2000000). A run ends within about one call of its cap and counts only its own spend, so a rerun after a cap stop is a new spend |
 | `model.allowNonSubscription` | `swf-model.mjs` | `true` lets model calls run on a sign-in other than a claude.ai subscription, such as an API key or a cloud provider, which bills per token (default `false`: the preflight stops) |
 | `model.usageLog` | `swf-model.mjs` | Where each model call's usage is appended (default `usage.jsonl` in `~/.claude/swf/model/`; the usage scan does not read it yet) |
+| `upkeep/canaries/` (folder, no key) | `upkeep-run.mjs` | find-reinvention's lean stage commands keep each repo and package's canaries, and every model answer about them, here beside the config file (or beside the file `SWF_CONFIG` names), never in the repo, so a re-run on the same machine plants and pays for them once. Delete a folder to plant afresh |
 | `SWF_CLAUDE` (environment) | `swf-model.mjs` | Path to the `claude` executable, for when `claude` on the path is an npm `.cmd` shim that a spawn without a shell cannot start. Point it at `claude.exe` or at the JS file the shim runs (a `.js` path runs under node), never at the `.cmd` itself. An unrecognised failure quotes claude's first output line with only email addresses scrubbed; the sign-in status is never quoted |
 
 ## Layout

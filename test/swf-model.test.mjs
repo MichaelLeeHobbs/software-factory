@@ -222,6 +222,15 @@ describe('swf-model run', () => {
     assertNoAccount(r);
   });
 
+  it('puts each call\'s own weighted tokens on its answer line', () => {
+    const usage = (output) => ({ raw: JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', usage: { input_tokens: 10, output_tokens: output } }) });
+    ctx = fakeClaudeEnv({ status: signedIn(), byPrompt: { 'p-a': usage(1), 'p-b': usage(100) } });
+    const out = join(ctx.dir, 'out.jsonl');
+    const r = model(['run', '--in', writeJobs(['a', 'b']), '--out', out, '--cap', '100000'], ctx.env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(answers(out).map((a) => [a.id, a.weighted]).sort(), [['a', 15], ['b', 510]]);
+  });
+
   it('skips ids already answered, so a rerun resumes', () => {
     ctx = fakeClaudeEnv({ status: signedIn() });
     const out = join(ctx.dir, 'out.jsonl');
@@ -264,7 +273,7 @@ describe('swf-model run', () => {
     const r = model(['run', '--in', writeJobs(['a', 'b']), '--out', out, '--cap', '100000'], ctx.env);
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(ctx.calls().map((c) => c.prompt), ['p-b']);
-    assert.equal(readFileSync(out, 'utf8'), '{"id":"a","model":"haiku","answer":"kept"}\n{"id":"b","model":"haiku","answer":"answer:p-b"}\n');
+    assert.equal(readFileSync(out, 'utf8'), '{"id":"a","model":"haiku","answer":"kept"}\n{"id":"b","model":"haiku","answer":"answer:p-b","weighted":250}\n');
   });
 
   it('ends a whole last line that lacks its newline before appending', () => {
@@ -273,7 +282,7 @@ describe('swf-model run', () => {
     writeFileSync(out, '{"id":"a","model":"haiku","answer":"kept"}');
     const r = model(['run', '--in', writeJobs(['a', 'b']), '--out', out, '--cap', '100000'], ctx.env);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(readFileSync(out, 'utf8'), '{"id":"a","model":"haiku","answer":"kept"}\n{"id":"b","model":"haiku","answer":"answer:p-b"}\n');
+    assert.equal(readFileSync(out, 'utf8'), '{"id":"a","model":"haiku","answer":"kept"}\n{"id":"b","model":"haiku","answer":"answer:p-b","weighted":250}\n');
     assert.equal(model(['run', '--in', writeJobs(['a', 'b']), '--out', out, '--cap', '100000'], ctx.env).status, 0);
   });
 

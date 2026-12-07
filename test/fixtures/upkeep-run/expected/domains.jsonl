@@ -1,0 +1,7 @@
+{"id":"D0001","name":"byte size","def":"An amount of storage in bytes."}
+{"id":"D0002","name":"file handle","def":"An open file or a record describing one."}
+{"id":"D0003","name":"number list","def":"A list of numbers."}
+{"id":"D0004","name":"word list","def":"A list of words."}
+{"id":"D0005","name":"padded text","def":"Text to pad to a width."}
+{"id":"D0006","name":"nothing","def":"No input at all."}
+{"id":"D0007","name":"instant","def":"A point in time."}

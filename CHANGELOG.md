@@ -2,6 +2,16 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.22.0 (2026-12-07)
+
+- **find-reinvention runs lean.** The session calls one stage at a time (`node ~/.claude/swf/bin/upkeep-run.mjs init`, `describe`, `map`, `group`, `judge`, `runs`, `finish`). Model calls go through `swf-model.mjs`, so no harness workers are started. Each stage prints one summary line, shows its plan without `--cap`, and stops before a call it can't afford. If the sign-in preflight says "needs setup", the run stops there.
+- **Paid answers are stored and reused.** `judgments.jsonl` in the entry's catalog folder keeps every description, verdict and run result, keyed by content hashes. A re-run with nothing changed makes no model call, and after an edit it pays only for what changed. Verdicts are reused per pair of functions. The judge tier is chosen once per repo. Canaries persist in a cache beside your swf config file, never in the repo.
+- **`upkeep-run.mjs coverage [--file <path>]`** says which check ran on which file: current, changed or never.
+- **The ledger line gains an optional `tokens` field**, the run's model-weighted tokens.
+- `rows.jsonl` is now regenerated each run and git-ignored. Commit the rest of `clean-code/find-reinvention/`.
+
+By hand: in a repo that committed find-reinvention's `rows.jsonl` before 0.22.0, untrack it with `git rm --cached <path>/rows.jsonl`; it is now regenerated each run and git-ignored.
+
 ## 0.21.1 (2026-12-07)
 
 - **The install touches only the factory's own folders.** The install script writes only into `~/.claude/swf/` (helper scripts in `~/.claude/swf/bin/`) and the scheduled-task folders the desktop app registered. `~/.claude/bin` belongs to another plugin: no factory step creates, edits or removes it, and tests now pin that.

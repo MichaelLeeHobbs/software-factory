@@ -1,0 +1,6 @@
+{"value":"byte count","domain":"D0001"}
+{"value":"file handle","domain":"D0002"}
+{"value":"list of numbers","domain":"D0003"}
+{"value":"list of words","domain":"D0004"}
+{"value":"string to pad","domain":"D0005"}
+{"value":"timestamp","domain":"D0007"}

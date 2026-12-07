@@ -9,6 +9,7 @@ import {
   byteCompare,
   catalogHome,
   CatalogHomeError,
+  entryFolder,
   MAX_INT,
   parseToolArgs,
   readToolInput,
@@ -58,6 +59,14 @@ test('a catalog inside a symlinked or junctioned root folder is found', (t) => {
     return;
   }
   assert.deepEqual(catalogHome(root), { home: join(root, 'linked', 'clean-code'), exists: true });
+});
+
+test('an entry folder sits under the home, with the package path added below the entry', () => {
+  const root = repo(join('tools', 'clean-code'));
+  assert.equal(entryFolder(root, 'find-reinvention'), join(root, 'tools', 'clean-code', 'find-reinvention'));
+  assert.equal(entryFolder(root, 'find-reinvention', 'apps/web'), join(root, 'tools', 'clean-code', 'find-reinvention', 'apps', 'web'));
+  const two = repo(join('.claude', 'clean-code'), join('tools', 'clean-code'));
+  assert.throws(() => entryFolder(two, 'find-reinvention', 'apps/web'), CatalogHomeError);
 });
 
 test('node_modules and a file named clean-code are not catalogs', () => {

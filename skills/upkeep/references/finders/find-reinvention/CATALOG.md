@@ -6,14 +6,18 @@ Use `clean-code/` inside your agent's project configuration folder, or `.clean-c
 your agent has none. If a `clean-code/` folder already exists in another folder at the repo root, use that
 one; if two exist, stop and name both. This skill's files go in `clean-code/find-reinvention/`; for a
 package scope, in `clean-code/find-reinvention/<repo path of the package>/` (for example
-`clean-code/find-reinvention/apps/web/`). Write this folder and the shared `clean-code/ledger.jsonl` and
-nothing else in the repo; never commit.
+`clean-code/find-reinvention/apps/web/`). `init` finds the folder with `entryFolder` in
+`bin/upkeep-lib.mjs` (two homes: exit 2 naming both) and records it as `entry` in `run.json`.
 
-**Legacy folder.** On the first write, if `reinvention/` exists beside `clean-code/` (or `.reinvention/`
-at the repo root), copy the whole folder into the new home: catalogs, history and user-owned files. A
-legacy package subfolder named after a package goes to that package's repo path; if more than one could
-match, stop and name the candidates. Say in the report header that you copied it and that the user can
-delete the legacy folder. Never read the legacy folder again, and never delete it yourself.
+A run writes this folder (`finish`), one line in `clean-code/.gitignore` (`init`), the shared
+`clean-code/ledger.jsonl` and nothing else in the repo; it never commits.
+
+**Legacy folder.** Before the first `init`, if `reinvention/` exists beside `clean-code/` (or
+`.reinvention/` at the repo root), copy the whole folder into the new home: catalogs, history and
+user-owned files. A legacy package subfolder named after a package goes to that package's repo path; if
+more than one could match, stop and name the candidates. Say in the report header that you copied it and
+that the user can delete the legacy folder. Never read the legacy folder again, and never delete it
+yourself.
 
 ## Run record
 
@@ -21,7 +25,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 `clean-code/ledger.jsonl`, pass or fail:
 
 ```
-{"skill":"find-reinvention","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"jobs_2plus","value":<n>,"comparable":"mode=full;accepted=<n>;domains=<n>;nojob=<n>","report":"<path to report.md>"}
+{"skill":"find-reinvention","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"jobs_2plus","value":<n>,"comparable":"mode=full;accepted=<n>;domains=<n>;nojob=<n>","report":"<path to report.md>","tokens":<n>}
 ```
 
 | Field | Value |
@@ -29,36 +33,96 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `skill` | `find-reinvention` |
 | `scope` | `.` for the whole repo, else the package's repo-relative path with `/` separators |
 | `at` | UTC time the run finished, `YYYY-MM-DDTHH:MM:SSZ` |
-| `commit` | the full commit hash read at the start of the run, with `+dirty` appended if the working tree had changes; `none` without version control |
+| `commit` | `init`'s `commit`: the full hash, with `+dirty` if the working tree had changes; `none` without version control |
 | `check` | `fail` if the report says the run failed; `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word; otherwise `pass` |
-| `degraded` | `false`, or the one missing thing: `browser`, `runtime-evidence`, `ci-history`, `build`, `parser`. This skill always records `false`: without a parser it stops before any work |
+| `degraded` | `false`, or `parser` when `init` printed `degraded: parser`: the run stopped there, so `check` is `fail` and `value` is `null` |
 | `metric` | `jobs_2plus` |
-| `value` | the integer on the report's `Jobs implemented 2+ times` line, or `null` when the run stopped before `tally` produced it |
-| `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `accepted` (lines in `accepted.jsonl`, 0 without one; each line can lower `value` without a code change), `domains` (lines in `domains.jsonl`; the list is append-only, so its length is its version), `nojob` (lines in `nojob.jsonl`). This skill always records `mode=full` |
+| `value` | the integer on the report's `Jobs implemented 2+ times` line, or `null` when the run stopped before `finish` produced it |
+| `comparable` | `mode=full`, or `mode=degraded` with `degraded: parser`, then `;` and this skill's fields sorted by key: `accepted` (lines in `accepted.jsonl`, 0 without one; each line can lower `value` without a code change), `domains` (lines in `domains.jsonl`; the list is append-only, so its length is its version), `nojob` (lines in `nojob.jsonl`) |
 | `report` | repo-relative path of this run's `report.md` |
+| `tokens` | `finish`'s `tokens`, the model-weighted tokens this run's stages spent; left out when the run stopped before `finish` |
 
 After appending, check that the file grew by exactly one line and that no earlier line changed. Order in
 the file does not matter.
 
 ## What goes in it
 
-| File | Content | Sorted by |
-|---|---|---|
-| `rows.jsonl` | one line per function: the inventory fields from ROWS.md plus the described slots | `id` |
-| `domains.jsonl` | the frozen domain list: `id`, `name`, `def`; append-only, IDs permanent | `id` |
-| `mapping.jsonl` | `domain_in` string to domain ID | `value` |
-| `nojob.jsonl` | domain IDs that get no job key (meaning "no input") | `domain` |
-| `verdicts.jsonl` | judge and run results, each with the content hashes of the members it covers | group, member |
-| `report.md` | the last report | |
-| `history.jsonl` | one line per run: date, commit, rows, jobs implemented 2+ times | date |
-| `accepted.jsonl` | optional, written by the user: copy groups closed without a code change | as the user wrote it |
+| File | Content | Sorted by | Written by |
+|---|---|---|---|
+| `judgments.jsonl` | one line per model answer and per side-by-side result (below) | the line's bytes | `finish` |
+| `files.jsonl` | per in-scope file and model check, what this run covered (Coverage) | path, check | `finish` |
+| `calibration.jsonl` | the judge's calibration set ([JUDGE.md](JUDGE.md)) | as written | `finish` |
+| `domains.jsonl` | the frozen domain list: `id`, `name`, `def`; append-only, IDs permanent | `id` | `finish` |
+| `mapping.jsonl` | `domain_in` string (`value`) to domain ID (`domain`); the map step's store | `value` | `finish` |
+| `nojob.jsonl` | domain IDs that get no job key (meaning "no input") | `domain` | `finish` |
+| `rows.jsonl` | the inventory fields from ROWS.md plus the described slots; regenerated every run, git-ignored | `id` | `finish` |
+| `report.md` | the last report | | you |
+| `history.jsonl` | one line per run: date, commit, rows, jobs implemented 2+ times | date | you |
+| `accepted.jsonl` | optional: copy groups closed without a code change | as the user wrote it | the user |
 
-Write every JSONL file you write sorted and one object per line, so a re-run's changes show as a
-readable diff.
+One file per repo sits in `clean-code/find-reinvention/` itself: `judge-tier.jsonl`,
+`{"tier","compared","differ","method","at"}`, the judge tier (JUDGE.md), written by the `finish` of the
+run that chose it.
 
-**Never in the catalog:** slices, worker outputs, harnesses, run output and anything else temporary.
-Those live in a work folder outside the repo. The tool ships with the factory (step 0), so no copy of
-it goes here either.
+**`judgments.jsonl`** lines are compact JSON, keys in this order:
+
+```
+{"check":"verdict","inputs":["<anchor hash>","<member hash>"],"method":"judge-1","tier":"opus","answer":{"verdict":"VARIANT","lines":[3,9],"note":"","anchor":"<id>","member":"<id>"},"path":"<member id>","tokens":412}
+```
+
+`inputs` are content hashes (ROWS.md "Content hash"); `method` the check's method version; `tier` the
+model asked (`haiku`, `sonnet`, `opus`); `path` a hint for people, the row or group the answer is about;
+`tokens` the answer's share of its call's model-weighted tokens. Ids inside an answer are hints too:
+lookups go by hash.
+
+| `check` | `method` | `inputs` | `answer` |
+|---|---|---|---|
+| `describe` | `describe-1` | the row's hash | the row slots, or `{"blocked":[problems]}` for a row rejected twice, which keeps it BLOCKED until its code changes |
+| `split` | `split-1` | the group's member hashes, sorted | `{"parts":[[hashes]]}`, a model split (step 4) |
+| `calibration` | `judge-1` | every function in the set, sorted, then the hash of the set's pairs (their functions' hashes, `known`, `superset`), so a corrected answer calibrates again | `{"pass":true,"differ":0}`, one per tier |
+| `verdict` | `judge-1` | anchor, member | `{"verdict","lines","note","anchor","member"}` |
+| `pair` | `judge-1` | the two, sorted | the same; a pair judged alone to settle a conflict, which wins over `verdict` lines in either order |
+| `table` | `judge-1` | anchor, then the judged members sorted | `{"anchor","members","table"}`, the predicted behaviour table |
+| `run` | `run-1` | anchor, member | `{"result","reason","cells","anchor","member"}`, the step 6 result; `tier` the judge tier, `tokens` 0 |
+
+A stage adds its lines to the ones there, drops exact duplicates and sorts by bytes, so a re-run's changes
+show as a readable diff. A malformed line is skipped and counted (`bad_lines` in the summary); it never
+stops a run. Map answers are not lines here: `mapping.jsonl` is their store, and their spend shows in the
+stage summary and `tokens`. There is no `verdicts.jsonl`.
+
+**Never in the catalog:** the work folder (jobs, answers, plans, harnesses, run output) and the canaries.
+The tools ship with the factory (step 0), so no copy of them goes here either.
+
+## What is committed
+
+The owner commits the catalog files above, all but `rows.jsonl`, and `judge-tier.jsonl`, in a reviewed
+PR; a run never commits. A description is a judgment: committing `judgments.jsonl` is what lets the next
+run, on any clone, skip the calls. `rows.jsonl` is regenerated each run and git-ignored: `init` creates
+`clean-code/.gitignore` or appends `find-reinvention/**/rows.jsonl` to it, never touching its other
+lines. Other entries on the same machine still read it.
+
+Two branches that both ran add lines to the same `judgments.jsonl` and `files.jsonl`. `init` says
+whether the repo's `.gitattributes` holds the union lines, and gives the missing ones when not
+(`union: missing`, `union_lines`), for example:
+
+```
+.claude/clean-code/find-reinvention/**/judgments.jsonl merge=union
+.claude/clean-code/find-reinvention/**/files.jsonl merge=union
+```
+
+The report drafts them; the run never writes them. A union merge keeps both sides' lines; the judgments
+reader drops duplicates, and `coverage` reads any current line. Only these two files get it: a union
+merge of `domains.jsonl` could give two domains one ID.
+
+## Canaries
+
+Canaries and every answer about them never enter the repo or the catalog (R7). They live in a cache on
+this machine: `upkeep/canaries/<id>/` in the folder that holds the swf config file (`~/.claude/swf/`, or
+the folder of the file `SWF_CONFIG` names), where `<id>` is the first 16 hex digits of the sha256 of the
+repo root's real path (links resolved, lower-cased on Windows), a newline and the package. It holds `canaries.jsonl` (each canary with
+`source_hash`, the hash of the row it copies) and its own `judgments.jsonl` and `mapping.jsonl`. An
+unchanged re-run on the same machine makes no call for canaries either; a fresh clone or another machine
+plants and pays once.
 
 ## Accepted groups
 
@@ -79,30 +143,47 @@ A line closes a group only while its members and their content hashes match this
 A member that moved unchanged still matches; an edited, added or removed member reopens the group, so
 a line never hides a copy written after it.
 
-**In a run.** Feed the tool the file's lines in file order, each with `"t":"accept"` added, before any
-other record, so an error's `line` is the file's line.
-- Step 1: the lines alone. Exit 2 fails the run, before any spend.
-- Step 5, after judging, even with no file (the drafts need it): the lines, then a `new` record per
-  inventory row and one `unit` per counted job. Leave canary rows out of both.
+**In a run.** The stages feed the tool; you never do. `init` checks the file's lines alone and exits 1
+with `accepted.jsonl line N: <reason>`, before any spend. `runs` and `finish` feed the lines, then a
+`new` record per inventory row and one `unit` per counted job, canaries left out; `finish` saves the
+output as `accepted.out.jsonl` in the work folder.
 
 ## Re-running
 
-1. Prove the tool, enumerate and check coverage as on a first run (steps 0 and 1).
-2. Run `reuse` with the saved `rows.jsonl` as `old` records and this run's inventory as `new` records,
-   using `id` and the content hash.
-   - `reuse`: copy the saved slots to the new ID.
-   - `changed` and `added`: describe these rows (step 2). Only these go to workers.
-   - `removed`: drop the row.
-3. Map only the new `domain_in` strings against the saved domain list (step 3). Add domains only through
-   the reviewed unmatched list; never renumber.
-4. Group as usual (step 4). Reuse a saved verdict only when every member hash it covers is unchanged and
-   the group's membership is the same; judge every other group again.
-5. Report the since-last-run line, list resolved groups (a group that lost all but one member), and add
-   a line to `history.jsonl`. Replace the catalog files with this run's versions, except
-   `accepted.jsonl`, which stays as the user left it.
+The same stages; the store makes them cheap. A lookup takes the same check, inputs and method from the
+tier wanted or a higher one (`haiku`, `sonnet`, `opus`): the highest tier, then the first line in byte
+order, a `blocked` describe line only when no description is stored. Nothing is marked stale: a changed function has a new hash and misses, so only it is asked again.
+
+- `describe` asks only rows with no answer for their hash.
+- `map` asks only strings not in `mapping.jsonl`, against the saved domain list.
+- `group` regroups in full and spends nothing unless a model split has no stored answer.
+- `judge` reuses calibration passes per tier and the tier record, and reuses verdicts per pair of
+  functions, keeping each group's anchor (JUDGE.md "Order and reuse").
+- `runs` leaves out pairs whose result is stored for the current anchor and member hashes.
+
+`finish` replaces the catalog files with this run's versions, except `accepted.jsonl`, which stays as
+the user left it, and `judgments.jsonl`, which keeps every line it had. Add a line to `history.jsonl`.
+
+## Coverage
+
+`finish` writes `files.jsonl`: per in-scope file, one line per model check,
+`{"path","check","hash","method","result"}`. `hash` is the sha256 of the file's text, line endings
+normalised to LF, as `init` read it. `describe` is `described`, `blocked`, or `none` (no describable
+row); `judge` is `judged`, `partial` (a grouped row of the file left unjudged) or `ungrouped`. Canary
+files are never in it.
+
+`node ~/.claude/swf/bin/upkeep-run.mjs coverage --root <repo> [--package <dir>] [--file <path>]`
+compares it with the files in scope now, at any time and free: per check `current` (a line with the
+file's current hash and method), `changed` (lines, none current) or `never`. A current file is covered
+only as well as its stored result says: with `--file`, that file's state per check and, when current,
+its result beside it (`"describe":"current","describe_result":"blocked"`), or `excluded` with the
+reason; without it, counts per check, the current files' results counted under `results`, and up to
+five changed and five never paths. Any current line counts, so a merged file still holding an older line
+reads right; when two current lines disagree, the better result is shown (`described`, then `blocked`,
+then `none`; `judged`, then `partial`, then `ungrouped`).
 
 ## Size
 
-About 600 bytes per function: a 6,500-function package gives a `rows.jsonl` near 4 MB. If that is too
-large to commit, keep `domains.jsonl`, `mapping.jsonl`, `nojob.jsonl`, `accepted.jsonl` and `history.jsonl` (small, and
-the part that keeps the metric comparable) and regenerate rows each run.
+`rows.jsonl` is about 600 bytes per function and is not committed. `judgments.jsonl` grows by one line
+per new answer and nothing prunes it: lines for edited or removed functions stay. The owner may delete
+it; the next run then asks everything again.
