@@ -2,8 +2,8 @@
 
 ## What counts as a row
 
-Every named callable in tracked source, found by the language's parser (a compiler API, a tree-sitter
-grammar, the language's own AST module). Assign `kind` from the syntax, never from the file or folder it
+Every named callable in tracked TypeScript or JavaScript source, found by the target repo's own
+`typescript` compiler API (`bin/upkeep-inventory.mjs`, which `init` runs). Assign `kind` from the syntax, never from the file or folder it
 sits in. A formatter declared as a private top-level const inside a page component is a `utility`. Take the first row of
 this table that matches, top to bottom: a component that calls hooks is a `component`.
 
@@ -51,11 +51,11 @@ So these keep the hash: whitespace and line breaks between tokens, comments, a t
 
 The coverage check compares, per file, how many named callables the parser found **before any
 exclusion** with how many a plain line pattern matches. The pattern is a cross-check that the parser saw
-the file, not a second enumerator. A line counts once. Write a `count` record for every file in scope,
-meaning every source file not excluded as a whole (tests, stories, generated, declaration, vendored and
-build files are out).
+the file, not a second enumerator. A line counts once. The inventory writes a `count` record for every
+file in scope, meaning every source file not excluded as a whole (tests, stories, generated,
+declaration, vendored and build files are out).
 
-TypeScript and JavaScript, count a line when it matches any of:
+A line counts when it matches any of:
 - `^\s*(export\s+)?(default\s+)?(async\s+)?function\b`
 - `^\s*(export\s+)?(const|let|var)\s+[A-Za-z_$][\w$]*\s*(:[^=]+)?=\s*(async\s+)?(\([^)]*\)|[A-Za-z_$][\w$]*)\s*(:[^=]+)?=>`
 - `^\s*(export\s+)?const\s+[A-Za-z_$][\w$]*\s*=\s*(React\.)?(useCallback|memo|forwardRef)\(`
@@ -66,16 +66,10 @@ in the pattern, so files with classes show parser surplus, which the check allow
 matches example code inside comments; a file short by one or two for that reason needs no adjustment
 while the total passes.
 
-Python: `^\s*(async\s+)?def\s+\w+`. It also matches `def` inside docstrings and multi-line strings; a
-file where that happens is adjusted with that reason.
-
-For another language, write one pattern per declaration form before step 1 and list it in the report. If
-you cannot write one, coverage cannot be checked and the run fails.
-
 ## Row slots
 
-Workers fill these for every row. The closed lists are the tool's lists; a value outside them is
-rejected.
+`describe` fills these for `utility`, `method` and `framework-bound` rows only; other kinds are never
+grouped and get none. The closed lists are the tool's lists; a value outside them is rejected.
 
 | Slot | Content |
 |---|---|
@@ -87,8 +81,7 @@ rejected.
 | `zone_or_units` | time zone, units, rounding or locale it applies; for timestamp output also say `date-only`, `date-time` or `day label`; `none` if nothing applies |
 | `effects` | `pure`, `clock` (reads the current time), `locale` (reads locale or settings), `framework` (needs the framework running), `io` |
 
-For `utility`, `method` and `framework-bound` rows the three edge slots must say something; `n/a` is
-rejected. Other kinds may use `n/a`.
+The three edge slots must say something; `n/a` is rejected.
 
 The tool rejects a row whose `domain_in` words are all words of the function's name. `formatDate` with
 "the date value" is rejected (after dropping "the" and "value", only "date" is left, and it is in the

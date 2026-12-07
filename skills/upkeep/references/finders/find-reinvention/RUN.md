@@ -2,9 +2,17 @@
 
 ## Which groups
 
-The top 10 real groups in judging priority order that have at least one member you can run and that
-`accepted` did not close, plus every group holding a canary. A member can be run when its `effects` are `pure`, `clock` or `locale` and it
-needs nothing from the framework, a closure or an instance.
+`node ~/.claude/swf/bin/upkeep-run.mjs runs --work <dir>` picks them and writes `runs.plan.jsonl` in the
+work folder: the top 10 real groups in judging priority order that have at least one member you can run
+and that `accepted` did not close (a split group's linked parts are one group), every group holding a
+canary, and each positive canary beside its source (`beside:<canary id>`). One line per group and
+anchor, `{"group","counts_as","why","anchor","members","runnable"}`: `members` every member with a
+verdict against that anchor, DIFFERENT included, and `runnable` those whose row says they can run (a
+`utility`, not `inner`, with `effects` `pure`, `clock` or `locale`). A member that cannot run, or needs
+anything from the framework, a closure or an instance, is BLOCKED with the reason.
+
+Results are stored per pair of functions, so the plan leaves out every pair already recorded (BLOCKED
+included) for the current anchor and member hashes, and a re-run does not repeat it.
 
 **Run each positive canary beside its source**, in the same harness, even when grouping or splitting put
 them in different groups or parts. The planted difference must show between those two columns, so it
@@ -15,7 +23,7 @@ fixes, or on behaviour the parameter does not control.
 
 ## How
 
-Do this in a fresh context, or hand it to a worker with this file and the group list.
+Do this in a fresh context, or hand it to a worker with this file and `runs.plan.jsonl`.
 
 1. In the work folder, write one throwaway harness per run, never in the repo. Copy in the text of each
    member and of every module-level constant or helper it references, renaming each copy so they cannot
@@ -71,3 +79,9 @@ For each group, one table: rows are inputs (and zone, when run twice), columns a
 the exact output as a string, with invisible characters shown (a narrow no-break space before AM or PM is
 a real difference). Mark each cell `run` or `predicted`. Then set each member's evidence verdict:
 CONFIRMED, REFUTED or BLOCKED, as [JUDGE.md](JUDGE.md) defines them.
+
+Write one line per planned pair to a file in the work folder,
+`{"group","anchor","member","result","reason","cells"}`: `group`, `anchor` and `member` as the plan
+names them, `result` the evidence verdict, `reason` why (the BLOCKED reason, or empty), `cells` that
+pair's table rows. Store them with `runs --work <dir> --record <file>`, which plans again. Exit 2 stores
+nothing: a line that is not JSON, lacks a field, repeats a pair or names one the plan does not list.
