@@ -34,6 +34,8 @@ The plugin ships three guard hooks for manager sessions (`hooks/hooks.json`, act
 - **Open asks** (Stop): a manager's final message must list under **Needs you** every question a child in its ledger's open rows still has open for the human, and must not re-ask one already answered in the child.
 - **Archive guard** (PreToolUse on `archive_session`): refuses to archive a manager whose ledger still has open rows, the same check as `swf-manager-ledger.mjs can-archive`.
 
+It also ships a **write guard** (PreToolUse on `Write` and `Edit`; `hooks/swf-guard.mjs`, logic in `bin/swf-guard.mjs`) for JavaScript and TypeScript files inside a git repo. It does nothing in a repo with no rules file. When the repo's `clean-code/guard/rules.jsonl` (under the catalog home `bin/upkeep-lib.mjs` finds, normally `.claude/clean-code/`) has a `canonical` rule for a name, a write that adds a new declaration of that name outside the rule's allowed paths is refused, naming the canonical path, its signature and behaviour. A file that already holds a copy can still be written, and the release is changing the rule's allowed paths in a reviewed PR. A rule line is `{"kind":"canonical","name":"formatDate","path":"src/shared/dates.ts","signature":"formatDate(d: Date): string","behaviour":"Formats a date as YYYY-MM-DD.","allow":["src/legacy/**"]}`; a line the guard doesn't understand is skipped and logged. The guard calls no model. Synchronous file reads can't be interrupted, so it checks the time between steps and lets the write through once 3 seconds have passed since the hook started; that, and any error, is logged once per session to `swf-guard.log` in `swf-manager-hooks/` under the OS temp folder (or in `SWF_HOOK_STATE_DIR` when set).
+
 ## Status
 
 Built in waves, each tracked as a GitHub issue in this repo:
@@ -121,6 +123,7 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 | `manager.repos` | `swf:manager` | Repo folders, to find which repo owns a board |
 | `maintenance.home` | `swf:maintenance` | Where nightly reports and scans go (default `~/.claude/swf/maintenance/`) |
 | `maintenance.repoRoots`, `maintenance.watchRepos`, `maintenance.strayNames`, `maintenance.contextCeiling` | `swf:maintenance` | What the nightly run scans and its thresholds |
+| `guard.enabled` | write guard hook | `false` turns the write guard off (default on); `SWF_GUARD=off` in the environment does the same for one session |
 
 ## Layout
 
@@ -130,7 +133,7 @@ skills/            the swf:<name> skills
 rules/             rules.md, windows.md and on-demand/, installed to ~/.claude/swf/
 docs/              the profile spec
 bin/               helper scripts, installed to ~/.claude/swf/bin/ (top-level files only)
-hooks/             hooks.json and the manager guard hooks, run from the plugin itself
+hooks/             hooks.json, the manager guard hooks and the write guard, run from the plugin itself
 scheduled-tasks/   scheduled-task prompts and schedules.json
 scripts/           install.mjs
 test/              node:test tests (npm test)
