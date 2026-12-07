@@ -1,0 +1,463 @@
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, it } from 'node:test';
+import { DESCRIBE_BRIEF, SLOT_TABLE, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, writeStore } from '../bin/upkeep-run.mjs';
+import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
+
+const CLI = fileURLToPath(new URL('../bin/upkeep-run.mjs', import.meta.url));
+const TOOL = fileURLToPath(new URL('../bin/upkeep-find-reinvention.mjs', import.meta.url));
+const FIXTURE = fileURLToPath(new URL('./fixtures/upkeep-run/', import.meta.url));
+const ROWS_MD = fileURLToPath(new URL('../skills/upkeep/references/finders/find-reinvention/ROWS.md', import.meta.url));
+const TYPESCRIPT = dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
+const ELIGIBLE = new Set(['utility', 'method', 'framework-bound']);
+
+const DESCRIBE = 'Read every file below in full';
+const RETRY = '## Problems in your last answer';
+const DERIVE = 'Derive one list of canonical domains';
+const MAP = 'Map each numbered string';
+const REVIEW = 'These strings matched no domain';
+const SPLIT = 'too large to judge at once';
+
+let ctx;
+let temp;
+afterEach(() => {
+  ctx?.cleanup();
+  if (temp) rmSync(temp, { recursive: true, force: true });
+  ctx = temp = undefined;
+});
+
+const jsonl = (path) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const text = (path) => readFileSync(path, 'utf8');
+const git = (cwd, ...args) => assert.equal(spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
+
+function setup(state = {}) {
+  temp = mkdtempSync(join(tmpdir(), 'upkeep-run-'));
+  const root = join(temp, 'repo');
+  cpSync(join(FIXTURE, 'pkg'), root, { recursive: true });
+  mkdirSync(join(root, 'node_modules'));
+  symlinkSync(TYPESCRIPT, join(root, 'node_modules', 'typescript'), 'junction');
+  writeFileSync(join(root, '.gitignore'), 'node_modules/\n');
+  git(root, 'init', '-q');
+  git(root, 'add', '-A');
+  ctx = fakeClaudeEnv(state);
+  return { root, work: join(temp, 'work'), catalog: join(root, '.claude', 'clean-code') };
+}
+
+// Every invocation that prints a summary prints exactly one line of at most 1200 characters (about 300 tokens).
+function stage(args) {
+  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: ctx.env });
+  const lines = r.stdout.split('\n').filter(Boolean);
+  assert.equal(lines.length, 1, `${args[0]} printed ${lines.length} lines: ${r.stdout}${r.stderr}`);
+  assert.ok(lines[0].length <= 1200, `${args[0]} printed ${lines[0].length} characters`);
+  return { status: r.status, stderr: r.stderr, summary: JSON.parse(lines[0]) };
+}
+
+const rowsOf = (work) => [...jsonl(join(work, 'inventory.jsonl')), ...jsonl(join(work, 'canary-inventory.jsonl'))].filter((r) => r.t === 'row');
+
+const SLOTS = {
+  formatBytes: ['format', 'byte count', 'text', 'returns "0.0 B"', 'returns "NaN B"', 'binary units, one decimal', 'pure'],
+  toBytes: ['format', 'byte count', 'text', 'returns an empty string for null', 'returns "NaN B"', 'bytes, no rounding', 'pure'],
+  humanSize: ['format', 'byte count', 'text', 'returns "0 B"', 'returns "NaN KB"', 'binary units, whole KB', 'pure'],
+  getBytes: ['extract', 'file handle', 'number', 'throws TypeError', 'returns undefined', 'none', 'pure'],
+  formatDate: ['format', 'timestamp', 'text', "returns '-'", "returns 'Invalid Date'", 'local zone, date-only', 'locale'],
+  toDateLabel: ['format', 'timestamp', 'text', 'throws RangeError', 'throws RangeError', 'UTC, date-only', 'pure'],
+  formatTrimText: ['build', 'list of words', 'text', 'returns an empty string', 'joins them anyway', 'none', 'pure'],
+  total: ['compute', 'list of numbers', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
+  humanReadableSize: ['format', 'byte count', 'text', 'returns "0 B"', 'returns "NaN B"', 'binary units, no decimals', 'pure'],
+  bitCount: ['compute', 'size in bytes', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
+};
+const KEYS = ['verb', 'domain_in', 'domain_out', 'empty', 'invalid', 'zone_or_units', 'effects'];
+
+function slotsOf(name, { padVerb } = {}) {
+  if (SLOTS[name]) return Object.fromEntries(KEYS.map((k, i) => [k, SLOTS[name][i]]));
+  const verb = padVerb ?? (/^padLeft/.test(name) && Number(name.slice(-2)) > 14 ? 'normalize' : 'format');
+  return { verb, domain_in: 'string to pad', domain_out: 'text', empty: 'returns the padding only', invalid: 'pads it anyway', zone_or_units: 'none', effects: 'pure' };
+}
+
+const line = (row, slots) => JSON.stringify({ id: row.id, ...slots });
+const eligibleRows = (work) => rowsOf(work).filter((r) => ELIGIBLE.has(r.kind));
+
+// humanSize comes back first with a domain_in that only restates its name, which the tool rejects; the retry fixes it.
+function describeReplies(work, { padVerb, retryFixes = true } = {}) {
+  const rows = eligibleRows(work);
+  const first = rows.map((r) => line(r, r.name === 'humanSize' ? { ...slotsOf(r.name), domain_in: 'human size' } : slotsOf(r.name, { padVerb })));
+  const human = rows.find((r) => r.name === 'humanSize');
+  const retry = line(human, retryFixes ? slotsOf('humanSize') : { ...slotsOf('humanSize'), domain_in: 'size' });
+  return [
+    { contains: RETRY, reply: retry },
+    { contains: DESCRIBE, reply: `\`\`\`json\n${first.join('\n')}\n\`\`\`` },
+  ];
+}
+
+const DOMAINS = { 'byte count': 'D0001', 'file handle': 'D0002', 'list of numbers': 'D0003', 'list of words': 'D0004', 'string to pad': 'D0005', 'size in bytes': 'D0001' };
+const DERIVED = JSON.stringify({
+  domains: [
+    { name: 'byte size', def: 'An amount of storage in bytes.' },
+    { name: 'file handle', def: 'An open file or a record describing one.' },
+    { name: 'number list', def: 'A list of numbers.' },
+    { name: 'word list', def: 'A list of words.' },
+    { name: 'padded text', def: 'Text to pad to a width.' },
+    { name: 'nothing', def: 'No input at all.' },
+  ],
+  nojob: ['nothing'],
+});
+
+// The batch numbers strings in byte order; timestamp is left for the review, which proposes a new domain for it.
+function mapReplies(strings) {
+  const batch = strings.map((v, i) => JSON.stringify({ n: i + 1, domain: DOMAINS[v] ?? 'none' })).join('\n');
+  return [
+    { contains: DERIVE, reply: DERIVED },
+    { contains: MAP, reply: batch },
+    { contains: REVIEW, reply: JSON.stringify({ n: 1, new: { name: 'instant', def: 'A point in time.' } }) },
+  ];
+}
+const REAL_STRINGS = ['byte count', 'file handle', 'list of numbers', 'list of words', 'string to pad', 'timestamp'];
+
+function answer(work, opts = {}) {
+  ctx.setState({ match: [...describeReplies(work, opts), ...mapReplies(opts.strings ?? REAL_STRINGS), ...(opts.extra ?? [])] });
+}
+
+function initAndAnswer(opts = {}) {
+  const paths = setup();
+  const init = stage(['init', '--root', paths.root, '--work', paths.work, ...(opts.initArgs ?? [])]);
+  assert.equal(init.status, 0, init.stderr);
+  answer(paths.work, opts);
+  return { ...paths, init };
+}
+
+const callsSince = (n) => ctx.calls().slice(n);
+const expected = (name) => text(join(FIXTURE, 'expected', name));
+const sameAs = (actualPath, name) => assert.equal(text(actualPath), expected(name), name);
+
+describe('upkeep-run init', () => {
+  it('pins the commit, checks coverage, writes run.json, the .gitignore line, and reports the missing union line', () => {
+    const { root, work, catalog, init } = initAndAnswer();
+    assert.deepEqual(
+      [init.summary.rows, init.summary.files, init.summary.coverage, init.summary.canaries, init.summary.commit, init.summary.union],
+      [40, 7, '1.0000', 0, 'none', 'missing'],
+    );
+    assert.equal(init.summary.union_line, '.claude/clean-code/find-reinvention/**/judgments.jsonl merge=union');
+    assert.equal(text(join(catalog, '.gitignore')), 'find-reinvention/**/rows.jsonl\n');
+    const run = JSON.parse(text(join(work, 'run.json')));
+    assert.equal(run.entry, join(catalog, 'find-reinvention'));
+    assert.equal(ctx.calls().length, 1, 'init sends only the preflight probe');
+
+    writeFileSync(join(catalog, '.gitignore'), 'keep-me');
+    writeFileSync(join(root, '.gitattributes'), `*.ts text\n${init.summary.union_line}\n`);
+    const again = stage(['init', '--root', root, '--work', work]);
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(again.summary.union, 'present');
+    assert.equal(again.summary.union_line, undefined);
+    assert.equal(text(join(catalog, '.gitignore')), 'keep-me\nfind-reinvention/**/rows.jsonl\n');
+    stage(['init', '--root', root, '--work', work]);
+    assert.equal(text(join(catalog, '.gitignore')), 'keep-me\nfind-reinvention/**/rows.jsonl\n', 'the line is added once');
+  });
+
+  it('stops on a needs-setup preflight with swf-model\'s exit code and does nothing else', () => {
+    const { root, work, catalog } = setup({ statusFile: 'signed-out-status.json', statusExit: 1 });
+    const r = stage(['init', '--root', root, '--work', work]);
+    assert.equal(r.status, 11);
+    assert.equal(r.stderr, 'needs setup: not signed in. Run `claude auth login`.\n');
+    assert.equal(r.summary.stopped, 'auth');
+    assert.equal(ctx.calls().length, 0);
+    assert.equal(existsSync(work), false, 'no work folder');
+    assert.equal(existsSync(catalog), false, 'no catalog folder');
+  });
+
+  it('stops on an accepted.jsonl the tool refuses, before any spend', () => {
+    const { root, work, catalog } = setup();
+    mkdirSync(join(catalog, 'find-reinvention'), { recursive: true });
+    writeFileSync(join(catalog, 'find-reinvention', 'accepted.jsonl'), '{"group":"G1","bucket":"accepted","members":["a:1:x"],"hashes":["h"]}\n');
+    const r = stage(['init', '--root', root, '--work', work]);
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.summary.failing, ['accepted.jsonl line 1: bad_field']);
+    assert.equal(existsSync(join(work, 'run.json')), false);
+  });
+});
+
+describe('upkeep-run describe', () => {
+  it('without --cap prints a plan and makes no call', () => {
+    const { work } = initAndAnswer();
+    const before = ctx.calls().length;
+    const r = stage(['describe', '--work', work]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([r.summary.plan, r.summary.rows, r.summary.asked, r.summary.calls, r.summary.weighted], [true, 38, 38, 1, 0]);
+    assert.ok(r.summary.estimate > 0);
+    assert.equal(ctx.calls().length, before);
+    assert.equal(jsonl(join(work, 'describe.jobs.jsonl')).length, 1);
+  });
+
+  it('stores one line per eligible row and none for other kinds, retries a rejected row once, and writes rows.jsonl', () => {
+    const { work } = initAndAnswer();
+    const before = ctx.calls().length;
+    const r = stage(['describe', '--work', work, '--cap', '100000']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(
+      [r.summary.rows, r.summary.asked, r.summary.described, r.summary.retried, r.summary.blocked, r.summary.calls, r.summary.weighted, r.summary.failing],
+      [38, 38, 38, 1, 0, 2, 500, []],
+    );
+    const calls = callsSince(before);
+    assert.ok(calls[0].prompt.startsWith(`${DESCRIBE_BRIEF}\n\n${SLOT_TABLE}\n\n### src/dates.ts\n`));
+    assert.ok(!calls[0].prompt.includes('### src/Widget.tsx'), 'a file with no row to describe is not sent');
+    assert.match(calls[1].prompt, /## Problems in your last answer for these IDs\nsrc\/size\.ts:1:humanSize: restates_name\n$/);
+    const store = jsonl(join(work, 'judgments.jsonl'));
+    const ids = new Set(eligibleRows(work).map((row) => row.id));
+    assert.deepEqual(new Set(store.map((l) => l.path)), ids);
+    assert.equal(store.length, ids.size);
+    assert.ok(!store.some((l) => /Widget|toString/.test(l.path)), 'a component and an override are never described');
+    sameAs(join(work, 'judgments.jsonl'), 'judgments.jsonl');
+    sameAs(join(work, 'rows.jsonl'), 'rows.jsonl');
+  });
+
+  it('counts a row rejected twice as blocked, never dropped', () => {
+    const { work } = initAndAnswer({ retryFixes: false });
+    const r = stage(['describe', '--work', work, '--cap', '100000']);
+    assert.equal(r.status, 1);
+    assert.deepEqual([r.summary.described, r.summary.blocked, r.summary.failing], [37, 1, ['src/size.ts:1:humanSize']]);
+    assert.deepEqual(jsonl(join(work, 'describe.blocked.jsonl')), [{ id: 'src/size.ts:1:humanSize', problems: ['restates_name'] }]);
+    assert.ok(!jsonl(join(work, 'judgments.jsonl')).some((l) => l.path === 'src/size.ts:1:humanSize'));
+    assert.ok(!('verb' in jsonl(join(work, 'rows.jsonl')).find((row) => row.name === 'humanSize')));
+  });
+
+  it('an immediate rerun of describe and map makes no call', () => {
+    const { work } = initAndAnswer();
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    assert.equal(stage(['map', '--work', work, '--cap', '100000']).status, 0);
+    const before = ctx.calls().length;
+    const d = stage(['describe', '--work', work, '--cap', '100000']);
+    const m = stage(['map', '--work', work, '--cap', '100000']);
+    assert.deepEqual([d.status, d.summary.asked, d.summary.stored, m.status, m.summary.asked], [0, 0, 38, 0, 0]);
+    assert.deepEqual(callsSince(before), []);
+    assert.equal(text(join(work, 'judgments.jsonl')), expected('judgments.jsonl'));
+  });
+
+  it('asks again only for a function whose code changed', () => {
+    const { root, work } = initAndAnswer();
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    const dates = join(root, 'src', 'dates.ts');
+    writeFileSync(dates, text(dates).replace('slice(0, 10)', 'slice(0, 7)'));
+    assert.equal(stage(['init', '--root', root, '--work', work]).status, 0);
+    const before = ctx.calls().length;
+    const r = stage(['describe', '--work', work, '--cap', '100000']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([r.summary.asked, r.summary.described], [1, 1]);
+    const [call] = callsSince(before);
+    assert.match(call.prompt, /## IDs to describe\nsrc\/dates\.ts:3:toDateLabel\n$/);
+    assert.equal(jsonl(join(work, 'judgments.jsonl')).filter((l) => l.path === 'src/dates.ts:3:toDateLabel').length, 2);
+  });
+
+  it('a higher-tier answer satisfies a lower-tier lookup, and not the reverse', () => {
+    const { work } = initAndAnswer();
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    const before = ctx.calls().length;
+    assert.equal(stage(['describe', '--work', work, '--model', 'haiku']).summary.asked, 0);
+    assert.equal(stage(['describe', '--work', work, '--model', 'opus']).summary.asked, 38);
+    assert.equal(ctx.calls().length, before);
+  });
+});
+
+describe('the judgments store', () => {
+  const entry = (tier, answer, path = 'a.ts:1:f') => storeLine({ check: 'describe', inputs: ['h1'], method: 'describe-1', tier, answer, path, tokens: 5 });
+
+  it('drops duplicate lines and writes the file sorted by UTF-8 bytes, keeping lines it cannot read', () => {
+    const dir = (temp = mkdtempSync(join(tmpdir(), 'upkeep-run-store-')));
+    const path = join(dir, 'judgments.jsonl');
+    writeFileSync(path, `${entry('opus', 'z')}\nnot json\n${entry('haiku', 'a')}\n${entry('opus', 'z')}\n`);
+    writeStore(path, [entry('sonnet', 'm'), entry('haiku', 'a')]);
+    const lines = text(path).split('\n').filter(Boolean);
+    assert.equal(lines.length, 4);
+    assert.deepEqual(lines, [...lines].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))));
+    assert.equal(new Set(lines).size, lines.length);
+    assert.equal(readStore(path).bad, 1);
+  });
+
+  it('a lookup takes the most able tier at or above the one wanted, then byte order', () => {
+    const store = { entries: [entry('sonnet', 's2', 'b'), entry('sonnet', 's1', 'a'), entry('haiku', 'h')].map((raw) => ({ ...JSON.parse(raw), raw })), bad: 0 };
+    const find = storeFinder([store]);
+    assert.equal(find('describe', ['h1'], 'describe-1', 'haiku').answer, 's1');
+    assert.equal(find('describe', ['h1'], 'describe-1', 'sonnet').answer, 's1');
+    assert.equal(find('describe', ['h1'], 'describe-1', 'opus'), null);
+    assert.equal(find('describe', ['h1'], 'describe-2', 'haiku'), null, 'another method version misses');
+    assert.equal(find('describe', ['h2'], 'describe-1', 'haiku'), null, 'a changed input misses');
+  });
+
+  it('splits a call\'s tokens evenly, the remainder to the first id in byte order', () => {
+    assert.deepEqual([...shareTokens(250, ['b', 'a', 'c'])], [['a', 84], ['b', 83], ['c', 83]]);
+  });
+});
+
+describe('upkeep-run map', () => {
+  it('derives domains, maps in batches, reviews the unmatched, and passes verify --check map', () => {
+    const { work } = initAndAnswer();
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    const before = ctx.calls().length;
+    const r = stage(['map', '--work', work, '--cap', '100000']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([r.summary.strings, r.summary.asked, r.summary.mapped, r.summary.domains, r.summary.new_domains, r.summary.derived, r.summary.calls], [6, 6, 6, 7, 1, true, 3]);
+    const prompts = callsSince(before).map((c) => c.prompt);
+    assert.ok(prompts[0].includes(DERIVE) && prompts[1].includes(MAP) && prompts[2].includes(REVIEW));
+    for (const name of ['domains.jsonl', 'mapping.jsonl', 'nojob.jsonl']) sameAs(join(work, name), name);
+  });
+
+  it('a cap stop exits 4 and the rerun asks only the rest', () => {
+    const { work } = initAndAnswer();
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    const before = ctx.calls().length;
+    const capped = stage(['map', '--work', work, '--cap', '1']);
+    assert.deepEqual([capped.status, capped.summary.stopped, capped.summary.weighted], [4, 'cap', 250]);
+    assert.equal(callsSince(before).length, 1);
+    const mid = ctx.calls().length;
+    const rest = stage(['map', '--work', work, '--cap', '100000']);
+    assert.equal(rest.status, 0, rest.stderr);
+    const prompts = callsSince(mid).map((c) => c.prompt);
+    assert.equal(prompts.length, 2);
+    assert.ok(!prompts.some((p) => p.includes(DERIVE)), 'the derive answer is not asked again');
+    assert.equal(text(join(work, 'mapping.jsonl')), expected('mapping.jsonl'));
+    assert.deepEqual(jsonl(join(work, 'spend.jsonl')).filter((s) => s.stage === 'map').map((s) => s.weighted), [250, 500]);
+  });
+});
+
+describe('upkeep-run group', () => {
+  it('merges, keeps, splits by signature and verb, adds the cross-part group, and passes verify --check groups', () => {
+    const { work } = initAndAnswer();
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    assert.equal(stage(['map', '--work', work, '--cap', '100000']).status, 0);
+    const before = ctx.calls().length;
+    const r = stage(['group', '--work', work]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(
+      [r.summary.groups, r.summary.merged, r.summary.split, r.summary.parts, r.summary.cross, r.summary.keeps, r.summary.failing],
+      [4, 1, 1, 3, 1, 2, []],
+    );
+    assert.equal(ctx.calls().length, before, 'no rule-made split calls a model');
+    sameAs(join(work, 'groups.jsonl'), 'groups.jsonl');
+    const verify = spawnSync(process.execPath, [TOOL, 'verify', '--check', 'groups'], { input: text(join(work, 'groups.jsonl')), encoding: 'utf8' });
+    assert.equal(verify.status, 0, verify.stdout);
+  });
+
+  it('asks the model for a split no rule can make: a plan and exit 4 without --cap, then parts that pass verify', () => {
+    const paths = setup();
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work]).status, 0);
+    const pads = eligibleRows(paths.work).filter((row) => row.name.startsWith('padLeft')).map((row) => row.id).sort();
+    answer(paths.work, { padVerb: 'format', extra: [{ contains: SPLIT, reply: JSON.stringify({ parts: [pads.slice(0, 14), pads.slice(14)] }) }] });
+    assert.equal(stage(['describe', '--work', paths.work, '--cap', '100000']).status, 0);
+    assert.equal(stage(['map', '--work', paths.work, '--cap', '100000']).status, 0);
+    const before = ctx.calls().length;
+    const plan = stage(['group', '--work', paths.work]);
+    assert.deepEqual([plan.status, plan.summary.plan, plan.summary.calls], [4, true, 1]);
+    assert.equal(ctx.calls().length, before);
+    const r = stage(['group', '--work', paths.work, '--cap', '100000']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([r.summary.parts, r.summary.calls], [3, 1]);
+    const parts = jsonl(join(paths.work, 'groups.jsonl')).filter((g) => g.t === 'part');
+    assert.deepEqual(parts.map((p) => p.members.length), [14, 14, 2]);
+  });
+});
+
+describe('upkeep-run canaries', () => {
+  const CANARIES = [
+    {
+      path: 'src/lib/humanReadableSize.ts',
+      text: "export const humanReadableSize = (bytes: number): string => {\n  const units = ['B', 'KB', 'MB', 'GB'];\n  const i = [1, 2, 3].reduce((k, p) => (bytes >= 1024 ** p ? p : k), 0);\n  return `${(bytes / 1024 ** i).toFixed(0)} ${units[i]}`;\n};\n",
+      source: 'src/format.ts:3:formatBytes',
+      expect: 'VARIANT',
+    },
+    { path: 'src/lib/bitCount.ts', text: 'export function bitCount(bytes: number): number {\n  return bytes * 8;\n}\n', source: 'src/format.ts:15:getBytes', expect: 'DIFFERENT' },
+  ];
+  const canaryStrings = [...REAL_STRINGS.slice(0, 4), 'size in bytes', ...REAL_STRINGS.slice(4)];
+
+  it('keeps every canary answer in the machine-local cache, and a rerun with the cache asks nothing about them', () => {
+    const paths = setup();
+    const file = join(temp, 'canaries.jsonl');
+    writeFileSync(file, CANARIES.map((c) => JSON.stringify(c)).join('\n'));
+    const init = stage(['init', '--root', paths.root, '--work', paths.work, '--canaries', file]);
+    assert.equal(init.status, 0, init.stderr);
+    assert.deepEqual([init.summary.canaries, init.summary.canary_rows], [2, 2]);
+    answer(paths.work, { strings: canaryStrings });
+    assert.equal(stage(['describe', '--work', paths.work, '--cap', '100000']).status, 0);
+    assert.equal(stage(['map', '--work', paths.work, '--cap', '100000']).status, 0);
+    const group = stage(['group', '--work', paths.work]);
+    assert.equal(group.status, 0, group.stderr);
+    const bytesGroup = jsonl(join(paths.work, 'groups.jsonl')).find((g) => g.id === 'G0001');
+    assert.ok(bytesGroup.members.includes('src/lib/humanReadableSize.ts:1:humanReadableSize'), 'the positive canary groups with its source');
+
+    const run = JSON.parse(text(join(paths.work, 'run.json')));
+    assert.ok(!run.canaries.startsWith(paths.root), 'the cache is outside the repo');
+    assert.deepEqual(jsonl(join(run.canaries, 'judgments.jsonl')).map((l) => l.path).sort(), ['src/lib/bitCount.ts:1:bitCount', 'src/lib/humanReadableSize.ts:1:humanReadableSize']);
+    assert.deepEqual(jsonl(join(run.canaries, 'mapping.jsonl')), [{ value: 'size in bytes', domain: 'D0001' }]);
+    for (const f of ['judgments.jsonl', 'mapping.jsonl', 'rows.jsonl']) assert.ok(!text(join(paths.work, f)).includes('src/lib/'), `${f} holds a canary`);
+    assert.deepEqual(readdirSync(paths.catalog), ['.gitignore'], 'nothing but the ignore line in the catalog');
+
+    const work2 = join(temp, 'work2');
+    const again = stage(['init', '--root', paths.root, '--work', work2]);
+    assert.deepEqual([again.status, again.summary.canaries], [0, 2]);
+    answer(work2);
+    const before = ctx.calls().length;
+    assert.equal(stage(['describe', '--work', work2, '--cap', '100000']).status, 0);
+    assert.equal(stage(['map', '--work', work2, '--cap', '100000']).status, 0);
+    const prompts = callsSince(before).map((c) => c.prompt);
+    assert.ok(prompts.length > 0);
+    assert.ok(!prompts.some((p) => p.includes('src/lib/') || p.includes('size in bytes')), 'a canary was asked about again');
+  });
+
+  it('names the canaries to replant when their source changed, and refuses a canary at a real path', () => {
+    const paths = setup();
+    const file = join(temp, 'canaries.jsonl');
+    writeFileSync(file, `${JSON.stringify(CANARIES[0])}\n`);
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work, '--canaries', file]).status, 0);
+    const format = join(paths.root, 'src', 'format.ts');
+    writeFileSync(format, text(format).replace('toFixed(1)', 'toFixed(2)'));
+    const r = stage(['init', '--root', paths.root, '--work', join(temp, 'w2')]);
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.summary.replant, ['src/lib/humanReadableSize.ts']);
+
+    writeFileSync(file, `${JSON.stringify({ ...CANARIES[0], path: 'src/size.ts' })}\n`);
+    const clash = spawnSync(process.execPath, [CLI, 'init', '--root', paths.root, '--work', join(temp, 'w3'), '--canaries', file], { encoding: 'utf8', env: ctx.env });
+    assert.equal(clash.status, 2);
+    assert.match(clash.stderr, /canary path src\/size\.ts is a real file in scope/);
+  });
+});
+
+describe('the briefs the code sends', () => {
+  const squash = (s) => s.replace(/\s+/g, ' ').trim();
+
+  it('agree with ROWS.md: the worker brief blockquote and the slot table', () => {
+    const md = text(ROWS_MD).replace(/\r\n/g, '\n');
+    const brief = md.split('## Worker brief')[1].split('\n').filter((l) => l.startsWith('>')).map((l) => l.replace(/^>\s?/, '')).join(' ');
+    assert.equal(squash(brief), squash(DESCRIBE_BRIEF));
+    const table = md.split('## Row slots')[1].split('\n').filter((l) => l.startsWith('|'));
+    assert.equal(table.join('\n'), SLOT_TABLE);
+  });
+});
+
+describe('merging groups', () => {
+  const g = (id, members) => ({ t: 'group', id, key: id, members });
+
+  it('merges a group once, so A with B never pulls in C through A', () => {
+    const merged = mergeGroups([g('A', ['a', 'b', 'c']), g('B', ['a', 'b', 'd']), g('C', ['a', 'c', 'e'])], () => true);
+    assert.deepEqual(merged.map((x) => [x.id, x.members, x.merged]), [['A', ['a', 'b', 'c', 'd'], 'B'], ['C', ['a', 'c', 'e'], undefined]]);
+  });
+
+  it('leaves a pair whose union does not fit, and needs two shared members', () => {
+    const tooBig = [g('A', ['a', 'b', 'c']), g('B', ['a', 'b', 'd'])];
+    assert.deepEqual(mergeGroups(tooBig, (m) => m.length <= 3), tooBig);
+    const oneShared = [g('A', ['a', 'b', 'c']), g('C', ['c', 'x'])];
+    assert.deepEqual(mergeGroups(oneShared, (m) => m.length <= 4), oneShared);
+  });
+});
+
+describe('normalised signatures', () => {
+  it('drop names, defaults, nullability, optional marks and one parameter object\'s wrapping', () => {
+    assert.equal(normalSignature('(s: string, n?: number): string'), normalSignature('(text: string, width: number | undefined): string'));
+    assert.equal(normalSignature('(iso: string | null): string'), '(string): string');
+    assert.equal(normalSignature('({ value }: { value: number }): string'), '(number): string');
+    assert.equal(normalSignature('(bytes: number, digits = 1)'), '(number, *)');
+    assert.equal(normalSignature('(cb: (x: number) => void)'), '((x: number) => void)');
+    assert.notEqual(normalSignature('(s: string): string'), normalSignature('(s: string, n: number): string'));
+  });
+});

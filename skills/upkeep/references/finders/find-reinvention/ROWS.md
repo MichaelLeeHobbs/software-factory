@@ -96,17 +96,11 @@ name); `formatBytes` with "byte count" passes because "count" is not in the name
 
 ## Worker brief
 
-Give each worker one slice and this brief, and nothing else from the run:
+`bin/upkeep-run.mjs describe` sends each slice in one call, and nothing else from the run: this brief, the slot table above, each file's full text under its path, then the IDs to describe. `test/upkeep-run.test.mjs` pins the code's brief and table to the ones here.
 
-> Read every file listed below in full. For each row ID listed, return exactly one JSON line with `id`
-> and the slots defined below. Return every listed ID and no other. Describe what the code does, not
-> what its name says: read the body, including module constants it uses. Fill the edge slots from the
-> code's actual branches; if the code has no branch for empty input, say what happens anyway (for
-> example "throws TypeError" or "returns 'Invalid Date'"). Write the lines to `<slice>.out.jsonl` under
-> a temporary name, then rename it when complete. Return one line: the slice ID and the row count.
+> Read every file below in full. For each row ID listed at the end, return exactly one JSON line with `id` and the slots in the table below, and nothing else. Return every listed ID and no other. Describe what the code does, not what its name says: read the body, including module constants it uses. Fill the edge slots from the code's actual branches; if the code has no branch for empty input, say what happens anyway (for example "throws TypeError" or "returns 'Invalid Date'").
 
-Append the slot table above to the brief. The worker never sees other slices, the taxonomy, or the
-candidate groups.
+Rows the tool rejects go back once, in the same invocation, with each problem named after its ID. The call never sees other slices, the taxonomy, or the candidate groups.
 
 ## Worked example
 
