@@ -125,7 +125,7 @@ function mapReplies(strings, review = [INSTANT]) {
 const REAL_STRINGS = ['byte count', 'file handle', 'list of numbers', 'list of words', 'string to pad', 'timestamp'];
 
 function answer(work, opts = {}) {
-  ctx.setState({ match: [...describeReplies(work, opts), ...mapReplies(opts.strings ?? REAL_STRINGS, opts.review), ...(opts.extra ?? [])] });
+  ctx.setState({ usage: opts.usage, match: [...describeReplies(work, opts), ...mapReplies(opts.strings ?? REAL_STRINGS, opts.review), ...(opts.extra ?? [])] });
 }
 
 function initAndAnswer(opts = {}) {
@@ -322,21 +322,29 @@ describe('upkeep-run map', () => {
     for (const name of ['domains.jsonl', 'mapping.jsonl', 'nojob.jsonl']) sameAs(join(work, name), name);
   });
 
-  it('a cap stop exits 4 and the rerun asks only the rest', () => {
+  // Each call costs 50,000 weighted tokens here. After the derive call, 10,000 of the 60,000 cap is left: the batch
+  // call cannot be afforded, so the stage stops before it rather than letting swf-model's first call through.
+  it('stops before a call it cannot afford, never ends above its cap, and the rerun asks only the rest', () => {
     const { work } = initAndAnswer();
     assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
-    const before = ctx.calls().length;
-    const capped = stage(['map', '--work', work, '--cap', '1']);
-    assert.deepEqual([capped.status, capped.summary.stopped, capped.summary.weighted], [4, 'cap', 250]);
-    assert.equal(callsSince(before).length, 1);
+    answer(work, { usage: { input_tokens: 50000 } });
+    const start = ctx.calls().length;
+    const none = stage(['map', '--work', work, '--cap', '1']);
+    assert.deepEqual([none.status, none.summary.stopped, none.summary.weighted, callsSince(start)], [4, 'cap', 0, []], 'a cap below the first call\'s estimate asks nothing');
+
+    const capped = stage(['map', '--work', work, '--cap', '60000']);
+    assert.deepEqual([capped.status, capped.summary.stopped, capped.summary.weighted], [4, 'cap', 50000]);
+    assert.ok(capped.summary.weighted <= 60000);
+    assert.deepEqual(callsSince(start).map((c) => c.prompt.includes(DERIVE)), [true], 'only the derive call was made');
+
     const mid = ctx.calls().length;
-    const rest = stage(['map', '--work', work, '--cap', '100000']);
+    const rest = stage(['map', '--work', work, '--cap', '1000000']);
     assert.equal(rest.status, 0, rest.stderr);
     const prompts = callsSince(mid).map((c) => c.prompt);
     assert.equal(prompts.length, 2);
     assert.ok(!prompts.some((p) => p.includes(DERIVE)), 'the derive answer is not asked again');
     assert.equal(text(join(work, 'mapping.jsonl')), expected('mapping.jsonl'));
-    assert.deepEqual(jsonl(join(work, 'spend.jsonl')).filter((s) => s.stage === 'map').map((s) => s.weighted), [250, 500]);
+    assert.deepEqual(jsonl(join(work, 'spend.jsonl')).filter((s) => s.stage === 'map').map((s) => s.weighted), [50000, 100000]);
   });
 });
 
@@ -400,8 +408,8 @@ describe('upkeep-run group', () => {
 const RULES = { verdicts: { humanSize: 'VARIANT', getBytes: 'DIFFERENT', padTrim: 'VARIANT' }, notes: { padTrim: 'trimText takes the width' } };
 const PAD_TRIM = { id: 'src/pads.ts:40:padTrim', text: 'export function padTrim(s: string): string {\n  return s.trim().padStart(8);\n}\n' };
 
-function judgeAnswers(work, rules) {
-  ctx.setState({ judge: rules, match: [{ contains: JUDGE, module: JUDGE_MODEL }, ...describeReplies(work), ...mapReplies(REAL_STRINGS)] });
+function judgeAnswers(work, rules, usage) {
+  ctx.setState({ judge: rules, usage, match: [{ contains: JUDGE, module: JUDGE_MODEL }, ...describeReplies(work), ...mapReplies(REAL_STRINGS)] });
 }
 
 // Two pairs whose answer is read off the bodies, and a superset pair against a fixed copy written for the set.
@@ -590,16 +598,18 @@ describe('upkeep-run judge', () => {
   });
 
   it('a cap stop exits 4 and the rerun asks only the rest', () => {
+    // Each call costs 50,000: calibration's two calls fit under 125,000, and the first judge call would not.
     const { work, cal } = grouped({ tier: 'opus' });
+    judgeAnswers(work, RULES, { input_tokens: 50000 });
     const before = ctx.calls().length;
-    const capped = judgeRun(work, cal, '600');
-    assert.deepEqual([capped.status, capped.summary.stopped, capped.summary.weighted], [4, 'cap', 750]);
+    const capped = judgeRun(work, cal, '125000');
+    assert.deepEqual([capped.status, capped.summary.stopped, capped.summary.weighted], [4, 'cap', 100000]);
     assert.ok(capped.summary.failing.length > 0);
-    assert.equal(callsSince(before).length, 3);
+    assert.deepEqual(callsSince(before).map(isCalibration), [true, true]);
     const mid = ctx.calls().length;
-    const rest = judgeRun(work, cal);
+    const rest = judgeRun(work, cal, '1000000');
     assert.equal(rest.status, 0, rest.stderr);
-    assert.deepEqual(callsSince(mid).map((c) => askedIn(c.prompt).map((g) => g[0])), [['G0002.01~G0002.02', 'G0002.02~G0002.01']]);
+    assert.ok(callsSince(mid).length > 0 && !callsSince(mid).some(isCalibration), 'the stored calibration is not asked again');
     sameAs(join(work, 'verdicts.jsonl'), 'verdicts.jsonl');
   });
 
@@ -952,8 +962,11 @@ describe('upkeep-run finish', () => {
   });
 
   it('marks a file partial in files.jsonl when the cap left a pair of its rows unjudged', () => {
+    // At 50,000 a call, 150,000 pays for calibration's two calls and exactly one judge call.
     const { root, work, cal } = grouped({ tier: 'opus' });
-    assert.equal(judgeRun(work, cal, '600').status, 4);
+    judgeAnswers(work, RULES, { input_tokens: 50000 });
+    const capped = judgeRun(work, cal, '150000');
+    assert.deepEqual([capped.status, capped.summary.weighted], [4, 150000]);
     const unjudged = jsonl(join(work, 'judged.jsonl')).flatMap((j) => Object.entries(j.verdicts).filter(([, v]) => v === null).map(([m]) => m.split(':')[0]));
     assert.deepEqual([...new Set(unjudged)], ['src/pads.ts']);
     assert.equal(stage(['finish', '--work', work]).status, 1);

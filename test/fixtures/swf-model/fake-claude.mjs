@@ -10,6 +10,7 @@
 //               the prompt answers with a success result whose text is reply; { contains, module } answers with
 //               the text the module's default export returns for { prompt, args, state, n }, n counting earlier
 //               calls with the same prompt
+//   usage:      the usage object every success result carries (default: 250 weighted tokens)
 //   barrier:    hold each -p call until this many are running at once, or barrierMs pass (default 10000)
 // Each -p call appends {args, prompt, running, pid} to calls.jsonl beside the state file.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,7 +36,7 @@ const SIGNED_IN = {
 const success = (result) =>
   process.stdout.write(JSON.stringify({
     type: 'result', subtype: 'success', is_error: false, api_error_status: null, result,
-    usage: { input_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 1000, output_tokens: 10 },
+    usage: state.usage ?? { input_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 1000, output_tokens: 10 },
   }));
 
 const reply = (spec, prompt) => {

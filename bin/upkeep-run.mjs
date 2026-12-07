@@ -32,7 +32,9 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
                       current, changed or never per check, from the catalog's files.jsonl (no --work)
 
 A model stage without --cap spends nothing: it prints its plan (calls, bytes, an estimate in
-weighted tokens). With --cap N it spends at most about N weighted tokens through swf-model.mjs.
+weighted tokens). With --cap N it calls swf-model.mjs and stops before any call it cannot afford
+(the largest call it has seen, or an estimate from the prompt's size), so it ends under N unless
+a call is larger than any before it.
 Every stage prints one JSON summary line; detail goes to files in the work folder.
 
 Exit codes: 0 ok; 1 a check failed or ids are still failing; 2 usage or bad input; 3 internal
@@ -240,7 +242,7 @@ function answersOf(path) {
   return m;
 }
 
-const spender = (run, stage, opts, env) => ({ work: run.work, stage, cap: opts.cap, env, spent: 0, calls: 0, ran: false, stopped: null, exit: 0, line: null });
+const spender = (run, stage, opts, env) => ({ work: run.work, stage, cap: opts.cap, env, spent: 0, largest: 0, calls: 0, ran: false, stopped: null, exit: 0, line: null });
 
 // Jobs whose ids are already in the answers file are never asked again: ids are hashes of their prompts.
 async function ask(sp, jobs, { model, expect }) {
@@ -248,9 +250,12 @@ async function ask(sp, jobs, { model, expect }) {
   const outPath = join(sp.work, `${sp.stage}.answers.jsonl`);
   writeJsonl(jobsPath, jobs.map(({ id, prompt }) => ({ id, prompt })));
   const before = answersOf(outPath);
-  if (jobs.every((j) => before.has(j.id)) || sp.stopped) return before;
-  // run() lets its first call through whatever the cap, so a spent cap must stop here.
-  if (sp.cap - sp.spent <= 0) {
+  const pending = jobs.filter((j) => !before.has(j.id));
+  if (!pending.length || sp.stopped) return before;
+  // run() lets its first call through whatever cap it is given, and a stage calls it several times, so each ask must
+  // first be able to afford its next call: the largest seen so far, or the estimate for the largest pending prompt.
+  const next = Math.max(sp.largest, ...pending.map((j) => estimate(Buffer.byteLength(j.prompt), OUT_GUESS)));
+  if (sp.spent + next > sp.cap) {
     sp.stopped = 'cap';
     sp.exit = EXIT.cap;
     return before;
@@ -272,7 +277,9 @@ async function ask(sp, jobs, { model, expect }) {
     sp.exit = e.exit;
     sp.line = e.message;
   }
-  return answersOf(outPath);
+  const after = answersOf(outPath);
+  for (const [id, a] of after) if (!before.has(id) && Number.isInteger(a.weighted)) sp.largest = Math.max(sp.largest, a.weighted);
+  return after;
 }
 
 function settle(sp, failing) {
@@ -284,6 +291,7 @@ const spendFields = (sp, model) => ({ calls: sp.calls, weighted: sp.spent, cap: 
 
 // A rough figure for the R8 approval: four bytes to a token in, a guessed number of tokens out.
 const estimate = (bytes, outTokens) => Math.round(Math.ceil(bytes / 4) * WEIGHTS.input + outTokens * WEIGHTS.output);
+const OUT_GUESS = 1000;
 
 const jobId = (prefix, prompt) => `${prefix}-${sha(prompt).slice(0, 16)}`;
 
