@@ -97,7 +97,8 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 | `merged` | PR merged and deployed where that applies; cards may not be final yet. |
 | `failed` | The run ended without a PR it can stand behind; Notes say why. |
 | `handed over` | Absorbed by another manager; Notes name its ledger (`to 2026-12-06/general`). Counts as not open. |
+| `handed off` | A send-it run's full-stop handoff, verified live ([send-it.md](send-it.md) End); its PR waits on the human's own review, never a manager's merge offer. Counts as not open. |
 | `finished, archive pending` | Verified finished (runs.md section 7); waits on the digest's batched archive question. Who is `human`, Notes `archive`. |
 | `closed` | Cards final, claim released, archived or kept by the human's choice. |
 
-**Open** means any state except `closed` and `handed over`. `Last checked` is the local 24-hour time you last read the PR or card yourself, not the time a run reported.
+**Open** means any state except `closed`, `handed over` and `handed off`. `Last checked` is the local 24-hour time you last read the PR or card yourself, not the time a run reported.

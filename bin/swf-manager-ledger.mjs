@@ -19,7 +19,7 @@ import { isMain, localDate } from './swf-cli.mjs';
 export const TYPES = ['general', 'scoped', 'send-it', 'global'];
 export const EXIT_OPEN_ROWS = 2;
 export const EXIT_LEDGER_HELD = 3;
-const CLOSED_STATE = /^(closed|handed over)\b/i;
+const CLOSED_STATE = /^(closed|handed over|handed off)\b/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FROM_RE = /\bfrom (\d{4}-\d{2}-\d{2}\/[a-z0-9-]+)/gi;
 
@@ -36,26 +36,25 @@ const kebab = (s) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
-// A trailing -<n> is how a second manager with the same base is numbered, so a scope may not end in one.
-function baseSlug(scope, type) {
-  const slug = kebab(scope);
-  const noun = type === 'scoped' ? 'scope' : 'task';
-  if (!slug) throw new UsageError(`A ${type} manager needs a --scope naming its ${noun}, with at least one letter or digit.`);
-  if (/-\d+$/.test(slug)) {
-    throw new UsageError(`"${scope}" ends in a number, which would read as a second manager's slug (${slug}); ask the human for another ${noun} name.`);
-  }
-  return slug;
-}
-
+// A trailing -<n> is how a second manager with the same base is numbered, so a scope may not end in one
+// (handover matches scoped ledgers by scope). A send-it task may: a card key like APP-123 is a fine task.
 export function scopeSlug(scope) {
-  const slug = baseSlug(scope, 'scoped');
+  const slug = kebab(scope);
+  if (!slug) throw new UsageError('A scoped manager needs a --scope with at least one letter or digit.');
   if (/^(general|global)(-\d+)?$|^send-it(-|$)/.test(slug)) {
     throw new UsageError(`"${scope}" is reserved for the general, send-it and global managers; ask the human for another scope name.`);
   }
+  if (/-\d+$/.test(slug)) {
+    throw new UsageError(`"${scope}" ends in a number, which would read as a second manager's slug (${slug}); ask the human for another scope name.`);
+  }
   return slug;
 }
 
-export const sendItSlug = (task) => `send-it-${baseSlug(task, 'send-it')}`;
+export function sendItSlug(task) {
+  const slug = kebab(task);
+  if (!slug) throw new UsageError('A send-it manager needs a --scope naming its task, with at least one letter or digit.');
+  return `send-it-${slug}`;
+}
 
 export function managerName({ type, scope, date, home }) {
   if (!TYPES.includes(type)) throw new UsageError(`--type must be one of ${TYPES.join(', ')}.`);
@@ -78,7 +77,10 @@ export function managerName({ type, scope, date, home }) {
   // Only general managers run side by side on one day, so only their titles carry the number;
   // a later scoped manager that day replaces one that's gone, under the same title.
   if (type === 'scoped') return { type, scope: String(scope).trim(), title: `Manager: ${String(scope).trim()}`, slug, number, path };
-  if (type === 'send-it') return { type, scope: String(scope).trim(), title: `Manager: send it ${String(scope).trim()}`, slug, number, path };
+  if (type === 'send-it') {
+    const title = `Manager: send it ${String(scope).trim()}${number === 1 ? '' : ` (${number})`}`;
+    return { type, scope: String(scope).trim(), title, slug, number, path };
+  }
   return {
     type,
     scope: 'everything no running scoped manager claims',
