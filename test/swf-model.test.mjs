@@ -1,13 +1,16 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { callArgs, claudeCommand, classifyCall } from '../bin/swf-model.mjs';
+import { toolCommand } from '../bin/swf-cli.mjs';
+import { callArgs, classifyCall } from '../bin/swf-model.mjs';
 import { FAKE_CLAUDE, FIXTURES, fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/', import.meta.url));
+const HOOKS = fileURLToPath(new URL('../hooks/', import.meta.url));
 const CLI = join(BIN, 'swf-model.mjs');
 const EMAIL = 'user@example.com';
 const ORG = 'Example Org';
@@ -112,7 +115,7 @@ describe('swf-model check', () => {
     assert.equal(r.status, 14);
     assert.equal(
       r.stderr,
-      'needs setup: signed in with an API key (api_key, firstParty), not a subscription. Sign in with a subscription, or allow it in config (model.allowNonSubscription).\n',
+      'needs setup: signed in through api_key, firstParty, not a claude.ai subscription. Sign in with a subscription, or allow it in config (model.allowNonSubscription).\n',
     );
     assert.equal(ctx.calls().length, 0);
     ctx.cleanup();
@@ -122,10 +125,40 @@ describe('swf-model check', () => {
     assert.equal(allowed.stdout, 'ready: api_key\n');
   });
 
-  it('stops a third-party provider like an API key', () => {
+  it('stops a third-party provider like an API key, naming it', () => {
     ctx = fakeClaudeEnv({ status: signedIn({ apiProvider: 'bedrock' }) });
     const r = model(['check'], ctx.env);
     assert.equal(r.status, 14);
+    assert.match(r.stderr, /^needs setup: signed in through claude\.ai, bedrock, not a claude\.ai subscription\./);
+  });
+
+  it('reads a compact status followed by a notice line, and quotes none of it', () => {
+    const compact = JSON.stringify(signedIn({ orgId: 'org-123' }));
+    ctx = fakeClaudeEnv({ statusRaw: `${compact}\nA new version is available\n` });
+    const r = model(['check'], ctx.env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, 'ready: claude.ai\n');
+    assertNoAccount(r);
+  });
+
+  it('never quotes status output it cannot read', () => {
+    ctx = fakeClaudeEnv({ statusRaw: `Warning: config for ${EMAIL} of ${ORG} is stale\n`, statusExit: 2 });
+    const r = model(['check'], ctx.env);
+    assert.equal(r.status, 16);
+    assert.equal(r.stderr, 'stopped: unrecognised failure: `claude auth status --json` printed no JSON (exit 2)\n');
+    assertNoAccount(r);
+  });
+
+  it('names the fix for a .cmd shim in SWF_CLAUDE, which a spawn with no shell cannot start', () => {
+    ctx = fakeClaudeEnv({});
+    const shim = join(ctx.dir, 'claude.cmd');
+    writeFileSync(shim, '@echo off\r\n');
+    const r = model(['check'], { ...ctx.env, SWF_CLAUDE: shim });
+    assert.equal(r.status, 10);
+    assert.equal(
+      r.stderr,
+      'needs setup: `SWF_CLAUDE` names a .cmd shim, which a spawn without a shell cannot start. Point it at claude.exe, or at the JS file the shim runs (a .js path runs under node).\n',
+    );
   });
 
   it('tells a usage limit apart, from the limit envelope', () => {
@@ -201,22 +234,51 @@ describe('swf-model run', () => {
   });
 
   // Every call is held until five run at once, which a correct run never allows, so each wave stays alive together.
+  // The first call runs alone (the cap needs one measured call), so six jobs leave five to show a fifth slot.
   it('runs four calls at a time, never five', () => {
-    ctx = fakeClaudeEnv({ status: signedIn(), barrier: 5, barrierMs: 3000 });
-    const r = model(['run', '--in', writeJobs(['a', 'b', 'c', 'd', 'e']), '--out', join(ctx.dir, 'out.jsonl'), '--cap', '100000'], ctx.env);
+    ctx = fakeClaudeEnv({ status: signedIn(), barrier: 5, barrierMs: 2000 });
+    const r = model(['run', '--in', writeJobs(['a', 'b', 'c', 'd', 'e', 'f']), '--out', join(ctx.dir, 'out.jsonl'), '--cap', '100000'], ctx.env);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(Math.max(...ctx.calls().map((c) => c.running)), 4);
   });
 
-  it('starts no call once the cap is spent and exits 4 with the rest left', () => {
+  it('runs the first call alone, so a cap below one call spends one call', () => {
     ctx = fakeClaudeEnv({ status: signedIn() });
     const r = model(['run', '--in', writeJobs(['a', 'b', 'c', 'd', 'e', 'f']), '--out', join(ctx.dir, 'out.jsonl'), '--cap', '1'], ctx.env);
     assert.equal(r.status, 4, r.stderr);
-    assert.deepEqual(summary(r), { t: 'summary', jobs: 6, skipped: 0, answered: 4, bad_reply: 0, left: 2, weighted: 1000, stopped: 'cap' });
+    assert.deepEqual(summary(r), { t: 'summary', jobs: 6, skipped: 0, answered: 1, bad_reply: 0, left: 5, weighted: 250, stopped: 'cap' });
+  });
+
+  // Each fake call weighs 250: after the first, b and c fit under 600 (250 + 1 x 250, 250 + 2 x 250 is not < 600).
+  it('starts a call only while spent plus calls in flight times the largest call stays under the cap', () => {
+    ctx = fakeClaudeEnv({ status: signedIn() });
+    const r = model(['run', '--in', writeJobs(['a', 'b', 'c', 'd', 'e', 'f']), '--out', join(ctx.dir, 'out.jsonl'), '--cap', '600'], ctx.env);
+    assert.equal(r.status, 4, r.stderr);
+    assert.deepEqual(summary(r), { t: 'summary', jobs: 6, skipped: 0, answered: 3, bad_reply: 0, left: 3, weighted: 750, stopped: 'cap' });
+  });
+
+  it('drops a torn last answer line and asks for that id again', () => {
+    ctx = fakeClaudeEnv({ status: signedIn() });
+    const out = join(ctx.dir, 'out.jsonl');
+    writeFileSync(out, '{"id":"a","model":"haiku","answer":"kept"}\n{"id":"b","mod');
+    const r = model(['run', '--in', writeJobs(['a', 'b']), '--out', out, '--cap', '100000'], ctx.env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(ctx.calls().map((c) => c.prompt), ['p-b']);
+    assert.equal(readFileSync(out, 'utf8'), '{"id":"a","model":"haiku","answer":"kept"}\n{"id":"b","model":"haiku","answer":"answer:p-b"}\n');
+  });
+
+  it('ends a whole last line that lacks its newline before appending', () => {
+    ctx = fakeClaudeEnv({ status: signedIn() });
+    const out = join(ctx.dir, 'out.jsonl');
+    writeFileSync(out, '{"id":"a","model":"haiku","answer":"kept"}');
+    const r = model(['run', '--in', writeJobs(['a', 'b']), '--out', out, '--cap', '100000'], ctx.env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(out, 'utf8'), '{"id":"a","model":"haiku","answer":"kept"}\n{"id":"b","model":"haiku","answer":"answer:p-b"}\n');
+    assert.equal(model(['run', '--in', writeJobs(['a', 'b']), '--out', out, '--cap', '100000'], ctx.env).status, 0);
   });
 
   it('stops on an auth error mid-run, keeps the answers, and the rerun asks only for the rest', () => {
-    ctx = fakeClaudeEnv({ status: signedIn(), byPrompt: { 'p-a': { file: 'signed-out-print.json', exit: 1 } } });
+    ctx = fakeClaudeEnv({ status: signedIn(), byPrompt: { 'p-c': { file: 'signed-out-print.json', exit: 1 } } });
     const out = join(ctx.dir, 'out.jsonl');
     const jobs = writeJobs(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
     const r = model(['run', '--in', jobs, '--out', out, '--cap', '100000'], ctx.env);
@@ -224,7 +286,7 @@ describe('swf-model run', () => {
     assert.equal(r.stderr, 'needs setup: the sign-in was refused (no_credential). Run `claude auth login`.\n');
     assert.equal(summary(r).stopped, 'auth');
     const kept = answers(out).map((a) => a.id);
-    assert.ok(!kept.includes('a'));
+    assert.ok(kept.includes('a') && !kept.includes('c'), `kept ${kept}`);
     assert.ok(kept.length < 8);
     const asked = ctx.calls().length;
     ctx.setState({ status: signedIn() });
@@ -282,15 +344,47 @@ describe('swf-model run', () => {
 
 describe('the claude command', () => {
   it('runs a .mjs SWF_CLAUDE under node and a bare name directly', () => {
-    assert.deepEqual(claudeCommand({ SWF_CLAUDE: FAKE_CLAUDE }), [process.execPath, [FAKE_CLAUDE]]);
-    assert.deepEqual(claudeCommand({}), ['claude', []]);
+    assert.deepEqual(toolCommand('claude', 'SWF_CLAUDE', { SWF_CLAUDE: FAKE_CLAUDE }), [process.execPath, [FAKE_CLAUDE]]);
+    assert.deepEqual(toolCommand('claude', 'SWF_CLAUDE', {}), ['claude', []]);
   });
 
-  it('is started by no bin/ file but swf-model.mjs (decision 5)', () => {
-    const starts = /(['"`])claude(\.exe|\.cmd)?\1|SWF_CLAUDE/;
-    const offenders = readdirSync(BIN)
-      .filter((f) => f.endsWith('.mjs') && f !== 'swf-model.mjs')
-      .filter((f) => starts.test(readFileSync(join(BIN, f), 'utf8')));
+  // `claude` as a command word or the npm package name in any string or template literal, or SWF_CLAUDE anywhere.
+  // `.claude` folders, `jira-claude-session` and `claude-code-sessions` are names, not commands.
+  const COMMAND = /(?<![\w./\\-])claude(?![\w/\\-])|claude-code(?![\w-])/;
+  const ts = createRequire(import.meta.url)('typescript');
+  const scripts = (dir) =>
+    readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? scripts(join(dir, f)) : /\.[cm]?js$/.test(f) ? [join(dir, f)] : []));
+  const claudeMentions = (text) => {
+    const found = text.includes('SWF_CLAUDE') ? ['SWF_CLAUDE'] : [];
+    const visit = (n) => {
+      if ((ts.isStringLiteralLike(n) || ts.isTemplateLiteralToken(n)) && COMMAND.test(n.text)) found.push(n.text.slice(0, 60));
+      ts.forEachChild(n, visit);
+    };
+    visit(ts.createSourceFile('x.mjs', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS));
+    return found;
+  };
+
+  it('is named in no bin/ or hooks/ script but swf-model.mjs (decision 5)', () => {
+    const offenders = [...scripts(BIN), ...scripts(HOOKS)]
+      .filter((f) => f !== CLI)
+      .flatMap((f) => claudeMentions(readFileSync(f, 'utf8')).map((s) => `${f}: ${s}`));
     assert.deepEqual(offenders, []);
+  });
+
+  it('would catch a script that starts claude by any of those names, and passes names that are not commands', () => {
+    const starts = [
+      "spawn('claude', ['-p']);",
+      'execSync(`claude -p --model ${m}`);',
+      "execFileSync('npx', ['@anthropic-ai/claude-code', '-p']);",
+      "spawn('claude.exe');",
+      'const bin = process.env.SWF_CLAUDE;',
+    ];
+    for (const source of starts) assert.ok(claudeMentions(source).length > 0, source);
+    const names = ["join(home, '.claude', 'swf');", "mkdtemp('jira-claude-session-');", "join(dir, 'claude-code-sessions');", "'Ranks Claude Code sessions';", '// spawn claude'];
+    for (const source of names) assert.deepEqual(claudeMentions(source), [], source);
+  });
+
+  it('exports nothing that starts claude without the gate: only check and run reach it', async () => {
+    assert.deepEqual(Object.keys(await import('../bin/swf-model.mjs')).sort(), ['EXIT', 'ModelError', 'USAGE', 'callArgs', 'check', 'classifyCall', 'run']);
   });
 });

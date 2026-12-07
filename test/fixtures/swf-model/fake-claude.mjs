@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Stand-in for `claude` in tests, run through SWF_CLAUDE. State is the JSON file named by env FAKE_CLAUDE_STATE:
 //   status:     the object `auth status --json` prints (default: a subscription sign-in with an email and an org)
-//   statusFile: a file in this folder to replay instead, byte for byte; statusExit: its exit code
+//   statusFile: a file in this folder to replay instead, byte for byte; statusRaw: text to print instead;
+//   statusExit: the exit code of either
 //   print:      how every -p call answers: { file, exit } replays a captured file, { raw, exit } prints text,
 //               { stderr, exit } prints to stderr only; absent: a success result answering "answer:<prompt>"
 //   byPrompt:   { "<prompt>": same shape as print } for one prompt
@@ -43,6 +44,7 @@ const reply = (spec, prompt) => {
 
 if (args[0] === 'auth' && args[1] === 'status') {
   if (state.statusFile) process.stdout.write(readFileSync(join(here, state.statusFile)));
+  else if (state.statusRaw !== undefined) process.stdout.write(state.statusRaw);
   else process.stdout.write(JSON.stringify(state.status ?? SIGNED_IN, null, 2) + '\n');
   process.exit(state.statusExit ?? 0);
 }

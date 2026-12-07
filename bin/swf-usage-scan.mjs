@@ -20,7 +20,7 @@ function resultSize(content) {
   return 0;
 }
 
-const weigh = (u) =>
+export const weigh = (u) =>
   (u.input_tokens ?? 0) * WEIGHTS.input +
   (u.cache_creation_input_tokens ?? 0) * WEIGHTS.cacheWrite +
   (u.cache_read_input_tokens ?? 0) * WEIGHTS.cacheRead +
