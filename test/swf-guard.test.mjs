@@ -223,7 +223,8 @@ const growth = (fn, n) => {
 
 const LINEAR_BOUND = 3;
 
-test('a file of unterminated import lines is read in linear time', (t) => {
+// A scan worse than quadratic would otherwise hang the suite instead of failing it.
+test('a file of unterminated import lines is read in linear time', { timeout: 30_000 }, (t) => {
   assert.deepEqual(declaredNames(unterminatedImports(8000)).map((d) => d.name), ['f', 'formatDate']);
   const ratio = growth(declaredNames, 1000);
   t.diagnostic(`declaredNames: one 8,000-line file costs ${ratio.toFixed(2)}x eight 1,000-line files`);
