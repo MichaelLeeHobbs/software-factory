@@ -6,7 +6,8 @@ description: >-
   cleanup", or names a job: duplicate helpers or components, contract drift between client and server,
   dead code or dead CSS, overlapping dependencies, design-token drift, naming drift, theme contrast,
   convention coverage, CSS overrides, TODO and suppression debt, type scale, static assets, slow or
-  flaky tests, low-value tests to delete, over-commented code, stale docs, stale TODOs. Picks one entry, asks for scope, and runs it
+  flaky tests, low-value tests to delete, over-commented code, stale docs, stale TODOs, adding lint, dead-code
+  and copy-detection guardrails. Picks one entry, asks for scope, and runs it
   with one cost approval. Expensive: run only when the user asks, never on a schedule, a loop or another
   skill's automation. NOT for reviewing a diff or PR (use /code-review), fixing finder or census findings
   (they become cards; the gardeners edit only with your yes), or a security audit.
@@ -14,7 +15,7 @@ description: >-
 
 # Upkeep
 
-Nineteen cleanup methods and a router in one skill: **finders** prove a set of specific problems, **censuses** count
+Twenty cleanup methods and a router in one skill: **finders** prove a set of specific problems, **censuses** count
 how a whole scope is doing against a convention or a trend, **gardeners** weed and tend a corner of the
 repo and may edit it with the user's yes. This file routes to one entry and holds the steps every entry
 shares; each entry's own method is a reference file.
@@ -72,6 +73,7 @@ stay as they were so existing ledgers and catalogs keep working.
 | [optimize-comments](references/gardeners/optimize-comments.md) | gardener | Cuts comments to the few that state what code and types cannot | "this file is over-commented"; edits comments |
 | [optimize-docs](references/gardeners/optimize-docs.md) | gardener | Grades prose docs against the repo; deletes what code says, fixes what it contradicts | "our docs are out of date"; not for comments or agent instruction files |
 | [triage-todos](references/gardeners/triage-todos.md) | gardener | Judges each TODO against its issue, history and current code; edits on approval | "are these TODOs still real"; counting them is debt-ledger |
+| [guardrails](references/gardeners/guardrails.md) | gardener | Adds knip, jscpd, and ESLint and stylelint rules by defect class to the setup a repo already has, as one PR | "what does our lint miss", "set up knip"; only adds, on your yes |
 
 The router's own tool and probe table: [references/ledger/](references/ledger/) (the ledger tool and
 scorecard) and [references/survey.md](references/survey.md) (scope unit, probe, setup, evidence kind and

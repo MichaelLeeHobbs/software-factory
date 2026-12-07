@@ -75,7 +75,7 @@ date of the last commit touching any measured scope and the row nearest its thre
 
 "Measured X of Y": Y counts installed, applicable units with a metric; X counts those that are `clean`,
 `was_clean` or `measured`. Skills not in survey.md, scopes not in the Survey, not-applicable units and
-skills whose evidence is `none` (optimize-comments, optimize-docs, test-purge) never count. In a monorepo, print one coverage line per package
+skills whose evidence is `none` (optimize-comments, optimize-docs, test-purge, guardrails) never count. In a monorepo, print one coverage line per package
 scope plus the repo scope `.`, then the total.
 
 ## Scorecard layout

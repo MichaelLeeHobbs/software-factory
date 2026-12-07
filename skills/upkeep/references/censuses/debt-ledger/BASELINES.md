@@ -33,6 +33,8 @@ say that support needs a sample file, an `adapt` format in ALGORITHM.md and fixt
 | `lint-baseline.xml` | Android lint |
 | `baseline.xml` or `detekt-baseline.xml` holding `<SmellBaseline>` | detekt |
 | `.betterer.results` | betterer |
+| `stylelint-suppressions.json` | stylelint bulk suppressions |
+| `.jscpd-baseline.json` | jscpd baseline |
 
 ## Config files for `config-changed`
 

@@ -39,6 +39,7 @@ comparability fields, its report) comes from the skill's own run record in the l
 | test-purge | low-value tests | package | test files | the suite runs locally | none | never |
 | optimize-comments | comments | package | source files with comments | none | none | never |
 | optimize-docs | prose docs | repo | prose docs beyond agent instruction files (README, `docs/`, guides) | none | none | never |
+| guardrails | lint, dead-code and copy-detection setup | repo | a `package.json` at the root (a JavaScript or TypeScript repo) | dependencies install from the lockfile | none | never |
 
 **Cross-readers.** find-component-reinvention, find-dead-code and vocabulary-drift read
 find-reinvention's catalog when it exists. That is why Recommend breaks ties in its favour.
