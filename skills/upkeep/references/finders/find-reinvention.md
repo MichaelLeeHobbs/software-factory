@@ -38,11 +38,18 @@ folder outside the repo. There is no command that runs them all. Every stage pri
 line: counts, `weighted` spent against `cap`, `out`, `stopped`, and at most five `failing` ids. Detail
 goes to files in the work folder.
 
-**R8, per model stage.** `describe`, `map`, `group` and `judge` run without `--cap` spend nothing: each
-prints its plan (`calls`, `bytes`, `estimate` in model-weighted tokens) for what is not stored yet. A
-stage's plan needs the stage before it, so each gets its own approval: show the plan, get a cap (default
-1.25 times `estimate`), then run the same command with `--cap <cap>`. A plan with `calls: 0` needs no
-approval; run it with `--cap 1`, which calls nothing when nothing is asked.
+**R8, once per run.** A model stage (`describe`, `map`, `group`, `judge`) run without `--cap` spends
+nothing: it prints its plan (`calls`, `bytes`, `estimate` in model-weighted tokens) for what is not
+stored yet. After `init` and before spending on `describe`, estimate the whole run once: `describe` from its plan; `map` from the eligible
+rows, one short string each, in batches of 500; `judge` from the source bytes of the in-scope files
+(`file` records in `inventory.jsonl`), since each grouped function's source goes out about once. When no
+`judge-tier.jsonl` exists, show the tier choice and calibration as a separate, one-time line: the set
+twice on each of `opus` and `sonnet`, and about 60 member verdicts on both. Get one approval and one run
+cap (default 1.25 times the estimate; a `--cap` above `model.maxCap` is refused). Then run each model stage with `--cap <run cap minus spend so
+far>`, spend so far being the sum of `weighted` in the work folder's `spend.jsonl`. A stage's plan is
+for checking before spending, not a new approval: ask the owner again only when a plan needs more than
+is left. A stage stops before a call it cannot afford, so it ends under its cap unless a call is larger
+than any before it.
 
 | Exit | Meaning | What you do |
 |---|---|---|
@@ -50,11 +57,10 @@ approval; run it with `--cap 1`, which calls nothing when nothing is asked.
 | 1 | a check failed, or ids are still failing | what the step says |
 | 2 | usage or bad input (one line on stderr) | fix the command or the file you wrote, and run it again |
 | 3 | internal error | stop and report it |
-| 4 | the cap stopped it with work left | answers so far are kept; plan again, get a new approval (the cap counts one invocation), rerun with `--cap` |
+| 4 | the run cap is reached, with work left | stop and report; answers so far are kept, and the run resumes only after a new approval |
 | 10 to 16 | swf-model: needs setup or stopped | stop (No fallback) |
 
-`init` also exits 4 for `degraded: parser` (Prerequisites), and `group` for a model split it has no
-`--cap` for (step 4).
+`init` also exits 4 for `degraded: parser` (Prerequisites).
 
 ## 0. The tool
 
@@ -116,8 +122,7 @@ then, for a part still over it, by one model call whose answer is stored. Each p
 from the rows, and one cross-part group holds the parts' anchors (JUDGE.md says what follows when it
 finds a match). Then `verify --check groups`; a problem fails the run.
 
-`group` spends nothing unless a split needs the model and no stored answer covers it; then, without
-`--cap`, it prints that plan and exits 4.
+`group` spends nothing unless a split needs the model and no stored answer covers it.
 
 ## 5. Judge
 

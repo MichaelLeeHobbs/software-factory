@@ -18,15 +18,15 @@ Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS 
 Rows: <total> (<by kind>; <private> private)   Excluded: <total> (<by reason>)
 Files described: <done> done, <blocked> blocked
 Groups: <units> judged on <tier>, <residuals> residual; unjudged: none | <judge's failing ids>
-Spend: <tokens> of <approved> model-weighted tokens approved
+Spend: <tokens> of <run cap> model-weighted tokens (estimate <estimate>)
 Canaries: <ok> of <planted> behaved as planted   PASS | FAIL
 Executed: <executed> of <top> top groups   Network off: yes | no
 Jobs implemented 2+ times: <n> (last run: <n> | first run); <a> accepted, <o> out of scope, reopened <r>
 ```
 
 Since last run is `coverage`'s `describe` counts. Files described is `finish`'s `slices`, one per file
-with a describable row. Spend is `finish`'s `tokens` against the sum of the caps the owner approved;
-stored answers cost nothing, so a re-run's spend is what changed. `<n>` is `finish`'s `reinvented`,
+with a describable row. Spend is `finish`'s `tokens` against the run cap the owner approved (plus any
+later approval); stored answers cost nothing, so a re-run's spend is what changed. `<n>` is `finish`'s `reinvented`,
 which leaves out closed groups. Without `accepted.jsonl`, end the line after the parenthesis.
 
 If any line says FAIL, say first, above the header, that the run failed and which check.

@@ -54,8 +54,9 @@ the anchors `opus` used, and picks `sonnet` only if at most one verdict differs.
 run judges on that tier. Both tiers' answers are stored, and an `opus` answer satisfies a `sonnet`
 lookup.
 
-The plan without a recorded tier covers calibration and this comparison only, so the stage usually
-stops at its cap (exit 4) once it has chosen; plan again for the rest.
+The plan without a recorded tier covers calibration and this comparison only; the judging after it is in
+the run's estimate (find-reinvention.md "The stages"), not in that plan, and goes on under the same
+run cap.
 
 ## Order and reuse
 
@@ -79,7 +80,7 @@ asks again.
   source, and names it in every verdict line; later runs keep it (Order and reuse).
 - **Residual**: once a group has every verdict, its members judged DIFFERENT from the anchor, two or
   more, form a new group (`<id>.R`), judged the same way in the same invocation, or by the rerun after a
-  cap stop.
+  new approval when the run cap stopped it.
 - **Parts of a split group**: when the cross-part group (the parts' anchors) finds VARIANT or SAME
   between two parts' anchors, `judge` judges the VARIANT and SAME members of each of those parts against
   the other part's anchor too, and the two parts count as one job.
