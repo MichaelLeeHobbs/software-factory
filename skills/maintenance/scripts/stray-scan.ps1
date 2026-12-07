@@ -12,7 +12,7 @@ Columns:
                      newer process), it's over 2 hours old and idle: nothing will stop it
            ORPHAN? = parent gone but young (<2 h) or busy (often a live Claude background
                      task), or the parent is alive but no known app is above it. Check first.
-           OWNED   = a live claude.exe / Code / terminal / app is still its ancestor
+           OWNED   = a live claude.exe / Code / terminal / browser / app is still its ancestor
   Owner    the first live ancestor that matters (claude.exe#pid, Code.exe#pid, ...);
            parent:<name>#pid when only the live direct parent is known
   Age      hours since the tree's root started
@@ -23,7 +23,8 @@ param([string]$Names = '', [switch]$All, [string]$Snapshot = '')
 $extra = @($Names -split ',' | Where-Object { $_ } | ForEach-Object { [regex]::Escape($_.Trim()) })
 $base  = 'node|npm|pnpm|npx|bun|deno|esbuild|tsx|cmd|bash|sh|grep|tail|sleep|cat|java|python|pythonw|uv|uvx|dotnet|postgres|redis-server|chrome-headless-shell|headless_shell|docker'
 $dev   = '^(' + (@($base) + $extra -join '|') + ')\.exe$'
-$ownerNames = '^(claude|Claude|Code|WindowsTerminal|explorer|ChatGPT|Docker Desktop|services|svchost)\.exe$'
+# Browsers start extension native-messaging hosts as `cmd /c host.exe` trees under the browser process.
+$ownerNames = '^(claude|Claude|Code|WindowsTerminal|explorer|ChatGPT|Docker Desktop|services|svchost|chrome|msedge|brave|firefox|vivaldi|opera)\.exe$'
 $skipCmd = '\\Docker\\Docker\\resources|\\Microsoft VS Code\\|\\AnthropicClaude\\|\\Claude\\claude-code\\'
 
 $cores = [Environment]::ProcessorCount
