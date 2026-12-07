@@ -1,8 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
 import { fileExclusion, patternCount } from '../bin/upkeep-inventory.mjs';
@@ -11,6 +12,7 @@ const CLI = fileURLToPath(new URL('../bin/upkeep-inventory.mjs', import.meta.url
 const TOOL = fileURLToPath(new URL('../bin/upkeep-find-reinvention.mjs', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('./fixtures/upkeep-inventory/', import.meta.url));
 const PKG = join(FIXTURE, 'pkg');
+const TYPESCRIPT = dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
 
 const inventory = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
 const tool = (args, input) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', input });
@@ -34,6 +36,24 @@ function packageWithTypescript(pkgJson, indexJs) {
 describe('upkeep-inventory', () => {
   it('prints the fixture package inventory byte for byte (expected.jsonl)', () => {
     const r = inventory(['--root', PKG]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, readFileSync(join(FIXTURE, 'expected.jsonl'), 'utf8'));
+  });
+
+  it('prints the same inventory from a CRLF checkout, and lists no untracked file', () => {
+    temp = mkdtempSync(join(tmpdir(), 'upkeep-inventory-'));
+    cpSync(PKG, temp, { recursive: true });
+    const git = (...args) => assert.equal(spawnSync('git', ['-C', temp, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
+    git('init', '-q');
+    git('add', 'src');
+    for (const f of readdirSync(join(temp, 'src'))) {
+      const path = join(temp, 'src', f);
+      writeFileSync(path, readFileSync(path, 'utf8').replace(/\n/g, '\r\n'));
+    }
+    writeFileSync(join(temp, 'src', 'untracked.ts'), 'export function stray(): number {\n  return 1;\n}\n');
+    mkdirSync(join(temp, 'node_modules'));
+    symlinkSync(TYPESCRIPT, join(temp, 'node_modules', 'typescript'), 'junction');
+    const r = inventory(['--root', temp]);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout, readFileSync(join(FIXTURE, 'expected.jsonl'), 'utf8'));
   });

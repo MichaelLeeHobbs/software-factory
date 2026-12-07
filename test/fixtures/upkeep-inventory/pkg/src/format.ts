@@ -38,4 +38,12 @@ export class Size {
   half(): Size {
     return new Size(this.bytes / 2);
   }
+
+  private grow(): Size {
+    return new Size(this.bytes * 2);
+  }
+
+  #shrink(): Size {
+    return new Size(this.bytes - 1);
+  }
 }

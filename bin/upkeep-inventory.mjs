@@ -2,7 +2,7 @@
 // find-reinvention's inventory: the rows ROWS.md defines, built with the target repo's own typescript (decision 7 of
 // issue #16), so no parser ships with the factory.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, posix, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -15,7 +15,8 @@ export const USAGE = `Usage: upkeep-inventory.mjs --root <repo root> [--package 
 
 Prints find-reinvention's inventory as JSON Lines, in this order: one parser record,
 then file, row, alias, count and excluded records, then one summary. Files are the
-ones git lists under the package (tracked, plus untracked files not ignored).
+ones git tracks under the package; bytes is the size of a file's text with line
+endings normalised to LF.
 
   {"t":"parser","name":"typescript","version":"6.0.3"}
   {"t":"file","path":"src/a.ts","bytes":120}
@@ -212,6 +213,9 @@ function visibilityOf(ts, c, exportedLocals) {
   if (c.kind === 'method') {
     const cls = c.cls;
     if (!cls || !ts.isClassDeclaration(cls) || !ts.isSourceFile(cls.parent)) return 'inner';
+    const member = ts.isPropertyDeclaration(c.decl) ? c.decl : c.node;
+    const hidden = ts.isPrivateIdentifier(member.name) || hasModifier(ts, member, ts.SyntaxKind.PrivateKeyword);
+    if (hidden) return 'private';
     return hasModifier(ts, cls, ts.SyntaxKind.ExportKeyword) || exportedLocals.has(cls.name?.text) ? 'exported' : 'private';
   }
   if (c.exported) return 'exported';
@@ -243,7 +247,7 @@ function readText(abs) {
 }
 
 function listFiles(root, pkg) {
-  const r = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', pkg], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync('git', ['-C', root, 'ls-files', '-z', '--', pkg], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
   if (r.error || r.status !== 0) return null;
   return [...new Set(r.stdout.split('\0').filter(Boolean))];
 }
@@ -272,13 +276,13 @@ export function inventory({ root, pkg = '.', ts }) {
   for (const path of sources) {
     const abs = join(root, path);
     let text;
-    let bytes;
     try {
-      bytes = statSync(abs).size;
       text = readText(abs);
     } catch {
       continue;
     }
+    // Of the normalised text, so a CRLF and an LF checkout of one commit agree.
+    const bytes = Buffer.byteLength(text);
     const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKind(ts, path));
     const callables = collectCallables(ts, sf);
     const wholeFile = fileExclusion(path, text);
