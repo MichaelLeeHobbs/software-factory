@@ -10,8 +10,9 @@ Usage: pwsh -NoProfile -File stray-scan.ps1 [-Names 'mytool,grep'] [-All] [-Snap
 Columns:
   Verdict  ORPHAN  = the root's own parent is gone (missing, or its PID was reused by a
                      newer process), it's over 2 hours old and idle: nothing will stop it
-           ORPHAN? = parent gone but young (<2 h) or busy (often a live Claude background
-                     task), or the parent is alive but no known app is above it. Check first.
+           ORPHAN? = parent gone but young (<2 h), busy (often a live Claude background
+                     task) or holding a live app (a browser it launched), or the parent is
+                     alive but no known app is above it. Check first.
            OWNED   = a live claude.exe / Code / terminal / browser / app is still its ancestor
   Owner    the first live ancestor that matters (claude.exe#pid, Code.exe#pid, ...);
            parent:<name>#pid when only the live direct parent is known
@@ -51,7 +52,7 @@ function LiveParent($p) {
   if (-not $par -or $par.CreationDate -gt $p.CreationDate) { return $null }   # gone, or PID reused
   $par
 }
-function IsDev($p) { $p -and $p.Name -match $dev -and ([string]$p.CommandLine) -notmatch $skipCmd }
+function IsDev($p) { $p -and $p.Name -match $dev -and $p.Name -notmatch $ownerNames -and ([string]$p.CommandLine) -notmatch $skipCmd }
 function Desc($id) { foreach ($c in $kids[[int]$id]) { if ($c.ProcessId -ne $id -and $c.CreationDate -ge $byId[[int]$id].CreationDate) { $c; Desc $c.ProcessId } } }
 # Only the root's own parent decides GONE: a live editor or session whose own launcher has exited
 # (explorer restarted, app relaunched) still owns what it started.
@@ -76,7 +77,9 @@ $rows = foreach ($r in $roots) {
   $treeCpu = ($tree | ForEach-Object { $cpuPct[[int]$_.ProcessId] } | Measure-Object -Sum).Sum
   # Claude runs background tasks detached: the launching shell exits, so a live task
   # looks orphaned. Young or busy orphans are flagged ORPHAN? for a closer look.
-  $verdict = if ($owner -eq 'GONE') { if ($ageH -lt 2 -or $treeCpu -ge 0.5) { 'ORPHAN?' } else { 'ORPHAN' } }
+  # A browser or editor a dev shell launched is the human's app now: killing the tree would take it too.
+  $holdsApp = @($tree | Where-Object { $_.Name -match $ownerNames }).Count -gt 0
+  $verdict = if ($owner -eq 'GONE') { if ($ageH -lt 2 -or $treeCpu -ge 0.5 -or $holdsApp) { 'ORPHAN?' } else { 'ORPHAN' } }
              elseif ($owner -like 'parent:*') { 'ORPHAN?' }
              else { 'OWNED' }
   if ($verdict -eq 'OWNED' -and -not $All) { continue }

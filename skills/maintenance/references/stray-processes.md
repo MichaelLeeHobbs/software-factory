@@ -17,7 +17,7 @@ Each row is one process **tree**, with its root PID:
 | Verdict | Means | Default action |
 |---|---|---|
 | `ORPHAN` | The root's own parent is gone (or its PID was reused), more than 2 hours old, idle | May be killed (see the rules for each run) |
-| `ORPHAN?` | Parent gone but young or busy, or the parent is alive (Owner `parent:<name>#pid`) with no known app above it | **Check first** (step 2); never killed unattended |
+| `ORPHAN?` | Parent gone but young, busy or holding a live app (a browser it launched), or the parent is alive (Owner `parent:<name>#pid`) with no known app above it | **Check first** (step 2); never killed unattended |
 | `OWNED` | A live `claude.exe`, editor, terminal, browser or app is its ancestor | Leave it |
 
 A live direct parent never makes an `ORPHAN`, even when its own launcher has exited: an editor's language servers or a `tsc --watch` stay owned while the editor runs.

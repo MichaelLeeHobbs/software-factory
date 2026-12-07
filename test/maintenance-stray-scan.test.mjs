@@ -19,12 +19,12 @@ const proc = (ProcessId, ParentProcessId, Name, hours, CommandLine = Name) => ({
   WorkingSetSize: 1048576,
 });
 
-function scanVerdicts(procs) {
+function scanVerdicts(procs, extraArgs = []) {
   const dir = mkdtempSync(join(tmpdir(), 'swf-stray-'));
   try {
     const snapshot = join(dir, 'procs.json');
     writeFileSync(snapshot, JSON.stringify(procs));
-    const run = spawnSync('pwsh', ['-NoProfile', '-File', SCRIPT, '-All', '-Snapshot', snapshot], { encoding: 'utf8', timeout: 60000 });
+    const run = spawnSync('pwsh', ['-NoProfile', '-File', SCRIPT, '-All', '-Snapshot', snapshot, ...extraArgs], { encoding: 'utf8', timeout: 60000 });
     assert.equal(run.status, 0, run.stderr);
     return Object.fromEntries(
       [...run.stdout.matchAll(/^(ORPHAN\?|ORPHAN|OWNED)\s+(\d+)\s+(\S+)/gm)].map((m) => [m[2], `${m[1]} ${m[3]}`]),
@@ -71,9 +71,30 @@ test('verdicts: only a gone or reused direct parent makes an ORPHAN; a live pare
   );
 });
 
+const host = (pid, parent, hours) =>
+  proc(pid, parent, 'cmd.exe', hours, String.raw`C:\WINDOWS\system32\cmd.exe /d /s /c ""C:\Apps\host\native-host.exe" chrome-extension://abcdefghijklmnop/ --parent-window=0" < \\.\pipe\chrome.nativeMessaging.in.1a2b > \\.\pipe\chrome.nativeMessaging.out.1a2b`);
+
+test('an old idle orphan shell that launched the human\'s browser is ORPHAN?, so the browser and its hosts are never killed with it', { skip: !hasPwsh && 'pwsh not installed' }, () => {
+  assert.deepEqual(
+    scanVerdicts([
+      proc(1000, 990, 'bash.exe', 5, 'bash -c "chrome.exe http://localhost:5173"'),
+      proc(1001, 1000, 'chrome.exe', 4),
+      host(1002, 1001, 3),
+    ]),
+    {
+      1000: 'ORPHAN? GONE',
+      1002: 'OWNED chrome.exe#1001',
+    },
+  );
+});
+
+test('a browser named in -Names is still never a stray root', { skip: !hasPwsh && 'pwsh not installed' }, () => {
+  assert.deepEqual(scanVerdicts([proc(1100, 989, 'chrome.exe', 300), host(1101, 1100, 200)], ['-Names', 'chrome']), {
+    1101: 'OWNED chrome.exe#1100',
+  });
+});
+
 test('a native-messaging host is owned by its live browser, even when the browser\'s own launcher is gone', { skip: !hasPwsh && 'pwsh not installed' }, () => {
-  const host = (pid, parent, hours) =>
-    proc(pid, parent, 'cmd.exe', hours, String.raw`C:\WINDOWS\system32\cmd.exe /d /s /c ""C:\Apps\host\native-host.exe" chrome-extension://abcdefghijklmnop/ --parent-window=0" < \\.\pipe\chrome.nativeMessaging.in.1a2b > \\.\pipe\chrome.nativeMessaging.out.1a2b`);
   assert.deepEqual(
     scanVerdicts([
       proc(800, 993, 'chrome.exe', 300),
