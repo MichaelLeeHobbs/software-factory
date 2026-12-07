@@ -98,6 +98,7 @@ failure deciding:
 | `value` | `int` or `null` |
 | `comparable` | `name` made of `key=value` pairs joined by `;`, split at each pair's first `=`; every key non-empty and distinct, a value may be empty; the first pair `mode=full` or `mode=degraded` |
 | `report` | `name` or `null` |
+| `tokens` | optional: absent, or an `int`. Absent is never `missing_field`; any other value, `null` included, is `bad_field`. Never printed |
 
 A ledger text identical to the text of a ledger record with a smaller `line` (after removing one
 trailing CR from both) is a duplicate: dropped before any check, never rejected.

@@ -1,0 +1,7 @@
+reduce
+{"t":"now","at":"2026-11-15T12:00:00Z"}
+{"t":"unit","skill":"debt-ledger","scope":".","kind":"source","due":25,"applies":true,"absent":[]}
+{"t":"ledger","line":1,"text":"{\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-10T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":\"blanket\",\"value\":3,\"comparable\":\"mode=full;v=1\",\"report\":\".clean-code/debt-ledger/report.md\",\"tokens\":1234567}"}
+{"t":"report","line":1,"found":true,"commit":"aaaaaaa","value":3,"date":"2026-11-10"}
+{"t":"git","line":1,"ancestor":true,"commits":1}
+{"t":"ledger","line":2,"text":"{\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-10T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":\"blanket\",\"value\":3,\"comparable\":\"mode=full;v=1\",\"report\":\".clean-code/debt-ledger/report.md\",\"tokens\":\"1234567\"}"}

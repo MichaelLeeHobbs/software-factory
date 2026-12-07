@@ -19,7 +19,7 @@ Every upkeep entry appends one line at the end of every run, pass or fail:
 `commit` ends in `+dirty` when the tree had changes, and is `none` without version control. `check` is
 `pass`, `partial` or `fail`. `degraded` is `false` or the one missing thing (`browser`,
 `runtime-evidence`, `ci-history`, `build`, `parser`). `comparable` starts with `mode=full` or
-`mode=degraded`, then the skill's own fields sorted by key. Order in the file does not matter.
+`mode=degraded`, then the skill's own fields sorted by key. Order in the file does not matter. The optional `tokens` is the run's model-weighted tokens, a whole number; leave it out when unknown.
 
 ## Building the tool's input
 
