@@ -15,7 +15,7 @@
 // Env SWF_TWG replaces the twg executable (a .mjs/.js path runs under node), for tests.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { isMain } from './swf-cli.mjs';
+import { isMain, toolCommand } from './swf-cli.mjs';
 
 // `details` carries what callers classify on: `code` (spawn error), `stdout`/`stderr`, `statusCode`.
 export class TwgError extends Error {
@@ -26,10 +26,7 @@ export class TwgError extends Error {
   }
 }
 
-export function twgCommand(env = process.env) {
-  const twg = env.SWF_TWG || 'twg';
-  return /\.(mjs|cjs|js)$/i.test(twg) ? [process.execPath, [twg]] : [twg, []];
-}
+export const twgCommand = (env = process.env) => toolCommand('twg', 'SWF_TWG', env);
 
 // No shell: cmd.exe cuts multi-line arguments (bodies, JQL) and still exits 0.
 export function runTwg(args, { env = process.env, timeout } = {}) {
