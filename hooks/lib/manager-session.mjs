@@ -3,7 +3,14 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export const sessionsDir = process.env.SWF_HOOK_SESSIONS_DIR ?? join(homedir(), '.claude', 'sessions');
-export const appDir = process.env.SWF_HOOK_APP_DIR ?? join(process.env.APPDATA ?? '', 'Claude', 'claude-code-sessions');
+// Electron's appData folder, where the desktop app keeps its session records.
+const electronAppData = () => {
+  if (process.platform === 'win32') return process.env.APPDATA || join(homedir(), 'AppData', 'Roaming');
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support');
+  return process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
+};
+
+export const appDir = process.env.SWF_HOOK_APP_DIR ?? join(electronAppData(), 'Claude', 'claude-code-sessions');
 const stateDir = process.env.SWF_HOOK_STATE_DIR ?? join(tmpdir(), 'swf-manager-hooks');
 
 const MAX_BLOCKS_PER_TURN = 3;

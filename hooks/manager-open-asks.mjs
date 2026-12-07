@@ -101,7 +101,7 @@ const answersInChild = (entry, parentId) => {
   return hasOwnText(entry);
 };
 
-const isWrapUp = (name) => name === 'wrap_up' || name.endsWith('__wrap_up');
+const isWrapUp = (name) => name === 'wrap_up' || String(name ?? '').endsWith('__wrap_up');
 
 const findAsk = (entries, parentId) => {
   let ask = null;
@@ -189,8 +189,15 @@ const decide = (input) => {
       log(`no transcript for ${localId}`);
       continue;
     }
-    const tail = readTail(path);
-    const ask = findAsk(parseLines(tail.text), record.spawnedFrom?.sessionId);
+    let tail;
+    let ask;
+    try {
+      tail = readTail(path);
+      ask = findAsk(parseLines(tail.text), record.spawnedFrom?.sessionId);
+    } catch (err) {
+      log(`skipped ${localId}: ${err?.message ?? err}`);
+      continue;
+    }
     if (!ask) {
       if (tail.truncated) log(`no ask in the last ${TAIL_BYTES} bytes of ${localId}; an older one would be missed`);
       continue;

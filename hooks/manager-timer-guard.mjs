@@ -4,7 +4,9 @@
 // without the timer finished runs' reports sit unread.
 // Any error or missing data lets the turn end: this hook must never trap a session.
 import { existsSync, readFileSync } from 'node:fs';
-import { appRecord, blocks, liveSessions, loadsManager, mayBeManager, resultText, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
+import { appRecord, blocks, liveSessions, loadsManager, log, mayBeManager, parseLines, resultText, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
+
+const HOOK = 'timer-guard';
 
 const CHECKIN_PROMPT = 'Manager check-in: read my runs';
 
@@ -26,24 +28,17 @@ const scanTranscript = (path) => {
   const creates = new Map();
   const jobs = new Map();
   const cancelled = new Set();
-  const entries = [];
-  for (const line of raw.split('\n')) {
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (entry.isSidechain) continue;
-    entries.push(entry);
+  const entries = parseLines(raw).filter((e) => !e.isSidechain);
+  for (const entry of entries) {
     if (loadsManager(entry)) isManager = true;
     const at = entry.timestamp ? new Date(entry.timestamp) : new Date();
     if (entry.type === 'user') {
       for (const r of blocks(entry, 'tool_result')) {
         const create = creates.get(r.tool_use_id);
-        if (!create) continue;
-        const id = /task ([0-9a-f]+) \(/.exec(resultText(r))?.[1];
-        if (id) jobs.set(id, { ...create, at });
+        if (!create || r.is_error) continue;
+        // Keyed by tool_use id when the result's wording changes, so the timer still counts (it just can't be cancelled by id).
+        const id = /task ([0-9a-f]+) \(/.exec(resultText(r))?.[1] ?? `use:${r.tool_use_id}`;
+        jobs.set(id, { ...create, at });
       }
     } else if (entry.type === 'assistant') {
       for (const u of blocks(entry, 'tool_use')) {
@@ -95,9 +90,9 @@ try {
     await new Promise((r) => setTimeout(r, 400));
     result = decide(input);
   }
-  if (result && takeBlock('timer-guard', input.session_id, result.turn)) {
+  if (result && takeBlock(HOOK, input.session_id, result.turn)) {
     process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
   }
-} catch {
-  // Never block a stop on a hook failure.
+} catch (err) {
+  log(HOOK, `failed open: ${err?.stack ?? err}`);
 }

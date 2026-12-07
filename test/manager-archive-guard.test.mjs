@@ -36,6 +36,7 @@ const run = (env, { toolName = TOOL, sessionId = MANAGER, raw } = {}) => {
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
   return result.stdout ? JSON.parse(result.stdout) : null;
 };
 
@@ -65,6 +66,10 @@ test("a global manager's open rows don't block its archive", () => {
   assert.equal(run(setup({ type: 'global', states: ['running'] })), null);
 });
 
+test('the archive tool under another server prefix is guarded too', () => {
+  assert.ok(denied(run(setup({ states: ['running'] }), { toolName: 'mcp__remote-devices__ccd_session_mgmt__archive_session' })));
+});
+
 test('other tools are left alone', () => {
   const env = setup({ states: ['running'] });
   assert.equal(run(env, { toolName: 'mcp__ccd_session_mgmt__unarchive_session' }), null);
@@ -88,5 +93,6 @@ test('hooks.json wires every guard through the plugin root', () => {
   }
   const matcher = new RegExp(hooks.PreToolUse[0].matcher);
   assert.ok(matcher.test(TOOL));
+  assert.ok(matcher.test('mcp__remote-devices__ccd_session_mgmt__archive_session'));
   assert.ok(!matcher.test('mcp__ccd_session_mgmt__unarchive_session'));
 });

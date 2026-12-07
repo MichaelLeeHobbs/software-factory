@@ -85,6 +85,26 @@ test('manager with a pending check-in timer passes', () => {
   assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(25))], children: [busy] }), null);
 });
 
+test('a check-in timer counts even when its result wording has no job id', () => {
+  const fireAt = inMinutes(25);
+  const transcript = [
+    MANAGER_START,
+    toolUse('t1', 'CronCreate', { cron: pinnedCron(fireAt), recurring: false, prompt: 'Manager check-in: read my runs' }),
+    toolResult('t1', 'Scheduled. It will run soon.'),
+  ];
+  assert.equal(run({ transcript, children: [busy] }), null);
+});
+
+test('a CronCreate that errored is not a timer', () => {
+  const fireAt = inMinutes(25);
+  const transcript = [
+    MANAGER_START,
+    toolUse('t1', 'CronCreate', { cron: pinnedCron(fireAt), recurring: false, prompt: 'Manager check-in: read my runs' }),
+    { type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'refused' }] } },
+  ];
+  assert.equal(run({ transcript, children: [busy] })?.decision, 'block');
+});
+
 test('a check-in timer whose time has passed no longer counts', () => {
   const created = inMinutes(-40);
   const out = run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(-10), 'abc12345', created)], children: [busy] });
