@@ -34,7 +34,7 @@ instead: give the owner the line, which names the fix.
 ## The stages
 
 Run each as `node ~/.claude/swf/bin/upkeep-run.mjs <stage> --work <work folder> [options]`, the work
-folder outside the repo. There is no command that runs them all. Every stage prints one JSON summary
+folder outside the repo (`init` refuses one inside it). There is no command that runs them all. Every stage prints one JSON summary
 line: counts, `weighted` spent against `cap`, `out`, `stopped`, and at most five `failing` ids. Detail
 goes to files in the work folder.
 
@@ -48,8 +48,9 @@ twice on each of `opus` and `sonnet`, and about 60 member verdicts on both. Get 
 cap (default 1.25 times the estimate; a `--cap` above `model.maxCap` is refused). Then run each model stage with `--cap <run cap minus spend so
 far>`, spend so far being the sum of `weighted` in the work folder's `spend.jsonl`. A stage's plan is
 for checking before spending, not a new approval: ask the owner again only when a plan needs more than
-is left. A stage stops before a call it cannot afford, so it ends under its cap unless a call is larger
-than any before it.
+is left. A stage stops before a call it cannot afford (the largest call it has seen, or the call's
+estimate: its prompt plus the output its plan counts), so it ends under its cap unless a call is larger
+than that.
 
 | Exit | Meaning | What you do |
 |---|---|---|
@@ -74,7 +75,10 @@ R6 and R7. `init --root <repo> [--package <dir>] --work <dir> [--canaries <file>
 pins the commit, runs the inventory ([ROWS.md](find-reinvention/ROWS.md)) and `verify --check coverage`,
 checks `accepted.jsonl` (CATALOG.md "Accepted groups"), and only then runs swf-model's preflight, whose
 probe is its one spend. It writes `run.json`, which every later stage reads.
-Every stage reads the working tree: leave the package unchanged until `finish`.
+Every stage reads the working tree: leave the package unchanged until `finish`. A stage that finds a
+file changed since `init` exits 2 (`the package changed since init`): run `init` again, and the stored
+answers keep what was already asked. A failed `init` removes `run.json`, so no stage runs on its
+half-made work folder.
 
 Canaries live in a cache on this machine, outside the repo (CATALOG.md "Canaries"), and `init` without
 `--canaries` reuses them. Plant them on a first run, on another machine, and when `init` exits 1 naming
@@ -88,8 +92,8 @@ the first `utility`, `method` or `framework-bound` function in its file. Then ru
 cache, and they stay out of coverage, `accepted`, `tally` and the catalog.
 
 Exit 1 names short coverage files, an `accepted.jsonl` line or canaries to replant: fix that and run
-`init` again. `union: missing` in the summary gives the `.gitattributes` line the report drafts
-(CATALOG.md "What is committed").
+`init` again. `union: missing` in the summary gives the `.gitattributes` lines the report drafts
+(`union_lines`, CATALOG.md "What is committed").
 
 ## 2. Describe
 
@@ -99,6 +103,9 @@ asked or a higher one is not asked again. The rest go out packed by `slice` (who
 per slice with ROWS.md's worker brief, each answer checked with `verify --check ids` and `verify --check
 rows`. Rejected rows go back once in the same invocation, each problem named. Rows still rejected are
 BLOCKED (`describe.blocked.jsonl`), counted and never dropped; exit 1 for them alone is no reason to stop.
+A BLOCKED row is stored as such (a `describe` line with answer `{"blocked":[...]}`), so a re-run does
+not ask it again and it stays BLOCKED until its code changes. To have it asked again anyway, delete
+that line from `judgments.jsonl` (the work folder's, and the catalog's once `finish` copied it).
 If `left` is not 0, run `describe` again: only the unanswered slices are asked.
 
 ## 3. Map domains
@@ -133,8 +140,9 @@ cap.
 tier chosen once per repo, then every group in priority order, judged per pair of functions from source,
 with residual groups, cross-part checks and conflicts settled in the same invocation. Write the
 calibration set from real functions you read and pass it on a first run; later runs reuse the catalog's.
-Exit 1 with `calibration: failed` stops the run. Exit 1 otherwise names members with no valid verdict:
-run `judge` again, and only they are asked.
+Exit 1 with `calibration: failed` stops the run. Exit 1 otherwise names members with no valid verdict
+(`failing` lists real rows, `canary_failing` counts canaries): run `judge` again, and only they are
+asked. The summary's counts are of real units only.
 
 ## 6. Run side by side
 

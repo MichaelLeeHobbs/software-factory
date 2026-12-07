@@ -77,9 +77,9 @@ lookups go by hash.
 
 | `check` | `method` | `inputs` | `answer` |
 |---|---|---|---|
-| `describe` | `describe-1` | the row's hash | the row slots |
+| `describe` | `describe-1` | the row's hash | the row slots, or `{"blocked":[problems]}` for a row rejected twice, which keeps it BLOCKED until its code changes |
 | `split` | `split-1` | the group's member hashes, sorted | `{"parts":[[hashes]]}`, a model split (step 4) |
-| `calibration` | `judge-1` | every function in the set, sorted | `{"pass":true,"differ":0}`, one per tier |
+| `calibration` | `judge-1` | every function in the set, sorted, then the hash of the set's pairs (their functions' hashes, `known`, `superset`), so a corrected answer calibrates again | `{"pass":true,"differ":0}`, one per tier |
 | `verdict` | `judge-1` | anchor, member | `{"verdict","lines","note","anchor","member"}` |
 | `pair` | `judge-1` | the two, sorted | the same; a pair judged alone to settle a conflict, which wins over `verdict` lines in either order |
 | `table` | `judge-1` | anchor, then the judged members sorted | `{"anchor","members","table"}`, the predicted behaviour table |
@@ -101,24 +101,25 @@ run, on any clone, skip the calls. `rows.jsonl` is regenerated each run and git-
 `clean-code/.gitignore` or appends `find-reinvention/**/rows.jsonl` to it, never touching its other
 lines. Other entries on the same machine still read it.
 
-Two branches that both ran add lines to the same `judgments.jsonl`. `init` says whether the repo's
-`.gitattributes` holds the union line, and gives it when not (`union: missing`, `union_line`), for
-example:
+Two branches that both ran add lines to the same `judgments.jsonl` and `files.jsonl`. `init` says
+whether the repo's `.gitattributes` holds the union lines, and gives the missing ones when not
+(`union: missing`, `union_lines`), for example:
 
 ```
 .claude/clean-code/find-reinvention/**/judgments.jsonl merge=union
+.claude/clean-code/find-reinvention/**/files.jsonl merge=union
 ```
 
-The report drafts it; the run never writes it. A union merge keeps both sides' lines, and the reader
-drops duplicates. Only judgments files get it: a union merge of `domains.jsonl` could give two domains one
-ID.
+The report drafts them; the run never writes them. A union merge keeps both sides' lines; the judgments
+reader drops duplicates, and `coverage` reads any current line. Only these two files get it: a union
+merge of `domains.jsonl` could give two domains one ID.
 
 ## Canaries
 
 Canaries and every answer about them never enter the repo or the catalog (R7). They live in a cache on
 this machine: `upkeep/canaries/<id>/` in the folder that holds the swf config file (`~/.claude/swf/`, or
 the folder of the file `SWF_CONFIG` names), where `<id>` is the first 16 hex digits of the sha256 of the
-resolved repo root, a newline and the package. It holds `canaries.jsonl` (each canary with
+repo root's real path (links resolved, lower-cased on Windows), a newline and the package. It holds `canaries.jsonl` (each canary with
 `source_hash`, the hash of the row it copies) and its own `judgments.jsonl` and `mapping.jsonl`. An
 unchanged re-run on the same machine makes no call for canaries either; a fresh clone or another machine
 plants and pays once.
@@ -151,7 +152,7 @@ output as `accepted.out.jsonl` in the work folder.
 
 The same stages; the store makes them cheap. A lookup takes the same check, inputs and method from the
 tier wanted or a higher one (`haiku`, `sonnet`, `opus`): the highest tier, then the first line in byte
-order. Nothing is marked stale: a changed function has a new hash and misses, so only it is asked again.
+order, a `blocked` describe line only when no description is stored. Nothing is marked stale: a changed function has a new hash and misses, so only it is asked again.
 
 - `describe` asks only rows with no answer for their hash.
 - `map` asks only strings not in `mapping.jsonl`, against the saved domain list.
@@ -173,9 +174,13 @@ files are never in it.
 
 `node ~/.claude/swf/bin/upkeep-run.mjs coverage --root <repo> [--package <dir>] [--file <path>]`
 compares it with the files in scope now, at any time and free: per check `current` (a line with the
-file's current hash and method), `changed` (lines, none current) or `never`. With `--file`, that file's
-state, or `excluded` with the reason; without it, counts per check and up to five changed and five never
-paths. Any current line counts, so a merged file still holding an older line reads right.
+file's current hash and method), `changed` (lines, none current) or `never`. A current file is covered
+only as well as its stored result says: with `--file`, that file's state per check and, when current,
+its result beside it (`"describe":"current","describe_result":"blocked"`), or `excluded` with the
+reason; without it, counts per check, the current files' results counted under `results`, and up to
+five changed and five never paths. Any current line counts, so a merged file still holding an older line
+reads right; when two current lines disagree, the better result is shown (`described`, then `blocked`,
+then `none`; `judged`, then `partial`, then `ungrouped`).
 
 ## Size
 

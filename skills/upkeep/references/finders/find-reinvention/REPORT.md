@@ -100,8 +100,8 @@ Also drafted, for the user to apply:
 
 - Every judged group with its anchor and verdicts (`judged.jsonl` from the work folder) and its table
   (the `table` lines in `judgments.jsonl`).
-- The union line for `.gitattributes`, when `init` said `union: missing` (CATALOG.md "What is
-  committed").
+- The union lines for `.gitattributes`, `init`'s `union_lines` when it said `union: missing`
+  (CATALOG.md "What is committed").
 - Closed groups: each `closed` record with its line's reason.
 - Unmatched `accepted.jsonl` lines. With an empty `present`, every copy is gone and the user may delete
   the line. Otherwise the group still exists but was not judged this run (cut by priority or the cap)

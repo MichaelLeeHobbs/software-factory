@@ -3,7 +3,7 @@
 // starts a model, and the bookkeeping tool's checks run in bin/upkeep-find-reinvention.mjs, never here.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -29,7 +29,8 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
   finish                                accepted and tally, the catalog files, canaries.result.jsonl, and tokens
                                         for the ledger line; exit 1 when the entry's Check fails
   coverage --root <repo> [--package <dir>] [--file <path>]
-                      current, changed or never per check, from the catalog's files.jsonl (no --work)
+                      current (with its stored result), changed or never per check, from the
+                      catalog's files.jsonl (no --work)
 
 A model stage without --cap spends nothing: it prints its plan (calls, bytes, an estimate in
 weighted tokens). With --cap N it calls swf-model.mjs and stops before any call it cannot afford
@@ -154,14 +155,17 @@ export function readStore(path) {
 
 const storeKey = (check, inputs, method) => JSON.stringify([check, inputs, method]);
 
+const isBlocked = (e) => (Array.isArray(e.answer?.blocked) ? 1 : 0);
+
 // A hit is the same check, inputs and method from a tier at least as able as the one wanted (only that tier when
-// exact, as the tier comparison needs): the most able tier, then the first line in byte order.
+// exact, as the tier comparison needs): an answer before a blocked marker, the most able tier, then the first line
+// in byte order.
 export function storeFinder(stores) {
   const index = new Map();
   for (const s of stores) for (const e of s.entries) pushTo(index, storeKey(e.check, e.inputs, e.method), e);
   return (check, inputs, method, tier, exact = false) => {
     const hits = (index.get(storeKey(check, inputs, method)) ?? []).filter((e) => (exact ? e.tier === tier : TIER_RANK[e.tier] >= TIER_RANK[tier]));
-    hits.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || byteCompare(a.raw, b.raw));
+    hits.sort((a, b) => isBlocked(a) - isBlocked(b) || TIER_RANK[b.tier] - TIER_RANK[a.tier] || byteCompare(a.raw, b.raw));
     return hits[0] ?? null;
   };
 }
@@ -231,8 +235,14 @@ function fileReader(run) {
   };
 }
 
+// Keyed by the repo's real path, so a link, a junction or another spelling of the root finds the same cache.
 export function canaryCache(env, root, pkg) {
-  return join(dirname(configPath(env)), 'upkeep', 'canaries', sha(`${resolve(root)}\n${pkg}`).slice(0, 16));
+  let real = resolve(root);
+  try {
+    real = realpathSync.native(real);
+  } catch {}
+  if (process.platform === 'win32') real = real.toLowerCase();
+  return join(dirname(configPath(env)), 'upkeep', 'canaries', sha(`${real}\n${pkg}`).slice(0, 16));
 }
 
 const stores = (run) => ({
@@ -261,8 +271,9 @@ async function ask(sp, jobs, { model, expect }) {
   const pending = jobs.filter((j) => !before.has(j.id));
   if (!pending.length || sp.stopped) return before;
   // run() lets its first call through whatever cap it is given, and a stage calls it several times, so each ask must
-  // first be able to afford its next call: the largest seen so far, or the estimate for the largest pending prompt.
-  const next = Math.max(sp.largest, ...pending.map((j) => estimate(Buffer.byteLength(j.prompt), OUT_GUESS)));
+  // first be able to afford its next call: the largest seen so far, or the largest pending job's estimate.
+  for (const j of pending) if (!Number.isFinite(j.out)) throw new Error(`job ${j.id} has no output estimate`);
+  const next = Math.max(sp.largest, ...pending.map((j) => estimate(Buffer.byteLength(j.prompt), j.out)));
   if (sp.spent + next > sp.cap) {
     sp.stopped = 'cap';
     sp.exit = EXIT.cap;
@@ -297,9 +308,13 @@ function settle(sp, failing) {
 
 const spendFields = (sp, model) => ({ calls: sp.calls, weighted: sp.spent, cap: sp.cap ?? null, model });
 
-// A rough figure for the R8 approval: four bytes to a token in, a guessed number of tokens out.
+// A rough figure for the R8 approval and the cap's pre-check: four bytes to a token in, the job's `out` tokens out.
 const estimate = (bytes, outTokens) => Math.round(Math.ceil(bytes / 4) * WEIGHTS.input + outTokens * WEIGHTS.output);
-const OUT_GUESS = 1000;
+const planEstimate = (jobs) => jobs.reduce((n, j) => n + estimate(Buffer.byteLength(j.prompt), j.out), 0);
+// Output tokens per item a call answers. The judge's are fitted to live runs: one call over 11 groups put out about
+// 15,000 tokens, and a 4-pair calibration call 3,100 to 4,900.
+const OUT = { describeRow: 120, mapValue: 15, derive: 4000, judgeGroup: 700, judgeMember: 200, splitPerByte: 1 / 8 };
+const judgeOut = (asks) => asks.length * OUT.judgeGroup + asks.reduce((n, a) => n + a.members.length, 0) * OUT.judgeMember;
 
 const jobId = (prefix, prompt) => `${prefix}-${sha(prompt).slice(0, 16)}`;
 
@@ -422,13 +437,13 @@ function ensureGitignore(home) {
   writeText(path, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${GITIGNORE_LINE}\n`);
 }
 
-function unionLine(root, home) {
+// Both files are read union-safe: the store drops duplicate lines, and coverage takes any current line.
+function unionLines(root, home) {
   const rel = relative(root, home).split(sep).join('/');
-  const line = `${rel}/find-reinvention/**/judgments.jsonl merge=union`;
   const path = join(root, '.gitattributes');
   const norm = (l) => l.trim().split(/\s+/).join(' ');
-  const present = existsSync(path) && readFileSync(path, 'utf8').split('\n').some((l) => norm(l) === line);
-  return { present, line };
+  const have = new Set(existsSync(path) ? readFileSync(path, 'utf8').split('\n').map(norm) : []);
+  return ['judgments', 'files'].map((f) => `${rel}/find-reinvention/**/${f}.jsonl merge=union`).filter((l) => !have.has(l));
 }
 
 function acceptedInput(path) {
@@ -509,7 +524,7 @@ async function init(opts, env) {
   const canaryRecords = canaryInventory(work, canaries, loaded.ts);
   writeJsonl(join(work, 'canary-inventory.jsonl'), canaryRecords);
 
-  const union = unionLine(root, home);
+  const union = unionLines(root, home);
   writeText(join(work, 'run.json'), `${JSON.stringify({ root, package: pkg, home, entry, work, commit, methods: METHODS, canaries: cacheDir }, null, 2)}\n`);
   ensureGitignore(home);
   return {
@@ -521,8 +536,8 @@ async function init(opts, env) {
       canaries: canaries.length,
       canary_rows: canaryRecords.filter((r) => r.t === 'row').length,
       commit,
-      union: union.present ? 'present' : 'missing',
-      ...(union.present ? {} : { union_line: union.line }),
+      union: union.length ? 'missing' : 'present',
+      ...(union.length ? { union_lines: union } : {}),
       out: join(work, 'run.json'),
       stopped: null,
       failing: [],
@@ -553,7 +568,7 @@ function describeJobs(rows, fileBytes, read, problems) {
     .filter((s) => s.t === 'slice')
     .map((s) => {
       const prompt = describePrompt(s.files.map((path) => ({ path, text: read(path, canaryPath.get(path)) })), s.rows, problems);
-      return { id: jobId(problems ? 'retry' : 'describe', prompt), prompt, rows: s.rows };
+      return { id: jobId(problems ? 'retry' : 'describe', prompt), prompt, rows: s.rows, out: s.rows.length * OUT.describeRow };
     });
 }
 
@@ -609,7 +624,7 @@ function checkDescribed(jobs, answers, rowById) {
     const line = parsed.get(id);
     good.set(id, { slots: Object.fromEntries(SLOTS.map((s) => [s, line[s]])), tokens: tokens.get(id) ?? 0 });
   }
-  return { good, problems, unanswered };
+  return { good, problems, unanswered, tokens };
 }
 
 async function describe(opts, env) {
@@ -624,16 +639,18 @@ async function describe(opts, env) {
   const find = storeFinder([s.catalog, s.work, s.cache]);
   const eligible = all.filter((r) => ELIGIBLE.has(r.kind));
   const slots = new Map();
+  const storedBlocked = [];
   const misses = [];
   for (const r of eligible) {
     const hit = find('describe', [r.hash], METHODS.describe, model);
-    if (hit) slots.set(r.id, hit.answer);
+    if (hit && isBlocked(hit)) storedBlocked.push({ id: r.id, problems: hit.answer.blocked });
+    else if (hit) slots.set(r.id, hit.answer);
     else misses.push(r);
   }
   const read = fileReader(run);
   const first = describeJobs(misses, fileBytes, read, null);
   const sp = spender(run, 'describe', opts, env);
-  const base = { stage: 'describe', rows: eligible.length, stored: slots.size, asked: misses.length };
+  const base = { stage: 'describe', rows: eligible.length, stored: slots.size + storedBlocked.length, asked: misses.length };
 
   if (opts.cap === undefined) {
     const answered = answersOf(join(run.work, 'describe.answers.jsonl'));
@@ -641,10 +658,9 @@ async function describe(opts, env) {
     const jobsPath = join(run.work, 'describe.jobs.jsonl');
     writeJsonl(jobsPath, pending.map(({ id, prompt }) => ({ id, prompt })));
     const bytes = pending.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0);
-    const rowsOut = pending.reduce((n, j) => n + j.rows.length, 0);
     writeRows(run, all, slots);
     return {
-      summary: { ...base, plan: true, calls: pending.length, bytes, estimate: estimate(bytes, rowsOut * 120), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: badLines(s) },
+      summary: { ...base, plan: true, calls: pending.length, bytes, estimate: planEstimate(pending), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: badLines(s) },
       exit: EXIT.ok,
     };
   }
@@ -652,24 +668,24 @@ async function describe(opts, env) {
   const firstCheck = checkDescribed(first, await ask(sp, first, { model, expect: 'text' }), rowById);
   const retryRows = misses.filter((r) => firstCheck.problems.has(r.id));
   const retry = describeJobs(retryRows, fileBytes, read, firstCheck.problems);
-  const retryCheck = retry.length ? checkDescribed(retry, await ask(sp, retry, { model, expect: 'text' }), rowById) : { good: new Map(), problems: new Map(), unanswered: [] };
+  const retryCheck = retry.length ? checkDescribed(retry, await ask(sp, retry, { model, expect: 'text' }), rowById) : { good: new Map(), problems: new Map(), unanswered: [], tokens: new Map() };
 
   const realLines = [];
   const canaryLines = [];
+  const store = (r, answer, tokens) => (r.canary ? canaryLines : realLines).push(storeLine({ check: 'describe', inputs: [r.hash], method: METHODS.describe, tier: model, answer, path: r.id, tokens }));
   for (const { good } of [firstCheck, retryCheck]) {
     for (const [id, { slots: answer, tokens }] of good) {
-      const r = rowById.get(id);
       slots.set(id, answer);
-      (r.canary ? canaryLines : realLines).push(storeLine({ check: 'describe', inputs: [r.hash], method: METHODS.describe, tier: model, answer, path: id, tokens }));
+      store(rowById.get(id), answer, tokens);
     }
   }
+  const described = realLines.length + canaryLines.length;
+  const blockedNow = retryRows.filter((r) => retryCheck.problems.has(r.id)).map((r) => ({ id: r.id, problems: retryCheck.problems.get(r.id) }));
+  for (const b of blockedNow) store(rowById.get(b.id), { blocked: b.problems }, retryCheck.tokens.get(b.id) ?? 0);
   writeStore(join(run.work, 'judgments.jsonl'), realLines);
   writeStore(join(run.canaries, 'judgments.jsonl'), canaryLines);
 
-  const blocked = retryRows
-    .filter((r) => retryCheck.problems.has(r.id))
-    .map((r) => ({ id: r.id, problems: retryCheck.problems.get(r.id) }))
-    .sort(byId);
+  const blocked = [...storedBlocked, ...blockedNow].sort(byId);
   writeJsonl(join(run.work, 'describe.blocked.jsonl'), blocked);
   const left = byteSort([...firstCheck.unanswered, ...retryCheck.unanswered]);
   const rowsPath = writeRows(run, all, slots);
@@ -677,7 +693,7 @@ async function describe(opts, env) {
   return {
     summary: {
       ...base,
-      described: realLines.length + canaryLines.length,
+      described,
       retried: retryRows.length,
       blocked: blocked.length,
       left: left.length,
@@ -785,14 +801,14 @@ async function mapStage(opts, env) {
 
   const deriveJob = () => {
     const prompt = `${DERIVE_BRIEF}\n\n## Strings\n${sample(strings.filter((v) => !canaryOnly(v)), folderOf, DERIVE_SAMPLE).join('\n')}\n`;
-    return { id: jobId('derive', prompt), prompt };
+    return { id: jobId('derive', prompt), prompt, out: OUT.derive };
   };
   const batchJobs = (values) => {
     const jobs = [];
     for (let i = 0; i < values.length; i += MAP_BATCH) {
       const batch = values.slice(i, i + MAP_BATCH);
       const prompt = `${MAP_BRIEF}\n\n## Domains\n${domainList(domains)}\n\n## Strings\n${numbered(batch)}\n`;
-      jobs.push({ id: jobId('map', prompt), prompt, values: batch });
+      jobs.push({ id: jobId('map', prompt), prompt, values: batch, out: batch.length * OUT.mapValue });
     }
     return jobs;
   };
@@ -806,7 +822,7 @@ async function mapStage(opts, env) {
     writeJsonl(jobsPath, jobs.map(({ id, prompt }) => ({ id, prompt })));
     const bytes = jobs.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0) + (derive.length ? unmapped.reduce((n, v) => n + Buffer.byteLength(v) + 8, 0) : 0);
     return {
-      summary: { ...base, plan: true, derive: derive.length === 1, calls: derive.length + batches, bytes, estimate: estimate(bytes, unmapped.length * 15 + (derive.length ? 4000 : 0)), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [] },
+      summary: { ...base, plan: true, derive: derive.length === 1, calls: derive.length + batches, bytes, estimate: estimate(bytes, unmapped.length * OUT.mapValue + (derive.length ? OUT.derive : 0)), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [] },
       exit: EXIT.ok,
     };
   }
@@ -849,7 +865,7 @@ async function mapStage(opts, env) {
   let newDomains = 0;
   if (review.length) {
     const prompt = `${REVIEW_BRIEF}\n\n## Domains\n${domainList(domains)}\n\n## Strings\n${numbered(review)}\n`;
-    const job = { id: jobId('review', prompt), prompt };
+    const job = { id: jobId('review', prompt), prompt, out: review.length * OUT.mapValue };
     const a = (await ask(sp, [job], { model, expect: 'text' })).get(job.id);
     if (a) {
       const lines = readNumbered(a.answer, review.length);
@@ -1108,7 +1124,7 @@ async function group(opts, env) {
           return `${id}\t${r.signature ?? ''}\t${r.verb}\t${r.domain_in}\t${r.domain_out}`;
         });
         const prompt = `${SPLIT_BRIEF}\n\n## Group ${g.id}\n${lines.join('\n')}\n`;
-        p.job = { id: jobId('split', prompt), prompt };
+        p.job = { id: jobId('split', prompt), prompt, out: Math.ceil(Buffer.byteLength(prompt) * OUT.splitPerByte) };
         return p.job;
       }),
   );
@@ -1121,10 +1137,10 @@ async function group(opts, env) {
     const pending = splitJobs.filter((j) => !answered.has(j.id));
     if (pending.length && opts.cap === undefined) {
       const jobsPath = join(run.work, 'group.jobs.jsonl');
-      writeJsonl(jobsPath, pending);
+      writeJsonl(jobsPath, pending.map(({ id, prompt }) => ({ id, prompt })));
       const bytes = pending.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0);
       return {
-        summary: { ...base, plan: true, calls: pending.length, bytes, estimate: estimate(bytes, bytes / 8), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [] },
+        summary: { ...base, plan: true, calls: pending.length, bytes, estimate: planEstimate(pending), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [] },
         exit: EXIT.ok,
       };
     }
@@ -1412,7 +1428,7 @@ function judgeJobs(asks, fn, prefix) {
   if (small.length) batches.push(small);
   return batches.map((b) => {
     const prompt = judgePrompt(b, fn);
-    return { id: jobId(prefix, prompt), prompt, asks: b };
+    return { id: jobId(prefix, prompt), prompt, asks: b, out: judgeOut(b) };
   });
 }
 
@@ -1551,15 +1567,25 @@ function calibrationPath(opts, run) {
   return existsSync(work) ? work : join(run.entry, 'calibration.jsonl');
 }
 
+const calibrationAsks = (set) => set.pairs.map((p, i) => ({ label: `C${String(i + 1).padStart(2, '0')}`, kind: 'calibration', anchor: p.a, members: [p.b] }));
+
+// The set's functions, then a hash of its answers, so a corrected `known` or `superset` calibrates again while a
+// member that moved unchanged keeps the pass.
+function calibrationInputs(set, fn) {
+  const hashes = byteSort(new Set(set.pairs.flatMap((p) => [p.a, p.b]).map((id) => fn(id).hash)));
+  const answers = byteSort(set.pairs.map((p) => JSON.stringify([fn(p.a).hash, fn(p.b).hash, p.known, p.superset ?? null])));
+  return [...hashes, sha(answers.join('\n'))];
+}
+
 // Two fresh calls on the frozen brief; any verdict that differs between them or from the known answer, or a superset
 // note that does not name the parameterised member, fails. A pass is stored, so the same set is not asked again; it
 // is looked up for that tier only, since one tier passing says nothing of another.
 async function calibrate(sp, ctx, set, tier) {
-  const hashes = byteSort(new Set(set.pairs.flatMap((p) => [p.a, p.b]).map((id) => ctx.fn(id).hash)));
-  if (ctx.finder()('calibration', hashes, METHODS.judge, tier, true)?.answer?.pass === true) return { pass: true, failing: [] };
-  const asks = set.pairs.map((p, i) => ({ label: `C${String(i + 1).padStart(2, '0')}`, kind: 'calibration', anchor: p.a, members: [p.b] }));
+  const inputs = calibrationInputs(set, ctx.fn);
+  if (ctx.finder()('calibration', inputs, METHODS.judge, tier, true)?.answer?.pass === true) return { pass: true, failing: [] };
+  const asks = calibrationAsks(set);
   const prompt = judgePrompt(asks, ctx.fn);
-  const jobs = [1, 2].map((k) => ({ id: jobId(`calibrate-${tier}-${k}`, prompt), prompt }));
+  const jobs = [1, 2].map((k) => ({ id: jobId(`calibrate-${tier}-${k}`, prompt), prompt, out: judgeOut(asks) }));
   const answers = await ask(sp, jobs, { model: tier, expect: 'text' });
   if (!jobs.every((j) => answers.has(j.id))) return { pass: false, failing: sp.stopped ? [] : [`calibration on ${tier}: a run gave no answer`] };
   const runs = jobs.map((j) => readJudged(asks, answers.get(j.id).answer).out);
@@ -1573,7 +1599,7 @@ async function calibrate(sp, ctx, set, tier) {
   });
   if (failing.length) return { pass: false, failing };
   const tokens = jobs.reduce((n, j) => n + (Number.isInteger(answers.get(j.id).weighted) ? answers.get(j.id).weighted : 0), 0);
-  writeStore(join(ctx.run.work, 'judgments.jsonl'), [storeLine({ check: 'calibration', inputs: hashes, method: METHODS.judge, tier, answer: { pass: true, differ: 0 }, path: 'calibration', tokens })]);
+  writeStore(join(ctx.run.work, 'judgments.jsonl'), [storeLine({ check: 'calibration', inputs, method: METHODS.judge, tier, answer: { pass: true, differ: 0 }, path: 'calibration', tokens })]);
   return { pass: true, failing: [] };
 }
 
@@ -1703,18 +1729,18 @@ async function judge(opts, env) {
 
   if (opts.cap === undefined) {
     const find = ctx.finder();
-    const hashes = byteSort(new Set(set.pairs.flatMap((p) => [p.a, p.b]).map((id) => ctx.fn(id).hash)));
-    const uncalibrated = units.length ? tiers.filter((t) => find('calibration', hashes, METHODS.judge, t, true)?.answer?.pass !== true) : [];
-    const calibration = uncalibrated.length ? judgePrompt(set.pairs.map((p, i) => ({ label: `C${String(i + 1).padStart(2, '0')}`, anchor: p.a, members: [p.b] })), ctx.fn) : '';
+    const inputs = calibrationInputs(set, ctx.fn);
+    const uncalibrated = units.length ? tiers.filter((t) => find('calibration', inputs, METHODS.judge, t, true)?.answer?.pass !== true) : [];
+    const calibration = uncalibrated.length ? [{ prompt: judgePrompt(calibrationAsks(set), ctx.fn), out: judgeOut(calibrationAsks(set)) }] : [];
     const first = known ? resolveJobs(units, judgeLookups(find, ctx.fn, model), true) : resolveJobs(tierSample(units, ctx.fn), judgeLookups(find, ctx.fn, 'opus'), false);
     const jobs = judgeJobs(first.asks, ctx.fn, `judge-${model}`);
     const copies = known ? 1 : 2;
     const jobsPath = join(run.work, 'judge.jobs.jsonl');
     writeJsonl(jobsPath, jobs.map(({ id, prompt }) => ({ id, prompt })));
-    const bytes = jobs.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0) * copies + Buffer.byteLength(calibration) * 2 * uncalibrated.length;
-    const members = first.asks.reduce((n, a) => n + a.members.length, 0) * copies + set.pairs.length * 2 * uncalibrated.length;
+    const runs = 2 * uncalibrated.length;
+    const bytes = jobs.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0) * copies + calibration.reduce((n, c) => n + Buffer.byteLength(c.prompt), 0) * runs;
     return {
-      summary: { ...base, plan: true, calibrate: uncalibrated, calls: jobs.length * copies + 2 * uncalibrated.length, bytes, estimate: estimate(bytes, members * 80), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: ctx.bad },
+      summary: { ...base, plan: true, calibrate: uncalibrated, calls: jobs.length * copies + runs, bytes, estimate: planEstimate(jobs) * copies + planEstimate(calibration) * runs, weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: ctx.bad },
       exit: EXIT.ok,
     };
   }
@@ -2084,6 +2110,8 @@ async function finish(opts) {
 // --- coverage ------------------------------------------------------------------------------------------------------
 
 const COVERED = { describe: METHODS.describe, judge: METHODS.judge };
+// Best first: two current lines from a union merge show the better result.
+const RESULT_ORDER = { describe: ['described', 'blocked', 'none'], judge: ['judged', 'partial', 'ungrouped'] };
 
 function readCoverage(path) {
   let bad = 0;
@@ -2119,11 +2147,17 @@ async function coverage(opts) {
   if (!scope) throw usage(`${root} is not a git work tree, or git is not installed`);
   const out = join(entry, 'files.jsonl');
   const { index, bad } = readCoverage(out);
+  const rank = (check, result) => {
+    const i = RESULT_ORDER[check].indexOf(result);
+    return i < 0 ? RESULT_ORDER[check].length : i;
+  };
   const status = (path, hash) =>
     Object.fromEntries(
       Object.entries(COVERED).map(([check, method]) => {
         const lines = index.get(`${path}\n${check}`) ?? [];
-        return [check, !lines.length ? 'never' : lines.some((l) => l.hash === hash && l.method === method) ? 'current' : 'changed'];
+        const current = lines.filter((l) => l.hash === hash && l.method === method).map((l) => (typeof l.result === 'string' ? l.result : null));
+        const state = !lines.length ? 'never' : current.length ? 'current' : 'changed';
+        return [check, { state, result: current.length ? current.sort((a, b) => rank(check, a) - rank(check, b))[0] : null }];
       }),
     );
   const base = { stage: 'coverage', weighted: 0, cap: null };
@@ -2132,17 +2166,24 @@ async function coverage(opts) {
     const path = relative(root, abs).split(sep).join('/');
     if (!existsSync(abs) || !abs.startsWith(root + sep)) throw usage(`no file ${opts.file} in ${root}`);
     const f = scope.find((x) => x.path === path);
-    const fields = !f ? { excluded: 'not a tracked source file in the package' } : f.exclusion ? { excluded: f.exclusion } : status(path, sha(f.text));
+    const fields = !f
+      ? { excluded: 'not a tracked source file in the package' }
+      : f.exclusion
+        ? { excluded: f.exclusion }
+        : Object.fromEntries(Object.entries(status(path, sha(f.text))).flatMap(([check, s]) => [[check, s.state], ...(s.state === 'current' ? [[`${check}_result`, s.result]] : [])]));
     return { summary: { ...base, file: path, ...fields, out, stopped: null, failing: [], bad_lines: bad }, exit: EXIT.ok };
   }
-  const counts = Object.fromEntries(Object.keys(COVERED).map((c) => [c, { current: 0, changed: 0, never: 0 }]));
+  const counts = Object.fromEntries(Object.keys(COVERED).map((c) => [c, { current: 0, changed: 0, never: 0, results: {} }]));
   const changed = [];
   const never = [];
   const inScope = scope.filter((f) => !f.exclusion);
   for (const f of inScope) {
     const s = status(f.path, sha(f.text));
-    for (const [check, v] of Object.entries(s)) counts[check][v]++;
-    const values = Object.values(s);
+    for (const [check, { state, result }] of Object.entries(s)) {
+      counts[check][state]++;
+      if (state === 'current') counts[check].results[result] = (counts[check].results[result] ?? 0) + 1;
+    }
+    const values = Object.values(s).map((x) => x.state);
     if (values.includes('changed')) changed.push(f.path);
     else if (values.includes('never')) never.push(f.path);
   }

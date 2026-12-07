@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
+import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, canaryCache, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/upkeep-run.mjs', import.meta.url));
@@ -144,24 +144,28 @@ const expected = (name) => text(join(FIXTURE, 'expected', name));
 const sameAs = (actualPath, name) => assert.equal(text(actualPath), expected(name), name);
 
 describe('upkeep-run init', () => {
-  it('pins the commit, checks coverage, writes run.json, the .gitignore line, and reports the missing union line', () => {
+  it('pins the commit, checks coverage, writes run.json, the .gitignore line, and reports the missing union lines', () => {
     const { root, work, catalog, init } = initAndAnswer();
     assert.deepEqual(
       [init.summary.rows, init.summary.files, init.summary.coverage, init.summary.canaries, init.summary.commit, init.summary.union],
       [40, 7, '1.0000', 0, 'none', 'missing'],
     );
-    assert.equal(init.summary.union_line, '.claude/clean-code/find-reinvention/**/judgments.jsonl merge=union');
+    const [judgmentsLine, filesLine] = ['judgments', 'files'].map((f) => `.claude/clean-code/find-reinvention/**/${f}.jsonl merge=union`);
+    assert.deepEqual(init.summary.union_lines, [judgmentsLine, filesLine]);
     assert.equal(text(join(catalog, '.gitignore')), 'find-reinvention/**/rows.jsonl\n');
     const run = JSON.parse(text(join(work, 'run.json')));
     assert.equal(run.entry, join(catalog, 'find-reinvention'));
     assert.equal(ctx.calls().length, 1, 'init sends only the preflight probe');
 
+    writeFileSync(join(root, '.gitattributes'), `${judgmentsLine}\n`);
+    const half = stage(['init', '--root', root, '--work', work]);
+    assert.deepEqual([half.summary.union, half.summary.union_lines], ['missing', [filesLine]], 'files.jsonl is read union-safe and needs its line too');
     writeFileSync(join(catalog, '.gitignore'), 'keep-me');
-    writeFileSync(join(root, '.gitattributes'), `*.ts text\n${init.summary.union_line}\n`);
+    writeFileSync(join(root, '.gitattributes'), `*.ts text\n${init.summary.union_lines.join('\n')}\n`);
     const again = stage(['init', '--root', root, '--work', work]);
     assert.equal(again.status, 0, again.stderr);
     assert.equal(again.summary.union, 'present');
-    assert.equal(again.summary.union_line, undefined);
+    assert.equal(again.summary.union_lines, undefined);
     assert.equal(text(join(catalog, '.gitignore')), 'keep-me\nfind-reinvention/**/rows.jsonl\n');
     stage(['init', '--root', root, '--work', work]);
     assert.equal(text(join(catalog, '.gitignore')), 'keep-me\nfind-reinvention/**/rows.jsonl\n', 'the line is added once');
@@ -283,14 +287,30 @@ describe('upkeep-run describe', () => {
     sameAs(join(work, 'rows.jsonl'), 'rows.jsonl');
   });
 
-  it('counts a row rejected twice as blocked, never dropped', () => {
+  it('counts a row rejected twice as blocked, never dropped, and stores it so an immediate rerun asks nothing', () => {
     const { work } = initAndAnswer({ retryFixes: false });
     const r = stage(['describe', '--work', work, '--cap', '100000']);
     assert.equal(r.status, 1);
     assert.deepEqual([r.summary.described, r.summary.blocked, r.summary.failing], [37, 1, ['src/size.ts:1:humanSize']]);
     assert.deepEqual(jsonl(join(work, 'describe.blocked.jsonl')), [{ id: 'src/size.ts:1:humanSize', problems: ['restates_name'] }]);
-    assert.ok(!jsonl(join(work, 'judgments.jsonl')).some((l) => l.path === 'src/size.ts:1:humanSize'));
+    assert.deepEqual(jsonl(join(work, 'judgments.jsonl')).filter((l) => l.path === 'src/size.ts:1:humanSize').map((l) => l.answer), [{ blocked: ['restates_name'] }]);
     assert.ok(!('verb' in jsonl(join(work, 'rows.jsonl')).find((row) => row.name === 'humanSize')));
+
+    const before = ctx.calls().length;
+    const again = stage(['describe', '--work', work, '--cap', '100000']);
+    assert.deepEqual([again.status, again.summary.asked, again.summary.stored, again.summary.blocked, again.summary.failing], [1, 0, 38, 1, ['src/size.ts:1:humanSize']]);
+    assert.deepEqual(callsSince(before), []);
+    assert.deepEqual(jsonl(join(work, 'describe.blocked.jsonl')), [{ id: 'src/size.ts:1:humanSize', problems: ['restates_name'] }]);
+    assert.ok(!('verb' in jsonl(join(work, 'rows.jsonl')).find((row) => row.name === 'humanSize')));
+  });
+
+  it('stops before a first call whose estimated output it cannot afford, though its prompt alone fits', () => {
+    const { work } = initAndAnswer();
+    const plan = stage(['describe', '--work', work]);
+    const before = ctx.calls().length;
+    const r = stage(['describe', '--work', work, '--cap', String(plan.summary.estimate - 1)]);
+    assert.deepEqual([r.status, r.summary.stopped, r.summary.calls, callsSince(before)], [4, 'cap', 0, []]);
+    assert.ok(plan.summary.estimate - 1 > Math.ceil(plan.summary.bytes / 4) + 1000 * 5, 'the cap would afford the prompt and a thousand tokens out');
   });
 
   it('an immediate rerun of describe and map makes no call', () => {
@@ -355,6 +375,13 @@ describe('the judgments store', () => {
     assert.equal(find('describe', ['h2'], 'describe-1', 'haiku'), null, 'a changed input misses');
   });
 
+  it('a stored answer wins over a blocked marker for the same row, whatever the tier and byte order', () => {
+    const blocked = { ...JSON.parse(entry('opus', { blocked: ['restates_name'] })), raw: entry('opus', { blocked: ['restates_name'] }) };
+    const described = { ...JSON.parse(entry('sonnet', { verb: 'format' })), raw: entry('sonnet', { verb: 'format' }) };
+    assert.deepEqual(storeFinder([{ entries: [blocked, described], bad: 0 }])('describe', ['h1'], 'describe-1', 'sonnet').answer, { verb: 'format' });
+    assert.deepEqual(storeFinder([{ entries: [blocked], bad: 0 }])('describe', ['h1'], 'describe-1', 'sonnet').answer, { blocked: ['restates_name'] });
+  });
+
   it('splits a call\'s tokens evenly, the remainder to the first id in byte order', () => {
     assert.deepEqual([...shareTokens(250, ['b', 'a', 'c'])], [['a', 84], ['b', 83], ['c', 83]]);
   });
@@ -396,6 +423,21 @@ describe('upkeep-run map', () => {
     assert.ok(!prompts.some((p) => p.includes(DERIVE)), 'the derive answer is not asked again');
     assert.equal(text(join(work, 'mapping.jsonl')), expected('mapping.jsonl'));
     assert.deepEqual(jsonl(join(work, 'spend.jsonl')).filter((s) => s.stage === 'map').map((s) => s.weighted), [50000, 100000]);
+  });
+
+  it('a usage limit mid-stage stops with swf-model\'s exit and line, and the rerun asks only the rest', () => {
+    const { work } = initAndAnswer();
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    ctx.setState({ match: [{ contains: DERIVE, reply: DERIVED }], print: { file: 'limit-print.json', exit: 1 } });
+    const before = ctx.calls().length;
+    const r = stage(['map', '--work', work, '--cap', '100000']);
+    assert.deepEqual([r.status, r.summary.stopped, r.summary.derived, r.summary.failing, callsSince(before).length], [15, 'limit', true, [], 2]);
+    assert.match(r.stderr, /^stopped: usage limit reached \(.+\)\. Run again once it resets\.\n$/);
+    answer(work);
+    const mid = ctx.calls().length;
+    const rest = stage(['map', '--work', work, '--cap', '100000']);
+    assert.equal(rest.status, 0, rest.stderr);
+    assert.ok(!callsSince(mid).some((c) => c.prompt.includes(DERIVE)), 'the derive answer was asked again');
   });
 
   it('a derive answer that is no domain list is forgotten, so the rerun asks again', () => {
@@ -713,6 +755,18 @@ describe('upkeep-run judge', () => {
     assert.match(changed.stderr, /^calibration line 2 names src\/format\.ts:16:getBytes, which is not a described row: write the set again/);
   });
 
+  it('calibrates again when the set\'s known answer is corrected, though its functions are the same', () => {
+    const { work, cal } = grouped({ tier: 'opus' });
+    assert.equal(judgeRun(work, cal).status, 0);
+    const corrected = join(temp, 'corrected.jsonl');
+    writeFileSync(corrected, text(cal).replace('"known":"DIFFERENT"', '"known":"VARIANT"'));
+    const before = ctx.calls().length;
+    const r = judgeRun(work, corrected);
+    assert.deepEqual([r.status, r.summary.calibration, r.summary.failing], [1, 'failed', ['opus C02 getBytes: DIFFERENT then DIFFERENT, known VARIANT']]);
+    assert.deepEqual(callsSince(before).filter((c) => !isCalibration(c)), [], 'judged on a failed calibration');
+    assert.equal(storeOf(work, 'calibration').length, 1, 'a pass was stored for the corrected set');
+  });
+
   it('an opus verdict satisfies a sonnet lookup: a switch to sonnet only calibrates sonnet', () => {
     const { catalog, work, cal } = grouped({ tier: 'opus' });
     assert.equal(judgeRun(work, cal).status, 0);
@@ -871,6 +925,16 @@ describe('upkeep-run canaries', () => {
     const cached = jsonl(join(run.canaries, 'judgments.jsonl')).filter((l) => l.check === 'verdict');
     assert.ok(cached.length > 0 && cached.every((l) => [l.answer.anchor, l.answer.member].some((id) => id.startsWith('src/lib/'))));
     for (const f of ['judgments.jsonl', 'verdicts.jsonl', 'units.jsonl', 'calibration.jsonl']) assert.ok(!text(join(paths.work, f)).includes('src/lib/'), `${f} holds a canary`);
+  });
+
+  it('finds one canary cache for the repo however its root is spelled: through a junction, or in another case on Windows', () => {
+    const { root } = setup();
+    const link = join(temp, 'link');
+    symlinkSync(root, link, 'junction');
+    const id = canaryCache(ctx.env, root, '.');
+    assert.equal(canaryCache(ctx.env, link, '.'), id);
+    if (process.platform === 'win32') assert.equal(canaryCache(ctx.env, root.toUpperCase(), '.'), id);
+    assert.notEqual(canaryCache(ctx.env, root, 'src'), id, 'the package is part of the id');
   });
 
   it('names the canaries to replant when their source changed, and refuses a canary at a real path', () => {
@@ -1191,11 +1255,11 @@ describe('upkeep-run finish', () => {
   });
 
   it('marks a file partial in files.jsonl when the cap left a pair of its rows unjudged', () => {
-    // At 50,000 a call, 150,000 pays for calibration's two calls and exactly one judge call.
+    // At 100,000 a call, more than any call's estimate, 300,000 pays for calibration's two calls and exactly one judge call.
     const { root, work, cal } = grouped({ tier: 'opus' });
-    judgeAnswers(work, RULES, { input_tokens: 50000 });
-    const capped = judgeRun(work, cal, '150000');
-    assert.deepEqual([capped.status, capped.summary.weighted], [4, 150000]);
+    judgeAnswers(work, RULES, { input_tokens: 100000 });
+    const capped = judgeRun(work, cal, '300000');
+    assert.deepEqual([capped.status, capped.summary.weighted], [4, 300000]);
     const unjudged = jsonl(join(work, 'judged.jsonl')).flatMap((j) => Object.entries(j.verdicts).filter(([, v]) => v === null).map(([m]) => m.split(':')[0]));
     assert.deepEqual([...new Set(unjudged)], ['src/pads.ts']);
     assert.equal(stage(['finish', '--work', work]).status, 1);
@@ -1207,6 +1271,8 @@ describe('upkeep-run finish', () => {
       ['src/size.ts', 'judged'],
       ['src/text.ts', 'judged'],
     ]);
+    const pads = stage(['coverage', '--root', root, '--file', 'src/pads.ts']);
+    assert.deepEqual([pads.summary.describe, pads.summary.describe_result, pads.summary.judge, pads.summary.judge_result], ['current', 'described', 'current', 'partial']);
   });
 
   it('fails the run when the negative canary is judged VARIANT', () => {
@@ -1286,21 +1352,28 @@ describe('upkeep-run coverage', () => {
     git(root, 'add', '-A');
     const r = cov(root);
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual([r.summary.files, r.summary.describe, r.summary.judge], [13, { current: 6, changed: 1, never: 6 }, { current: 6, changed: 1, never: 6 }]);
+    assert.deepEqual(
+      [r.summary.files, r.summary.describe, r.summary.judge],
+      [13, { current: 6, changed: 1, never: 6, results: { described: 5, none: 1 } }, { current: 6, changed: 1, never: 6, results: { judged: 4, ungrouped: 2 } }],
+    );
     assert.deepEqual(r.summary.changed, ['src/size.ts']);
     assert.deepEqual(r.summary.never, ['src/new1.ts', 'src/new2.ts', 'src/new3.ts', 'src/new4.ts', 'src/new5.ts']);
   });
 
-  it('a union-merged files.jsonl holding an old and a current line for a file reads current', () => {
+  it('a union-merged files.jsonl holding an old and current lines for a file reads current, with the better result', () => {
     const { root, entry, finish } = finishedRun();
     assert.equal(finish.status, 0);
     const dates = join(root, 'src', 'dates.ts');
     writeFileSync(dates, text(dates).replace('slice(0, 10)', 'slice(0, 7)'));
     assert.equal(cov(root, '--file', 'src/dates.ts').summary.describe, 'changed');
     const theirs = { path: 'src/dates.ts', check: 'describe', hash: fileHash(dates), method: 'describe-1', result: 'described' };
-    writeFileSync(join(entry, 'files.jsonl'), `${text(join(entry, 'files.jsonl'))}${JSON.stringify(theirs)}\n`);
+    const blocked = { ...theirs, result: 'blocked' };
+    writeFileSync(join(entry, 'files.jsonl'), `${JSON.stringify(blocked)}\n${text(join(entry, 'files.jsonl'))}${JSON.stringify(theirs)}\n`);
     const r = cov(root, '--file', 'src/dates.ts');
-    assert.deepEqual([r.summary.describe, r.summary.judge], ['current', 'changed']);
+    assert.deepEqual([r.summary.describe, r.summary.describe_result, r.summary.judge, r.summary.judge_result], ['current', 'described', 'changed', undefined]);
+    writeFileSync(join(entry, 'files.jsonl'), text(join(entry, 'files.jsonl')).replace(`${JSON.stringify(theirs)}\n`, ''));
+    assert.equal(cov(root, '--file', 'src/dates.ts').summary.describe_result, 'blocked');
+    writeFileSync(join(entry, 'files.jsonl'), `${text(join(entry, 'files.jsonl')).replace(`${JSON.stringify(blocked)}\n`, '')}${JSON.stringify(theirs)}\n`);
     const stale = { ...theirs, method: 'describe-0' };
     writeFileSync(join(entry, 'files.jsonl'), text(join(entry, 'files.jsonl')).replace(JSON.stringify(theirs), JSON.stringify(stale)));
     assert.equal(cov(root, '--file', 'src/dates.ts').summary.describe, 'changed', 'a line from another method version counts as current');
