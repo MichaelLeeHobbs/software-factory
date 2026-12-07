@@ -1,8 +1,10 @@
 # Bookkeeping tool contract
 
 The skill's one deterministic tool. It counts and checks. It never reads source files, never measures
-similarity, and never judges. Build it from [ALGORITHM.md](ALGORITHM.md) in whatever runtime the machine
-has, then run every fixture in [assets/fixtures/find-reinvention/](../../../assets/fixtures/find-reinvention/). Any failing fixture stops the run.
+similarity, and never judges. It ships as `bin/upkeep-find-reinvention.mjs`, built from
+[ALGORITHM.md](ALGORITHM.md), and `test/upkeep-tools.test.mjs` runs it against every fixture in
+[assets/fixtures/find-reinvention/](../../../assets/fixtures/find-reinvention/) on CI. A change to the tool
+changes this file, ALGORITHM.md and the fixtures it affects in the same commit.
 
 ## Invocation
 
