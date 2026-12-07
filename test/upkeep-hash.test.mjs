@@ -57,6 +57,45 @@ describe('contentHash', () => {
     assert.notEqual(hashOf(fixture('template-changed.ts')), base);
   });
 
+  it('reads an inner function\'s enclosing scope, innermost name first (inner-*.ts)', () => {
+    const arrowHash = (text) => {
+      const sf = ts.createSourceFile('f.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+      let arrow;
+      const visit = (n) => {
+        if (ts.isArrowFunction(n)) arrow = n;
+        ts.forEachChild(n, visit);
+      };
+      visit(sf);
+      return contentHash(ts, sf, arrow);
+    };
+    const base = arrowHash(fixture('inner-base.ts'));
+    assert.notEqual(arrowHash(fixture('inner-const-changed.ts')), base);
+    assert.equal(arrowHash(fixture('inner-shadowed-changed.ts')), base);
+    const withDefault = (n) => arrowHash(fixture('inner-base.ts').replace('discount: number', `discount = ${n}`));
+    assert.notEqual(withDefault(1), withDefault(2));
+  });
+
+  it('tells apart statements that ASI splits differently, and ignores a semicolon ASI would add', () => {
+    assert.notEqual(hashOf('function f(x) {\n  return x;\n}\n'), hashOf('function f(x) {\n  return\n  x;\n}\n'));
+    assert.notEqual(hashOf('function f(a, b) {\n  a\n  ++b\n}\n'), hashOf('function f(a, b) {\n  a++\n  b\n}\n'));
+    assert.equal(hashOf('function f() { const a = 1; return a; }'), hashOf('function f() { const a = 1\n return a }'));
+  });
+
+  it('keeps JSX whitespace that renders: a space on the line, a space between tags', () => {
+    const tsx = (body) => {
+      const sf = ts.createSourceFile('f.tsx', `function F(name) {\n  return ${body};\n}\n`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      return contentHash(ts, sf, sf.statements[0]);
+    };
+    assert.notEqual(tsx('<p>Hello {name}</p>'), tsx('<p>Hello{name}</p>'));
+    assert.notEqual(tsx('<p><b>a</b> <i>b</i></p>'), tsx('<p><b>a</b><i>b</i></p>'));
+    assert.equal(tsx('<p>\n  <b>a</b>\n  <i>b</i>\n</p>'), tsx('<p><b>a</b><i>b</i></p>'));
+  });
+
+  it('changes with quote style and arrow parentheses, as ROWS.md says', () => {
+    assert.notEqual(hashOf("function f() { return 'a'; }"), hashOf('function f() { return "a"; }'));
+    assert.notEqual(hashOf('function f() { return [1].map(x => x); }'), hashOf('function f() { return [1].map((x) => x); }'));
+  });
+
   it('follows a referenced declaration to the constants it reads', () => {
     const text = (n) => `const LIMIT = ${n};\nconst clamp = (x: number) => Math.min(x, LIMIT);\nfunction f(x: number) {\n  return clamp(x);\n}\n`;
     assert.notEqual(hashOf(text(1)), hashOf(text(2)));

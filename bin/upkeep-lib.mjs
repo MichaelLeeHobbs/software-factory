@@ -210,20 +210,44 @@ export async function runTool(parse, run, argv = process.argv.slice(2)) {
 // target repo's own typescript module (never imported here), and `sourceFile` was parsed with parent nodes set.
 
 const CLOSERS = new Set([')', ']', '}', '>']);
+const STATEMENT_END = '\u0000';
 const isJsDoc = (ts, node) => node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode;
+
+const isStatement = (ts, node) =>
+  (node.kind >= ts.SyntaxKind.FirstStatement && node.kind <= ts.SyntaxKind.LastStatement) ||
+  ts.isEmptyStatement(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node) ||
+  ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node) || ts.isModuleDeclaration(node) || ts.isImportDeclaration(node) ||
+  ts.isImportEqualsDeclaration(node) || ts.isExportDeclaration(node) || ts.isExportAssignment(node) || ts.isPropertyDeclaration(node);
+
+// JSX's own rule: whitespace that holds a line break is dropped at the ends of the text and is one space inside it;
+// other whitespace is one space.
+const jsxText = (text) =>
+  text
+    .replace(/^\s+/, (ws) => (ws.includes('\n') ? '' : ' '))
+    .replace(/\s+$/, (ws) => (ws.includes('\n') ? '' : ' '))
+    .replace(/\s+/g, ' ');
 
 function hashTokens(ts, sf, node, out = []) {
   const children = node.getChildren(sf);
   if (children.length === 0) {
-    let text = sf.text.slice(node.getStart(sf), node.end).replace(/\r\n?/g, '\n');
-    // JSX text is whitespace-insensitive the way JSX renders it: runs collapse, blank text between tags vanishes.
-    if (node.kind === ts.SyntaxKind.JsxText) text = text.replace(/\s+/g, ' ').trim();
+    // JSX text has no trivia: its whitespace is content, which getStart would skip.
+    const isJsx = node.kind === ts.SyntaxKind.JsxText;
+    let text = sf.text.slice(isJsx ? node.pos : node.getStart(sf), node.end).replace(/\r\n?/g, '\n');
+    if (isJsx) text = jsxText(text);
     // A formatter adds or drops a trailing comma when it reflows a list.
     if (CLOSERS.has(text) && out.at(-1) === ',') out.pop();
     if (text !== '') out.push(text);
     return out;
   }
-  for (const child of children) if (!isJsDoc(ts, child)) hashTokens(ts, sf, child, out);
+  // Each statement ends in a marker whether or not its `;` is written, so `x;` and an ASI `x` agree while
+  // `return\nx` (two statements) and `return x` do not.
+  const statement = isStatement(ts, node);
+  const last = children.at(-1);
+  for (const child of children) {
+    if (isJsDoc(ts, child) || (statement && child === last && child.kind === ts.SyntaxKind.SemicolonToken)) continue;
+    hashTokens(ts, sf, child, out);
+  }
+  if (statement) out.push(STATEMENT_END);
   return out;
 }
 
@@ -233,10 +257,8 @@ function bindingNames(ts, name, out = []) {
   return out;
 }
 
-function topLevelDeclarations(ts, sf) {
-  const decls = new Map();
-  const add = (name, entry) => decls.set(name, [...(decls.get(name) ?? []), entry]);
-  for (const st of sf.statements) {
+function statementDeclarations(ts, statements, add) {
+  for (const st of statements) {
     if (ts.isImportDeclaration(st)) {
       const clause = st.importClause;
       if (!clause) continue;
@@ -252,6 +274,20 @@ function topLevelDeclarations(ts, sf) {
       add(st.name.text, { node: st });
     }
   }
+}
+
+// The names one scope node declares: a file's or block's statements, a function's parameters, a loop's or catch's
+// variables.
+function scopeDeclarations(ts, scope) {
+  const decls = new Map();
+  const add = (name, entry) => decls.set(name, [...(decls.get(name) ?? []), entry]);
+  if (ts.isSourceFile(scope) || ts.isBlock(scope) || ts.isModuleBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope))
+    statementDeclarations(ts, scope.statements, add);
+  if (ts.isFunctionLike(scope)) for (const p of scope.parameters ?? []) for (const name of bindingNames(ts, p.name)) add(name, { node: p });
+  const list = ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope) ? scope.initializer : null;
+  if (list && ts.isVariableDeclarationList(list)) for (const d of list.declarations) for (const name of bindingNames(ts, d.name)) add(name, { node: d });
+  if (ts.isCatchClause(scope) && scope.variableDeclaration)
+    for (const name of bindingNames(ts, scope.variableDeclaration.name)) add(name, { node: scope.variableDeclaration });
   return decls;
 }
 
@@ -263,27 +299,42 @@ const isNameOnly = (ts, id) => {
   );
 };
 
-function referencedNames(ts, node) {
-  const names = new Set();
+function referencingIdentifiers(ts, node) {
+  const ids = [];
   const visit = (n) => {
-    if (ts.isIdentifier(n) && !isNameOnly(ts, n)) names.add(n.text);
+    if (ts.isIdentifier(n) && !isNameOnly(ts, n)) ids.push(n);
     ts.forEachChild(n, visit);
   };
   visit(node);
-  return names;
+  return ids;
 }
 
 export function contentHash(ts, sourceFile, node) {
-  const decls = topLevelDeclarations(ts, sourceFile);
-  const encloses = (outer) => outer.pos <= node.pos && node.end <= outer.end;
+  const scopes = new Map();
+  const declarationsOf = (scope) => {
+    if (!scopes.has(scope)) scopes.set(scope, scopeDeclarations(ts, scope));
+    return scopes.get(scope);
+  };
+  // Each use resolves from where it stands: the innermost scope that declares the name wins.
+  const resolve = (id) => {
+    for (let scope = id.parent; scope; scope = scope.parent) {
+      const hit = declarationsOf(scope).get(id.text);
+      if (hit) return hit;
+    }
+    return [];
+  };
+  const inside = (outer, inner) => outer.pos <= inner.pos && inner.end <= outer.end;
   const refs = [];
   const seen = new Set();
   const queue = [node];
   while (queue.length) {
-    for (const name of referencedNames(ts, queue.shift())) {
-      for (const entry of decls.get(name) ?? []) {
-        if (seen.has(entry) || (entry.node && encloses(entry.node))) continue;
+    for (const id of referencingIdentifiers(ts, queue.shift())) {
+      const name = id.text;
+      for (const entry of resolve(id)) {
+        if (seen.has(entry)) continue;
         seen.add(entry);
+        // A declaration holding the function, or held in it, is the function's own text or its container.
+        if (entry.node && (inside(entry.node, node) || inside(node, entry.node))) continue;
         refs.push({ name, entry });
         if (entry.node) queue.push(entry.node);
       }

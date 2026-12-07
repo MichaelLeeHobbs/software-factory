@@ -37,13 +37,15 @@ splits oversize groups by it), `hash` (the content hash below), `importers` (cou
 `hash` is a sha256, in lowercase hex, over the function's own tokens plus what it reads from its own file. `contentHash` in `bin/upkeep-lib.mjs` computes it with the target repo's own `typescript`, and `bin/upkeep-inventory.mjs` writes it into every row.
 
 - Line endings are normalised to LF first.
-- The function's tokens, in order, as the parser reads them. Comments, JSDoc and whitespace between tokens are dropped; whitespace inside a string, template or regular expression stays; JSX text keeps its words with each run of whitespace collapsed to one space; a trailing comma before a closing bracket is dropped, since a formatter adds or removes it when it reflows a list.
-- Then every top-level declaration in the same file that the function names, followed transitively (a helper it calls brings the constants that helper reads), with that declaration's tokens; and every import binding it names, as the module specifier and the imported name. Names match by text, property names aside, so a local that shadows a module name only makes the hash more sensitive.
+- The function's tokens, in order, as the parser reads them. Comments, JSDoc and whitespace between tokens are dropped; whitespace inside a string, template or regular expression stays; a trailing comma before a closing bracket is dropped, since a formatter adds or removes it when it reflows a list.
+- Every statement ends in a marker token, and the `;` that ends a statement is dropped, so a written `;` and one ASI supplies hash the same, while lines ASI splits into different statements (`return` then `x`, against `return x`) do not.
+- JSX text follows JSX's own whitespace rule: whitespace that holds a line break is dropped at either end of the text and is one space between words; any other run of whitespace is one space and stays, so `Hello {name}` and `Hello{name}` differ.
+- Then every declaration in the same file that the function uses, found from each use outward through the enclosing blocks, functions (their parameters too) and the file, the innermost declaration of a name winning; followed transitively, so a helper it calls brings the constants that helper reads. Each counts with its tokens. An import binding counts as its module specifier and imported name. Names inside the function itself are its own text and add nothing.
 - Encoded as the JSON `{"fn":[tokens],"refs":[[name,"decl",[tokens]] or [name,"import","<specifier> <imported name>"]]}`, with `refs` sorted by name in byte order, then by position.
 
-So reformatting the body, editing a comment, or changing a declaration the function never names keeps the hash; changing a module constant it reads, or the module or name it imports, changes it. Fixtures: `test/fixtures/upkeep-hash/`.
+So these keep the hash: whitespace and line breaks between tokens, comments, a trailing comma, and semicolons where ASI gives the same statements, plus any change to a declaration the function does not use. These change it: quote style, parentheses around an arrow's single parameter and any other token a formatter adds or removes, a module or enclosing constant the function reads, and the module or name it imports. Fixtures: `test/fixtures/upkeep-hash/`.
 
-**Named gap:** a change inside a helper in another file does not change the hash, because an import counts only by its specifier and name. Reads through `this` (a method using another member) are not followed either.
+**Named gap:** a change inside a helper in another file does not change the hash, because an import counts only by its specifier and name. Members read through `this` or through the class's own name (a method using another member or a static) are not followed either.
 
 ## Coverage count pattern
 
