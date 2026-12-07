@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -34,6 +34,20 @@ test('two catalogs are a conflict naming both', () => {
     () => catalogHome(root),
     (e) => e instanceof CatalogHomeError && e.candidates.length === 2 && e.candidates.includes(join(root, 'tools', 'clean-code')) && e.candidates.includes(join(root, '.claude', 'clean-code')),
   );
+});
+
+test('a catalog inside a symlinked or junctioned root folder is found', (t) => {
+  const root = repo();
+  const target = mkdtempSync(join(tmpdir(), 'upkeep-lib-target-'));
+  mkdirSync(join(target, 'clean-code'));
+  try {
+    // 'junction' is honoured on Windows, where it needs no privilege, and ignored elsewhere.
+    symlinkSync(target, join(root, 'linked'), 'junction');
+  } catch (e) {
+    t.skip(`this OS refused to create a directory link (${e.code}), so the linked-folder case cannot be checked here`);
+    return;
+  }
+  assert.deepEqual(catalogHome(root), { home: join(root, 'linked', 'clean-code'), exists: true });
 });
 
 test('node_modules and a file named clean-code are not catalogs', () => {
