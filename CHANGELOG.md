@@ -4,9 +4,9 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.21.1 (2026-12-07)
 
-- **The factory touches only its own folders.** The install script writes only into `~/.claude/swf/` (helper scripts in `~/.claude/swf/bin/`) and the scheduled-task folders the desktop app registered. `~/.claude/bin` belongs to another plugin: no factory step creates, edits or removes it, and tests now pin that. The cutover from the old setup removed it on one machine; if you did the same, restore it for the plugin that owns it.
+- **The install touches only the factory's own folders.** The install script writes only into `~/.claude/swf/` (helper scripts in `~/.claude/swf/bin/`) and the scheduled-task folders the desktop app registered. `~/.claude/bin` belongs to another plugin: no factory step creates, edits or removes it, and tests now pin that.
 
-By hand: nothing.
+By hand: if moving to the factory removed `~/.claude/bin`, restore it for the plugin that owns it; otherwise nothing.
 
 ## 0.21.0 (2026-12-07)
 
