@@ -678,6 +678,11 @@ function writeRows(run, all, slots) {
 // --- map -----------------------------------------------------------------------------------------------------------
 
 const domainId = (n) => `D${String(n).padStart(4, '0')}`;
+// A string seen only on canary rows that fits no domain gets one of its own, kept in the canary cache's mapping and
+// never in domains.jsonl: the domain list is the catalog's, and canaries stay out of it. The tool's group needs no
+// domain record, so the canary still gets a job key and still groups by its name stem.
+export const canaryDomain = (value) => `C${sha(value).slice(0, 8)}`;
+const isCanaryDomain = (id) => typeof id === 'string' && /^C[0-9a-f]{8}$/.test(id);
 const domainList = (domains) => domains.map((d) => `${d.id}: ${d.name}: ${d.def}`).join('\n');
 const numbered = (values) => values.map((v, i) => `${i + 1}. ${v}`).join('\n');
 
@@ -730,6 +735,7 @@ async function mapStage(opts, env) {
   const workMapping = readJsonl(join(run.work, 'mapping.jsonl'));
   const cacheMapping = readJsonl(join(run.canaries, 'mapping.jsonl'));
   const mapping = readMapping(cacheMapping, catalogMapping, workMapping);
+  for (const v of realValues) if (isCanaryDomain(mapping.get(v))) mapping.delete(v);
   let domains = readJsonl(workOrEntry(run, 'domains.jsonl')).filter((d) => typeof d?.id === 'string' && typeof d?.name === 'string');
   let nojob = readJsonl(workOrEntry(run, 'nojob.jsonl')).filter((n) => typeof n?.domain === 'string');
   const stored = strings.filter((v) => mapping.has(v)).length;
@@ -815,14 +821,17 @@ async function mapStage(opts, env) {
         else if (typeof l?.new?.name === 'string' && l.new.name.trim() && typeof l.new.def === 'string') {
           const name = l.new.name.trim();
           let d = domains.find((x) => x.name === name);
-          // A canary's string never adds a domain: the list is the catalog's, and canaries stay out of it.
-          if (!d && !canaryOnly(v)) {
+          if (!d && canaryOnly(v)) {
+            fresh.set(v, canaryDomain(v));
+            return;
+          }
+          if (!d) {
             const next = Math.max(0, ...domains.map((x) => Number(x.id.slice(1)) || 0)) + 1;
             d = { id: domainId(next), name, def: l.new.def.trim() };
             domains = [...domains, d];
             newDomains++;
           }
-          if (d) fresh.set(v, d.id);
+          fresh.set(v, d.id);
         }
       });
     }
@@ -843,8 +852,10 @@ async function mapStage(opts, env) {
   if (canaryNow.length) writeJsonl(join(run.canaries, 'mapping.jsonl'), keep(cacheMapping, canaryNow));
 
   if (!unmatched.length && domains.length) {
+    const local = byteSort(new Set(strings.map((v) => mapping.get(v)).filter(isCanaryDomain)));
     const verify = toolChecked('verify --check map'.split(' '), [
       ...domains.map((d) => ({ t: 'domain', id: d.id, name: d.name })),
+      ...local.map((id) => ({ t: 'domain', id, name: id })),
       ...strings.map((value) => ({ t: 'string', value })),
       ...strings.map((value) => ({ t: 'map', value, domain: mapping.get(value) })),
     ]);

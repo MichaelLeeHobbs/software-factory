@@ -74,6 +74,7 @@ const SLOTS = {
   total: ['compute', 'list of numbers', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
   humanReadableSize: ['format', 'byte count', 'text', 'returns "0 B"', 'returns "NaN B"', 'binary units, no decimals', 'pure'],
   bitCount: ['compute', 'size in bytes', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
+  getTotal: ['compute', 'bounded number', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
 };
 const KEYS = ['verb', 'domain_in', 'domain_out', 'empty', 'invalid', 'zone_or_units', 'effects'];
 
@@ -112,18 +113,19 @@ const DERIVED = JSON.stringify({
 });
 
 // The batch numbers strings in byte order; timestamp is left for the review, which proposes a new domain for it.
-function mapReplies(strings) {
+const INSTANT = { name: 'instant', def: 'A point in time.' };
+function mapReplies(strings, review = [INSTANT]) {
   const batch = strings.map((v, i) => JSON.stringify({ n: i + 1, domain: DOMAINS[v] ?? 'none' })).join('\n');
   return [
     { contains: DERIVE, reply: DERIVED },
     { contains: MAP, reply: batch },
-    { contains: REVIEW, reply: JSON.stringify({ n: 1, new: { name: 'instant', def: 'A point in time.' } }) },
+    { contains: REVIEW, reply: review.map((d, i) => JSON.stringify({ n: i + 1, new: d })).join('\n') },
   ];
 }
 const REAL_STRINGS = ['byte count', 'file handle', 'list of numbers', 'list of words', 'string to pad', 'timestamp'];
 
 function answer(work, opts = {}) {
-  ctx.setState({ match: [...describeReplies(work, opts), ...mapReplies(opts.strings ?? REAL_STRINGS), ...(opts.extra ?? [])] });
+  ctx.setState({ match: [...describeReplies(work, opts), ...mapReplies(opts.strings ?? REAL_STRINGS, opts.review), ...(opts.extra ?? [])] });
 }
 
 function initAndAnswer(opts = {}) {
@@ -665,6 +667,35 @@ describe('upkeep-run canaries', () => {
     const prompts = callsSince(before).map((c) => c.prompt);
     assert.ok(prompts.length > 0);
     assert.ok(!prompts.some((p) => p.includes('src/lib/') || p.includes('size in bytes')), 'a canary was asked about again');
+  });
+
+  it('maps a canary-only string the review answers with a new domain to a cache-only domain, so the canary still groups', () => {
+    const paths = setup();
+    const file = join(temp, 'canaries.jsonl');
+    const getTotal = { path: 'src/lib/getTotal.ts', text: 'export function getTotal(range: number[]): number {\n  return Math.min(range[0], range[1]);\n}\n', source: 'src/store.ts:2:total', expect: 'DIFFERENT' };
+    writeFileSync(file, `${JSON.stringify(getTotal)}\n`);
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work, '--canaries', file]).status, 0);
+    answer(paths.work, { strings: ['bounded number', ...REAL_STRINGS], review: [{ name: 'bounded value', def: 'A number held within limits.' }, INSTANT] });
+    assert.equal(stage(['describe', '--work', paths.work, '--cap', '100000']).status, 0);
+    const map = stage(['map', '--work', paths.work, '--cap', '100000']);
+    assert.equal(map.status, 0, JSON.stringify(map.summary));
+    assert.deepEqual([map.summary.new_domains, map.summary.unmatched, map.summary.failing], [1, 0, []]);
+
+    const run = JSON.parse(text(join(paths.work, 'run.json')));
+    const local = `C${createHash('sha256').update('bounded number').digest('hex').slice(0, 8)}`;
+    assert.deepEqual(jsonl(join(run.canaries, 'mapping.jsonl')), [{ value: 'bounded number', domain: local }]);
+    sameAs(join(paths.work, 'domains.jsonl'), 'domains.jsonl');
+    sameAs(join(paths.work, 'mapping.jsonl'), 'mapping.jsonl');
+    assert.deepEqual(readdirSync(paths.catalog), ['.gitignore']);
+
+    const before = ctx.calls().length;
+    const again = stage(['map', '--work', paths.work, '--cap', '100000']);
+    assert.deepEqual([again.status, again.summary.failing, callsSince(before)], [0, [], []], 'a rerun reads the cache mapping and passes verify');
+
+    const group = stage(['group', '--work', paths.work]);
+    assert.equal(group.status, 0, JSON.stringify(group.summary));
+    const stem = jsonl(join(paths.work, 'groups.jsonl')).find((g) => g.t === 'group' && g.members.includes('src/lib/getTotal.ts:1:getTotal'));
+    assert.deepEqual(stem?.members, ['src/lib/getTotal.ts:1:getTotal', 'src/store.ts:2:total']);
   });
 
   it('judges canaries like any row, but keeps their answers in the cache and out of calibration and the tally inputs', () => {
