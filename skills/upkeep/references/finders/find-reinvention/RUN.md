@@ -4,9 +4,9 @@
 
 `node ~/.claude/swf/bin/upkeep-run.mjs runs --work <dir>` picks them and writes `runs.plan.jsonl` in the
 work folder: the top 10 real groups in judging priority order that have at least one member you can run
-and that `accepted` did not close (a split group's linked parts are one group), every group holding a
-canary, and each positive canary beside its source (`beside:<canary id>`). One line per group and
-anchor, `{"group","counts_as","why","anchor","members","runnable"}`: `members` every member with a
+and that `accepted` did not close (a split group's linked parts are one group), the canary's pairs in
+every other group holding a canary, and each positive canary beside its source (`beside:<canary id>`).
+Only the top groups' results count as evidence in `tally`. One line per group and anchor, `{"group","counts_as","why","anchor","members","runnable"}`: `members` every member with a
 verdict against that anchor, DIFFERENT included, and `runnable` those whose row says they can run (a
 `utility`, not `inner`, with `effects` `pure`, `clock` or `locale`). A member that cannot run, or needs
 anything from the framework, a closure or an instance, is BLOCKED with the reason.

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, writeStore } from '../bin/upkeep-run.mjs';
+import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/upkeep-run.mjs', import.meta.url));
@@ -76,6 +76,8 @@ const SLOTS = {
   humanReadableSize: ['format', 'byte count', 'text', 'returns "0 B"', 'returns "NaN B"', 'binary units, no decimals', 'pure'],
   bitCount: ['compute', 'size in bytes', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
   getTotal: ['compute', 'bounded number', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
+  formatHumanSize: ['format', 'byte count', 'text', 'returns "0 KB"', 'returns "NaN KB"', 'binary units, whole KB', 'pure'],
+  toHumanSize: ['count', 'list of numbers', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
 };
 const KEYS = ['verb', 'domain_in', 'domain_out', 'empty', 'invalid', 'zone_or_units', 'effects'];
 
@@ -741,6 +743,9 @@ const CANARIES = [
   { path: 'src/lib/bitCount.ts', text: 'export function bitCount(bytes: number): number {\n  return bytes * 8;\n}\n', source: 'src/format.ts:15:getBytes', expect: 'DIFFERENT' },
 ];
 const canaryStrings = [...REAL_STRINGS.slice(0, 4), 'size in bytes', ...REAL_STRINGS.slice(4)];
+// Groups with total alone, by its name stem: a unit with one real member.
+const GET_TOTAL = { path: 'src/lib/getTotal.ts', text: 'export function getTotal(range: number[]): number {\n  return Math.min(range[0], range[1]);\n}\n', source: 'src/store.ts:2:total', expect: 'DIFFERENT' };
+const getTotalAnswers = (work) => answer(work, { strings: ['bounded number', ...REAL_STRINGS], review: [{ name: 'bounded value', def: 'A number held within limits.' }, INSTANT] });
 
 describe('upkeep-run canaries', () => {
   it('keeps every canary answer in the machine-local cache, and a rerun with the cache asks nothing about them', () => {
@@ -780,10 +785,9 @@ describe('upkeep-run canaries', () => {
   it('maps a canary-only string the review answers with a new domain to a cache-only domain, so the canary still groups', () => {
     const paths = setup();
     const file = join(temp, 'canaries.jsonl');
-    const getTotal = { path: 'src/lib/getTotal.ts', text: 'export function getTotal(range: number[]): number {\n  return Math.min(range[0], range[1]);\n}\n', source: 'src/store.ts:2:total', expect: 'DIFFERENT' };
-    writeFileSync(file, `${JSON.stringify(getTotal)}\n`);
+    writeFileSync(file, `${JSON.stringify(GET_TOTAL)}\n`);
     assert.equal(stage(['init', '--root', paths.root, '--work', paths.work, '--canaries', file]).status, 0);
-    answer(paths.work, { strings: ['bounded number', ...REAL_STRINGS], review: [{ name: 'bounded value', def: 'A number held within limits.' }, INSTANT] });
+    getTotalAnswers(paths.work);
     assert.equal(stage(['describe', '--work', paths.work, '--cap', '100000']).status, 0);
     const map = stage(['map', '--work', paths.work, '--cap', '100000']);
     assert.equal(map.status, 0, JSON.stringify(map.summary));
@@ -884,6 +888,23 @@ describe('merging groups', () => {
     const oneShared = [g('A', ['a', 'b', 'c']), g('C', ['c', 'x'])];
     assert.deepEqual(mergeGroups(oneShared, (m) => m.length <= 4), oneShared);
   });
+
+  it('counts only real shared members, so a canary neither merges two groups nor makes them a keep pair', () => {
+    const real = (m) => !m.startsWith('canary');
+    const groups = [g('A', ['a', 'b', 'canary1']), g('B', ['b', 'c', 'canary1'])];
+    assert.deepEqual(mergeGroups(groups, () => true, real), groups);
+    assert.deepEqual(keepPairs(groups, real), []);
+    assert.deepEqual(keepPairs([g('A', ['a', 'b', 'canary1']), g('B', ['a', 'b', 'c'])], real), [{ t: 'keep', a: 'A', b: 'B' }]);
+  });
+});
+
+describe('the derive sample', () => {
+  it('buckets a string by the folder of its first real row, never a canary path that sorts first', () => {
+    const row = (path, domain_in, canary) => ({ id: `${path}:1:f`, path, domain_in, canary });
+    const folderOf = stringFolders([row('app/lib/x.ts', 'byte count', true), row('web/y.ts', ' byte count ', false), row('size.ts', 'size', false)], '.');
+    assert.deepEqual([folderOf('byte count'), folderOf('size')], ['web', '.']);
+    assert.equal(stringFolders([row('pkg/a/z.ts', 'v', false)], 'pkg')('v'), 'a');
+  });
 });
 
 describe('normalised signatures', () => {
@@ -911,7 +932,7 @@ function judgedRun({ rules = CANARY_RULES, canaries = CANARIES } = {}) {
   judgeAnswers(paths.work, rules);
   const judged = judgeRun(paths.work, writeCalibration(paths.work));
   assert.equal(judged.status, 0, judged.stderr);
-  return { ...paths, entry: join(paths.catalog, 'find-reinvention') };
+  return { ...paths, entry: join(paths.catalog, 'find-reinvention'), judged };
 }
 
 const HUMAN_READABLE = 'src/lib/humanReadableSize.ts:1:humanReadableSize';
@@ -944,7 +965,7 @@ function catalogFiles(dir) {
 const fileHash = (path) => createHash('sha256').update(text(path).replace(/\r\n?/g, '\n')).digest('hex');
 
 describe('upkeep-run runs', () => {
-  it('plans the top open groups, every group holding a canary, and each positive canary beside its source', () => {
+  it('plans the top open groups, the canary pairs of a closed group holding one, and each positive canary beside its source', () => {
     const { work, entry } = judgedRun();
     const unit = jsonl(join(work, 'units.jsonl')).find((u) => u.job === 'G0001');
     const hashes = unit.members.map((id) => eligibleRows(work).find((r) => r.id === id).hash);
@@ -960,11 +981,12 @@ describe('upkeep-run runs', () => {
         ['G0002.01', 'top', 'padLeft10', 13],
         ['G0002.02', 'top', 'padLeft15', 13],
         ['G0003', 'top', 'formatDate', 1],
-        ['G0001', 'canary', 'toBytes', 4],
+        ['G0001', 'canary', 'toBytes', 1],
         [`beside:${HUMAN_READABLE}`, 'beside', 'formatBytes', 1],
       ],
     );
     assert.deepEqual(planOf(work).at(-1).members, [HUMAN_READABLE], 'the positive canary is not planned beside its source');
+    assert.deepEqual(planOf(work).find((l) => l.why === 'canary').members, [HUMAN_READABLE], 'a closed group\'s real pairs are planned');
   });
 
   it('stores a recorded result, so the next plan leaves it out, and refuses a pair the plan does not name', () => {
@@ -989,6 +1011,58 @@ describe('upkeep-run runs', () => {
       assert.match(refused.stderr, /^run results line 2 names no planned pair/);
       assert.equal(text(join(work, 'judgments.jsonl')), judgments, 'a refused file stored a line');
     }
+  });
+});
+
+describe('canaries never sway a real number', () => {
+  it('chooses the judge tier from real pairs only: canary verdicts that differ between tiers are not compared', () => {
+    const { work, judged } = judgedRun({ rules: { ...CANARY_RULES, sonnet: { humanReadableSize: 'SAME', bitCount: 'SAME' } } });
+    assert.deepEqual([judged.summary.tier, judged.summary.compared, judged.summary.differ], ['sonnet', 33, 0]);
+    const cache = JSON.parse(text(join(work, 'run.json'))).canaries;
+    const tiers = jsonl(join(cache, 'judgments.jsonl')).filter((l) => l.check === 'verdict').map((l) => l.tier);
+    assert.deepEqual([...new Set(tiers)], ['sonnet'], 'a canary was in the opus tier sample');
+  });
+
+  it('makes no keep pair for an overlap only a canary makes, so judge keeps the real member in both groups', () => {
+    const paths = setup();
+    const file = join(temp, 'canaries.jsonl');
+    const human = 'src/size.ts:1:humanSize';
+    const canaries = [
+      { path: 'src/lib/formatHumanSize.ts', text: 'export function formatHumanSize(bytes: number): string {\n  return `${Math.round(bytes / 1024)} KB`;\n}\n', source: human, expect: 'VARIANT' },
+      { path: 'src/lib/toHumanSize.ts', text: 'export function toHumanSize(sizes: number[]): number {\n  return sizes.length;\n}\n', source: human, expect: 'DIFFERENT' },
+    ];
+    writeFileSync(file, canaries.map((c) => JSON.stringify(c)).join('\n'));
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work, '--canaries', file]).status, 0);
+    answer(paths.work);
+    for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+    const records = jsonl(join(paths.work, 'groups.jsonl'));
+    const stem = records.find((g) => g.t === 'group' && g.key === 'stem:humansize');
+    assert.deepEqual(stem?.members, ['src/lib/formatHumanSize.ts:1:formatHumanSize', 'src/lib/toHumanSize.ts:1:toHumanSize', human]);
+    assert.ok(records.some((g) => g.t === 'group' && g.id !== stem.id && g.members.includes(human) && g.members.includes(stem.members[0])), 'no other group shares the real row and a canary');
+    assert.deepEqual(records.filter((k) => k.t === 'keep' && [k.a, k.b].includes(stem.id)), []);
+  });
+
+  it('judge counts and lists real units only, and still exits 1 while a canary lacks a verdict', () => {
+    const paths = setup();
+    const file = join(temp, 'canaries.jsonl');
+    writeFileSync(file, `${JSON.stringify(GET_TOTAL)}\n`);
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work, '--canaries', file]).status, 0);
+    getTotalAnswers(paths.work);
+    for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+    writeTier(paths.catalog, 'opus');
+    judgeAnswers(paths.work, { ...RULES, skip: ['getTotal'] });
+    const r = judgeRun(paths.work, writeCalibration(paths.work));
+    assert.deepEqual([r.status, r.summary.units, r.summary.failing, r.summary.canary_failing], [1, 6, [], 1], 'six real units; getTotal with total is a seventh only by the canary');
+  });
+
+  it('counts run evidence only for the top open jobs, so a closed job\'s stored results leave the tally', () => {
+    const { work, entry, finish } = finishedRun();
+    assert.deepEqual([finish.status, finish.summary.evidence], [0, { CONFIRMED: 32, REFUTED: 0, BLOCKED: 0 }]);
+    const unit = jsonl(join(work, 'units.jsonl')).find((u) => u.job === 'G0001');
+    const hashes = unit.members.map((id) => eligibleRows(work).find((r) => r.id === id).hash);
+    writeFileSync(join(entry, 'accepted.jsonl'), `${JSON.stringify({ group: 'G0001', bucket: 'accepted', members: unit.members, hashes })}\n`);
+    const closed = stage(['finish', '--work', work]);
+    assert.deepEqual([closed.summary.closed, closed.summary.evidence], [1, { CONFIRMED: 29, REFUTED: 0, BLOCKED: 0 }], JSON.stringify(closed.summary));
   });
 });
 

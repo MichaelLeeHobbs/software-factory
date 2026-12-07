@@ -711,6 +711,18 @@ function sample(values, folderOf, limit) {
   return byteSort(out);
 }
 
+// The derive sample's folder for each string: the package-level folder of its first real row in id order. A canary
+// path never decides it, since canaries stay out of the domain list.
+export function stringFolders(rows, pkg) {
+  const first = new Map();
+  for (const r of rows.filter((x) => !x.canary).sort(byId)) if (!first.has(trimSlot(r.domain_in))) first.set(trimSlot(r.domain_in), r.path);
+  return (value) => {
+    const path = first.get(value);
+    const rel = pkg === '.' ? path : path.slice(pkg.length + 1);
+    return rel.includes('/') ? rel.split('/')[0] : '.';
+  };
+}
+
 function readDerived(answer) {
   if (answer === null || typeof answer !== 'object' || !Array.isArray(answer.domains)) return null;
   const domains = [];
@@ -737,8 +749,7 @@ async function mapStage(opts, env) {
   const strings = toolChecked(['strings'], described.map((r) => ({ t: 'row', id: r.id, domain_in: r.domain_in }))).records.filter((r) => r.t === 'string').map((r) => r.value);
   const realValues = new Set(described.filter((r) => !r.canary).map((r) => trimSlot(r.domain_in)));
   const canaryOnly = (v) => !realValues.has(v);
-  const rowsOf = new Map();
-  for (const r of [...described].sort(byId)) pushTo(rowsOf, trimSlot(r.domain_in), r);
+  const folderOf = stringFolders(described, run.package);
 
   const catalogMapping = readJsonl(join(run.entry, 'mapping.jsonl'));
   const workMapping = readJsonl(join(run.work, 'mapping.jsonl'));
@@ -752,11 +763,6 @@ async function mapStage(opts, env) {
   const base = { stage: 'map', strings: strings.length, stored, asked: strings.length - stored };
   const failing = [];
 
-  const pkgRel = (path) => (run.package === '.' ? path : path.slice(run.package.length + 1));
-  const folderOf = (v) => {
-    const rel = pkgRel(rowsOf.get(v)[0].path);
-    return rel.includes('/') ? rel.split('/')[0] : '.';
-  };
   const deriveJob = () => {
     const prompt = `${DERIVE_BRIEF}\n\n## Strings\n${sample(strings.filter((v) => !canaryOnly(v)), folderOf, DERIVE_SAMPLE).join('\n')}\n`;
     return { id: jobId('derive', prompt), prompt };
@@ -966,9 +972,11 @@ function pickAnchor(members, rowById) {
   return [...pool].sort((a, b) => counts.get(tuple(b)) - counts.get(tuple(a)) || (rowById.get(b).importers ?? 0) - (rowById.get(a).importers ?? 0) || byteCompare(a, b))[0];
 }
 
-// Two groups sharing two or more members merge when the union fits; a group merges at most once, so membership
-// never chains from one group through another.
-export function mergeGroups(groups, fits) {
+const shared = (a, b, counts) => a.members.filter((m) => counts(m) && b.members.includes(m)).length;
+
+// Two groups sharing two or more members that count (real rows: canaries must not shape the real groups) merge when
+// the union fits; a group merges at most once, so membership never chains from one group through another.
+export function mergeGroups(groups, fits, counts = () => true) {
   const gone = new Set();
   const out = [];
   for (let i = 0; i < groups.length; i++) {
@@ -977,7 +985,7 @@ export function mergeGroups(groups, fits) {
     let g = a;
     for (let j = i + 1; j < groups.length; j++) {
       const b = groups[j];
-      if (gone.has(b.id) || b.members.filter((m) => a.members.includes(m)).length < 2) continue;
+      if (gone.has(b.id) || shared(b, a, counts) < 2) continue;
       const union = byteSort(new Set([...a.members, ...b.members]));
       if (!fits(union)) continue;
       g = { t: 'group', id: a.id, key: `${a.key}+${b.key}`, members: union, merged: b.id };
@@ -987,6 +995,21 @@ export function mergeGroups(groups, fits) {
     out.push(g);
   }
   return out;
+}
+
+// A keep pair for every two groups that still share two or more members that count.
+export function keepPairs(groups, counts = () => true) {
+  const keeps = [];
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      const [a, b] = [groups[i], groups[j]];
+      if (shared(a, b, counts) >= 2) {
+        const [x, y] = byteSort([a.id, b.id]);
+        keeps.push({ t: 'keep', a: x, b: y });
+      }
+    }
+  }
+  return keeps.sort((p, q) => byteCompare(p.a, q.a) || byteCompare(p.b, q.b));
 }
 
 function readParts(answer, members, fits) {
@@ -1034,7 +1057,8 @@ async function group(opts, env) {
   );
   const fits = (members) => members.length <= GROUP_MEMBERS && members.reduce((n, id) => n + bytesOf.get(id), 0) <= GROUP_BYTES;
 
-  const groups = mergeGroups(toolGroups, fits);
+  const isReal = (id) => !rowById.get(id).canary;
+  const groups = mergeGroups(toolGroups, fits, isReal);
   const merges = groups.filter((g) => g.merged).length;
 
   const plans = groups
@@ -1131,21 +1155,14 @@ async function group(opts, env) {
     if (anchors.length >= 2) cross.set(g.id, { t: 'group', id: `${g.id}.X`, key: `cross:${g.id}`, members: byteSort(anchors), cross: g.id });
   }
   const allGroups = groups.flatMap((g) => (cross.has(g.id) ? [g, cross.get(g.id)] : [g]));
-  const keeps = [];
-  for (let i = 0; i < allGroups.length; i++) {
-    for (let j = i + 1; j < allGroups.length; j++) {
-      const [a, b] = [allGroups[i], allGroups[j]];
-      if (a.members.filter((m) => b.members.includes(m)).length >= 2) {
-        const [x, y] = byteSort([a.id, b.id]);
-        keeps.push({ t: 'keep', a: x, b: y });
-      }
-    }
-  }
-  keeps.sort((p, q) => byteCompare(p.a, q.a) || byteCompare(p.b, q.b));
+  const keeps = keepPairs(allGroups, isReal);
   const records = [...allGroups, ...parts, ...keeps];
   writeJsonl(groupsPath, records);
   writeJsonl(join(run.work, 'stopstems.jsonl'), stopstems);
-  const verify = toolChecked(['verify', '--check', 'groups'], records);
+  // An overlap only a canary makes is left alone on purpose: verify is told so, and judge never sees it as a keep.
+  const kept = new Set(keeps.map((k) => `${k.a}\n${k.b}`));
+  const canaryKeeps = keepPairs(allGroups).filter((k) => !kept.has(`${k.a}\n${k.b}`));
+  const verify = toolChecked(['verify', '--check', 'groups'], [...records, ...canaryKeeps]);
   writeJsonl(join(run.work, 'groups.check.jsonl'), verify.records);
   for (const p of verify.records) if (p.t === 'problem') failing.push(`${p.group}: ${p.kind} ${p.id ?? p.other}`);
   failing.push(...unmapped);
@@ -1548,13 +1565,16 @@ function readTier(run) {
   return null;
 }
 
-function tierSample(units) {
+// Real members only: the choice goes into the catalog, so a canary verdict must not sway it.
+function tierSample(units, fn) {
   const out = [];
   let need = 0;
   for (const u of units) {
     if (need >= TIER_SAMPLE) break;
-    out.push(u);
-    need += u.members.length - 1;
+    const members = u.members.filter((m) => !fn(m).canary);
+    if (members.length < 2) continue;
+    out.push({ ...u, members, anchor: members.includes(u.anchor) ? u.anchor : undefined });
+    need += members.length - 1;
   }
   return out;
 }
@@ -1571,6 +1591,7 @@ async function chooseTier(sp, ctx, sample) {
   const missing = first.jobs.filter((j) => !j.anchor).flatMap((j) => j.members);
   for (const j of fixed) {
     for (const m of j.members.filter((x) => x !== j.fixed)) {
+      if (ctx.fn(j.fixed).canary || ctx.fn(m).canary) continue;
       const [o, s] = [opus.verdictOf(j.fixed, m), sonnet.verdictOf(j.fixed, m)];
       if (!o || !s) missing.push(m);
       else {
@@ -1655,7 +1676,9 @@ async function judge(opts, env) {
   const tiers = known ? [known.tier] : ['opus', 'sonnet'];
   const model = known?.tier ?? 'opus';
   const sp = spender(run, 'judge', opts, env);
-  const base = { stage: 'judge', tier: known?.tier ?? null, units: units.length };
+  // REPORT.md takes these counts, so a unit counts only for what it would be without canaries.
+  const realUnits = (list) => list.filter((u) => u.members.filter((m) => !ctx.fn(m).canary).length >= 2).length;
+  const base = { stage: 'judge', tier: known?.tier ?? null, units: realUnits(units) };
   const verdictsPath = join(run.work, 'verdicts.jsonl');
 
   if (opts.cap === undefined) {
@@ -1663,7 +1686,7 @@ async function judge(opts, env) {
     const hashes = byteSort(new Set(set.pairs.flatMap((p) => [p.a, p.b]).map((id) => ctx.fn(id).hash)));
     const uncalibrated = units.length ? tiers.filter((t) => find('calibration', hashes, METHODS.judge, t, true)?.answer?.pass !== true) : [];
     const calibration = uncalibrated.length ? judgePrompt(set.pairs.map((p, i) => ({ label: `C${String(i + 1).padStart(2, '0')}`, anchor: p.a, members: [p.b] })), ctx.fn) : '';
-    const first = known ? resolveJobs(units, judgeLookups(find, ctx.fn, model), true) : resolveJobs(tierSample(units), judgeLookups(find, ctx.fn, 'opus'), false);
+    const first = known ? resolveJobs(units, judgeLookups(find, ctx.fn, model), true) : resolveJobs(tierSample(units, ctx.fn), judgeLookups(find, ctx.fn, 'opus'), false);
     const jobs = judgeJobs(first.asks, ctx.fn, `judge-${model}`);
     const copies = known ? 1 : 2;
     const jobsPath = join(run.work, 'judge.jobs.jsonl');
@@ -1691,7 +1714,7 @@ async function judge(opts, env) {
   let tier = known?.tier;
   let choice = null;
   if (!known && units.length) {
-    choice = await chooseTier(sp, ctx, tierSample(units));
+    choice = await chooseTier(sp, ctx, tierSample(units, ctx.fn));
     if (choice.missing) return stop({ calibration: 'passed' }, choice.missing);
     tier = choice.tier;
     writeJsonl(join(run.work, 'judge-tier.jsonl'), [choice]);
@@ -1702,12 +1725,13 @@ async function judge(opts, env) {
   writeJsonl(join(run.work, 'units.jsonl'), out.units);
   writeJsonl(join(run.work, 'judged.jsonl'), out.detail);
   const count = (kind) => final.jobs.filter((j) => j.kind === kind).length;
+  const canaryFailing = out.failing.filter((id) => ctx.fn(id).canary);
   return {
     summary: {
       ...base,
       tier: tier ?? null,
       ...(choice ? { compared: choice.compared, differ: choice.differ } : {}),
-      residuals: count('residual'),
+      residuals: realUnits(final.jobs.filter((j) => j.kind === 'residual')),
       checks: count('check'),
       conflicts: ctx.conflicts,
       asked: ctx.sent,
@@ -1717,7 +1741,8 @@ async function judge(opts, env) {
       ...spendFields(sp, tier ?? model),
       out: verdictsPath,
       stopped: sp.stopped,
-      failing: out.failing,
+      failing: out.failing.filter((id) => !ctx.fn(id).canary),
+      canary_failing: canaryFailing.length,
       bad_lines: ctx.bad,
     },
     exit: settle(sp, out.failing),
@@ -1783,8 +1808,9 @@ function tallyJobs(ctx) {
 
 const judgedPairs = (t) => t.lines.filter((l) => l.anchor).flatMap((l) => Object.entries(l.verdicts).filter(([, v]) => v !== null).map(([m]) => ({ group: l.job, anchor: l.anchor, member: m })));
 
-// RUN.md "Which groups": the top open counted jobs with a runnable real member, every job holding a canary, and each
-// positive canary beside its source. A pair whose result is stored for these hashes is marked, never asked again.
+// RUN.md "Which groups": the top open counted jobs with a runnable real member, the canary pairs of every other job
+// holding a canary, and each positive canary beside its source. A pair whose result is stored for these hashes is
+// marked, never asked again.
 function runPlan(run, ctx, closed) {
   const units = new Set(readJsonl(join(run.work, 'units.jsonl')).map((u) => u.job));
   const canary = (id) => ctx.rows.get(id)?.canary === true;
@@ -1794,7 +1820,7 @@ function runPlan(run, ctx, closed) {
   const held = jobs.filter((t) => !topIds.has(t.id) && t.members.some(canary));
   const pairs = [
     ...top.flatMap((t) => judgedPairs(t).map((p) => ({ ...p, why: 'top', counts_as: t.id }))),
-    ...held.flatMap((t) => judgedPairs(t).map((p) => ({ ...p, why: 'canary', counts_as: t.id }))),
+    ...held.flatMap((t) => judgedPairs(t).filter((p) => canary(p.anchor) || canary(p.member)).map((p) => ({ ...p, why: 'canary', counts_as: t.id }))),
   ];
   const has = (a, m) => pairs.some((p) => (p.anchor === a && p.member === m) || (p.anchor === m && p.member === a));
   for (const c of canaryRows(run, ctx)) {
@@ -1968,7 +1994,7 @@ async function finish(opts) {
   const plan = runPlan(run, ctx, accepted.closed);
   const real = (id) => ctx.rows.get(id)?.canary === false;
   const evidence = new Map();
-  for (const t of tallyJobs(ctx)) {
+  for (const t of plan.top) {
     for (const p of judgedPairs(t)) {
       if (!real(p.anchor) || !real(p.member)) continue;
       const hit = ctx.find('run', [ctx.rows.get(p.anchor).hash, ctx.rows.get(p.member).hash], METHODS.run, 'haiku');

@@ -4,6 +4,7 @@
 //   notes:      { "<member name>": note }
 //   pick:       member names to take as the anchor when a group asks for a pick (else the first id in byte order)
 //   flipSecond: member names whose verdict the second call with an identical prompt turns around
+//   skip:       member names that get no verdict line
 const name = (id) => id.split(':').at(-1);
 
 export default function reply({ prompt, args, state, n }) {
@@ -16,7 +17,7 @@ export default function reply({ prompt, args, state, n }) {
     let anchor = anchorLine.slice('Anchor: '.length);
     if (anchor === 'pick one') anchor = ids.find((id) => (rules.pick ?? []).includes(name(id))) ?? [...ids].sort()[0];
     const rule = (table, m) => table?.[`${name(anchor)}>${name(m)}`] ?? table?.[name(m)];
-    for (const m of ids.filter((id) => id !== anchor)) {
+    for (const m of ids.filter((id) => id !== anchor && !(rules.skip ?? []).includes(name(id)))) {
       let verdict = (model === 'sonnet' ? rule(rules.sonnet, m) : undefined) ?? rule(rules.verdicts, m) ?? 'SAME';
       if (n >= 1 && (rules.flipSecond ?? []).includes(name(m))) verdict = verdict === 'SAME' ? 'DIFFERENT' : 'SAME';
       out.push(JSON.stringify({ group: label, member: m, anchor, verdict, lines: [1], note: rules.notes?.[name(m)] ?? '' }));
