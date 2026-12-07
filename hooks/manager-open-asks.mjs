@@ -98,10 +98,12 @@ const RELAY = /Human's answers?:|From the brief:|Full send decision:/i;
 
 // Older transcripts have no origin; then the text prefixes decide.
 const answersInChild = (entry, parentId) => {
-  if (entry.type !== 'user' || entry.isSidechain || entry.isMeta || entry.isCompactSummary) return false;
+  if (entry.type !== 'user' || entry.isSidechain || entry.isCompactSummary) return false;
   const kind = entry.origin?.kind;
-  if (kind === 'human') return hasOwnText(entry);
+  // Peer messages are logged isMeta.
   if (kind === 'peer') return !!parentId && String(entry.origin.from ?? '') === parentId && RELAY.test(userTexts(entry).join('\n'));
+  if (entry.isMeta) return false;
+  if (kind === 'human') return hasOwnText(entry);
   if (kind) return false;
   return hasOwnText(entry);
 };

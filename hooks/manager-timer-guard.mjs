@@ -69,11 +69,15 @@ const workingChildren = (cliSessionId, live) => {
     .map(({ session, record }) => record.title || session.name || session.hostSessionId);
 };
 
+// A failed row changes only by hand, and the human answers an archive question in this chat, which
+// wakes the manager itself: a timer would only re-ask them all night.
+const waitsOnNoCheckin = (r) => /^failed\b/i.test(r.state ?? '') || /^archive\b/i.test(String(r.notes ?? '').trim());
+
 const openRows = (owner) => {
   if (!owner) return [];
   return findLedgers({ home: ledgerHome(), owner })
     .flatMap((l) => l.rows.filter(isOpen))
-    .filter((r) => !String(r.session ?? '').includes(`(#${owner})`))
+    .filter((r) => !String(r.session ?? '').includes(`(#${owner})`) && !waitsOnNoCheckin(r))
     .map((r) => `${r.card || r.session || '?'}: ${r.state || '?'}`);
 };
 

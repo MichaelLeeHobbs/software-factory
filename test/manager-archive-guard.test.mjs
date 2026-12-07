@@ -66,23 +66,32 @@ test('a manager whose rows are all closed or handed over may be archived', () =>
 });
 
 const CHILD = 'local_00000000-0000-0000-0000-000000000001';
-const MANAGER_START = { type: 'user', uuid: 'u0', origin: { kind: 'human' }, message: { role: 'user', content: '<command-message>swf:manager</command-message>\n<command-name>/swf:manager</command-name>' } };
-const turn = (kind, content) => ({ type: 'user', uuid: `u-${kind}`, origin: { kind }, message: { role: 'user', content } });
+// The shapes Claude Code writes: peer messages and scheduled check-ins are isMeta and carry turnOrigin.
+const user = (content, extra) => ({ type: 'user', uuid: `u-${Math.random()}`, message: { role: 'user', content }, ...extra });
+const human = (content) => user(content, { origin: { kind: 'human' }, turnOrigin: 'human' });
+const peer = (content) => user(content, { isMeta: true, origin: { kind: 'peer', from: 'local_parent' }, turnOrigin: 'peer' });
+const scheduled = (content) => user(content, { isMeta: true, turnOrigin: 'scheduled' });
+const taskNote = (content) => user(content, { origin: { kind: 'task-notification' }, turnOrigin: 'task_notification' });
+const skillBody = user('Base directory for this skill: x', { isMeta: true });
+const MANAGER_START = human('<command-message>swf:manager</command-message>\n<command-name>/swf:manager</command-name>');
 
 test("a manager archiving a child in a turn the human didn't start is denied", () => {
-  for (const start of [turn('task-notification', '<task-notification>check-in</task-notification>'), turn('peer', 'Merge refused: app PR 3')]) {
-    const out = run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, start] });
-    assert.ok(denied(out), start.origin.kind);
+  const starts = { scheduled: scheduled('Manager check-in: read my runs'), peer: peer('Merge refused: app PR 3'), task: taskNote('<task-notification>x</task-notification>') };
+  for (const [name, start] of Object.entries(starts)) {
+    const out = run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, skillBody, human('check-in'), start] });
+    assert.ok(denied(out), name);
     assert.match(out.hookSpecificOutput.permissionDecisionReason, /didn't start this turn.*batched archive question/);
   }
 });
 
-test('a manager archiving a child in a turn the human started may', () => {
-  assert.equal(run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, turn('human', 'yes, archive them')] }), null);
+test('a manager archiving a child in a turn the human started may, after a skill load or a compaction', () => {
+  assert.equal(run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, human('yes, archive them'), skillBody] }), null);
+  const continued = user('This session is being continued from a previous conversation.', { turnOrigin: 'human' });
+  assert.equal(run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, human('yes, archive them'), continued] }), null);
 });
 
 test("a session that isn't a manager may archive in any turn", () => {
-  assert.equal(run(setup(), { sessionId: CHILD, transcript: [turn('human', 'sweep'), turn('task-notification', '<task-notification>x</task-notification>')] }), null);
+  assert.equal(run(setup(), { sessionId: CHILD, transcript: [human('sweep'), scheduled('nightly')] }), null);
 });
 
 test('a session with no ledger may be archived', () => {

@@ -42,7 +42,7 @@ const run = ({ transcript, children = [], rows = [], stopHookActive = false, sta
   mkdirSync(orgDir, { recursive: true });
   const home = join(root, 'ledgers');
   mkdirSync(join(home, '2026-12-04'), { recursive: true });
-  const ledgerRows = rows.map(([card, state, target = 'local_child-x']) => `| ${card} | app | [s](#${target}) | | claude | pr | ${state} | | | |`);
+  const ledgerRows = rows.map(([card, state, target = 'local_child-x', notes = '']) => `| ${card} | app | [s](#${target}) | | claude | pr | ${state} | | | ${notes} |`);
   writeFileSync(
     join(home, '2026-12-04', 'general.md'),
     ledgerText({ title: 'Manager 2026-12-04', slug: 'general', scope: 'everything', type: 'general', owner: MANAGER_LOCAL, date: '2026-12-04' }) + ledgerRows.join('\n') + '\n',
@@ -138,7 +138,7 @@ test('a one-shot with another prompt is not a check-in timer', () => {
 });
 
 test('an open ledger row with no child working still needs a check-in', () => {
-  for (const state of ['parked', 'proposed', 'green, waiting on merge', 'finished, archive pending']) {
+  for (const state of ['parked', 'proposed', 'green, waiting on merge', 'blocked']) {
     const out = run({ transcript: [MANAGER_START], children: [{ status: 'idle' }], rows: [['APP-1 Card', state]] });
     assert.equal(out?.decision, 'block', state);
     assert.match(out.reason, new RegExp(`1 open ledger row\\(s\\) \\(APP-1 Card: ${state}\\)`));
@@ -147,6 +147,12 @@ test('an open ledger row with no child working still needs a check-in', () => {
 
 test('an open ledger row with a pending check-in passes', () => {
   assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(25))], rows: [['APP-1 Card', 'parked']] }), null);
+});
+
+test('a failed row, or one waiting only on the archive question, needs no check-in', () => {
+  const rows = [['APP-1 Card', 'failed'], ['APP-2 Card', 'finished, archive pending', 'local_child-y', 'archive']];
+  assert.equal(run({ transcript: [MANAGER_START], rows }), null);
+  assert.equal(run({ transcript: [MANAGER_START], rows: [...rows, ['APP-3 Card', 'blocked', 'local_child-z', 'decision 1']] })?.decision, 'block');
 });
 
 test("closed rows and the manager's own row need no check-in", () => {
