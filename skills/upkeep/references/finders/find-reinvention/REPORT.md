@@ -78,12 +78,15 @@ One line each, in this format:
 G14  byte count -> text  3 members  2 VARIANT  canonical lib/format.ts:4 formatBytes  differs: zero, units cap
 ```
 
-## Prevention drafts
+## Prevention
 
-Drafts for the user to apply. The skill edits nothing.
+Each decision the owner settles ends as a guard rule, a lint entry in the repo's own config, or a
+written reason for none: the rule step in the upkeep skill's [R12](../../../SKILL.md#run-protocol-every-entry).
+For each decision item, give the `swf-guard.mjs add` arguments for its canonical function (name, path,
+signature, one line of behaviour, the copies the owner keeps), ready to run on the owner's yes.
 
-- **Lint rule**, ready to paste, that flags a new declaration with a confirmed name outside the canonical
-  file. Write it for the linter the repo already uses, with the canonical import path in the message.
+Also drafted, for the user to apply:
+
 - **Catalog lines** for the repo's agent context file, one per canonical function: signature plus one
   line of behaviour, for example ``formatBytes(n: number): string  binary units to TB, "0 B" for 0``.
   Mark them valid only once the decision list is settled.

@@ -28,6 +28,8 @@ run mutants. So:
   maintenance job or another skill. If one asks, decline and name this rule.
 - Run one entry per request. Never chain a second entry after the first finishes; offer it instead.
 - Every entry gets one cost approval with a cap before it spends (R8 below).
+- A script that calls no model is exempt: `swf-guard.mjs check` and an entry's proven bookkeeping tool
+  may run unasked, from a merge gate, a hook or another skill. Anything that spends model time is not.
 
 ## Scope first
 
@@ -160,9 +162,11 @@ section below.
 
 **R1. What a run writes.** In the target repo, only the entry's catalog folder (under the ledger home,
 LEDGER.md "Where") and one ledger line. It edits no code and commits nothing, unless the entry says it
-edits (the gardeners that edit do so only within the scope and permission the user gave). Everything
-temporary goes in a work folder outside the repo; at the end, delete it or give its path and what it
-holds.
+edits (the gardeners that edit do so only within the scope and permission the user gave). On the
+owner's yes it may also add guard rules and lint entries (R12): rule lines go into the guard's
+`clean-code/guard/rules.jsonl` only through `swf-guard.mjs add`. `accepted.jsonl` stays the user's; a
+run never writes it. Everything temporary goes in a work folder outside the repo; at the end, delete it
+or give its path and what it holds.
 
 **R2. Prerequisites.** Every entry needs to run commands and write files. Check the entry's own list
 before any cost and stop naming what is missing. Never install a parser, a dependency or a browser
@@ -223,8 +227,33 @@ header and the decision list.
 time. The work folder is the progress record: a unit is done when its output passes its check, so a
 stopped run resumes by asking the tool what is missing.
 
-**R12. Findings become cards.** Upkeep never fixes findings in the same run, except where an entry says it edits (the gardeners, within the user's yes). After the report, offer to
-file what needs work, and file only on the user's yes:
+**R12. Findings become cards, and settled decisions become rules.** Upkeep never fixes findings in the same run, except where an entry says it edits (the gardeners, within the user's yes).
+
+**Every decision the owner settles ends as a rule or a written reason for none**, so the next agent is
+stopped instead of told:
+
+1. A ruling that one function is the canonical copy becomes a guard rule, on the owner's yes:
+   `node ~/.claude/swf/bin/swf-guard.mjs add --name <name> --path <canonical file> --signature <text>
+   --behaviour <one line> [--allow <glob>]...`. Allow only the paths the owner names (the copies they
+   keep on purpose). From then on the write hook refuses a new copy, and the merge gate's
+   `swf-guard.mjs check` refuses one written any other way.
+2. In a repo with a linter, the same step adds the matching lint entry (a restricted import or syntax
+   rule naming the canonical path, a colour-literal rule naming the token) to the repo's own config, on
+   the owner's yes, so the repo's CI enforces it too. Add to the config the repo has: never replace,
+   reorder or loosen anything in it, and ask when the repo already decided otherwise (a rule turned off).
+   A rule that belongs in a shared config goes to that config's repo.
+3. A settled decision no rule can enforce gets a one-line reason (no linter, or no rule can express it).
+4. Record each settled decision as one line of `settled.jsonl` in the entry's catalog folder: `decision`
+   (the decision list item's first line), `date`, and whichever of `rule` (the guard rule's name),
+   `lint` (the config file and the rule's id) and `reason` apply. The owner commits the rules file, the
+   lint entry and this line together in one reviewed PR; the run commits nothing.
+
+The check runs at the start of the next run of that entry, after R6, not in this one: the run record is
+written at R10, before this step. Name, above the new report's header, every `settled.jsonl` line with
+none of `rule`, `lint` or `reason`, every `rule` with no line in the rules file at the pinned commit, and
+every `lint` entry missing from its config.
+
+Then offer to file what needs work, and file only on the user's yes:
 
 1. Read the repo profile: do Step 0 in `swf:verbs`.
 2. `search` with the verbs (`swf:verbs`) for an open card that already covers the finding; `comment` on it instead of

@@ -67,9 +67,14 @@ One line each:
 G14  POST /orders request  2 members  PRESENCE BREAKING on note (client may omit, server validates)  diffed
 ```
 
-## Prevention drafts
+## Prevention
 
-Drafts for the user to apply. The skill edits nothing.
+Each decision the owner settles ends as a guard rule, a lint entry in the repo's own config, or a
+written reason for none: the rule step in the upkeep skill's [R12](../../../SKILL.md#run-protocol-every-entry).
+The guard does not see type declarations, so a shared shape's entry is a lint rule restricting the
+shadow's import or declaration, or the reason none fits.
+
+Also drafted, for the user to apply:
 
 - **Import the anchor**: for each hand-written shadow of a generated type, the import line that replaces
   it.

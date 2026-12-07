@@ -55,12 +55,14 @@ order     A customer's purchase; produces one or more shipments. Not: requisitio
 
 Mark it valid only once the decision list is settled.
 
-## Prevention drafts
+## Prevention
 
-Drafts for the user to apply. The skill edits nothing.
-- **Lint rule**, ready to paste, for the linter the repo already uses: flag new identifiers containing a
-  retired name, with the canonical name in the message. Scope a homonym's rule to the paths of the
-  retired sense.
+Each decision the owner settles ends as a guard rule, a lint entry in the repo's own config, or a
+written reason for none: the rule step in the upkeep skill's [R12](../../../SKILL.md#run-protocol-every-entry).
+For each retired name, name the lint entry that flags new identifiers containing it, with the canonical
+name in the message; scope a homonym's entry to the paths of the retired sense.
+
+Also drafted, for the user to apply:
 - **The cause**, if a context file or contributing guide uses a retired name or tells contributors to
   name things per feature: quote the line and draft the replacement.
 

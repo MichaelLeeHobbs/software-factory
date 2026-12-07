@@ -8,6 +8,7 @@ Proof is evidence you saw in this session: command output, a reproduction, a scr
 
 - **A bug:** reproduce the failure, fix it, and watch the same reproduction pass.
 - **Every change:** run the checks the repo's CI runs (typecheck, lint, tests).
+- **Every change, in a repo with a guard rules file** (`clean-code/guard/rules.jsonl` under its catalog folder): fetch, then run `node ~/.claude/swf/bin/swf-guard.mjs check --base origin/<base branch>`. It catches a copy of a ruled function however it was written, shell commands included. Exit 1: replace each copy it names with an import of the canonical one. Exit 3: the only thing allowing a copy is this change's own edit to the rules file, which needs the owner's yes (Asking, below). Exit 2: the check couldn't run, so there is no proof yet.
 - **UI or runtime behaviour:** run the app with the profile's `verify:` step, on `seed data:` data, and look. Mocked green tests don't prove the user's experience.
 - **A temporary failing test** that passes after the fix is proof. Delete it before committing unless it meets the repo's testing bar (`swf:write-tests`); the PR's Verification note says what proved the change and which tests were kept (`Tests kept: none` is fine).
 
@@ -34,6 +35,7 @@ Ask with the harness's question tool, so the session shows it's waiting; a quest
 - the gate can't pass and you can't fix that yourself;
 - the next step is outside the grant: production (a `main deploys: prod` merge the human's words didn't cover, a migration, a secret, a flag), deleting data, another repo, closing a change, or force-pushing any branch but this task's;
 - the repo says `merge: gated` and the gate passes: ask for a yes to merge this change;
+- the guard check exits 3: name each copy and the rule edit that allows it, and ask the owner for a yes to that rule change (a full send doesn't cover it);
 - a deploy check fails after a merge: report it, and don't roll back without a yes;
 - the goal is ambiguous in a way that changes the result;
 - another change makes this one obsolete.
