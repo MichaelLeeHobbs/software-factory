@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
@@ -214,11 +214,19 @@ function loadRows(work, describedOnly) {
   return [...pick('inventory.jsonl', false), ...pick('canary-inventory.jsonl', true)];
 }
 
+// Answers are stored under the hashes init read, so text that changed since then must never reach a prompt.
 function fileReader(run) {
+  const hashes = new Map(readJsonl(join(run.work, 'scope.jsonl')).map((f) => [`false:${f.path}`, f.hash]));
+  for (const c of readJsonl(join(run.canaries, 'canaries.jsonl'))) hashes.set(`true:${c.path}`, sha(normalText(c.text)));
   const cache = new Map();
   return (path, canary) => {
-    const key = `${canary}:${path}`;
-    if (!cache.has(key)) cache.set(key, normalText(readFileSync(join(canary ? canaryRepo(run.work) : run.root, path), 'utf8')));
+    const key = `${canary === true}:${path}`;
+    if (!cache.has(key)) {
+      const abs = join(canary ? canaryRepo(run.work) : run.root, path);
+      const text = existsSync(abs) ? normalText(readFileSync(abs, 'utf8')) : null;
+      if (text === null || sha(text) !== hashes.get(key)) throw usage(`the package changed since init (${path}): run init again`);
+      cache.set(key, text);
+    }
     return cache.get(key);
   };
 }
@@ -330,12 +338,21 @@ function git(cwd, args) {
   return spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 1 << 28 });
 }
 
-// The catalog home holds what runs write (the .gitignore line, the catalog files), so changes there are not dirt.
+// The catalog home holds what runs write (the .gitignore line, the catalog files), so changes there are not dirt;
+// accepted.jsonl is the user's and changes what a run counts, so it is.
 function pinCommit(root, home) {
   const head = git(root, ['rev-parse', 'HEAD']);
   if (head.error || head.status !== 0) return 'none';
-  const status = git(root, ['status', '--porcelain', '--', '.', `:(exclude)${relative(root, home).split(sep).join('/')}`]);
-  return `${head.stdout.trim()}${status.stdout.trim() ? '+dirty' : ''}`;
+  const rel = relative(root, home).split(sep).join('/');
+  const status = git(root, ['status', '--porcelain', '--', '.', `:(exclude)${rel}`]);
+  const owned = git(root, ['status', '--porcelain', '--untracked-files=all', '--', `:(glob)${rel}/**/accepted.jsonl`]);
+  return `${head.stdout.trim()}${status.stdout.trim() || owned.stdout.trim() ? '+dirty' : ''}`;
+}
+
+function packageOf(value = '.') {
+  const p = value.replace(/\\/g, '/');
+  if (p.startsWith('/') || /^[A-Za-z]:/.test(p) || p.split('/').includes('..')) throw usage(`--package ${value} must be a path inside the repo, relative and without ..`);
+  return posix.normalize(p).replace(/\/+$/, '') || '.';
 }
 
 function readCanaryFile(path) {
@@ -432,8 +449,11 @@ function acceptedInput(path) {
 
 async function init(opts, env) {
   const root = resolve(opts.root);
-  const pkg = posix.normalize((opts.package ?? '.').replace(/\\/g, '/'));
+  const pkg = packageOf(opts.package);
   const work = resolve(opts.work);
+  const inRepo = relative(root, work);
+  if (!inRepo || !(inRepo === '..' || inRepo.startsWith(`..${sep}`) || isAbsolute(inRepo))) throw usage(`--work ${work} is inside the repo: use a folder outside it`);
+  rmSync(join(work, 'run.json'), { force: true });
   const base = { stage: 'init', weighted: 0, cap: null };
   let home;
   let entry;
@@ -2087,7 +2107,7 @@ function readCoverage(path) {
 // Any line with the file's current hash and method counts, so a union-merged file with an older line still reads right.
 async function coverage(opts) {
   const root = resolve(opts.root);
-  const pkg = posix.normalize((opts.package ?? '.').replace(/\\/g, '/'));
+  const pkg = packageOf(opts.package);
   let entry;
   try {
     entry = entryFolder(root, ENTRY, pkg);

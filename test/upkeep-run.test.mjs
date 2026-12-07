@@ -178,8 +178,10 @@ describe('upkeep-run init', () => {
     assert.equal(existsSync(catalog), false, 'no catalog folder');
   });
 
-  it('stops on an accepted.jsonl the tool refuses, before any spend', () => {
+  it('stops on an accepted.jsonl the tool refuses, before any spend, leaving no run.json from an earlier init', () => {
     const { root, work, catalog } = setup();
+    assert.equal(stage(['init', '--root', root, '--work', work]).status, 0);
+    assert.ok(existsSync(join(work, 'run.json')));
     mkdirSync(join(catalog, 'find-reinvention'), { recursive: true });
     writeFileSync(join(catalog, 'find-reinvention', 'accepted.jsonl'), '{"group":"G1","bucket":"accepted","members":["a:1:x"],"hashes":["h"]}\n');
     const r = stage(['init', '--root', root, '--work', work]);
@@ -197,8 +199,41 @@ describe('upkeep-run init', () => {
     mkdirSync(join(catalog, 'find-reinvention'), { recursive: true });
     writeFileSync(join(catalog, 'find-reinvention', 'judgments.jsonl'), '');
     assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, head, 'the run\'s own output pinned +dirty');
+    const accepted = join(catalog, 'find-reinvention', 'accepted.jsonl');
+    writeFileSync(accepted, '');
+    assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, `${head}+dirty`, 'an uncommitted accepted.jsonl is the user\'s change');
+    rmSync(accepted);
     writeFileSync(join(root, 'src', 'dates.ts'), `${text(join(root, 'src', 'dates.ts'))}\n`);
     assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, `${head}+dirty`);
+  });
+
+  it('refuses a work folder inside the repo and a package path outside it, and drops a trailing slash', () => {
+    const { root, work } = setup();
+    const cli = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: ctx.env });
+    for (const inside of [root, join(root, 'work')]) {
+      const r = cli(['init', '--root', root, '--work', inside]);
+      assert.equal(r.status, 2, inside);
+      assert.match(r.stderr, /is inside the repo: use a folder outside it\n$/);
+    }
+    assert.equal(existsSync(join(root, 'work')), false);
+    for (const pkg of ['../other', '/abs', 'src/../..', 'C:/abs']) {
+      const r = cli(['init', '--root', root, '--work', work, '--package', pkg]);
+      assert.equal(r.status, 2, pkg);
+      assert.match(r.stderr, /must be a path inside the repo, relative and without \.\.\n$/);
+    }
+    assert.equal(stage(['init', '--root', root, '--work', work, '--package', 'src/']).status, 0);
+    assert.equal(JSON.parse(text(join(work, 'run.json'))).package, 'src');
+  });
+
+  it('a stage refuses a file that changed since init, before any call', () => {
+    const { root, work } = initAndAnswer();
+    const dates = join(root, 'src', 'dates.ts');
+    writeFileSync(dates, text(dates).replace('slice(0, 10)', 'slice(0, 7)'));
+    const before = ctx.calls().length;
+    const r = spawnSync(process.execPath, [CLI, 'describe', '--work', work, '--cap', '100000'], { encoding: 'utf8', env: ctx.env });
+    assert.equal(r.status, 2, r.stdout);
+    assert.equal(r.stderr, 'the package changed since init (src/dates.ts): run init again\n');
+    assert.deepEqual(callsSince(before), []);
   });
 
   it('runs the free checks before the paid preflight: a parser out of range stops it with no call', () => {
