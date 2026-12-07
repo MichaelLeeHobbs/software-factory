@@ -262,10 +262,25 @@ function resolveSpecifier(from, spec, files) {
   return candidates.find((c) => files.has(c)) ?? null;
 }
 
-export function inventory({ root, pkg = '.', ts }) {
+// The files the inventory reads, in its order: each git-tracked source file under the package that can be read, its
+// normalised text, and the whole-file exclusion that keeps it out of scope (null when in scope). Null outside a git
+// work tree. Coverage reads the same list, so the two never disagree about scope.
+export function scopeFiles(root, pkg = '.') {
   const listed = listFiles(root, pkg);
   if (!listed) return null;
-  const sources = byteSort(listed.filter((p) => SOURCE.test(p)));
+  return byteSort(listed.filter((p) => SOURCE.test(p))).flatMap((path) => {
+    let text;
+    try {
+      text = readText(join(root, path));
+    } catch {
+      return [];
+    }
+    return [{ path, text, exclusion: fileExclusion(path, text) }];
+  });
+}
+
+export function inventory({ root, pkg = '.', ts, scope = scopeFiles(root, pkg) }) {
+  if (!scope) return null;
   const excluded = new Map();
   const bump = (reason, n = 1) => n && excluded.set(reason, (excluded.get(reason) ?? 0) + n);
   const parsed = new Map();
@@ -273,19 +288,11 @@ export function inventory({ root, pkg = '.', ts }) {
   const counts = [];
   const rows = [];
 
-  for (const path of sources) {
-    const abs = join(root, path);
-    let text;
-    try {
-      text = readText(abs);
-    } catch {
-      continue;
-    }
+  for (const { path, text, exclusion: wholeFile } of scope) {
     // Of the normalised text, so a CRLF and an LF checkout of one commit agree.
     const bytes = Buffer.byteLength(text);
     const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKind(ts, path));
     const callables = collectCallables(ts, sf);
-    const wholeFile = fileExclusion(path, text);
     if (wholeFile) {
       bump(wholeFile, callables.filter((c) => c.excluded !== 'callback').length);
       continue;

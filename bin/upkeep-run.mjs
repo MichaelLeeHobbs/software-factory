@@ -11,7 +11,7 @@ import { isMain } from './swf-cli.mjs';
 import { configPath } from './swf-config.mjs';
 import { ModelError, check, run } from './swf-model.mjs';
 import { WEIGHTS } from './swf-usage-scan.mjs';
-import { inventory, loadTypescript } from './upkeep-inventory.mjs';
+import { inventory, loadTypescript, scopeFiles } from './upkeep-inventory.mjs';
 import { CatalogHomeError, byteCompare, byteSort, catalogHome, entryFolder } from './upkeep-lib.mjs';
 
 export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [options]
@@ -24,6 +24,12 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
   judge [--cap N] [--calibration <file>]
                       calibrate each tier, choose the judge tier once per repo, judge every group
                       per pair of functions; writes verdicts.jsonl and units.jsonl for tally
+  runs [--record <file>]                plan the side-by-side runs (runs.plan.jsonl), leaving out stored results;
+                      --record stores the session's results for planned pairs
+  finish                                accepted and tally, the catalog files, canaries.result.jsonl, and tokens
+                                        for the ledger line; exit 1 when the entry's Check fails
+  coverage --root <repo> [--package <dir>] [--file <path>]
+                      current, changed or never per check, from the catalog's files.jsonl (no --work)
 
 A model stage without --cap spends nothing: it prints its plan (calls, bytes, an estimate in
 weighted tokens). With --cap N it spends at most about N weighted tokens through swf-model.mjs.
@@ -198,6 +204,7 @@ function loadRun(work) {
 }
 
 const canaryRepo = (work) => join(work, 'canary-repo');
+const workOrEntry = (run, name) => (existsSync(join(run.work, name)) ? join(run.work, name) : join(run.entry, name));
 
 function loadRows(work, describedOnly) {
   const pick = (file, canary) => readJsonl(join(work, file)).filter((r) => describedOnly || r.t === 'row').map((r) => ({ ...r, canary }));
@@ -431,7 +438,8 @@ async function init(opts, env) {
   const commit = pinCommit(root);
   const loaded = loadTypescript(join(root, pkg));
   if (loaded.degraded) return { raw: JSON.stringify({ t: 'degraded', reason: 'parser', detail: loaded.degraded }), exit: EXIT.cap };
-  const records = inventory({ root, pkg, ts: loaded.ts });
+  const scope = scopeFiles(root, pkg);
+  const records = inventory({ root, pkg, ts: loaded.ts, scope });
   if (!records) throw usage(`${root} is not a git work tree, or git is not installed`);
   const rows = records.filter((r) => r.t === 'row');
   const files = records.filter((r) => r.t === 'file');
@@ -442,6 +450,7 @@ async function init(opts, env) {
   const writeInventory = () => {
     writeJsonl(join(work, 'inventory.jsonl'), records);
     writeJsonl(join(work, 'coverage-check.jsonl'), coverage.records);
+    writeJsonl(join(work, 'scope.jsonl'), scope.filter((f) => !f.exclusion).map((f) => ({ path: f.path, hash: sha(f.text) })));
   };
   if (coverage.status !== 0) {
     writeInventory();
@@ -721,9 +730,8 @@ async function mapStage(opts, env) {
   const workMapping = readJsonl(join(run.work, 'mapping.jsonl'));
   const cacheMapping = readJsonl(join(run.canaries, 'mapping.jsonl'));
   const mapping = readMapping(cacheMapping, catalogMapping, workMapping);
-  const fromWork = (name) => (existsSync(join(run.work, name)) ? join(run.work, name) : join(run.entry, name));
-  let domains = readJsonl(fromWork('domains.jsonl')).filter((d) => typeof d?.id === 'string' && typeof d?.name === 'string');
-  let nojob = readJsonl(fromWork('nojob.jsonl')).filter((n) => typeof n?.domain === 'string');
+  let domains = readJsonl(workOrEntry(run, 'domains.jsonl')).filter((d) => typeof d?.id === 'string' && typeof d?.name === 'string');
+  let nojob = readJsonl(workOrEntry(run, 'nojob.jsonl')).filter((n) => typeof n?.domain === 'string');
   const stored = strings.filter((v) => mapping.has(v)).length;
   const sp = spender(run, 'map', opts, env);
   const base = { stage: 'map', strings: strings.length, stored, asked: strings.length - stored };
@@ -977,8 +985,7 @@ async function group(opts, env) {
   const rows = loadRows(run.work, true).filter((r) => ELIGIBLE.has(r.kind));
   const described = rows.filter((r) => typeof r.domain_in === 'string');
   const mapping = readMapping(readJsonl(join(run.canaries, 'mapping.jsonl')), readJsonl(join(run.entry, 'mapping.jsonl')), readJsonl(join(run.work, 'mapping.jsonl')));
-  const nojobPath = existsSync(join(run.work, 'nojob.jsonl')) ? join(run.work, 'nojob.jsonl') : join(run.entry, 'nojob.jsonl');
-  const nojob = readJsonl(nojobPath).filter((n) => typeof n?.domain === 'string');
+  const nojob = readJsonl(workOrEntry(run, 'nojob.jsonl')).filter((n) => typeof n?.domain === 'string');
   const mapped = described.filter((r) => mapping.has(trimSlot(r.domain_in)));
   const unmapped = described.filter((r) => !mapping.has(trimSlot(r.domain_in))).map((r) => r.id);
   const rowById = new Map(mapped.map((r) => [r.id, r]));
@@ -1581,8 +1588,7 @@ async function judge(opts, env) {
   const fns = new Map(loadRows(run.work, true).map((r) => [r.id, judgeFn(r, read)]));
   const records = readJsonl(groupsPath);
   for (const id of records.flatMap((r) => r.members ?? [])) if (!fns.has(id)) throw usage(`groups.jsonl names ${id}, which is not a described row: run group again`);
-  const nojobPath = existsSync(join(run.work, 'nojob.jsonl')) ? join(run.work, 'nojob.jsonl') : join(run.entry, 'nojob.jsonl');
-  const nojob = new Set(readJsonl(nojobPath).map((n) => n?.domain));
+  const nojob = new Set(readJsonl(workOrEntry(run, 'nojob.jsonl')).map((n) => n?.domain));
   const units = judgeUnits(records, (id) => fns.get(id), nojob);
   const set = readCalibration(calibrationPath(opts, run), fns);
   const ctx = {
@@ -1672,6 +1678,387 @@ async function judge(opts, env) {
   };
 }
 
+// --- runs ----------------------------------------------------------------------------------------------------------
+
+const RESULTS = ['CONFIRMED', 'REFUTED', 'BLOCKED'];
+const RUNNABLE_EFFECTS = new Set(['pure', 'clock', 'locale']);
+const TOP_RUNS = 10;
+const runnable = (row) => row?.kind === 'utility' && row.visibility !== 'inner' && RUNNABLE_EFFECTS.has(row.effects);
+const pairKey = (group, anchor, member) => JSON.stringify([group, anchor, member]);
+
+function runContext(run) {
+  const s = stores(run);
+  return {
+    rows: new Map(loadRows(run.work, true).map((r) => [r.id, r])),
+    judged: readJsonl(join(run.work, 'judged.jsonl')),
+    groups: readJsonl(join(run.work, 'groups.jsonl')),
+    nojob: new Set(readJsonl(workOrEntry(run, 'nojob.jsonl')).map((n) => n?.domain)),
+    find: storeFinder([s.catalog, s.work, s.cache]),
+    bad: badLines(s),
+  };
+}
+
+// The accept lines first, so an error's line is the file's line; then this run's real rows and counted jobs.
+function acceptedRun(run) {
+  const path = join(run.entry, 'accepted.jsonl');
+  const news = readJsonl(join(run.work, 'inventory.jsonl'))
+    .filter((r) => r.t === 'row')
+    .map((r) => ({ t: 'new', id: r.id, hash: r.hash }));
+  const records = [...news, ...readJsonl(join(run.work, 'units.jsonl'))].map((r) => `${JSON.stringify(r)}\n`).join('');
+  const r = tool(['accepted'], `${existsSync(path) ? acceptedInput(path) : ''}${records}`);
+  const failing = r.status === 2 ? [`accepted.jsonl line ${r.records[0].line}: ${r.records[0].reason}`] : [];
+  return { ...r, failing, closed: new Set(r.records.filter((c) => c.t === 'closed').map((c) => c.job)) };
+}
+
+// Each canary's row: the first describable row in its file.
+function canaryRows(run, ctx) {
+  return readJsonl(join(run.canaries, 'canaries.jsonl')).map((c) => {
+    const row = [...ctx.rows.values()].filter((r) => r.canary && r.path === c.path && ELIGIBLE.has(r.kind)).sort((a, b) => a.line - b.line)[0];
+    return { ...c, id: row?.id ?? null };
+  });
+}
+
+// Tally jobs (a split group's linked parts are one), ranked as the judge ranks groups, with every judged pair.
+function tallyJobs(ctx) {
+  const keyOf = new Map(ctx.groups.filter((g) => g.t === 'group').map((g) => [g.id, g.key]));
+  const jobs = new Map();
+  for (const j of ctx.judged) {
+    if (!j.counts_as) continue;
+    if (!jobs.has(j.counts_as)) jobs.set(j.counts_as, { id: j.counts_as, group: j.group, lines: [], members: new Set() });
+    const t = jobs.get(j.counts_as);
+    t.lines.push(j);
+    if (j.anchor) t.members.add(j.anchor);
+    for (const m of Object.keys(j.verdicts ?? {})) t.members.add(m);
+  }
+  const fn = (id) => ({ path: '', kind: '', importers: 0, ...ctx.rows.get(id) });
+  return [...jobs.values()].map((t) => ({ ...t, members: byteSort(t.members), prio: priority([...t.members], keyOf.get(t.group) ?? '', fn, ctx.nojob) })).sort(byPriority);
+}
+
+const judgedPairs = (t) => t.lines.filter((l) => l.anchor).flatMap((l) => Object.entries(l.verdicts).filter(([, v]) => v !== null).map(([m]) => ({ group: l.job, anchor: l.anchor, member: m })));
+
+// RUN.md "Which groups": the top open counted jobs with a runnable real member, every job holding a canary, and each
+// positive canary beside its source. A pair whose result is stored for these hashes is marked, never asked again.
+function runPlan(run, ctx, closed) {
+  const units = new Set(readJsonl(join(run.work, 'units.jsonl')).map((u) => u.job));
+  const canary = (id) => ctx.rows.get(id)?.canary === true;
+  const jobs = tallyJobs(ctx);
+  const top = jobs.filter((t) => units.has(t.id) && !closed.has(t.id) && t.members.some((m) => !canary(m) && runnable(ctx.rows.get(m)))).slice(0, TOP_RUNS);
+  const topIds = new Set(top.map((t) => t.id));
+  const held = jobs.filter((t) => !topIds.has(t.id) && t.members.some(canary));
+  const pairs = [
+    ...top.flatMap((t) => judgedPairs(t).map((p) => ({ ...p, why: 'top', counts_as: t.id }))),
+    ...held.flatMap((t) => judgedPairs(t).map((p) => ({ ...p, why: 'canary', counts_as: t.id }))),
+  ];
+  const has = (a, m) => pairs.some((p) => (p.anchor === a && p.member === m) || (p.anchor === m && p.member === a));
+  for (const c of canaryRows(run, ctx)) {
+    if (c.expect !== 'VARIANT' || !c.id || !ctx.rows.has(c.source) || has(c.source, c.id)) continue;
+    pairs.push({ group: `beside:${c.id}`, anchor: c.source, member: c.id, why: 'beside', counts_as: null });
+  }
+  const hash = (id) => ctx.rows.get(id)?.hash ?? '';
+  for (const p of pairs) p.stored = ctx.find('run', [hash(p.anchor), hash(p.member)], METHODS.run, 'haiku');
+  return { top, held, pairs };
+}
+
+function writePlan(run, ctx, plan) {
+  const lines = [];
+  for (const p of plan.pairs.filter((x) => !x.stored)) {
+    let line = lines.find((l) => l.group === p.group && l.anchor === p.anchor);
+    if (!line) lines.push((line = { group: p.group, counts_as: p.counts_as, why: p.why, anchor: p.anchor, members: [], runnable: [] }));
+    line.members.push(p.member);
+  }
+  for (const l of lines) l.runnable = [l.anchor, ...l.members].filter((id) => runnable(ctx.rows.get(id)));
+  const path = join(run.work, 'runs.plan.jsonl');
+  writeJsonl(path, lines);
+  return { path, lines };
+}
+
+function readRunRecords(path, planned) {
+  if (!existsSync(path)) throw usage(`no run results file at ${path}`);
+  const seen = new Set();
+  return readFileSync(path, 'utf8')
+    .split('\n')
+    .map((l, i) => ({ l: l.replace(/\r$/, ''), n: i + 1 }))
+    .filter(({ l }) => l.trim() !== '')
+    .map(({ l, n }) => {
+      let r;
+      try {
+        r = JSON.parse(l);
+      } catch {
+        throw usage(`run results line ${n} is not JSON`);
+      }
+      if (r === null || typeof r !== 'object' || ['group', 'anchor', 'member'].some((k) => typeof r[k] !== 'string') || !RESULTS.includes(r.result) || typeof r.reason !== 'string' || r.cells === undefined)
+        throw usage(`run results line ${n} needs group, anchor, member, result (CONFIRMED, REFUTED or BLOCKED), reason and cells`);
+      const key = pairKey(r.group, r.anchor, r.member);
+      if (!planned.has(key)) throw usage(`run results line ${n} names no planned pair (${r.group} ${r.anchor} ${r.member}): run runs and record only what its plan lists`);
+      if (seen.has(key)) throw usage(`run results line ${n} repeats the pair ${r.anchor} ${r.member}`);
+      seen.add(key);
+      return { group: r.group, anchor: r.anchor, member: r.member, result: r.result, reason: r.reason, cells: r.cells };
+    });
+}
+
+async function runs(opts) {
+  const run = loadRun(opts.work);
+  if (!existsSync(join(run.work, 'judged.jsonl'))) throw usage(`no judged.jsonl in ${run.work}: run judge first`);
+  let ctx = runContext(run);
+  const accepted = acceptedRun(run);
+  const base = { stage: 'runs', weighted: 0, cap: null };
+  let recorded = null;
+  if (opts.record) {
+    const open = runPlan(run, ctx, accepted.closed).pairs.filter((p) => !p.stored);
+    const records = readRunRecords(resolve(opts.record), new Set(open.map((p) => pairKey(p.group, p.anchor, p.member))));
+    const tier = readTier(run)?.tier ?? 'opus';
+    const real = [];
+    const canary = [];
+    for (const r of records) {
+      const [a, m] = [ctx.rows.get(r.anchor), ctx.rows.get(r.member)];
+      const answer = { result: r.result, reason: r.reason, cells: r.cells, anchor: r.anchor, member: r.member };
+      (a.canary || m.canary ? canary : real).push(storeLine({ check: 'run', inputs: [a.hash, m.hash], method: METHODS.run, tier, answer, path: r.member, tokens: 0 }));
+    }
+    writeStore(join(run.work, 'judgments.jsonl'), real);
+    writeStore(join(run.canaries, 'judgments.jsonl'), canary);
+    recorded = Object.fromEntries(RESULTS.map((k) => [k, records.filter((r) => r.result === k).length]));
+    ctx = runContext(run);
+  }
+  const plan = runPlan(run, ctx, accepted.closed);
+  const { path, lines } = writePlan(run, ctx, plan);
+  const left = plan.pairs.filter((p) => !p.stored);
+  return {
+    summary: {
+      ...base,
+      ...(recorded ? { recorded } : {}),
+      top: plan.top.length,
+      canary_jobs: plan.held.length,
+      beside: plan.pairs.filter((p) => p.why === 'beside').length,
+      pairs: left.length,
+      stored: plan.pairs.length - left.length,
+      runnable_pairs: left.filter((p) => runnable(ctx.rows.get(p.anchor)) && runnable(ctx.rows.get(p.member))).length,
+      plan_lines: lines.length,
+      out: path,
+      stopped: null,
+      failing: accepted.failing,
+      bad_lines: ctx.bad,
+    },
+    exit: accepted.failing.length ? EXIT.failing : EXIT.ok,
+  };
+}
+
+// --- finish --------------------------------------------------------------------------------------------------------
+
+// The verdict between two functions: one judged against the other, else both judged against one anchor, where it
+// follows (SAME and SAME, SAME and VARIANT, one DIFFERENT); null when nothing settles it.
+function pairVerdict(judged, a, b) {
+  for (const l of judged) {
+    if (l.anchor === a && l.verdicts?.[b]) return l.verdicts[b];
+    if (l.anchor === b && l.verdicts?.[a]) return l.verdicts[a];
+  }
+  for (const l of judged) {
+    const [va, vb] = [l.verdicts?.[a], l.verdicts?.[b]];
+    if (!l.anchor || !va || !vb || (va === 'DIFFERENT' && vb === 'DIFFERENT')) continue;
+    if (va === 'DIFFERENT' || vb === 'DIFFERENT') return 'DIFFERENT';
+    return va === 'SAME' && vb === 'SAME' ? 'SAME' : 'VARIANT';
+  }
+  return null;
+}
+
+// find-reinvention.md "Check": a positive canary is grouped with its source, judged VARIANT against it, and its run
+// beside it shows the planted difference; the negative one is never judged SAME or VARIANT, nor left unjudged.
+function canaryResults(run, ctx) {
+  const hash = (id) => ctx.rows.get(id)?.hash ?? '';
+  const runOf = (a, b) => (ctx.find('run', [hash(a), hash(b)], METHODS.run, 'haiku') ?? ctx.find('run', [hash(b), hash(a)], METHODS.run, 'haiku'))?.answer?.result ?? null;
+  return canaryRows(run, ctx).map((c) => {
+    const out = { path: c.path, id: c.id, source: c.source, expect: c.expect, grouped: false, verdict: null, run: null, ok: false, why: [] };
+    if (!c.id) return { ...out, why: ['no describable row in the canary file'] };
+    out.grouped = ctx.groups.some((g) => g.t === 'group' && !g.cross && g.members.includes(c.id) && g.members.includes(c.source));
+    out.verdict = pairVerdict(ctx.judged, c.source, c.id);
+    out.run = runOf(c.source, c.id);
+    if (c.expect === 'VARIANT') {
+      if (!out.grouped) out.why.push('not grouped with its source');
+      if (out.verdict !== 'VARIANT') out.why.push(`judged ${out.verdict ?? 'nothing'} against its source`);
+      if (out.run !== 'CONFIRMED') out.why.push(`run beside its source ${out.run ?? 'not recorded'}`);
+    } else {
+      for (const l of ctx.judged) {
+        const against = l.anchor === c.id ? Object.entries(l.verdicts ?? {}) : Object.hasOwn(l.verdicts ?? {}, c.id) ? [[l.anchor ?? 'no anchor', l.verdicts[c.id]]] : [];
+        for (const [other, v] of against) if (v !== 'DIFFERENT') out.why.push(`${v ?? 'unjudged'} against ${other} in ${l.job}`);
+      }
+    }
+    return { ...out, ok: !out.why.length };
+  });
+}
+
+// files.jsonl: per in-scope file, whether its describable rows were described, and whether its grouped rows were
+// judged in full.
+function coverageLines(run, ctx) {
+  const scope = join(run.work, 'scope.jsonl');
+  if (!existsSync(scope)) throw usage(`no scope.jsonl in ${run.work}: run init again`);
+  const byPath = new Map();
+  for (const r of ctx.rows.values()) if (!r.canary && ELIGIBLE.has(r.kind)) pushTo(byPath, r.path, r);
+  const grouped = new Set(ctx.groups.filter((g) => g.t === 'group' && !g.cross).flatMap((g) => g.members));
+  for (const p of ctx.groups.filter((g) => g.t === 'part')) for (const m of p.members) grouped.add(m);
+  const judgedRan = existsSync(join(run.work, 'judged.jsonl'));
+  const unjudged = new Set(ctx.judged.flatMap((l) => Object.entries(l.verdicts ?? {}).filter(([, v]) => !l.anchor || v === null).map(([m]) => m)));
+  const lines = [];
+  for (const { path, hash } of readJsonl(scope)) {
+    const rows = byPath.get(path) ?? [];
+    const described = !rows.length ? 'none' : rows.every((r) => typeof r.verb === 'string') ? 'described' : 'blocked';
+    const mine = rows.filter((r) => grouped.has(r.id));
+    const judged = !mine.length ? 'ungrouped' : !judgedRan || mine.some((r) => unjudged.has(r.id)) ? 'partial' : 'judged';
+    lines.push({ path, check: 'describe', hash, method: METHODS.describe, result: described }, { path, check: 'judge', hash, method: METHODS.judge, result: judged });
+  }
+  return lines.sort((a, b) => byteCompare(a.path, b.path) || byteCompare(a.check, b.check));
+}
+
+function copyIfThere(from, to) {
+  if (existsSync(from)) writeText(to, readFileSync(from, 'utf8'));
+}
+
+async function finish(opts) {
+  const run = loadRun(opts.work);
+  for (const f of ['rows.jsonl', 'inventory.jsonl']) if (!existsSync(join(run.work, f))) throw usage(`no ${f} in ${run.work}: run init and describe first`);
+  const ctx = runContext(run);
+  const files = coverageLines(run, ctx);
+  const accepted = acceptedRun(run);
+  writeJsonl(join(run.work, 'accepted.out.jsonl'), accepted.records);
+  const plan = runPlan(run, ctx, accepted.closed);
+  const real = (id) => ctx.rows.get(id)?.canary === false;
+  const evidence = new Map();
+  for (const t of tallyJobs(ctx)) {
+    for (const p of judgedPairs(t)) {
+      if (!real(p.anchor) || !real(p.member)) continue;
+      const hit = ctx.find('run', [ctx.rows.get(p.anchor).hash, ctx.rows.get(p.member).hash], METHODS.run, 'haiku');
+      if (RESULTS.includes(hit?.answer?.result)) evidence.set(`${p.anchor}\n${p.member}`, hit.answer.result);
+    }
+  }
+  const inventoryRecords = readJsonl(join(run.work, 'inventory.jsonl'));
+  const tally = toolChecked(['tally'], [
+    ...inventoryRecords.filter((r) => r.t === 'row').map((r) => ({ t: 'row', kind: r.kind, visibility: r.visibility })),
+    ...inventoryRecords.filter((r) => r.t === 'excluded'),
+    ...files.filter((f) => f.check === 'describe' && f.result !== 'none').map((f) => ({ t: 'slice', status: f.result === 'described' ? 'done' : 'blocked' })),
+    ...readJsonl(join(run.work, 'verdicts.jsonl')),
+    ...[...evidence.values()].map((result) => ({ t: 'evidence', result })),
+    ...accepted.records.filter((r) => r.t === 'closed'),
+  ]);
+  writeJsonl(join(run.work, 'tally.out.jsonl'), tally.records);
+  const of = (t) => tally.records.find((r) => r.t === t);
+
+  mkdirSync(run.entry, { recursive: true });
+  copyIfThere(join(run.work, 'rows.jsonl'), join(run.entry, 'rows.jsonl'));
+  writeStore(join(run.entry, 'judgments.jsonl'), readLines(join(run.work, 'judgments.jsonl')));
+  for (const f of ['domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'calibration.jsonl']) copyIfThere(join(run.work, f), join(run.entry, f));
+  copyIfThere(join(run.work, 'judge-tier.jsonl'), join(run.home, ENTRY, 'judge-tier.jsonl'));
+  writeJsonl(join(run.entry, 'files.jsonl'), files);
+
+  const canaries = canaryResults(run, ctx);
+  writeJsonl(join(run.work, 'canaries.result.jsonl'), canaries);
+  const ran = (t) => plan.pairs.some((p) => p.counts_as === t.id && p.stored && p.stored.answer?.result !== 'BLOCKED');
+  const executed = plan.top.filter(ran).length;
+  const summary = accepted.records.find((r) => r.t === 'summary');
+  const jobs = of('jobs');
+  const failing = [...accepted.failing];
+  if (!canaries.length) failing.push('canaries: none planted (init --canaries)');
+  for (const c of canaries.filter((x) => !x.ok)) failing.push(`canary ${c.path}: ${c.why.join('; ')}`);
+  if (plan.top.length && !executed) failing.push('runs: none of the top groups ran');
+  if (summary && jobs.closed !== summary.accepted + summary.out_of_scope) failing.push(`tally closed ${jobs.closed}, accepted lists ${summary.accepted + summary.out_of_scope}`);
+  const tokens = readJsonl(join(run.work, 'spend.jsonl')).reduce((n, s) => n + (Number.isInteger(s?.weighted) ? s.weighted : 0), 0);
+  const { t: _v, ...verdicts } = of('verdicts');
+  const { t: _e, ...evidenceCounts } = of('evidence');
+  return {
+    summary: {
+      stage: 'finish',
+      rows: of('rows').total,
+      excluded: of('excluded').total,
+      slices: { done: of('slices').done, blocked: of('slices').blocked },
+      verdicts,
+      evidence: evidenceCounts,
+      reinvented: jobs.reinvented,
+      closed: jobs.closed,
+      ...(summary ? { accepted: summary.accepted, out_of_scope: summary.out_of_scope, reopened: summary.reopened, unmatched: summary.unmatched } : {}),
+      canaries: canaries.length,
+      canaries_ok: canaries.filter((c) => c.ok).length,
+      executed,
+      top: plan.top.length,
+      tokens,
+      weighted: 0,
+      cap: null,
+      out: run.entry,
+      stopped: null,
+      failing,
+      bad_lines: ctx.bad,
+    },
+    exit: failing.length ? EXIT.failing : EXIT.ok,
+  };
+}
+
+// --- coverage ------------------------------------------------------------------------------------------------------
+
+const COVERED = { describe: METHODS.describe, judge: METHODS.judge };
+
+function readCoverage(path) {
+  let bad = 0;
+  const index = new Map();
+  for (const raw of readLines(path)) {
+    let l;
+    try {
+      l = JSON.parse(raw);
+    } catch {
+      l = null;
+    }
+    if (!l || ['path', 'check', 'hash', 'method'].some((k) => typeof l[k] !== 'string')) {
+      bad++;
+      continue;
+    }
+    pushTo(index, `${l.path}\n${l.check}`, l);
+  }
+  return { index, bad };
+}
+
+// Any line with the file's current hash and method counts, so a union-merged file with an older line still reads right.
+async function coverage(opts) {
+  const root = resolve(opts.root);
+  const pkg = posix.normalize((opts.package ?? '.').replace(/\\/g, '/'));
+  let entry;
+  try {
+    entry = entryFolder(root, ENTRY, pkg);
+  } catch (e) {
+    if (e instanceof CatalogHomeError) throw usage(e.message);
+    throw e;
+  }
+  const scope = scopeFiles(root, pkg);
+  if (!scope) throw usage(`${root} is not a git work tree, or git is not installed`);
+  const out = join(entry, 'files.jsonl');
+  const { index, bad } = readCoverage(out);
+  const status = (path, hash) =>
+    Object.fromEntries(
+      Object.entries(COVERED).map(([check, method]) => {
+        const lines = index.get(`${path}\n${check}`) ?? [];
+        return [check, !lines.length ? 'never' : lines.some((l) => l.hash === hash && l.method === method) ? 'current' : 'changed'];
+      }),
+    );
+  const base = { stage: 'coverage', weighted: 0, cap: null };
+  if (opts.file) {
+    const abs = resolve(root, opts.file);
+    const path = relative(root, abs).split(sep).join('/');
+    if (!existsSync(abs) || !abs.startsWith(root + sep)) throw usage(`no file ${opts.file} in ${root}`);
+    const f = scope.find((x) => x.path === path);
+    const fields = !f ? { excluded: 'not a tracked source file in the package' } : f.exclusion ? { excluded: f.exclusion } : status(path, sha(f.text));
+    return { summary: { ...base, file: path, ...fields, out, stopped: null, failing: [], bad_lines: bad }, exit: EXIT.ok };
+  }
+  const counts = Object.fromEntries(Object.keys(COVERED).map((c) => [c, { current: 0, changed: 0, never: 0 }]));
+  const changed = [];
+  const never = [];
+  const inScope = scope.filter((f) => !f.exclusion);
+  for (const f of inScope) {
+    const s = status(f.path, sha(f.text));
+    for (const [check, v] of Object.entries(s)) counts[check][v]++;
+    const values = Object.values(s);
+    if (values.includes('changed')) changed.push(f.path);
+    else if (values.includes('never')) never.push(f.path);
+  }
+  return {
+    summary: { ...base, files: inScope.length, ...counts, changed: changed.slice(0, FAILING_SHOWN), never: never.slice(0, FAILING_SHOWN), out, stopped: null, failing: [], bad_lines: bad },
+    exit: EXIT.ok,
+  };
+}
+
 // --- command line --------------------------------------------------------------------------------------------------
 
 const STAGES = {
@@ -1680,6 +2067,9 @@ const STAGES = {
   map: { run: mapStage, options: ['work', 'cap', 'model'], required: ['work'] },
   group: { run: group, options: ['work', 'cap', 'model'], required: ['work'] },
   judge: { run: judge, options: ['work', 'cap', 'calibration'], required: ['work'] },
+  runs: { run: runs, options: ['work', 'record'], required: ['work'] },
+  finish: { run: finish, options: ['work'], required: ['work'] },
+  coverage: { run: coverage, options: ['root', 'package', 'file'], required: ['root'] },
 };
 
 function parseCli(argv) {
@@ -1693,7 +2083,7 @@ function parseCli(argv) {
     throw usage(e.message);
   }
   for (const o of spec.required) if (!values[o]) throw usage(`${stage} needs --${o}`);
-  const opts = { ...values, work: resolve(values.work) };
+  const opts = { ...values, ...(values.work ? { work: resolve(values.work) } : {}) };
   if (values.cap !== undefined) {
     if (!/^[1-9][0-9]*$/.test(values.cap) || !Number.isSafeInteger(Number(values.cap))) throw usage('--cap is a positive whole number of weighted tokens');
     opts.cap = Number(values.cap);

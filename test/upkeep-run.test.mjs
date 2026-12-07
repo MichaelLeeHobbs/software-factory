@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -620,18 +621,18 @@ describe('upkeep-run judge', () => {
   });
 });
 
-describe('upkeep-run canaries', () => {
-  const CANARIES = [
-    {
-      path: 'src/lib/humanReadableSize.ts',
-      text: "export const humanReadableSize = (bytes: number): string => {\n  const units = ['B', 'KB', 'MB', 'GB'];\n  const i = [1, 2, 3].reduce((k, p) => (bytes >= 1024 ** p ? p : k), 0);\n  return `${(bytes / 1024 ** i).toFixed(0)} ${units[i]}`;\n};\n",
-      source: 'src/format.ts:3:formatBytes',
-      expect: 'VARIANT',
-    },
-    { path: 'src/lib/bitCount.ts', text: 'export function bitCount(bytes: number): number {\n  return bytes * 8;\n}\n', source: 'src/format.ts:15:getBytes', expect: 'DIFFERENT' },
-  ];
-  const canaryStrings = [...REAL_STRINGS.slice(0, 4), 'size in bytes', ...REAL_STRINGS.slice(4)];
+const CANARIES = [
+  {
+    path: 'src/lib/humanReadableSize.ts',
+    text: "export const humanReadableSize = (bytes: number): string => {\n  const units = ['B', 'KB', 'MB', 'GB'];\n  const i = [1, 2, 3].reduce((k, p) => (bytes >= 1024 ** p ? p : k), 0);\n  return `${(bytes / 1024 ** i).toFixed(0)} ${units[i]}`;\n};\n",
+    source: 'src/format.ts:3:formatBytes',
+    expect: 'VARIANT',
+  },
+  { path: 'src/lib/bitCount.ts', text: 'export function bitCount(bytes: number): number {\n  return bytes * 8;\n}\n', source: 'src/format.ts:15:getBytes', expect: 'DIFFERENT' },
+];
+const canaryStrings = [...REAL_STRINGS.slice(0, 4), 'size in bytes', ...REAL_STRINGS.slice(4)];
 
+describe('upkeep-run canaries', () => {
   it('keeps every canary answer in the machine-local cache, and a rerun with the cache asks nothing about them', () => {
     const paths = setup();
     const file = join(temp, 'canaries.jsonl');
@@ -754,5 +755,281 @@ describe('normalised signatures', () => {
     assert.equal(normalSignature('(bytes: number, digits = 1)'), '(number, *)');
     assert.equal(normalSignature('(cb: (x: number) => void)'), '((x: number) => void)');
     assert.notEqual(normalSignature('(s: string): string'), normalSignature('(s: string, n: number): string'));
+  });
+});
+
+const CANARY_RULES = { ...RULES, verdicts: { ...RULES.verdicts, humanReadableSize: 'VARIANT', bitCount: 'DIFFERENT' } };
+
+// init with the canaries, then every model stage through judge.
+function judgedRun({ rules = CANARY_RULES, canaries = CANARIES } = {}) {
+  const paths = setup();
+  const file = join(temp, 'canaries.jsonl');
+  writeFileSync(file, canaries.map((c) => JSON.stringify(c)).join('\n'));
+  const init = stage(['init', '--root', paths.root, '--work', paths.work, ...(canaries.length ? ['--canaries', file] : [])]);
+  assert.equal(init.status, 0, init.stderr);
+  answer(paths.work, { strings: canaries.length ? canaryStrings : REAL_STRINGS });
+  for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+  judgeAnswers(paths.work, rules);
+  const judged = judgeRun(paths.work, writeCalibration(paths.work));
+  assert.equal(judged.status, 0, judged.stderr);
+  return { ...paths, entry: join(paths.catalog, 'find-reinvention') };
+}
+
+const HUMAN_READABLE = 'src/lib/humanReadableSize.ts:1:humanReadableSize';
+const planOf = (work) => jsonl(join(work, 'runs.plan.jsonl'));
+const planPairs = (work) => planOf(work).flatMap((l) => l.members.map((m) => ({ group: l.group, anchor: l.anchor, member: m })));
+let records = 0;
+
+function recordFile(pairs, result = 'CONFIRMED') {
+  const path = join(temp, `record-${++records}.jsonl`);
+  writeFileSync(path, pairs.map((p) => `${JSON.stringify({ ...p, result, reason: '', cells: { empty: ['""', '""'] } })}\n`).join(''));
+  return path;
+}
+
+// Every planned pair recorded as run, then finish: the whole run a session drives.
+function finishedRun(opts) {
+  const paths = judgedRun(opts);
+  assert.equal(stage(['runs', '--work', paths.work]).status, 0);
+  const recorded = stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]);
+  assert.equal(recorded.status, 0, recorded.stderr);
+  const finish = stage(['finish', '--work', paths.work]);
+  return { ...paths, finish };
+}
+
+function catalogFiles(dir) {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((d) => d.isFile())
+    .map((d) => join(d.parentPath ?? d.path, d.name));
+}
+
+const fileHash = (path) => createHash('sha256').update(text(path).replace(/\r\n?/g, '\n')).digest('hex');
+
+describe('upkeep-run runs', () => {
+  it('plans the top open groups, every group holding a canary, and each positive canary beside its source', () => {
+    const { work, entry } = judgedRun();
+    const unit = jsonl(join(work, 'units.jsonl')).find((u) => u.job === 'G0001');
+    const hashes = unit.members.map((id) => eligibleRows(work).find((r) => r.id === id).hash);
+    mkdirSync(entry, { recursive: true });
+    writeFileSync(join(entry, 'accepted.jsonl'), `${JSON.stringify({ group: 'G0001', bucket: 'accepted', members: unit.members, hashes })}\n`);
+    const r = stage(['runs', '--work', work]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([r.summary.top, r.summary.canary_jobs, r.summary.beside, r.summary.stored], [3, 1, 1, 0]);
+    assert.deepEqual(
+      planOf(work).map((l) => [l.group, l.why, l.anchor.split(':').at(-1), l.members.length]),
+      [
+        ['G0005', 'top', 'trimText', 2],
+        ['G0002.01', 'top', 'padLeft10', 13],
+        ['G0002.02', 'top', 'padLeft15', 13],
+        ['G0003', 'top', 'formatDate', 1],
+        ['G0001', 'canary', 'toBytes', 4],
+        [`beside:${HUMAN_READABLE}`, 'beside', 'formatBytes', 1],
+      ],
+    );
+    assert.deepEqual(planOf(work).at(-1).members, [HUMAN_READABLE], 'the positive canary is not planned beside its source');
+  });
+
+  it('stores a recorded result, so the next plan leaves it out, and refuses a pair the plan does not name', () => {
+    const { work } = judgedRun();
+    assert.equal(stage(['runs', '--work', work]).status, 0);
+    const pairs = planPairs(work);
+    const dates = pairs.find((p) => p.group === 'G0003');
+    const beside = pairs.find((p) => p.group.startsWith('beside:'));
+    const r = stage(['runs', '--work', work, '--record', recordFile([dates, beside])]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([r.summary.recorded, r.summary.pairs, r.summary.stored], [{ CONFIRMED: 2, REFUTED: 0, BLOCKED: 0 }, pairs.length - 2, 2]);
+    assert.ok(!planPairs(work).some((p) => p.group === 'G0003' || p.group.startsWith('beside:')));
+    const real = storeOf(work, 'run');
+    assert.deepEqual(real.map((l) => [l.method, l.answer.anchor, l.answer.member, l.answer.result]), [['run-1', dates.anchor, dates.member, 'CONFIRMED']]);
+    const cache = JSON.parse(text(join(work, 'run.json'))).canaries;
+    assert.deepEqual(jsonl(join(cache, 'judgments.jsonl')).filter((l) => l.check === 'run').map((l) => l.answer.member), [HUMAN_READABLE]);
+
+    const judgments = text(join(work, 'judgments.jsonl'));
+    for (const bad of [dates, { group: 'G0003', anchor: dates.anchor, member: rowId(work, 'humanSize') }]) {
+      const refused = spawnSync(process.execPath, [CLI, 'runs', '--work', work, '--record', recordFile([pairs[0], bad])], { encoding: 'utf8', env: ctx.env });
+      assert.equal(refused.status, 2);
+      assert.match(refused.stderr, /^run results line 2 names no planned pair/);
+      assert.equal(text(join(work, 'judgments.jsonl')), judgments, 'a refused file stored a line');
+    }
+  });
+});
+
+describe('upkeep-run finish', () => {
+  it('writes each catalog file, merges judgments without duplicates, keeps canaries out, and prints the tokens spent', () => {
+    const paths = judgedRun();
+    const old = storeLine({ check: 'describe', inputs: ['0'.repeat(64)], method: 'describe-1', tier: 'sonnet', answer: {}, path: 'src/gone.ts:1:gone', tokens: 3 });
+    const kept = text(join(paths.work, 'judgments.jsonl')).split('\n')[0];
+    mkdirSync(paths.entry, { recursive: true });
+    writeFileSync(join(paths.entry, 'judgments.jsonl'), `${kept}\n${old}\n`);
+    assert.equal(stage(['runs', '--work', paths.work]).status, 0);
+    assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]).status, 0);
+    const before = ctx.calls().length;
+    const r = stage(['finish', '--work', paths.work]);
+    assert.equal(r.status, 0, JSON.stringify(r.summary));
+    assert.equal(ctx.calls().length, before);
+    const spent = jsonl(join(paths.work, 'spend.jsonl')).reduce((n, s) => n + s.weighted, 0);
+    assert.ok(spent > 0);
+    assert.deepEqual(
+      [r.summary.tokens, r.summary.rows, r.summary.reinvented, r.summary.canaries, r.summary.canaries_ok, r.summary.executed, r.summary.top, r.summary.evidence, r.summary.failing],
+      [spent, 40, 4, 2, 2, 4, 4, { CONFIRMED: 32, REFUTED: 0, BLOCKED: 0 }, []],
+    );
+
+    for (const name of ['rows.jsonl', 'domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'files.jsonl']) sameAs(join(paths.entry, name), name);
+    const work = text(join(paths.work, 'judgments.jsonl')).split('\n').filter(Boolean);
+    const catalog = text(join(paths.entry, 'judgments.jsonl')).split('\n').filter(Boolean);
+    assert.deepEqual(catalog, [...work, old].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))));
+    assert.equal(text(join(paths.entry, 'calibration.jsonl')), text(join(paths.work, 'calibration.jsonl')));
+    assert.equal(text(join(paths.catalog, 'find-reinvention', 'judge-tier.jsonl')), text(join(paths.work, 'judge-tier.jsonl')));
+    assert.equal(existsSync(join(paths.entry, 'accepted.jsonl')), false, 'finish wrote accepted.jsonl');
+
+    const canaryHashes = rowsOf(paths.work).filter((row) => row.path.startsWith('src/lib/')).map((row) => row.hash);
+    for (const file of catalogFiles(paths.catalog)) {
+      const body = text(file);
+      assert.ok(!/src\/lib\/|humanReadableSize|bitCount/.test(body), `${file} names a canary`);
+      for (const h of canaryHashes) assert.ok(!body.includes(h), `${file} holds a canary hash`);
+    }
+    assert.deepEqual(jsonl(join(paths.work, 'canaries.result.jsonl')).map((c) => [c.id, c.grouped, c.verdict, c.run, c.ok]), [
+      ['src/lib/bitCount.ts:1:bitCount', false, null, null, true],
+      [HUMAN_READABLE, true, 'VARIANT', 'CONFIRMED', true],
+    ]);
+    const tally = jsonl(join(paths.work, 'tally.out.jsonl'));
+    assert.deepEqual(tally.find((t) => t.t === 'slices'), { t: 'slices', done: 6, blocked: 0 });
+
+    const again = stage(['finish', '--work', paths.work]);
+    assert.equal(again.status, 0);
+    assert.deepEqual(text(join(paths.entry, 'judgments.jsonl')).split('\n').filter(Boolean), catalog, 'a second finish changed the judgments');
+  });
+
+  it('fails the run when no canary was planted, after writing everything', () => {
+    const { work, entry, finish } = finishedRun({ canaries: [] });
+    assert.equal(finish.status, 1);
+    assert.deepEqual([finish.summary.canaries, finish.summary.failing], [0, ['canaries: none planted (init --canaries)']]);
+    assert.ok(existsSync(join(entry, 'files.jsonl')) && existsSync(join(entry, 'judgments.jsonl')));
+    assert.deepEqual(jsonl(join(work, 'canaries.result.jsonl')), []);
+  });
+
+  it('fails the run when the positive canary is judged SAME, or its run beside its source is not recorded', () => {
+    const { finish } = finishedRun({ rules: RULES });
+    assert.equal(finish.status, 1);
+    assert.deepEqual(finish.summary.failing, ['canary src/lib/humanReadableSize.ts: judged SAME against its source']);
+
+    const paths = judgedRun();
+    assert.equal(stage(['runs', '--work', paths.work]).status, 0);
+    const real = planPairs(paths.work).filter((p) => !p.group.startsWith('beside:'));
+    assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(real)]).status, 0);
+    const r = stage(['finish', '--work', paths.work]);
+    assert.deepEqual([r.status, r.summary.failing], [1, ['canary src/lib/humanReadableSize.ts: run beside its source not recorded']]);
+  });
+
+  it('marks a file partial in files.jsonl when the cap left a pair of its rows unjudged', () => {
+    const { root, work, cal } = grouped({ tier: 'opus' });
+    assert.equal(judgeRun(work, cal, '600').status, 4);
+    const unjudged = jsonl(join(work, 'judged.jsonl')).flatMap((j) => Object.entries(j.verdicts).filter(([, v]) => v === null).map(([m]) => m.split(':')[0]));
+    assert.deepEqual([...new Set(unjudged)], ['src/pads.ts']);
+    assert.equal(stage(['finish', '--work', work]).status, 1);
+    const judge = jsonl(join(root, '.claude', 'clean-code', 'find-reinvention', 'files.jsonl')).filter((l) => l.check === 'judge');
+    assert.deepEqual(judge.filter((l) => l.result !== 'ungrouped').map((l) => [l.path, l.result]), [
+      ['src/dates.ts', 'judged'],
+      ['src/format.ts', 'judged'],
+      ['src/pads.ts', 'partial'],
+      ['src/size.ts', 'judged'],
+      ['src/text.ts', 'judged'],
+    ]);
+  });
+
+  it('fails the run when the negative canary is judged VARIANT', () => {
+    const negative = { ...CANARIES[1], path: 'src/lib/formatKb.ts', text: 'export function formatKb(bytes: number): string {\n  return `${bytes / 1024} KB`;\n}\n' };
+    const { finish } = finishedRun({ canaries: [CANARIES[0], negative] });
+    assert.equal(finish.status, 1);
+    assert.equal(finish.summary.failing.length, 1);
+    assert.match(finish.summary.failing[0], /^canary src\/lib\/formatKb\.ts: SAME against src\/format\.ts:13:toBytes in G0001/);
+    assert.equal(finish.summary.canaries_ok, 1);
+  });
+});
+
+describe('a re-run', () => {
+  it('immediate re-run: a fresh work folder on the same catalog and canary cache makes no model call and plans no run', () => {
+    const { root, work, finish } = finishedRun();
+    assert.equal(finish.status, 0, JSON.stringify(finish.summary));
+    const catalog = text(join(root, '.claude', 'clean-code', 'find-reinvention', 'judgments.jsonl'));
+    const work2 = join(temp, 'work2');
+    assert.equal(stage(['init', '--root', root, '--work', work2]).status, 0);
+    const before = ctx.calls().length;
+    for (const s of ['describe', 'map', 'group', 'judge']) {
+      const r = stage([s, '--work', work2, '--cap', '100000']);
+      assert.deepEqual([s, r.status, r.summary.weighted], [s, 0, 0]);
+    }
+    assert.deepEqual(callsSince(before).map((c) => c.prompt.slice(0, 60)), []);
+    const runs = stage(['runs', '--work', work2]);
+    assert.deepEqual([runs.status, runs.summary.pairs, runs.summary.stored], [0, 0, 34]);
+    const again = stage(['finish', '--work', work2]);
+    assert.deepEqual([again.status, again.summary.tokens, again.summary.failing], [0, 0, []]);
+    assert.equal(text(join(root, '.claude', 'clean-code', 'find-reinvention', 'judgments.jsonl')), catalog);
+    assert.equal(text(join(work2, 'verdicts.jsonl')), text(join(work, 'verdicts.jsonl')));
+  });
+
+  it('after one function changes, asks only its description and its pairs, and plans only its runs', () => {
+    const { root, finish } = finishedRun();
+    assert.equal(finish.status, 0);
+    const path = join(root, 'src', 'text.ts');
+    writeFileSync(path, text(path).replace(".join(' ')", ".join('  ')"));
+    const work2 = join(temp, 'work2');
+    assert.equal(stage(['init', '--root', root, '--work', work2]).status, 0);
+    const before = ctx.calls().length;
+    for (const s of ['describe', 'map', 'group', 'judge']) assert.equal(stage([s, '--work', work2, '--cap', '100000']).status, 0, s);
+    const calls = callsSince(before);
+    assert.deepEqual(calls.length, 2);
+    assert.match(calls[0].prompt, /## IDs to describe\nsrc\/text\.ts:1:formatTrimText\n$/);
+    assert.deepEqual(askedIn(calls[1].prompt), [['G0005', 'Anchor: src/pads.ts:30:trimText', '### src/pads.ts:30:trimText', '### src/text.ts:1:formatTrimText']]);
+    assert.equal(stage(['runs', '--work', work2]).status, 0);
+    assert.deepEqual(planPairs(work2), [{ group: 'G0005', anchor: 'src/pads.ts:30:trimText', member: 'src/text.ts:1:formatTrimText' }]);
+  });
+});
+
+describe('upkeep-run coverage', () => {
+  const cov = (root, ...args) => stage(['coverage', '--root', root, ...args]);
+
+  it('--file reads current, then changed after an edit, and never for a new file', () => {
+    const { root, finish } = finishedRun();
+    assert.equal(finish.status, 0);
+    const now = cov(root, '--file', 'src/dates.ts');
+    assert.deepEqual([now.status, now.summary.file, now.summary.describe, now.summary.judge], [0, 'src/dates.ts', 'current', 'current']);
+    writeFileSync(join(root, 'src', 'dates.ts'), `${text(join(root, 'src', 'dates.ts'))}\nexport const year = (d: Date): number => d.getFullYear();\n`);
+    const edited = cov(root, '--file', join(root, 'src', 'dates.ts'));
+    assert.deepEqual([edited.summary.describe, edited.summary.judge], ['changed', 'changed']);
+    writeFileSync(join(root, 'src', 'fresh.ts'), 'export const fresh = (n: number): number => n + 1;\n');
+    git(root, 'add', 'src/fresh.ts');
+    const fresh = cov(root, '--file', 'src/fresh.ts');
+    assert.deepEqual([fresh.summary.describe, fresh.summary.judge], ['never', 'never']);
+    writeFileSync(join(root, 'src', 'fresh.test.ts'), 'export const t = 1;\n');
+    git(root, 'add', 'src/fresh.test.ts');
+    assert.equal(cov(root, '--file', 'src/fresh.test.ts').summary.excluded, 'test');
+  });
+
+  it('without --file counts each check and lists at most five changed and five never paths', () => {
+    const { root, finish } = finishedRun();
+    assert.equal(finish.status, 0);
+    writeFileSync(join(root, 'src', 'size.ts'), `${text(join(root, 'src', 'size.ts'))}// edited\n`);
+    for (let i = 1; i <= 6; i++) writeFileSync(join(root, 'src', `new${i}.ts`), `export const n${i} = (): number => ${i};\n`);
+    git(root, 'add', '-A');
+    const r = cov(root);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([r.summary.files, r.summary.describe, r.summary.judge], [13, { current: 6, changed: 1, never: 6 }, { current: 6, changed: 1, never: 6 }]);
+    assert.deepEqual(r.summary.changed, ['src/size.ts']);
+    assert.deepEqual(r.summary.never, ['src/new1.ts', 'src/new2.ts', 'src/new3.ts', 'src/new4.ts', 'src/new5.ts']);
+  });
+
+  it('a union-merged files.jsonl holding an old and a current line for a file reads current', () => {
+    const { root, entry, finish } = finishedRun();
+    assert.equal(finish.status, 0);
+    const dates = join(root, 'src', 'dates.ts');
+    writeFileSync(dates, text(dates).replace('slice(0, 10)', 'slice(0, 7)'));
+    assert.equal(cov(root, '--file', 'src/dates.ts').summary.describe, 'changed');
+    const theirs = { path: 'src/dates.ts', check: 'describe', hash: fileHash(dates), method: 'describe-1', result: 'described' };
+    writeFileSync(join(entry, 'files.jsonl'), `${text(join(entry, 'files.jsonl'))}${JSON.stringify(theirs)}\n`);
+    const r = cov(root, '--file', 'src/dates.ts');
+    assert.deepEqual([r.summary.describe, r.summary.judge], ['current', 'changed']);
+    const stale = { ...theirs, method: 'describe-0' };
+    writeFileSync(join(entry, 'files.jsonl'), text(join(entry, 'files.jsonl')).replace(JSON.stringify(theirs), JSON.stringify(stale)));
+    assert.equal(cov(root, '--file', 'src/dates.ts').summary.describe, 'changed', 'a line from another method version counts as current');
   });
 });

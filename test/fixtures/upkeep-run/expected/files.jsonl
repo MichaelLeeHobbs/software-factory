@@ -1,0 +1,14 @@
+{"path":"src/Widget.tsx","check":"describe","hash":"14bf977494adf2d9782250e277f6485266950bc6eeeb3869dd5574c3dd8f2a69","method":"describe-1","result":"none"}
+{"path":"src/Widget.tsx","check":"judge","hash":"14bf977494adf2d9782250e277f6485266950bc6eeeb3869dd5574c3dd8f2a69","method":"judge-1","result":"ungrouped"}
+{"path":"src/dates.ts","check":"describe","hash":"54ff41cb44dc5aa6a0ca2dfffbfc2bfe294ee6ca8599c1b264a1053a635786e6","method":"describe-1","result":"described"}
+{"path":"src/dates.ts","check":"judge","hash":"54ff41cb44dc5aa6a0ca2dfffbfc2bfe294ee6ca8599c1b264a1053a635786e6","method":"judge-1","result":"judged"}
+{"path":"src/format.ts","check":"describe","hash":"078a6c99ae503d0a879fa7a5774e612a55f72b46675f9673744899af00ef40b0","method":"describe-1","result":"described"}
+{"path":"src/format.ts","check":"judge","hash":"078a6c99ae503d0a879fa7a5774e612a55f72b46675f9673744899af00ef40b0","method":"judge-1","result":"judged"}
+{"path":"src/pads.ts","check":"describe","hash":"8058d69a81b9c9a4204bf713fdd7eec7ad4abe53732110134f871b6342d9fd11","method":"describe-1","result":"described"}
+{"path":"src/pads.ts","check":"judge","hash":"8058d69a81b9c9a4204bf713fdd7eec7ad4abe53732110134f871b6342d9fd11","method":"judge-1","result":"judged"}
+{"path":"src/size.ts","check":"describe","hash":"7b1bf256d89a927a16edf42842d47ae394fa7e5c34ce5d7d6806c208cd9e85b8","method":"describe-1","result":"described"}
+{"path":"src/size.ts","check":"judge","hash":"7b1bf256d89a927a16edf42842d47ae394fa7e5c34ce5d7d6806c208cd9e85b8","method":"judge-1","result":"judged"}
+{"path":"src/store.ts","check":"describe","hash":"65ec0e5b01e66c3db216ef7230096d09f254ea777f69efd624f04a119ec05c86","method":"describe-1","result":"described"}
+{"path":"src/store.ts","check":"judge","hash":"65ec0e5b01e66c3db216ef7230096d09f254ea777f69efd624f04a119ec05c86","method":"judge-1","result":"ungrouped"}
+{"path":"src/text.ts","check":"describe","hash":"9611547192f2d38770a9a278020f57f9497270b0c5c1bce404c7211f970233ad","method":"describe-1","result":"described"}
+{"path":"src/text.ts","check":"judge","hash":"9611547192f2d38770a9a278020f57f9497270b0c5c1bce404c7211f970233ad","method":"judge-1","result":"judged"}
