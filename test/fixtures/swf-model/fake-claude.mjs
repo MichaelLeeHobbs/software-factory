@@ -6,6 +6,8 @@
 //   print:      how every -p call answers: { file, exit } replays a captured file, { raw, exit } prints text,
 //               { stderr, exit } prints to stderr only; absent: a success result answering "answer:<prompt>"
 //   byPrompt:   { "<prompt>": same shape as print } for one prompt
+//   match:      [{ contains, reply }]: when no byPrompt entry fits, the first entry whose contains is a substring of
+//               the prompt answers with a success result whose text is reply
 //   barrier:    hold each -p call until this many are running at once, or barrierMs pass (default 10000)
 // Each -p call appends {args, prompt, running} to calls.jsonl beside the state file.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,12 +30,19 @@ const SIGNED_IN = {
   orgName: 'Example Org',
 };
 
+const success = (result) =>
+  process.stdout.write(JSON.stringify({
+    type: 'result', subtype: 'success', is_error: false, api_error_status: null, result,
+    usage: { input_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 1000, output_tokens: 10 },
+  }));
+
 const reply = (spec, prompt) => {
   if (!spec) {
-    process.stdout.write(JSON.stringify({
-      type: 'result', subtype: 'success', is_error: false, api_error_status: null, result: `answer:${prompt}`,
-      usage: { input_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 1000, output_tokens: 10 },
-    }));
+    success(`answer:${prompt}`);
+    return 0;
+  }
+  if (spec.matched !== undefined) {
+    success(spec.matched);
     return 0;
   }
   if (spec.file) process.stdout.write(readFileSync(join(here, spec.file)));
@@ -65,7 +74,8 @@ if (args[0] === '-p') {
       else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
-  const code = reply(state.byPrompt?.[prompt] ?? state.print, prompt);
+  const matched = state.match?.find((m) => prompt.includes(m.contains));
+  const code = reply(state.byPrompt?.[prompt] ?? (matched ? { matched: matched.reply } : state.print), prompt);
   rmSync(me, { force: true });
   process.exit(code);
 }

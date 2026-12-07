@@ -38,6 +38,12 @@ export function catalogHome(root, { configDir = '.claude' } = {}) {
   return { home: configDir ? join(root, configDir, 'clean-code') : join(root, '.clean-code'), exists: false };
 }
 
+// An entry's catalog folder for a package: `pkg` is its repo path with `/` separators, `.` for the whole repo.
+export function entryFolder(root, entry, pkg = '.', options) {
+  const parts = pkg === '.' ? [] : pkg.split('/').filter(Boolean);
+  return join(catalogHome(root, options).home, entry, ...parts);
+}
+
 // The shared runtime of the upkeep bookkeeping tools (bin/upkeep-<entry>.mjs). The rules it implements are
 // each entry's CONTRACT.md "Invocation", "Exit codes", "Input lines" and "Output format", which agree.
 

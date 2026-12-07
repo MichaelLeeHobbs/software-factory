@@ -21,8 +21,9 @@ check  The preflight. Finds claude (or the path in SWF_CLAUDE), reads four field
        Prints "ready: <auth method>" or one "needs setup:" / "stopped:" line.
 run    Answers each job line {"id","prompt"[,"system"]} with a stripped-down
        \`claude -p\` call, up to four at a time, the prompt on stdin. Each answer is
-       appended to --out as {"id","model","answer"} when it returns; ids already in
-       --out are skipped, so a rerun resumes (a torn last line is dropped and re-asked).
+       appended to --out as {"id","model","answer","weighted"} when it returns, weighted
+       being that call's weighted tokens; ids already in --out are skipped, so a rerun
+       resumes (a torn last line is dropped and re-asked).
        --expect json rejects an answer that is not JSON as a bad reply. Prints
        {"t":"bad_reply","id","detail"} records, then
        {"t":"summary","jobs","skipped","answered","bad_reply","left","weighted","stopped"},
@@ -398,7 +399,7 @@ export async function run({ jobsPath, outPath, cap, model = DEFAULT_MODEL, expec
       if (r.outcome === 'ok') {
         const parsed = parseAnswer(r.answer, expect);
         if (parsed.ok) {
-          appendFileSync(outPath, JSON.stringify({ id: job.id, model, answer: parsed.answer }) + '\n');
+          appendFileSync(outPath, JSON.stringify({ id: job.id, model, answer: parsed.answer, weighted: tokens.weighted }) + '\n');
           answered++;
         } else records.push({ t: 'bad_reply', id: job.id, detail: parsed.first });
       } else if (r.outcome === 'bad_reply') records.push({ t: 'bad_reply', id: job.id, detail: r.first });
