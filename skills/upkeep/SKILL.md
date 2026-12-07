@@ -187,7 +187,11 @@ model available. With one model, use it for everything. Start workers in waves n
 agent's concurrency limit. If you cannot start fresh contexts, continue in one and say in the report
 header that steps and calibration passes were not independent.
 
-**R5. Build and prove the tool.** Each entry's bookkeeping is a deterministic tool you build from its
+**R5. Build and prove the tool.** Each entry's bookkeeping is a deterministic tool. Where the entry's
+step 0 names a shipped script (`~/.claude/swf/bin/upkeep-<entry>.mjs`), run that with `node` and skip
+the rest of R5: CI proves it against every fixture, so don't build it, read its `ALGORITHM.md` or run
+the fixtures. If node can't find the script (an install from before it shipped), reinstall the
+factory's files and run it again. Every other entry's tool you build from its
 `ALGORITHM.md` to satisfy its `CONTRACT.md`, in the work folder, in any runtime the machine has. Run
 every fixture in `assets/fixtures/<entry>/`: the first line of each `.in` is the arguments, the rest is
 standard input; `.out` and `.exit` are the expected bytes and exit code. **If any fixture fails, stop

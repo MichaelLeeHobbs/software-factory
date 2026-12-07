@@ -56,9 +56,9 @@ the file does not matter.
 Write every JSONL file you write sorted and one object per line, so a re-run's changes show as a
 readable diff.
 
-**Never in the catalog:** the built tool, slices, worker outputs, harnesses, run output and anything else
-temporary. Those live in a work folder outside the repo. Rebuild the tool from the spec and prove it
-against the fixtures on every run.
+**Never in the catalog:** slices, worker outputs, harnesses, run output and anything else temporary.
+Those live in a work folder outside the repo. The tool ships with the factory (step 0), so no copy of
+it goes here either.
 
 ## Accepted groups
 
@@ -87,7 +87,7 @@ other record, so an error's `line` is the file's line.
 
 ## Re-running
 
-1. Build and prove the tool (step 0). Enumerate and check coverage as on a first run (step 1).
+1. Enumerate and check coverage as on a first run (steps 0 and 1).
 2. Run `reuse` with the saved `rows.jsonl` as `old` records and this run's inventory as `new` records,
    using `id` and the content hash.
    - `reuse`: copy the saved slots to the new ID.

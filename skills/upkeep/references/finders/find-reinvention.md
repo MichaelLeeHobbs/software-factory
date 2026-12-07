@@ -22,9 +22,12 @@ uses copied function text only, never the application.
 
 Describing rows: a cheaper model. Mapping and judging: the most capable model.
 
-## 0. Build and prove the tool
+## 0. The tool
 
-R5, from [ALGORITHM.md](find-reinvention/ALGORITHM.md) and [CONTRACT.md](find-reinvention/CONTRACT.md).
+R5: the tool ships. Run it as `node ~/.claude/swf/bin/upkeep-find-reinvention.mjs <subcommand>`, with
+records on standard input. The records each subcommand reads and prints are in
+[CONTRACT.md](find-reinvention/CONTRACT.md) "Record types per subcommand"; exit 2 prints one error
+record naming the input line.
 
 ## 1. Inventory
 
