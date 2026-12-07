@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import {
   archiveCheck,
   createLedger,
+  EXIT_LEDGER_HELD,
   EXIT_OPEN_ROWS,
+  LedgerHeldError,
   ledgerHome,
   managerName,
   openRows,
@@ -122,6 +124,37 @@ describe('create', () => {
     assert.notEqual(next.path, first.path);
     assert.equal(parseLedger(readFileSync(first.path, 'utf8')).header.owner, 'local_old');
   });
+  test('a second global that day is refused while the first owner holds the ledger, and gets no file of its own', () => {
+    const first = createLedger({ type: 'global', owner: 'local_old', date: DATE, home });
+    assert.throws(
+      () => createLedger({ type: 'global', owner: 'local_new', date: DATE, home }),
+      (e) => e instanceof LedgerHeldError && e.held.length === 1 && e.held[0].owner === 'local_old' && e.held[0].path === first.path,
+    );
+    assert.deepEqual(readdirSync(join(home, DATE)), ['global.md']);
+  });
+  test('a replacement global takes over the gone owner\'s ledger, keeping its rows', () => {
+    const path = writeLedger(DATE, 'global', { owner: 'local_old', title: 'Manager: global', scope: 's', type: 'global' }, [row('- relay', 'running')]);
+    const r = createLedger({ type: 'global', owner: 'local_new', date: DATE, home, takeOver: 'local_old' });
+    assert.equal(r.path, path);
+    assert.equal(r.created, false);
+    assert.equal(r.tookOverFrom, 'local_old');
+    const { header, rows } = parseLedger(readFileSync(path, 'utf8'));
+    assert.equal(header.owner, 'local_new');
+    assert.equal(rows.length, 1);
+    assert.deepEqual(readdirSync(join(home, DATE)), ['global.md']);
+    assert.equal(createLedger({ type: 'global', owner: 'local_new', date: DATE, home }).path, path);
+  });
+  test('--take-over must name an owner that holds today\'s global ledger, and only for a global', () => {
+    createLedger({ type: 'global', owner: 'local_old', date: DATE, home });
+    assert.throws(() => createLedger({ type: 'global', owner: 'local_new', date: DATE, home, takeOver: 'local_other' }), /No global ledger/);
+    assert.throws(() => createLedger({ type: 'general', owner: 'local_new', date: DATE, home, takeOver: 'local_old' }), /only for --type global/);
+  });
+  test('yesterday\'s global ledger does not block today\'s global manager', () => {
+    createLedger({ type: 'global', owner: 'local_old', date: YESTERDAY, home });
+    const r = createLedger({ type: 'global', owner: 'local_new', date: DATE, home });
+    assert.equal(r.created, true);
+    assert.equal(r.slug, 'global');
+  });
   test('a manager running past midnight reopens its ledger from the day before, not a second one', () => {
     const first = createLedger({ type: 'general', owner: 'local_a', date: YESTERDAY, home });
     const next = createLedger({ type: 'general', owner: 'local_a', date: DATE, home });
@@ -231,6 +264,16 @@ describe('CLI', () => {
     const out = JSON.parse(r.stdout);
     assert.equal(out.title, `Manager ${DATE}`);
     assert.equal(out.path, join(home, DATE, 'general.md'));
+  });
+  test('create exits 3 and lists the holder when another global holds today\'s ledger', () => {
+    assert.equal(cli('create', '--type', 'global', '--owner', 'local_old', '--date', DATE).status, 0);
+    const r = cli('create', '--type', 'global', '--owner', 'local_new', '--date', DATE);
+    assert.equal(r.status, EXIT_LEDGER_HELD);
+    assert.equal(JSON.parse(r.stdout).held[0].owner, 'local_old');
+    assert.match(r.stderr, /--take-over/);
+    const taken = cli('create', '--type', 'global', '--owner', 'local_new', '--take-over', 'local_old', '--date', DATE);
+    assert.equal(taken.status, 0, taken.stderr);
+    assert.equal(JSON.parse(taken.stdout).path, join(home, DATE, 'global.md'));
   });
   test('bad input exits 1 with a message', () => {
     const r = cli('name', '--type', 'boss');
