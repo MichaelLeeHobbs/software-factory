@@ -51,20 +51,25 @@ const FALLBACK = '@typescript/typescript6';
 export function loadTypescript(fromDir) {
   const load = createRequire(join(resolve(fromDir), 'noop.js'));
   const misfits = [];
+  let broken = false;
   for (const name of ['typescript', FALLBACK]) {
     let ts;
     try {
       ts = load(name);
-    } catch {
+    } catch (e) {
+      if (e?.code === 'MODULE_NOT_FOUND' && String(e.message).includes(`'${name}'`)) continue;
+      broken = true;
+      misfits.push(`${name} fails to load (${String(e?.message ?? e).split('\n')[0]})`);
       continue;
     }
     const version = typeof ts?.version === 'string' ? ts.version : 'of unknown version';
     const major = Number(version.split('.')[0]);
     if (major >= 5 && major < 7 && typeof ts.createSourceFile === 'function') return { ts, name };
-    misfits.push(`${name} ${version}`);
+    misfits.push(`${name} ${version} is outside the supported range ${TS_RANGE}`);
   }
-  if (!misfits.length) return { degraded: `neither typescript nor ${FALLBACK} resolves from the package folder` };
-  return { degraded: `${misfits.join(' and ')} ${misfits.length > 1 ? 'are' : 'is'} outside the supported range ${TS_RANGE}; add ${FALLBACK} as a devDependency` };
+  if (!misfits.length) return { degraded: `neither typescript nor ${FALLBACK} resolves from the package folder; add typescript 5.x or 6.x, or ${FALLBACK}, as a devDependency` };
+  const fix = broken ? "reinstall the package folder's dependencies" : `add ${FALLBACK} as a devDependency`;
+  return { degraded: `${misfits.join(', and ')}; ${fix}` };
 }
 
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -289,7 +294,7 @@ export function scopeFiles(root, pkg = '.') {
   });
 }
 
-export function inventory({ root, pkg = '.', ts, parser = 'typescript', scope = scopeFiles(root, pkg) }) {
+export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root, pkg) }) {
   if (!scope) return null;
   const excluded = new Map();
   const bump = (reason, n = 1) => n && excluded.set(reason, (excluded.get(reason) ?? 0) + n);

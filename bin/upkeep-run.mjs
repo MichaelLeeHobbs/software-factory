@@ -418,7 +418,7 @@ function plantCanaries(opts, cacheDir, realRows, realFiles) {
   return { canaries, replant };
 }
 
-function canaryInventory(work, canaries, ts) {
+function canaryInventory(work, canaries, { ts, name }) {
   const dir = canaryRepo(work);
   rmSync(dir, { recursive: true, force: true });
   if (!canaries.length) return [];
@@ -427,7 +427,7 @@ function canaryInventory(work, canaries, ts) {
     const r = git(dir, args);
     if (r.error || r.status !== 0) throw new Error(`git ${args[0]} in the canary folder failed: ${r.stderr}`);
   }
-  return inventory({ root: dir, pkg: '.', ts }) ?? [];
+  return inventory({ root: dir, pkg: '.', ts, parser: name }) ?? [];
 }
 
 function ensureGitignore(home) {
@@ -521,7 +521,7 @@ async function init(opts, env) {
   const cacheDir = canaryCache(env, root, pkg);
   const { canaries, replant } = plantCanaries(opts, cacheDir, rows, files);
   if (replant.length) return fail(replant, { coverage: covered.coverage, canaries: canaries.length, replant: replant.slice(0, FAILING_SHOWN) });
-  const canaryRecords = canaryInventory(work, canaries, loaded.ts);
+  const canaryRecords = canaryInventory(work, canaries, loaded);
   writeJsonl(join(work, 'canary-inventory.jsonl'), canaryRecords);
 
   const union = unionLines(root, home);

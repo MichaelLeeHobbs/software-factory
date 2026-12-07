@@ -4,7 +4,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.23.0 (2026-12-07)
 
-- **find-reinvention reads repos on TypeScript 7.** TypeScript 7 ships no classic compiler API, so when a repo's `typescript` is 7.x the inventory now uses `@typescript/typescript6`, the 6.x the TypeScript team tells 7.x repos to keep beside it. Rows and hashes are the same as on 6.x, so stored answers still match. The inventory's `parser` record names the package it used. A 7.x repo without it gets `degraded: parser`, and its detail says to add `@typescript/typescript6` as a devDependency.
+- **find-reinvention reads repos on TypeScript 7.** TypeScript 7 ships no classic compiler API, so when a repo's `typescript` is 7.x (or missing, or older than 5) the inventory now uses `@typescript/typescript6`, the 6.x the TypeScript team tells 7.x repos to keep beside it. Rows and hashes are the same as on 6.x, so stored answers still match. The inventory's `parser` record names the package it used. A 7.x repo without it gets `degraded: parser`, and its detail says to add `@typescript/typescript6` as a devDependency.
 
 By hand: nothing.
 

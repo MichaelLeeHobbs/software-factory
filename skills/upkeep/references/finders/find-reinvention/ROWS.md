@@ -3,7 +3,7 @@
 ## What counts as a row
 
 Every named callable in tracked TypeScript or JavaScript source, found by the target repo's own
-`typescript` compiler API (`bin/upkeep-inventory.mjs`, which `init` runs). Assign `kind` from the syntax, never from the file or folder it
+`typescript` compiler API, or its `@typescript/typescript6` on TypeScript 7 (`bin/upkeep-inventory.mjs`, which `init` runs). Assign `kind` from the syntax, never from the file or folder it
 sits in. A formatter declared as a private top-level const inside a page component is a `utility`. Take the first row of
 this table that matches, top to bottom: a component that calls hooks is a `component`.
 
@@ -34,7 +34,7 @@ splits oversize groups by it), `hash` (the content hash below), `importers` (cou
 
 ## Content hash
 
-`hash` is a sha256, in lowercase hex, over the function's own tokens plus what it reads from its own file. `contentHash` in `bin/upkeep-lib.mjs` computes it with the target repo's own `typescript`, and `bin/upkeep-inventory.mjs` writes it into every row.
+`hash` is a sha256, in lowercase hex, over the function's own tokens plus what it reads from its own file. `contentHash` in `bin/upkeep-lib.mjs` computes it with the target repo's own `typescript` (or `@typescript/typescript6`, the same 6.x parser, so the hash matches), and `bin/upkeep-inventory.mjs` writes it into every row.
 
 - Line endings are normalised to LF first.
 - The function's tokens, in order, as the parser reads them. Comments, JSDoc and whitespace between tokens are dropped; whitespace inside a string, template or regular expression stays; a trailing comma before a closing bracket is dropped, since a formatter adds or removes it when it reflows a list.

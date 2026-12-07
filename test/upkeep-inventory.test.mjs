@@ -64,7 +64,23 @@ describe('upkeep-inventory', () => {
   it('records degraded: parser when no typescript resolves from the target', () => {
     const r = inventory(['--root', packageWithTypescript()]);
     assert.equal(r.status, 4);
-    assert.equal(r.stdout, '{"t":"degraded","reason":"parser","detail":"neither typescript nor @typescript/typescript6 resolves from the package folder"}\n');
+    assert.equal(
+      r.stdout,
+      '{"t":"degraded","reason":"parser","detail":"neither typescript nor @typescript/typescript6 resolves from the package folder; add typescript 5.x or 6.x, or @typescript/typescript6, as a devDependency"}\n',
+    );
+  });
+
+  it('says to reinstall, not to add it, when @typescript/typescript6 is installed but its 6.x is missing', () => {
+    const root = packageWithTypescript(TS7.pkg, TS7.index);
+    const shim = join(root, 'node_modules', '@typescript', 'typescript6');
+    mkdirSync(join(shim, 'lib'), { recursive: true });
+    writeFileSync(join(shim, 'package.json'), JSON.stringify({ name: '@typescript/typescript6', version: '6.0.2', main: './lib/typescript.js' }));
+    writeFileSync(join(shim, 'lib', 'typescript.js'), 'module.exports = require("@typescript/old");\n');
+    const r = inventory(['--root', root]);
+    assert.equal(r.status, 4);
+    const { detail } = JSON.parse(r.stdout);
+    assert.match(detail, /^typescript 7\.0\.2 is outside the supported range >=5\.0\.0 <7\.0\.0, and @typescript\/typescript6 fails to load \(Cannot find module '@typescript\/old'/);
+    assert.match(detail, /; reinstall the package folder's dependencies$/);
   });
 
   it('records degraded: parser, naming the fix, for a typescript 7.x with no 6.x beside it', () => {
