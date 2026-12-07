@@ -63,7 +63,7 @@ Every row carries both, set when the child starts and kept current in the same w
 | Who | Means |
 |---|---|
 | `claude` | The child can finish alone. Nothing waits on the human. |
-| `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `merge`, `merge typed in child`, `sign-in` or `prod approval`. |
+| `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `merge`, `merge typed in child`, `click card`, `sign-in` or `prod approval`. |
 
 "Anything need me?" is the rows where Who is `human`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
 
@@ -84,6 +84,7 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 
 | State | Means |
 |---|---|
+| `proposed` | Offered as a session card in a turn the human didn't start (runs.md section 4); becomes `running` once they click it. Who is `human`. |
 | `running` | Started, no verified report waiting on anyone. Who is `claude`. |
 | `blocked` | Stopped on a question that's the human's; it's under Decisions pending. Who is `human`. |
 | `green, waiting on merge` | PR open, green and passed the merge checks, verified live. Who is `human`. |

@@ -31,7 +31,7 @@ A **manager** session conducts across all stages: it starts working sessions, ca
 The plugin ships three guard hooks for manager sessions (`hooks/hooks.json`, active whenever the plugin is enabled; they act only in a session that loaded `swf:manager`, and any error lets the session carry on):
 
 - **Check-in timer** (Stop): a manager can't end a turn while a child it started is still working unless a `Manager check-in: read my runs` one-shot is scheduled, since the app wakes a parent only once every child is idle.
-- **Open asks** (Stop): a manager's final message must list under **Needs you** every question a child in its ledger's open rows still has open for the human, and must not re-ask one already answered in the child.
+- **Open asks** (Stop): a manager's final message must list under **Needs you** every question a child in its ledger's open rows still has open for the human, and must not re-ask one already answered in the child. A line the human acts from (a 🟠 line, "You:" or "Waiting on you") must link every child it names by session title or card key, and must not quote a fragment ending in an ellipsis.
 - **Archive guard** (PreToolUse on `archive_session`): refuses to archive a manager whose ledger still has open rows, the same check as `swf-manager-ledger.mjs can-archive`.
 
 It also ships a **write guard** (PreToolUse on `Write` and `Edit`; `hooks/swf-guard.mjs`, logic in `bin/swf-guard.mjs`) for JavaScript and TypeScript files inside a git repo. It does nothing in a repo with no rules file. When the repo's `clean-code/guard/rules.jsonl` (under the catalog home `bin/upkeep-lib.mjs` finds, normally `.claude/clean-code/`) has a `canonical` rule for a name, a write that adds a new declaration of that name outside the rule's allowed paths is refused, naming the canonical path, its signature and behaviour. A file that already holds a copy can still be written, and the release is changing the rule's allowed paths in a reviewed PR. A rule line is `{"kind":"canonical","name":"formatDate","path":"src/shared/dates.ts","signature":"formatDate(d: Date): string","behaviour":"Formats a date as YYYY-MM-DD.","allow":["src/legacy/**"]}`; a line the guard doesn't understand is skipped and logged. The guard calls no model. Synchronous file reads can't be interrupted, so it checks the time between steps and lets the write through once 3 seconds have passed since the hook started; that, and any error, is logged once per session to `swf-guard.log` in `swf-manager-hooks/` under the OS temp folder (or in `SWF_HOOK_STATE_DIR` when set).
@@ -113,6 +113,18 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
 
    (Leave out the second line if you're not on Windows.)
 5. **Add a profile to each repo** you want the factory to work in: a `## Factory profile` block in its `CLAUDE.md` naming the tracker and host. The format and examples are in [docs/profile.md](docs/profile.md). A factory skill that finds no profile stops and offers to add it.
+
+### Unattended runs in auto mode
+
+In auto mode the permission check trusts your own words in the chat it is judging, not a copy another session quoted. So a manager's children may be refused `gh pr merge` under a full send, and a manager may be refused `archive_session` or `start_session`. The skills route around none of these: a child hands its green PR back with its head commit and the manager, whose chat holds your full send, merges it; the manager asks you once for standing permission to archive the children it starts; and in a turn you didn't start (a check-in, a child's report) it proposes a new session as a card for you to click, because the app refuses a start there whatever the settings say.
+
+To skip the merge hop, you can add a narrow allow rule yourself; no factory session adds one for you. In `~/.claude/settings.json` (every repo) or a repo's `.claude/settings.local.json` (that repo only):
+
+```json
+{ "permissions": { "allow": ["Bash(gh pr merge:*)"] } }
+```
+
+Auto mode keeps narrow rules like this one. It then lets every session in that scope merge without the permission check's review, so the skills' merge gate and your "full send" are the only guard left. It matches only a command that starts with `gh pr merge`, not one chained after `cd` or `&&`.
 
 ## Configuration
 

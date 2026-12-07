@@ -143,6 +143,48 @@ test('a 🟠 line naming an ask answered in the child is blocked', () => {
   assert.match(out.reason, /Drop any 🟠 line/);
 });
 
+test("a line the human acts from that names a child's card key without its link is blocked", () => {
+  const env = setup([{ transcript: null }]);
+  const out = run(env, { lastMessage: '- **Left open:** 🟠 You: answer the three APP-1 questions.' });
+  assert.equal(out?.decision, 'block');
+  assert.match(out.reason, /names a session without linking it/);
+  assert.ok(out.reason.includes(`(#${localId(1)}) (APP-1)`));
+});
+
+test("a line naming a child's session title without its link is blocked", () => {
+  const env = setup([{ transcript: null }]);
+  assert.equal(run(env, { lastMessage: '🟠 You: archive child 1 from the sidebar.' })?.decision, 'block');
+});
+
+test('a Waiting on you state line is a line the human acts from', () => {
+  const env = setup([{ transcript: null }]);
+  assert.equal(run(env, { lastMessage: '- **State:** Waiting on you: a yes to merge APP-1.' })?.decision, 'block');
+});
+
+test('the same line with the session link passes', () => {
+  const env = setup([{ transcript: null }]);
+  assert.equal(run(env, { lastMessage: `- **Left open:** 🟠 You: answer the three APP-1 questions in [APP-1](#${localId(1)}).` }), null);
+});
+
+test("a longer card key does not count as naming the child's", () => {
+  const env = setup([{ transcript: null }]);
+  assert.equal(run(env, { lastMessage: '🟠 You: review APP-12 and XAPP-1.' }), null);
+});
+
+test('naming a child on a line the human does not act from needs no link', () => {
+  const env = setup([{ transcript: null }]);
+  assert.equal(run(env, { lastMessage: '**Merged / done**\n- APP-1 Card: app PR 3 merged.' }), null);
+});
+
+test('a quoted fragment ending in an ellipsis on a line the human acts from is blocked', () => {
+  for (const fragment of ['"Con…"', '“Con...”', '`Con…`']) {
+    const out = run(setup([]), { lastMessage: `- **Left open:** 🟠 Held by your call: MED-1006 and the ${fragment} card.` });
+    assert.equal(out?.decision, 'block', fragment);
+    assert.match(out.reason, /cut off mid-word/);
+  }
+  assert.equal(run(setup([]), { lastMessage: '- **Left open:** 🟠 Held by your call: MED-1006 and the operator-label truncation card.' }), null);
+});
+
 test('a question sent to the parent with SendMessage is an open ask', () => {
   const lines = fixture('send-message-and-superseded').split('\n').slice(0, 3).join('\n');
   const env = setup([{ transcript: lines }]);

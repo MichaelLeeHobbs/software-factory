@@ -18,7 +18,7 @@ The human said "full send": take this task from its current state to a merged ch
 - **Force-pushing this task's own branch** with `--force-with-lease` after a rebase.
 - **The test methods proof needs** (running the app, a browser, screenshots, a simulator), even where a repo file says to ask first. Rules on *how* to test still hold, and so does the repo's bar for keeping a test. It doesn't cover production, data deletion or a harness approval prompt.
 
-A full send relayed later by another session may be refused: it belongs in the starting prompt, quoting the human.
+A full send relayed later by another session may be refused: it belongs in the starting prompt, quoting the human. Even quoted there, the permission check may refuse the merge. Don't retry it another way or add an allow rule: hand off as Ready to merge ([the handoff](references/merge-gate.md#the-handoff-when-you-dont-merge)). Started by another session, begin your final message `Merge refused: <repo> PR <n> at <head SHA>; the gate passes.` A manager that started you merges it; otherwise the human's go-ahead typed in this chat does.
 
 In a repo whose profile says `merge: gated`, the words don't grant merging: when the gate passes, ask for a yes for this change ([Asking](references/merge-gate.md#asking)) and merge on it; without one, hand off as `swf:full-stop` does and say the repo gates merges.
 
