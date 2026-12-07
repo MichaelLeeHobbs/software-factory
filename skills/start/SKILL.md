@@ -21,8 +21,8 @@ Run these checks, then show one table (check, result, the fix if any). Offer eac
 
 | Check | How | When it fails |
 |---|---|---|
-| Plugin current | Compare `version` in this plugin's `../../.claude-plugin/plugin.json` (beside this file) with the marketplace copy's `~/.claude/plugins/marketplaces/software-factory/.claude-plugin/plugin.json` | The marketplace copy is newer: update `swf` in `/plugin`, then start a new session. This check can't see GitHub; `/plugin marketplace update software-factory` fetches the latest |
-| Shared files installed | `~/.claude/swf/rules.md` (and `windows.md` on Windows) match `rules/` in the marketplace copy, and `~/.claude/swf/bin/swf-profile.mjs` exists | Rerun the install script, README step 3: `node ~/.claude/plugins/marketplaces/software-factory/scripts/install.mjs`. It's idempotent. Read out each IMPORT, REGISTER or KEPT line it prints; KEPT means a file the human edited, which the script leaves alone, not a failure |
+| Plugin current | Compare `version` in this plugin's `../../.claude-plugin/plugin.json` (beside this file) with the marketplace copy's `~/.claude/plugins/marketplaces/software-factory/.claude-plugin/plugin.json`. On a pass, also say this compares with the marketplace copy, not GitHub, and Upgrading step 1 fetches the latest | The marketplace copy is newer: follow the README's [Upgrading](../../README.md#upgrading) steps, in order |
+| Shared files installed | In the marketplace copy, `rules/rules.md` (and `rules/windows.md` on Windows), each `rules/on-demand/*.md` and each file in `bin/` matches the same name under `~/.claude/swf/` (`rules.md`, `windows.md`, `on-demand/`, `bin/`) | Upgrading step 2: rerun `node ~/.claude/plugins/marketplaces/software-factory/scripts/install.mjs` and read out each IMPORT, REGISTER, KEPT or BLOCKED line; KEPT is a file the human edited, left alone, not a failure |
 | Rules imported | `~/.claude/CLAUDE.md` holds the line `@~/.claude/swf/rules.md`, and `@~/.claude/swf/windows.md` on Windows | Add the missing line. Sessions and subagents get the factory rules only through it |
 | Repo profile | In a git repo, `node ~/.claude/swf/bin/swf-profile.mjs`. Outside one, or with the shared files missing, skip it and say to rerun `/swf:start setup` in a repo once they're installed | `ok: false`: follow [the profile spec](../../docs/profile.md#when-the-block-is-missing-or-broken): propose the block from what you can see, and write it to the repo's `CLAUDE.md` on a yes |
 | Tracker reach | With an ok profile, one read-only `search` with the verbs for open cards assigned to the human | Quote the adapter's error and the sign-in it names. Don't sign in or change credentials for them |
@@ -73,5 +73,6 @@ One line each:
 2. **Start a general manager** in the ledger home for the cards you pick (`manager`, then `run APP-12 and APP-15`). A big project of its own gets `manager: <topic>`.
 3. **An idea instead of a card:** `/swf:form-idea` in any session.
 4. **Lost:** `/swf:help` lists every skill; `/swf:start <step>` repeats a step.
+5. **A new version:** the README's [Upgrading](../../README.md#upgrading) steps, on every machine; `/swf:start setup` afterwards confirms them.
 
 When the session tools are here, look in `list_sessions` for an unarchived session titled `Manager: global`; if one runs, link it instead of item 1. Don't start the Global manager from here: a session you start reports to you, and the Global manager stands alone. End the tour there.

@@ -373,9 +373,13 @@ describe('the claude command', () => {
     return found;
   };
 
-  it('is named in no bin/ or hooks/ script but swf-model.mjs (decision 5)', () => {
+  // The update notice prints the `claude plugin` update commands for the person to run; it can start nothing.
+  const NOTICE = join(HOOKS, 'lib', 'update-check.mjs');
+
+  it('is named in no bin/ or hooks/ script but swf-model.mjs (decision 5) and the update notice\'s text', () => {
+    assert.doesNotMatch(readFileSync(NOTICE, 'utf8'), /child_process|SWF_CLAUDE\b/);
     const offenders = [...scripts(BIN), ...scripts(HOOKS)]
-      .filter((f) => f !== CLI)
+      .filter((f) => f !== CLI && f !== NOTICE)
       .flatMap((f) => claudeMentions(readFileSync(f, 'utf8')).map((s) => `${f}: ${s}`));
     assert.deepEqual(offenders, []);
   });

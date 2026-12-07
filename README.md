@@ -72,7 +72,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    /plugin install swf@software-factory
    ```
 
-   To update, run `/plugin marketplace update software-factory`. If you turn on auto-update for this marketplace (in `/plugin`, under Marketplaces), background updates of a private repo also need a GitHub token in `GITHUB_TOKEN` or `GH_TOKEN`.
+   To update later, see [Upgrading](#upgrading).
 3. **Install the shared files.** Run the install script from the marketplace copy Claude Code just cloned. macOS, Linux or Git Bash:
 
    ```sh
@@ -85,7 +85,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    node "$HOME\.claude\plugins\marketplaces\software-factory\scripts\install.mjs"
    ```
 
-   It copies `rules.md` (and `windows.md` on Windows), the on-demand rules and the helper scripts into `~/.claude/swf/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each task that is on by default, and Claude, running it in the desktop app, creates those with the scheduled-tasks tool and reruns the script, which then keeps the prompts current. Optional tasks are created only when you opt in. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. A plugin update doesn't refresh those copies, so rerun the script after every update; it's idempotent. The script exits 3 when something needs you: the rules not yet imported (step 4), an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
+   It copies `rules.md` (and `windows.md` on Windows), the on-demand rules and the helper scripts into `~/.claude/swf/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each task that is on by default, and Claude, running it in the desktop app, creates those with the scheduled-tasks tool and reruns the script, which then keeps the prompts current. Optional tasks are created only when you opt in. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. It's idempotent: rerun it after every update ([Upgrading](#upgrading)). The script exits 3 when something needs you: the rules not yet imported (step 4), an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
 4. **Import the rules** in your global `~/.claude/CLAUDE.md`. This is required: sessions and subagents get the factory rules only through it, and the install script exits 3 (IMPORT) until it's there.
 
    ```
@@ -96,6 +96,29 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    (Leave out the second line if you're not on Windows.)
 5. **Add a profile to each repo** you want the factory to work in: a `## Factory profile` block in its `CLAUDE.md` naming the tracker and host. The format and examples are in [docs/profile.md](docs/profile.md). A factory skill that finds no profile stops and offers to add it.
 6. **Take the tour:** start a new session and type `/swf:start`. It rechecks steps 2 to 5 and shows you how to run your day with the factory.
+
+### Upgrading
+
+swf tells you at session start when to do this: the CLI shows it on screen, and Claude passes it on at the end of its first reply, since the desktop app doesn't show hook messages (a session another session started puts it in its report). `claude -p` and SDK runs stay quiet.
+
+- **A newer release is out:** once a day, in the background, swf asks GitHub for `main`'s version with your own `gh` login (Install step 1), and also looks at the marketplace copy. It says so in up to 3 new sessions a day and never installs anything. Without a `gh` login it learns of a release only once the marketplace copy has it. Turn it off in [Configuration](#configuration) (`updateCheck`).
+- **The shared files lag the plugin:** after a plugin update, every new session prints the exact install command for step 2, with the `By hand:` steps from [CHANGELOG.md](CHANGELOG.md) since your last install, until you run it.
+
+On every machine that has swf, whenever a new version lands on `main`:
+
+1. **Update the marketplace, then the plugin,** in your own terminal. The first command alone refreshes the marketplace copy but leaves the installed `swf` where it is:
+
+   ```
+   claude plugin marketplace update software-factory
+   claude plugin update swf@software-factory
+   ```
+2. **Rerun the install script** from Install step 3, or the command the session-start notice prints (the same script, from the installed plugin's own folder, so the files always match the plugin you run). A plugin update doesn't refresh `~/.claude/swf/`, so skipping this leaves new skills calling helper scripts that aren't there. Read every IMPORT, REGISTER, KEPT and BLOCKED line it prints: IMPORT means the rules import is missing (Install step 4), REGISTER a scheduled task to create in the desktop app, KEPT a file you edited, left alone with the new version beside it as `<file>.new`, and BLOCKED something that isn't a file in the way of one. An `orphaned` line is a file the factory no longer ships, left in place for you to delete. A `BY HAND` line is a step a release in between needs from you, from its `By hand:` line in [CHANGELOG.md](CHANGELOG.md).
+3. **Start new sessions,** even after `/reload-plugins`: the factory rules load only when a session starts, and a running session keeps the version it started with.
+4. **Check it (optional):** `/swf:start setup` in a new session compares the plugin and every shared file with the marketplace copy.
+
+#### Updates without asking (optional)
+
+Claude Code doesn't auto-update plugins from a marketplace outside Anthropic's own unless you turn it on: `/plugin` → Marketplaces → `software-factory` → Enable auto-update. We recommend leaving it off: swf's hooks run on tool calls, and with auto-update a new release runs before you've read what changed. It also covers step 1 only, so when Claude Code says `Plugin updated: swf`, still do steps 2 and 3. Background updates of this private repo need a GitHub token in `GITHUB_TOKEN` or `GH_TOKEN`.
 
 ### Unattended runs in auto mode
 
@@ -130,6 +153,7 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 | `manager.repos` | `swf:manager` | Repo folders, to find which repo owns a board |
 | `maintenance.home` | `swf:maintenance` | Where nightly reports and scans go (default `~/.claude/swf/maintenance/`) |
 | `maintenance.repoRoots`, `maintenance.watchRepos`, `maintenance.strayNames`, `maintenance.contextCeiling` | `swf:maintenance` | What the nightly run scans and its thresholds |
+| `updateCheck` | session-start hook | `false` turns off the daily check for a newer release and its notice (default on); `SWF_NO_UPDATE_CHECK=1` or Claude Code's `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` in the environment do the same. The notice that the shared files lag the plugin stays on |
 | `guard.enabled` | write guard hook | `false` turns the write guard off (default on); `SWF_GUARD=off` in the environment does the same for one session |
 | `model.maxCap` | `swf-model.mjs` | The largest token cap a lean run may pass as its required `--cap`, in usage-scan weighted tokens (default 2000000). A run ends within about one call of its cap and counts only its own spend, so a rerun after a cap stop is a new spend |
 | `model.allowNonSubscription` | `swf-model.mjs` | `true` lets model calls run on a sign-in other than a claude.ai subscription, such as an API key or a cloud provider, which bills per token (default `false`: the preflight stops) |
@@ -145,7 +169,8 @@ skills/            the swf:<name> skills
 rules/             rules.md, windows.md and on-demand/, installed to ~/.claude/swf/
 docs/              the profile spec
 bin/               helper scripts, installed to ~/.claude/swf/bin/ (top-level files only)
-hooks/             hooks.json, the manager guard hooks and the write guard, run from the plugin itself
+hooks/             hooks.json, the manager guard hooks, the write guard and the session-start update notice, run from the plugin itself
+CHANGELOG.md       one section per release, each with a By hand: line
 scheduled-tasks/   scheduled-task prompts and schedules.json
 scripts/           install.mjs
 test/              node:test tests (npm test)
