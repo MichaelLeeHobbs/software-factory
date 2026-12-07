@@ -64,9 +64,9 @@ Merging is never implied. Run `merge-change` only with the go-ahead swf:verbs "M
 2. Refuse a draft, and one that `conflicts` lists files for.
 3. **Green head:** `_statuses` can belong to older commits, so don't merge on them. Run the waiter for the head commit immediately before merging: `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs <r> --pr <n>` (it waits on `source.commit.hash`), or `--commit <source.commit.hash>`. Anything but exit 0 with `FINAL SUCCESSFUL`: refuse, and say why. A repo whose profile says `ci wait: none` skips this step.
 4. **Stacked base:** if `destination.branch.name` is not the default branch, check whether that branch's own pull request merged: `twg bb pull-requests query <r> --source <destination branch> --state MERGED`. If it did, do not merge; offer to retarget with `update-change --dest <default branch>` on the human's yes, then start again.
-5. twg has no head-commit guard, so `read-change` once more immediately before the merge and confirm `source.commit.hash` still matches step 1 and the commit step 3 saw green.
+5. Bitbucket Cloud's merge API takes no head commit (its body is only strategy, message and close-source-branch), so no twg version can pin one. `read-change` once more immediately before the merge and confirm `source.commit.hash` still matches step 1 and the commit step 3 saw green. Never say the merge was pinned to a commit.
 6. `twg bb pull-requests merge <r> --pull-request <n> --wait`, adding `--merge-strategy <merge_commit|squash|fast_forward>` only when the project's rules name one; without it the repo's default strategy applies.
-7. Read back: `read-change` shows `state` MERGED and a `merge_commit`. Then move the card with the tracker verbs.
+7. Read back: `read-change` shows `state` MERGED and a `merge_commit`. **Head audit:** its `source.commit.hash` is the head that merged; if it differs from the commit step 3 saw green, a push landed after the last check and an unchecked commit is on the default branch. Say so first in the report, as a failure, run the waiter on the merge commit (`--commit <merge_commit> --branch <default branch>`) and report its result. Then move the card with the tracker verbs.
 
 ## Check
 
