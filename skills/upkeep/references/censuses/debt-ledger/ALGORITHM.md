@@ -11,7 +11,7 @@ the disagreement is a bug to report.
    1. Not valid UTF-8 (a byte order mark included) or not valid JSON: `bad_json`. `NaN` and
       `Infinity` are not valid JSON. A string or object key holding an unpaired surrogate escape
       (`"\ud800"`) is `bad_json`. When an object repeats a key, the last value wins. These JSON rules
-      also apply to the `eslint` and `basedpyright` formats of `adapt`.
+      also apply to the JSON formats of `adapt`: `eslint`, `stylelint`, `basedpyright` and `jscpd`.
    2. Not an object: `not_object`.
    3. `t` absent, not a string, or not accepted by this subcommand: `unknown_type`.
    4. For each required field of that type, in the order CONTRACT.md lists them: absent is
@@ -46,8 +46,8 @@ the integer part of `bp / 10000`, a dot, then `bp mod 10000` padded to four digi
 
 ## adapt
 
-Read standard input as bytes. If it is not valid UTF-8, print `bad_json` with line 0 (for `eslint` and
-`basedpyright`) or line 1 (for `rubocop` and `phpstan`) and exit 2. A leading byte order mark is removed.
+Read standard input as bytes. If it is not valid UTF-8, print `bad_json` with line 0 (for the JSON
+formats) or line 1 (for `rubocop` and `phpstan`) and exit 2. A leading byte order mark is removed.
 After computing entries, merge entries with the same `path` and `rule` by summing `count`, sort, print, and
 print `summary`: `format`, `unit`, `entries` (merged entry records), `units` (sum of `count`), `ruleoffs`.
 
@@ -58,11 +58,23 @@ whose every value is an object whose every value is an object holding an `int` f
 1; otherwise `bad_format`, line 0. Each outer key is a `path`, each inner key a `rule`; emit one entry per
 pair with that `count`.
 
+### stylelint
+
+Exactly as `eslint`: stylelint's suppressions file has the same shape.
+
 ### basedpyright
 
 Parse as JSON as for `eslint`. The value must be an object with an object field `files`; each value of
 `files` must be an array whose every element is an object with a non-empty string field `code`; otherwise
 `bad_format`, line 0. Emit one entry per element with `path` the key, `rule` the `code` and `count` 1.
+
+### jscpd
+
+Parse as JSON as for `eslint`. The value must be an object with an `int` field `version` equal to 1 and an
+object field `fingerprints` whose every key is non-empty and every value an `int` of at least 1; otherwise
+`bad_format`, line 0. Other fields are ignored. Emit one entry per key with `path` the fingerprint, `rule`
+`jscpd-clone` and `count` the value. A fingerprint hashes the cloned code, not its location, so it is the only
+key the file gives.
 
 ### rubocop
 

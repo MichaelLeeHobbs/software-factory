@@ -58,7 +58,7 @@ The gate's result must not change (step 7). A class with no findings today goes 
 
 The suppression files are read from the working directory: run each suppress command from the directory, and with the file arguments, of each gate command that lints (one per package when the gate lints package by package), so each file lands where that command reads it. An installed ESLint older than 9.24 or stylelint older than 16.25 has no suppression file: that class is a decided item, never a bump.
 
-Added rules land at `error`: ESLint and stylelint suppress only errors. The PR body tells the team how each baseline behaves: fixing a suppressed ESLint violation fails lint (exit 2) until someone runs `eslint --prune-suppressions`; stylelint's suppressions print an experimental-feature warning on every run, and stylelint and jscpd keep stale entries without failing, so rerun their update command when a card's findings are fixed. debt-ledger trends `eslint-suppressions.json` but fails on the stylelint and jscpd files until it supports them ([BASELINES.md](../censuses/debt-ledger/BASELINES.md)); say so in the ask and the PR body.
+Added rules land at `error`: ESLint and stylelint suppress only errors. The PR body tells the team how each baseline behaves: fixing a suppressed ESLint violation fails lint (exit 2) until someone runs `eslint --prune-suppressions`; stylelint's suppressions print an experimental-feature warning on every run, and stylelint and jscpd keep stale entries without failing, so rerun their update command when a card's findings are fixed. debt-ledger trends all three files ([BASELINES.md](../censuses/debt-ledger/BASELINES.md)).
 
 ## Steps
 
@@ -66,7 +66,7 @@ Added rules land at `error`: ESLint and stylelint suppress only errors. The PR b
 2. **Pin** (R6): a git worktree at the recorded commit in the work folder, on a new branch; frozen install there. Read `clean-code/guardrails/settled.jsonl` if it exists: an item the owner settled before isn't asked again.
 3. **Read the setup.** List every lint, style, dead-code and copy-detection config file, what each extends (package and installed version), the package scripts, and the lint, style, dead-code and copy-detection commands the repo's CI gate runs (only those: never tests, builds or anything that starts the app, R3). Resolve the effective config with `eslint --print-config <file>` and `stylelint --print-config <file>` for one file per language and per glob that has its own config entry, and save each. Record the suppression and baseline files the repo already uses. Run each of those gate commands and record its exit code and its error and warning counts: the result that must not change.
 4. **Measure** in the worktree, where nothing is pushed: install the candidate tools (versions picked per `~/.claude/swf/on-demand/deps.md`), write the planned config entries, and count today's findings per rule and per tool with them (`eslint -f json`, `stylelint -f json`, `knip`, `knip --cycles`, jscpd). Build the coverage table: class; covered by (rule and file), decided (how), or absent; today's count.
-5. **Ask once.** Show the coverage table and the plan: per absent class, the recipe, where it goes, how it lands, and its count; each new dev dependency and its version; every file the PR will change, by name; and the debt-ledger note above. List each decided item as a question whose default is "leave it", and each class with findings and no baseline as the question above. The owner's yes may drop any item.
+5. **Ask once.** Show the coverage table and the plan: per absent class, the recipe, where it goes, how it lands, and its count; each new dev dependency and its version; and every file the PR will change, by name. List each decided item as a question whose default is "leave it", and each class with findings and no baseline as the question above. The owner's yes may drop any item.
 6. **Build** in the worktree: drop what the owner dropped, add the dev dependencies with the repo's package manager in the repo's own version style (exact when `.npmrc` sets `save-exact` or the manifest pins, else its range prefix), then the config entries and scripts, then each landing.
 7. **Prove**, keeping the output for the PR:
    - each step 3 gate command's exit code and counts equal step 3's;
@@ -90,7 +90,7 @@ A recipe is proven for real repos only when a run's step 7 passes on one; until 
 
 ## Report (the PR body)
 
-The coverage table before and after; per added class: the rules or tool, the file and place it went, today's count and how it landed; the decided items and the owner's answer to each; step 7's results; lint time before and after; how each baseline behaves and the debt-ledger note (above); each recipe's proof status; cards filed.
+The coverage table before and after; per added class: the rules or tool, the file and place it went, today's count and how it landed; the decided items and the owner's answer to each; step 7's results; lint time before and after; how each baseline behaves; each recipe's proof status; cards filed.
 
 ## Check
 

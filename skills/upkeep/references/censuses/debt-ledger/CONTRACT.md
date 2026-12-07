@@ -8,7 +8,7 @@ owners, checks coverage and counts. It never reads the repo, runs version contro
 ## Invocation
 
 ```
-<tool> adapt --format eslint|basedpyright|rubocop|phpstan
+<tool> adapt --format eslint|stylelint|basedpyright|jscpd|rubocop|phpstan
 <tool> reuse
 <tool> baseline
 <tool> owner
@@ -20,7 +20,7 @@ owners, checks coverage and counts. It never reads the repo, runs version contro
 on standard input. Output is always JSON Lines on standard output. Nothing is written to standard error
 that a caller must read.
 
-Options are `--name value` pairs, in any order. `--format` takes one of the four names above; `--check`
+Options are `--name value` pairs, in any order. `--format` takes one of the six names above; `--check`
 takes `coverage`. A numeric value is one or more ASCII digits, read as a decimal integer (leading zeros
 allowed), at most 9007199254740991. Defaults: `--min-basis-points 9800`, `--max-adjusted-basis-points 200`.
 These are usage errors: no subcommand or an unknown one; an unknown format or check; an unknown or
@@ -107,7 +107,10 @@ Input: the baseline file. Output: `entry` records sorted by `path`, then `rule`;
 ```
 
 `unit` is `pairs` for `rubocop` and `violations` for the others. `ruleoffs` is 0 for every format but
-`rubocop`.
+`rubocop`. A `jscpd` entry's `path` is a clone fingerprint and its `rule` is `jscpd-clone`:
+```
+{"t":"entry","path":"5ad4b2273d83d5a6","rule":"jscpd-clone","count":3}
+```
 
 ## reuse
 

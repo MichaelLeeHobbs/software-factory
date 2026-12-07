@@ -1,0 +1,24 @@
+adapt --format stylelint
+{
+  "src/styles/a.css": {
+    "color-hex-length": {
+      "count": 1
+    },
+    "length-zero-no-unit": {
+      "count": 1
+    },
+    "selector-class-pattern": {
+      "count": 1
+    }
+  },
+  "src/styles/b.css": {
+    "length-zero-no-unit": {
+      "count": 2
+    }
+  },
+  "src/styles/deep dir/ü.css": {
+    "color-hex-length": {
+      "count": 1
+    }
+  }
+}

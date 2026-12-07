@@ -1,0 +1,2 @@
+adapt --format stylelint
+{"src/a.css":{"color-hex-length":{}}}

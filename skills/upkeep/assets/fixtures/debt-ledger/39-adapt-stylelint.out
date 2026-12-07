@@ -1,0 +1,6 @@
+{"t":"entry","path":"src/styles/a.css","rule":"color-hex-length","count":1}
+{"t":"entry","path":"src/styles/a.css","rule":"length-zero-no-unit","count":1}
+{"t":"entry","path":"src/styles/a.css","rule":"selector-class-pattern","count":1}
+{"t":"entry","path":"src/styles/b.css","rule":"length-zero-no-unit","count":2}
+{"t":"entry","path":"src/styles/deep dir/ü.css","rule":"color-hex-length","count":1}
+{"t":"summary","format":"stylelint","unit":"violations","entries":5,"units":6,"ruleoffs":0}
