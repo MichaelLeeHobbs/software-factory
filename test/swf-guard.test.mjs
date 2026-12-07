@@ -70,8 +70,6 @@ const count = (text, re) => (text.match(new RegExp(re, 'g')) ?? []).length;
 
 const DECL = 'export function formatDate(d) {\n  return "";\n}\n';
 
-// ---- the matcher ----
-
 test('declared names: functions, function-valued bindings and exports, and classes at column 0', () => {
   const text = [
     'export function a() {}',
@@ -174,7 +172,15 @@ test('declared names skip calls, control statements and interface members at any
     'interface Formatter {',
     '  formatDate: (d: Date) => string;',
     '  parse(s: string): Date;',
+    '  toIso(d: Date): { iso: string };',
+    '  toParts: (d: Date) => { y: number };',
     '}',
+    'abstract class Base {',
+    '  abstract render(d: Date): { html: string };',
+    '}',
+    "vi.mock('./shared/dates', () => ({",
+    "  formatDate: (d) => { return 'x'; },",
+    '}));',
     'switch (k) {',
     '  case 1: {',
     '  }',
@@ -182,7 +188,18 @@ test('declared names skip calls, control statements and interface members at any
     '  }',
     '}',
   ].join('\n');
-  assert.deepEqual(declaredNames(text), [{ name: 'outer', line: 1 }]);
+  assert.deepEqual(declaredNames(text), [{ name: 'outer', line: 1 }, { name: 'Base', line: 21 }]);
+});
+
+test('a method with nested generics is seen', () => {
+  assert.deepEqual(declaredNames('class A {\n  formatDate<T extends Array<string>>(d: T): string {\n  }\n}\n').map((d) => d.name), ['A', 'formatDate']);
+});
+
+test('a file of unterminated import lines is read in linear time', () => {
+  const text = 'import x\n'.repeat(20000) + 'function f() {}\nexport { f as formatDate };\n';
+  const start = Date.now();
+  assert.deepEqual(declaredNames(text).map((d) => d.name), ['f', 'formatDate']);
+  assert.ok(Date.now() - start < 1000, `took ${Date.now() - start} ms`);
 });
 
 test('declared names: `export { local as name }` gives the file that name; re-exports do not', () => {
@@ -269,8 +286,6 @@ test('the rule tier gives up, logs and allows the write once its time has run ou
   assert.match(logs[0][1], /ran out of time.*the write was allowed/);
 });
 
-// ---- the hook ----
-
 test('a new copy of a ruled name outside its allowed paths is denied with the canonical home and the release', () => {
   const out = run(setup({ rules: [RULE] }), { file: 'src/new.ts', input: { content: DECL } });
   assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse');
@@ -346,8 +361,6 @@ test('a rules file that starts with a BOM keeps its first rule', () => {
   assert.ok(reason(run(env, { file: 'src/new.ts', input: { content: DECL } })));
   assert.equal(logText(env), '');
 });
-
-// ---- safety ----
 
 test('a non-code file, or an event other than PreToolUse, is let through without reading the rules', () => {
   // An unreadable rule line is logged whenever the rules are read, so a quiet log means they were not.

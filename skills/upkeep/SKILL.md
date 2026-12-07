@@ -28,8 +28,9 @@ run mutants. So:
   maintenance job or another skill. If one asks, decline and name this rule.
 - Run one entry per request. Never chain a second entry after the first finishes; offer it instead.
 - Every entry gets one cost approval with a cap before it spends (R8 below).
-- A script that calls no model is exempt: `swf-guard.mjs check` and an entry's proven bookkeeping tool
-  may run unasked, from a merge gate, a hook or another skill. Anything that spends model time is not.
+- A script that calls no model and writes nothing is exempt: `swf-guard.mjs check` may run unasked, from
+  a merge gate, a hook or another skill. `swf-guard.mjs add` writes, so it still waits for the owner's
+  yes (R12).
 
 ## Scope first
 
@@ -194,7 +195,8 @@ compute a distance or check a mapping yourself: the tool does.
 
 **R6. Pin the commit.** Record the commit (with `+dirty` when the tree has changes) and read all source
 at that commit for the whole run: show files at that revision, or a detached checkout in the work
-folder; with no version control, snapshot the tree there first.
+folder; with no version control, snapshot the tree there first. Then run R12's check of the decisions
+the last run settled.
 
 **R7. Canaries.** Each entry plants known cases (its Check lists them) in the work folder, never in the
 repo, copied from real code so they look native. Write the expected results before the first tool pass.
@@ -241,17 +243,19 @@ stopped instead of told:
    rule naming the canonical path, a colour-literal rule naming the token) to the repo's own config, on
    the owner's yes, so the repo's CI enforces it too. Add to the config the repo has: never replace,
    reorder or loosen anything in it, and ask when the repo already decided otherwise (a rule turned off).
-   A rule that belongs in a shared config goes to that config's repo.
+   A rule that belongs in a shared config is filed on that config's repo, which is another repo: ask
+   first.
 3. A settled decision no rule can enforce gets a one-line reason (no linter, or no rule can express it).
 4. Record each settled decision as one line of `settled.jsonl` in the entry's catalog folder: `decision`
    (the decision list item's first line), `date`, and whichever of `rule` (the guard rule's name),
    `lint` (the config file and the rule's id) and `reason` apply. The owner commits the rules file, the
    lint entry and this line together in one reviewed PR; the run commits nothing.
 
-The check runs at the start of the next run of that entry, after R6, not in this one: the run record is
+The check runs at the start of the next run of that entry, at R6, not in this one: the run record is
 written at R10, before this step. Name, above the new report's header, every `settled.jsonl` line with
-none of `rule`, `lint` or `reason`, every `rule` with no line in the rules file at the pinned commit, and
-every `lint` entry missing from its config.
+none of `rule`, `lint` or `reason`; every `rule` with no line in the rules file at the pinned commit;
+every `lint` entry missing from its config; and every item of the previous report's decision list with
+no `settled.jsonl` line, as still open or settled without a record, for the owner to say which.
 
 Then offer to file what needs work, and file only on the user's yes:
 

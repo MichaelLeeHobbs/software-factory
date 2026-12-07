@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
-import { catalogHome } from './upkeep-lib.mjs';
+import { CatalogHomeError, catalogCandidates, catalogHome } from './upkeep-lib.mjs';
 
 const BOM = String.fromCharCode(0xfeff);
 const stripBom = (text) => (text.startsWith(BOM) ? text.slice(1) : text);
@@ -25,22 +25,22 @@ const EXPORTS = new RegExp(`^(?:module\\.)?exports\\.(${ID})\\s*=(?![>=])(.*)$`)
 const FN_START = new RegExp(`^\\s*(?:async\\s*)?(?:function\\b|${ID}\\s*=>)`);
 
 const MODIFIERS = '(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\\s+)*';
-const METHOD = new RegExp(`^\\s+${MODIFIERS}\\*?\\s*(${ID})\\s*(?:<[^>]*>)?\\s*\\(`);
+const METHOD = new RegExp(`^\\s+${MODIFIERS}\\*?\\s*(${ID})\\s*(?:<(?:[^<>]|<[^<>]*>)*>)?\\s*\\(`);
 const FIELD = new RegExp(`^\\s+${MODIFIERS}(${ID})\\s*(?::(?:[^=]|=>)*)?=(?![>=])(.*)$`);
 const PROPERTY = new RegExp(`^\\s+(${ID})\\s*:\\s*(.*)$`);
 // A control statement looks like a method head: `if (x) {`.
 const KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'return', 'throw', 'typeof', 'await', 'new', 'super', 'function', 'do', 'else', 'void', 'delete', 'yield', 'import', 'export', 'case', 'in', 'of']);
 const EXPORT_LIST = /^export\s+(?:type\s+)?\{/;
-const IMPORT = /^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/gm;
+const IMPORT = /^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/;
 
 const openParens = (text) => (text.match(/\(/g) ?? []).length - (text.match(/\)/g) ?? []).length;
 
 // `= (` or `= <` starts a function only when the line has `=>` or leaves its parameters open; `= (1 + 2)` does not.
 const startsFunction = (rest) => FN_START.test(rest) || (/^\s*(?:async\s*)?[(<]/.test(rest) && (rest.includes('=>') || openParens(rest) > 0));
 
-// An object property only counts with a function keyword or a block-bodied arrow: `name: (d: Date) => string;`
-// is an interface member, not a declaration.
-const propertyFunction = (rest) => /^(?:async\s+)?function\b/.test(rest) || (startsFunction(rest) && /=>\s*\{/.test(rest));
+// An object property only counts with a function keyword or an arrow whose block body opens at the end of
+// the line: `name: (d: Date) => string;` and `name: (d: Date) => { iso: string };` are type members.
+const propertyFunction = (rest) => /^(?:async\s+)?function\b/.test(rest) || (startsFunction(rest) && /=>\s*\{\s*$/.test(rest));
 
 // The text after the parenthesis that closes the one at lines[i][col], or null when it is not closed
 // within a few lines. A method head closes it and opens a body; a call closes it and ends.
@@ -59,12 +59,20 @@ function afterClose(lines, i, col) {
 const isMethodHead = (lines, i, m) => {
   if (KEYWORDS.has(m[1])) return false;
   const rest = afterClose(lines, i, m[0].length - 1);
-  return rest !== null && /^\s*(?::[^{};=]*)?\{/.test(rest);
+  // `): {` is an object return type (`formatDate(d): { iso: string };`), not a body.
+  return rest !== null && /^\s*(?::(?!\s*\{)[^{};=]*)?\{/.test(rest);
 };
 
-const importedNames = (text) => {
+// Line by line, each statement capped, so a file of unterminated `import` lines stays linear.
+const importedNames = (lines) => {
   const names = new Set();
-  for (const [, clause] of text.matchAll(IMPORT)) {
+  lines.forEach((line, i) => {
+    if (!/^import\s/.test(line)) return;
+    let statement = line;
+    for (let j = i + 1; !/['"]/.test(statement) && j < Math.min(lines.length, i + 50); j++) statement += ` ${lines[j]}`;
+    const m = IMPORT.exec(statement);
+    if (!m) return;
+    const clause = m[1];
     const braces = clause.match(/\{([^}]*)\}/);
     for (const spec of braces ? braces[1].split(',') : []) {
       const local = spec.trim().split(/\s+as\s+/).pop().replace(/^type\s+/, '');
@@ -74,7 +82,7 @@ const importedNames = (text) => {
       const local = part.trim().replace(/^\*\s*as\s+/, '');
       if (local) names.add(local);
     }
-  }
+  });
   return names;
 };
 
@@ -112,14 +120,13 @@ export function declaredNames(text) {
     const p = PROPERTY.exec(line);
     if (p && propertyFunction(p[2])) return out.push({ name: p[1], line: i + 1 });
     if (EXPORT_LIST.test(line)) {
-      imported ??= importedNames(source);
+      imported ??= importedNames(lines);
       for (const name of exportedAliases(lines, i, imported)) out.push({ name, line: i + 1 });
     }
   });
   return out;
 }
 
-// Slice 2's `check --base` calls this on `git diff` sides, so it stays pure.
 export function addedDeclarations(before, after) {
   const had = new Set(declaredNames(before).map((d) => d.name));
   const seen = new Set();
@@ -313,17 +320,21 @@ function git(root, args) {
 
 const blob = (root, rev, path) => git(root, ['cat-file', 'blob', `${rev}:${path}`]);
 
-// Found in the commit's own tree, not the working tree's folders, so moving the catalog folder in a change
-// can't hide the base's rules. The places match catalogHome in bin/upkeep-lib.mjs.
-function rulesAt(root, rev) {
-  const top = git(root, ['ls-tree', '-z', '--name-only', rev]).split('\0').filter(Boolean);
-  const candidates = ['.clean-code', ...top.filter((name) => name !== '.git' && name !== 'node_modules').map((name) => `${name}/clean-code`)];
-  const found = git(root, ['ls-tree', '-z', '--name-only', rev, '--', ...candidates.map((dir) => `${dir}/guard/rules.jsonl`)])
+const lsTree = (root, rev, paths = []) =>
+  git(root, ['ls-tree', '-z', rev, '--', ...paths])
     .split('\0')
-    .filter(Boolean);
-  if (found.length > 1) throw new GuardError(`two rules files at ${rev}, so there is no single home: ${found.join(' and ')}`);
-  if (!found.length) return { path: null, rules: [], skipped: [] };
-  return { path: found[0], ...parseRules(blob(root, rev, found[0])) };
+    .filter(Boolean)
+    .map((entry) => ({ type: entry.split(' ')[1], path: entry.slice(entry.indexOf('\t') + 1) }));
+
+// Found in the commit's own tree, not the working tree's folders, so moving the catalog folder in a change
+// can't hide the base's rules.
+function rulesAt(root, rev) {
+  const candidates = catalogCandidates(lsTree(root, rev).map((e) => e.path));
+  const homes = lsTree(root, rev, candidates).filter((e) => e.type === 'tree').map((e) => e.path);
+  if (homes.length > 1) throw new GuardError(`at ${rev}: ${new CatalogHomeError(homes.sort()).message}`);
+  const path = homes.length ? `${homes[0]}/guard/rules.jsonl` : null;
+  if (!path || !lsTree(root, rev, [path]).some((e) => e.type === 'blob')) return { path: null, rules: [], skipped: [] };
+  return { path, ...parseRules(blob(root, rev, path)) };
 }
 
 function changedFiles(root, from) {
@@ -342,9 +353,27 @@ function changedFiles(root, from) {
   return files.filter((f) => /^[AMTRC]$/.test(f.status) && isCodeFile(f.path));
 }
 
-// A declaration this change adds is refused when the rules at either end refuse it, so neither a rule
-// widened in the change nor a rule new in it lets a copy through. One only this change's own rule edit
-// allows is `owner`: the release is the owner's yes, not the agent's edit.
+const byName = (rules) => new Map(rules.map((r) => [r.name, r]));
+
+// What the change brings into `path`: declarations new to the file, and, for a file renamed out of a
+// rule's allowed paths, the ruled names it carries along.
+function broughtIn(f, before, after, rules) {
+  const added = addedDeclarations(before, after);
+  if (f.status !== 'R' || f.from === f.path) return added;
+  const had = new Set(declaredNames(before).map((d) => d.name));
+  const seen = new Set(added.map((d) => d.name));
+  const moved = declaredNames(after).filter((d) => {
+    if (!had.has(d.name) || seen.has(d.name)) return false;
+    seen.add(d.name);
+    return rules.some((r) => r.get(d.name) && ruleAllows(r.get(d.name), f.from));
+  });
+  return [...added, ...moved];
+}
+
+// A declaration this change brings in is refused when the rules at either end refuse it, so neither a
+// rule widened in the change nor a rule new in it lets a copy through. One allowed only because this
+// change edited its rule is `owner`: the release is the owner's yes, not the agent's edit. A rule that
+// reached the base after the branch was cut is the branch being behind, not an edit, so it refuses.
 export function checkChange({ repo = '.', base }) {
   const root = findRoot(repo);
   const from = git(root, ['merge-base', base, 'HEAD']).trim();
@@ -352,17 +381,22 @@ export function checkChange({ repo = '.', base }) {
   const atHead = rulesAt(root, 'HEAD');
   const result = { base: atBase, head: atHead, files: 0, refused: [], owner: [] };
   if (!atBase.rules.length && !atHead.rules.length) return result;
-  const baseRules = new Map(atBase.rules.map((r) => [r.name, r]));
-  const headRules = new Map(atHead.rules.map((r) => [r.name, r]));
+  const baseRules = byName(atBase.rules);
+  const headRules = byName(atHead.rules);
+  const startRules = byName(rulesAt(root, from).rules);
+  const editedHere = (name) => JSON.stringify(startRules.get(name)) !== JSON.stringify(headRules.get(name));
   for (const f of changedFiles(root, from)) {
     result.files++;
     const before = f.status === 'A' || f.status === 'C' ? '' : blob(root, from, f.from);
-    for (const d of addedDeclarations(before, blob(root, 'HEAD', f.path))) {
+    for (const d of broughtIn(f, before, blob(root, 'HEAD', f.path), [baseRules, headRules])) {
       const b = baseRules.get(d.name);
       const h = headRules.get(d.name);
       const hit = { path: f.path, line: d.line, name: d.name };
       if (h && !ruleAllows(h, f.path)) result.refused.push({ ...hit, rule: h, rulesPath: atHead.path });
-      else if (b && !ruleAllows(b, f.path)) result.owner.push({ ...hit, rule: b, rulesPath: atBase.path, removed: !h });
+      else if (b && !ruleAllows(b, f.path)) {
+        if (editedHere(d.name)) result.owner.push({ ...hit, rule: b, rulesPath: atBase.path, removed: !h });
+        else result.refused.push({ ...hit, rule: b, rulesPath: atBase.path });
+      }
     }
   }
   return result;

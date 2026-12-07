@@ -62,8 +62,6 @@ const cli = (repo, ...args) => {
 
 const check = (repo) => cli(repo, 'check', '--base', 'main');
 
-// ---- check --base ----
-
 test('a new copy outside the allowed paths fails, naming the canonical home', () => {
   const repo = fixture();
   write(repo, 'src/new.ts', DECL);
@@ -168,6 +166,29 @@ test('moving the catalog folder does not hide the base rules', () => {
   assert.match(r.out, /refused by the rule in \.claude\/clean-code\/guard\/rules\.jsonl at main/);
 });
 
+test('a rule that reached the base after the branch was cut refuses a copy; it is not the branch removing it', () => {
+  const { [RULES]: _, ...files } = BASE_FILES;
+  const repo = fixture(files);
+  git(repo, 'checkout', '-q', 'main');
+  write(repo, RULES, JSON.stringify(RULE) + '\n');
+  commit(repo, 'rule lands on main');
+  git(repo, 'checkout', '-q', 'work');
+  write(repo, 'src/new.ts', DECL);
+  commit(repo, 'copy');
+  const r = check(repo);
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.match(r.out, /src\/new\.ts:1: `formatDate` has a canonical home/);
+});
+
+test('renaming a file out of the allowed paths brings its copy with it and is refused', () => {
+  const repo = fixture({ ...BASE_FILES, 'src/legacy/old.ts': DECL + 'export const keep = 1;\n' });
+  git(repo, 'mv', 'src/legacy/old.ts', 'src/app-old.ts');
+  commit(repo, 'move a kept copy out');
+  const r = check(repo);
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.match(r.out, /^src\/app-old\.ts:1: `formatDate`/m);
+});
+
 test('changes on the base after the branch was cut are not counted as the branch adding them', () => {
   const repo = fixture();
   git(repo, 'checkout', '-q', 'main');
@@ -207,8 +228,6 @@ test('a base that does not exist, or a missing --base, is an error with exit 2',
   assert.equal(missing.code, 2);
   assert.match(missing.err, /check needs --base <ref>/);
 });
-
-// ---- add ----
 
 const ADD = ['add', '--name', 'formatDate', '--path', 'src/shared/dates.ts', '--signature', RULE.signature, '--behaviour', RULE.behaviour, '--allow', 'src/legacy/**'];
 
