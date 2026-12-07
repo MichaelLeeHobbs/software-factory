@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.22.1 (2026-12-07)
+
+- **The write guard stays fast on half-written files.** Reading a file's declared names took time growing with the cube of the file's length for a run of unterminated `export {` lines, and with its square for a run of `const a =` lines with nothing after `=`. Both are now linear. An `export { ... }` list longer than 50 lines is no longer read for `as` aliases, the same cap `import` statements already had.
+
+By hand: nothing.
+
 ## 0.22.0 (2026-12-07)
 
 - **find-reinvention runs lean.** The session calls one stage at a time (`node ~/.claude/swf/bin/upkeep-run.mjs init`, `describe`, `map`, `group`, `judge`, `runs`, `finish`). Model calls go through `swf-model.mjs`, so no harness workers are started. Each stage prints one summary line, shows its plan without `--cap`, and stops before a call it can't afford. If the sign-in preflight says "needs setup", the run stops there.

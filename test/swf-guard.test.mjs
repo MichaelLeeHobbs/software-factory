@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addedDeclarations, applyEdit, checkWrite, declaredNames, globToRegExp, parseRule } from '../bin/swf-guard.mjs';
+import { declaredNamesGrowth, files, growth, LINEAR_BOUND } from './fixtures/growth.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hook = join(root, 'hooks', 'swf-guard.mjs');
@@ -195,45 +196,34 @@ test('a method with nested generics is seen', () => {
   assert.deepEqual(declaredNames('class A {\n  formatDate<T extends Array<string>>(d: T): string {\n  }\n}\n').map((d) => d.name), ['A', 'formatDate']);
 });
 
-const unterminatedImports = (n) => 'import x\n'.repeat(n) + 'function f() {}\nexport { f as formatDate };\n';
-
-// Process CPU time, not wall time: other processes competing for the machine don't add to it.
-const cpuMs = (run) => {
-  const start = process.cpuUsage();
-  run();
-  const { user, system } = process.cpuUsage(start);
-  return (user + system) / 1000;
-};
-
-// One file of 8n lines against eight files of n lines: the same total input, so linear work costs about the
-// same (ratio near 1) and quadratic work 8 times as much. Both sides run long enough that the timer's
-// resolution (about 16 ms on Windows) is noise, and each is the fastest of three interleaved rounds.
-const growth = (fn, n) => {
-  const small = unterminatedImports(n);
-  const large = unterminatedImports(8 * n);
-  fn(small);
-  let eightSmall = Infinity;
-  let oneLarge = Infinity;
-  for (let round = 0; round < 3; round++) {
-    eightSmall = Math.min(eightSmall, cpuMs(() => Array.from({ length: 8 }, () => fn(small))));
-    oneLarge = Math.min(oneLarge, cpuMs(() => fn(large)));
-  }
-  return oneLarge / eightSmall;
-};
-
-const LINEAR_BOUND = 3;
-
-// A scan worse than quadratic would otherwise hang the suite instead of failing it.
-test('a file of unterminated import lines is read in linear time', { timeout: 30_000 }, (t) => {
-  assert.deepEqual(declaredNames(unterminatedImports(8000)).map((d) => d.name), ['f', 'formatDate']);
-  const ratio = growth(declaredNames, 1000);
-  t.diagnostic(`declaredNames: one 8,000-line file costs ${ratio.toFixed(2)}x eight 1,000-line files`);
-  assert.ok(ratio < LINEAR_BOUND, `one 8,000-line file cost ${ratio.toFixed(2)}x eight 1,000-line files`);
+test('declared names are still found after unterminated imports, export lists and empty bindings', () => {
+  assert.deepEqual(declaredNames(files.unterminatedImports(8000)).map((d) => d.name), ['f', 'formatDate']);
+  assert.deepEqual(declaredNames(files.unterminatedExports(100)).map((d) => d.name), ['f', 'formatDate']);
+  assert.deepEqual(declaredNames(files.emptyBindings(100)).map((d) => `${d.name}:${d.line}`), ['a:100', 'f:101', 'formatDate:102']);
 });
+
+test('an `export {` list is read for aliases up to its 50th line, the same cap imports have', () => {
+  const list = (lines) => ['export {', ...Array.from({ length: lines - 3 },(_, k) => `  a${k},`), '  local as formatDate', '};', 'const local = 1;'].join('\n');
+  assert.deepEqual(declaredNames(list(50)).map((d) => d.name), ['formatDate']);
+  assert.deepEqual(declaredNames(list(51)), []);
+});
+
+for (const [shape, file, n] of [
+  ['unterminated import lines', 'unterminatedImports', 1000],
+  ['unterminated export lists', 'unterminatedExports', 4000],
+  ['bindings with nothing after `=`', 'emptyBindings', 20_000],
+]) {
+  test(`a file of ${shape} is read in linear time`, async (t) => {
+    const ratio = await declaredNamesGrowth(file, n);
+    const sizes = `one ${(8 * n).toLocaleString('en-US')}-line file cost ${ratio.toFixed(2)}x eight ${n.toLocaleString('en-US')}-line files`;
+    t.diagnostic(`declaredNames: ${sizes}`);
+    assert.ok(ratio < LINEAR_BOUND, sizes);
+  });
+}
 
 test('the growth check flags the quadratic import scan the guard used to have', (t) => {
   const preFixScan = (text) => [...text.matchAll(/^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/gm)];
-  const ratio = growth(preFixScan, 500);
+  const ratio = growth(preFixScan, files.unterminatedImports, 500);
   t.diagnostic(`pre-fix scan: one 4,000-line file costs ${ratio.toFixed(2)}x eight 500-line files`);
   assert.ok(ratio > LINEAR_BOUND, `one 4,000-line file cost only ${ratio.toFixed(2)}x eight 500-line files`);
 });

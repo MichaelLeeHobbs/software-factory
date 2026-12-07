@@ -63,13 +63,15 @@ const isMethodHead = (lines, i, m) => {
   return rest !== null && /^\s*(?::(?!\s*\{)[^{};=]*)?\{/.test(rest);
 };
 
-// Line by line, each statement capped, so a file of unterminated `import` lines stays linear.
+// Line by line, each statement capped, so a file of unterminated `import` or `export {` lines stays linear.
+const STATEMENT_LINES = 50;
+
 const importedNames = (lines) => {
   const names = new Set();
   lines.forEach((line, i) => {
     if (!/^import\s/.test(line)) return;
     let statement = line;
-    for (let j = i + 1; !/['"]/.test(statement) && j < Math.min(lines.length, i + 50); j++) statement += ` ${lines[j]}`;
+    for (let j = i + 1; !/['"]/.test(statement) && j < Math.min(lines.length, i + STATEMENT_LINES); j++) statement += ` ${lines[j]}`;
     const m = IMPORT.exec(statement);
     if (!m) return;
     const clause = m[1];
@@ -90,7 +92,11 @@ const importedNames = (lines) => {
 // imported binding hand on someone else's.
 function exportedAliases(lines, i, imported) {
   let text = lines[i];
-  for (let j = i + 1; !text.includes('}') && j < lines.length; j++) text += ` ${lines[j]}`;
+  let closed = text.includes('}');
+  for (let j = i + 1; !closed && j < Math.min(lines.length, i + STATEMENT_LINES); j++) {
+    text += ` ${lines[j]}`;
+    closed = lines[j].includes('}');
+  }
   const close = text.indexOf('}');
   if (close < 0 || /^\s*from\b/.test(text.slice(close + 1))) return [];
   return text
@@ -107,7 +113,10 @@ function exportedAliases(lines, i, imported) {
 export function declaredNames(text) {
   const source = stripBom(String(text ?? ''));
   const lines = source.split(/\r?\n/);
-  const nextCode = (i) => lines.slice(i + 1).find((l) => l.trim()) ?? '';
+  const nextCode = (i) => {
+    for (let j = i + 1; j < lines.length; j++) if (lines[j].trim()) return lines[j];
+    return '';
+  };
   let imported;
   const out = [];
   lines.forEach((line, i) => {
