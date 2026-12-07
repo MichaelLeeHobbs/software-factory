@@ -99,7 +99,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
 
 ### Upgrading
 
-swf tells you at session start when to do this (the CLI shows it on screen; in the desktop app, Claude passes it on at the end of its first reply):
+swf tells you at session start when to do this: the CLI shows it on screen, and Claude passes it on at the end of its first reply, since the desktop app doesn't show hook messages (a session another session started puts it in its report). `claude -p` and SDK runs stay quiet.
 
 - **A newer release is out:** once a day, in the background, swf asks GitHub for `main`'s version with your own `gh` login (Install step 1), and also looks at the marketplace copy. It says so in up to 3 new sessions a day and never installs anything. Without a `gh` login it learns of a release only once the marketplace copy has it. Turn it off in [Configuration](#configuration) (`updateCheck`).
 - **The shared files lag the plugin:** after a plugin update, every new session prints the exact install command for step 2, with the `By hand:` steps from [CHANGELOG.md](CHANGELOG.md) since your last install, until you run it.
@@ -112,7 +112,7 @@ On every machine that has swf, whenever a new version lands on `main`:
    claude plugin marketplace update software-factory
    claude plugin update swf@software-factory
    ```
-2. **Rerun the install script** from Install step 3. A plugin update doesn't refresh `~/.claude/swf/`, so skipping this leaves new skills calling helper scripts that aren't there. Read every IMPORT, REGISTER, KEPT and BLOCKED line it prints: IMPORT means the rules import is missing (Install step 4), REGISTER a scheduled task to create in the desktop app, KEPT a file you edited, left alone with the new version beside it as `<file>.new`, and BLOCKED something that isn't a file in the way of one. An `orphaned` line is a file the factory no longer ships, left in place for you to delete. A `BY HAND` line is a step a release in between needs from you, from its `By hand:` line in [CHANGELOG.md](CHANGELOG.md).
+2. **Rerun the install script** from Install step 3, or the command the session-start notice prints (the same script, from the installed plugin's own folder, so the files always match the plugin you run). A plugin update doesn't refresh `~/.claude/swf/`, so skipping this leaves new skills calling helper scripts that aren't there. Read every IMPORT, REGISTER, KEPT and BLOCKED line it prints: IMPORT means the rules import is missing (Install step 4), REGISTER a scheduled task to create in the desktop app, KEPT a file you edited, left alone with the new version beside it as `<file>.new`, and BLOCKED something that isn't a file in the way of one. An `orphaned` line is a file the factory no longer ships, left in place for you to delete. A `BY HAND` line is a step a release in between needs from you, from its `By hand:` line in [CHANGELOG.md](CHANGELOG.md).
 3. **Start new sessions,** even after `/reload-plugins`: the factory rules load only when a session starts, and a running session keeps the version it started with.
 4. **Check it (optional):** `/swf:start setup` in a new session compares the plugin and every shared file with the marketplace copy.
 

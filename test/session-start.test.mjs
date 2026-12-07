@@ -34,7 +34,7 @@ const setState = (s) => writeJson(join(dataDir, 'update-check.json'), { checkedA
 
 function env(extra = {}) {
   const e = { ...process.env };
-  for (const k of ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'SWF_NO_UPDATE_CHECK', 'SWF_GH']) delete e[k];
+  for (const k of ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'SWF_NO_UPDATE_CHECK', 'SWF_GH', 'CLAUDE_CODE_ENTRYPOINT']) delete e[k];
   return {
     ...e,
     CLAUDE_PLUGIN_ROOT: root,
@@ -89,11 +89,26 @@ test('shared files from an older install get the install command at every sessio
   assert.equal(run(), null);
 });
 
-test('an install from before the stamp existed counts as stale', () => {
+test('an install from before the stamp counts as stale, with every release\'s step by hand; no install at all lists none', () => {
+  root = plugin('1.0.0', { changelog: '## 1.0.0 (2026-12-09)\n\nBy hand: two.\n\n## 0.9.0 (2026-12-08)\n\nBy hand: one.\n' });
   writeJson(join(claudeDir, 'swf', '.install-state.json'), { version: 2, files: {} });
-  assert.match(run(), /are from an older version/);
+  assert.match(run(), /are from an older version\.[^]*steps by hand since your last install:\n {2}0\.9\.0: one\.\n {2}1\.0\.0: two\.$/);
   rmSync(join(claudeDir, 'swf'), { recursive: true });
-  assert.match(run(), /are from an older version/);
+  const fresh = run();
+  assert.match(fresh, /the shared files in ~\/\.claude\/swf\/ aren't installed yet\./);
+  assert.doesNotMatch(fresh, /by hand/);
+});
+
+test('a plugin root written with forward slashes still counts as the installed copy', () => {
+  stamp('0.9.0');
+  assert.match(run({ CLAUDE_PLUGIN_ROOT: root.split('\\').join('/') }), /shared files/);
+});
+
+test('claude -p and SDK runs say nothing', () => {
+  stamp('0.9.0');
+  setState({ latest: '1.1.0' });
+  assert.equal(run({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }), null);
+  assert.match(run({ CLAUDE_CODE_ENTRYPOINT: 'cli' }), /shared files/);
 });
 
 test('the stale notice lists each release\'s step by hand since the stamp, and leaves out "nothing"', () => {
@@ -230,6 +245,7 @@ test('compareVersions and byHandSince', () => {
   const log = '## 0.3.0 (d)\nBy hand: three\n## 0.2.0 (d)\nBy hand: Nothing to do.\n## 0.1.0 (d)\nBy hand: one\n';
   assert.deepEqual(byHandSince(log, '0.1.0', '0.3.0'), [{ version: '0.3.0', step: 'three' }]);
   assert.deepEqual(byHandSince(log, null, '0.1.0'), [{ version: '0.1.0', step: 'one' }]);
+  assert.deepEqual(byHandSince(log, null, '0.3.0').map((s) => s.version), ['0.1.0', '0.3.0']);
   assert.deepEqual(byHandSince(log, '0.3.0', '0.3.0'), []);
   assert.equal(pluginRepo(root), 'acme/factory');
 });

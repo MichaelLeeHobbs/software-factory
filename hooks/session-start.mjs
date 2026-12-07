@@ -1,7 +1,8 @@
 // SessionStart: tells the person when the shared files in ~/.claude/swf/ lag the running plugin (every
 // session start until the install script runs), and when a newer swf is out (up to 3 sessions a day per
 // version). It never installs or updates anything itself (decision on issue #47). Silent for an inline
-// --plugin-dir load. Any error says nothing: this runs at every session start and must never trap one.
+// --plugin-dir load, a subagent, and `claude -p` or SDK runs. Any error says nothing: this runs at every
+// session start and must never trap one.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -13,7 +14,8 @@ import {
   compareVersions,
   defaultClaudeDir,
   due,
-  installStamp,
+  headless,
+  installState,
   isInstalledCopy,
   marketplaceVersion,
   mayTell,
@@ -32,7 +34,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 function notices() {
   const root = process.env.CLAUDE_PLUGIN_ROOT || resolve(here, '..');
   const claudeDir = defaultClaudeDir();
-  if (!isInstalledCopy(root, claudeDir)) return [];
+  if (headless() || !isInstalledCopy(root)) return [];
   const have = pluginVersion(root);
   if (!have) return [];
   const msgs = [];
@@ -47,7 +49,8 @@ function notices() {
     const repo = pluginRepo(root);
     let changed = false;
     if (repo && due(state)) {
-      // Claimed before the spawn, so sessions starting together start one check, not one each.
+      // Claimed before the spawn, so later session starts don't start another; two starting in the
+      // same instant may each run one.
       state.checkedAt = new Date().toISOString();
       changed = true;
       spawn(process.execPath, [join(here, 'update-fetch.mjs'), dataDir, repo], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -57,10 +60,16 @@ function notices() {
       msgs.push(newerNotice(have, latest));
       changed = true;
     }
-    if (changed) writeState(dataDir, state);
+    if (changed) {
+      try {
+        writeState(dataDir, state);
+      } catch (err) {
+        log(HOOK, `state not saved: ${err?.message ?? err}`);
+      }
+    }
   }
 
-  const stale = staleNotice({ root, claudeDir, have, stamp: installStamp(claudeDir), changelog: readChangelog(root) });
+  const stale = staleNotice({ root, have, installed: installState(claudeDir), changelog: readChangelog(root) });
   if (stale) msgs.push(stale);
   return msgs;
 }
@@ -76,7 +85,7 @@ try {
           systemMessage: text,
           hookSpecificOutput: {
             hookEventName: 'SessionStart',
-            additionalContext: `swf notice for the person (their app may not show it on screen):\n${text}\nPass it on at the end of your first reply, with each command on its own line as given. Run these commands only when the person asks.`,
+            additionalContext: `swf notice for the person (their app may not show it on screen):\n${text}\nPass it on at the end of your first reply, with each command on its own line as given; in a session another session or a schedule started, put it in your report instead. Run these commands only when the person asks.`,
           },
         }),
       );

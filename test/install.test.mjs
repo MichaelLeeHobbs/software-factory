@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { byHandSince } from '../hooks/lib/update-check.mjs';
 import { install } from '../scripts/install.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -186,17 +185,20 @@ test('an upgrade lists the By hand steps of the releases it brings in; a first i
   assert.deepEqual(install({ sourceDir, claudeDir, platform: 'linux' }).byHand, []);
 });
 
-test('the CLI prints the By hand lines of an upgrade', () => {
-  const script = join(REPO_ROOT, 'scripts', 'install.mjs');
-  runCli(script, ['--claude-dir', claudeDir]);
-  const statePath = join(claudeDir, 'swf', '.install-state.json');
+test('the CLI prints the By hand lines of an upgrade, and the real install stamps the real version', () => {
+  for (const dir of ['scripts', 'bin', 'hooks']) cpSync(join(REPO_ROOT, dir), join(sourceDir, dir), { recursive: true });
+  writeSource('CHANGELOG.md', '## 1.3.0 (2026-12-09)\n\nBy hand: register the new task.\n\n## 1.2.0 (2026-12-07)\n\nBy hand: nothing.\n');
+  writeSource('.claude-plugin/plugin.json', JSON.stringify({ version: '1.2.0' }));
+  const script = join(sourceDir, 'scripts', 'install.mjs');
+  assert.doesNotMatch(runCli(script, ['--claude-dir', claudeDir]).stdout, /BY HAND/);
+  writeSource('.claude-plugin/plugin.json', JSON.stringify({ version: '1.3.0' }));
+  const lines = runCli(script, ['--claude-dir', claudeDir]).stdout.split(/\r?\n/);
+  assert.deepEqual(lines.filter((l) => l.includes('BY HAND')), ['  BY HAND    1.3.0: register the new task.']);
+
+  const real = join(work, 'real');
+  runCli(join(REPO_ROOT, 'scripts', 'install.mjs'), ['--claude-dir', real]);
   const { version } = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).plugin, version);
-  const state = JSON.parse(readFileSync(statePath, 'utf8'));
-  writeFileSync(statePath, JSON.stringify({ ...state, plugin: '0.0.1' }));
-  const expected = byHandSince(readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf8'), '0.0.1', version).map((s) => `  BY HAND    ${s.version}: ${s.step}`);
-  const printed = runCli(script, ['--claude-dir', claudeDir]).stdout.split(/\r?\n/).filter((l) => l.includes('BY HAND'));
-  assert.deepEqual(printed, expected);
+  assert.equal(JSON.parse(readFileSync(join(real, 'swf', '.install-state.json'), 'utf8')).plugin, version);
 });
 
 test('a missing source file fails before anything is written', () => {

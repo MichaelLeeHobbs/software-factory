@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 
 const DAY = 864e5;
 export const TELLS_PER_DAY = 3;
@@ -25,13 +25,20 @@ const readJson = (file) => {
 
 export const defaultClaudeDir = () => process.env.SWF_HOOK_CLAUDE_DIR || join(homedir(), '.claude');
 export const pluginVersion = (root) => readJson(join(root, '.claude-plugin', 'plugin.json'))?.version ?? null;
-export const installStamp = (claudeDir) => readJson(join(claudeDir, 'swf', '.install-state.json'))?.plugin ?? null;
+// null when the install script never ran; `plugin` is null for an install from before the stamp.
+export const installState = (claudeDir) => {
+  const state = readJson(join(claudeDir, 'swf', '.install-state.json'));
+  return state ? { plugin: state.plugin ?? null } : null;
+};
 export const marketplaceVersion = (claudeDir) => pluginVersion(join(claudeDir, 'plugins', 'marketplaces', 'software-factory'));
 
-// A plugin run from Claude Code's cache was installed from the marketplace; anything else is an inline
-// load (--plugin-dir), often an unmerged checkout, whose version says nothing about what to install.
-export const isInstalledCopy = (root, claudeDir) =>
-  `${root}`.toLowerCase().startsWith(`${join(claudeDir, 'plugins', 'cache')}${sep}`.toLowerCase());
+// A plugin run from Claude Code's cache (`<config dir>/plugins/cache/...`, wherever CLAUDE_CONFIG_DIR puts
+// it) was installed from the marketplace; anything else is an inline load (--plugin-dir), often an
+// unmerged checkout, whose version says nothing about what to install.
+export const isInstalledCopy = (root) => `${resolve(root)}${sep}`.toLowerCase().includes(`${sep}plugins${sep}cache${sep}`);
+
+// `claude -p` and the Agent SDK: output a program reads, and no person to tell.
+export const headless = (env = process.env) => /^sdk/.test(env.CLAUDE_CODE_ENTRYPOINT ?? '');
 
 // `owner/repo` from plugin.json's repository URL: the repo `claude plugin update` pulls from.
 export const pluginRepo = (root) => {
@@ -40,13 +47,13 @@ export const pluginRepo = (root) => {
 };
 
 // Each release's `By hand:` line, newer than `since` and no newer than `upto`, oldest first. A line
-// that says `nothing` is left out; with no `since`, only `upto`'s own release counts.
+// that says `nothing` is left out. No `since` (an install from before the stamp) counts every release.
 export function byHandSince(changelog, since, upto) {
   const out = [];
   for (const part of String(changelog).replace(/\r\n/g, '\n').split(/^(?=## )/m)) {
     const version = /^## (\d+\.\d+\.\d+)/.exec(part)?.[1];
     if (!version || compareVersions(version, upto) > 0) continue;
-    if (since ? compareVersions(version, since) <= 0 : compareVersions(version, upto) !== 0) continue;
+    if (since && compareVersions(version, since) <= 0) continue;
     const step = /^By hand:\s*(.+)$/m.exec(part)?.[1].trim();
     if (step && !/^nothing\b/i.test(step)) out.unshift({ version, step });
   }
@@ -92,14 +99,17 @@ export function mayTell(state, version, now = Date.now()) {
 
 const installCommand = (root) => `node "${join(root, 'scripts', 'install.mjs')}"`;
 
-// The shared files lag the running plugin: every session start says so until the install script runs.
-export function staleNotice({ root, claudeDir, have, stamp, changelog }) {
-  if (compareVersions(have, stamp) <= 0 && stamp) return null;
-  const steps = byHandSince(changelog, stamp, have);
+// The shared files lag the running plugin, or were never installed: every session start says so until
+// the install script runs. `installed` is installState()'s answer.
+export function staleNotice({ root, have, installed, changelog }) {
+  const stamp = installed?.plugin ?? null;
+  if (stamp && compareVersions(have, stamp) <= 0) return null;
+  const where = !installed ? "aren't installed yet" : `are from ${stamp ? `swf ${stamp}` : 'an older version'}`;
   const lines = [
-    `swf ${have} is installed, but the shared files in ~/.claude/swf/ are from ${stamp ? `swf ${stamp}` : 'an older version'}. Run this in your own terminal, read any IMPORT, REGISTER, KEPT or BLOCKED line it prints, then start a new Claude session:`,
+    `swf ${have} is installed, but the shared files in ~/.claude/swf/ ${where}. Run this in your own terminal, read any IMPORT, REGISTER, KEPT or BLOCKED line it prints, then start a new Claude session:`,
     `  ${installCommand(root)}`,
   ];
+  const steps = installed ? byHandSince(changelog, stamp, have) : [];
   if (steps.length) lines.push(`Then the step${steps.length > 1 ? 's' : ''} by hand since ${stamp ?? 'your last install'}:`, ...steps.map((s) => `  ${s.version}: ${s.step}`));
   return lines.join('\n');
 }
