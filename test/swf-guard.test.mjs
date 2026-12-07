@@ -126,6 +126,85 @@ test('declared names skip constants, calls, values in parentheses and indented c
   assert.deepEqual(declaredNames(text), []);
 });
 
+test('declared names: class and object methods, function-valued fields and properties', () => {
+  const text = [
+    'export class Dates {',
+    '  formatDate(d: Date): string {',
+    '    return String(d);',
+    '  }',
+    '  static async *walk<T>(',
+    '    root: T,',
+    '  ): AsyncGenerator<T> {',
+    '  }',
+    '  get label() {',
+    '  private parse = (s: string) => new Date(s);',
+    '  readonly fmt: Fn = (d) => d;',
+    '}',
+    'export const helpers = {',
+    '  pad(n) {',
+    '  },',
+    '  trim: function (s) {',
+    '  },',
+    '  lower: async (s) => {',
+    '  },',
+    '};',
+  ].join('\n');
+  assert.deepEqual(
+    declaredNames(text).map((d) => `${d.name}:${d.line}`),
+    ['Dates:1', 'formatDate:2', 'walk:5', 'label:9', 'parse:10', 'fmt:11', 'pad:14', 'trim:16', 'lower:18'],
+  );
+});
+
+test('declared names skip calls, control statements and interface members at any indent', () => {
+  const text = [
+    'function outer() {',
+    '  formatDate(d);',
+    '  if (ok) {',
+    '  } else if (x) {',
+    '  }',
+    '  for (const x of xs) {',
+    '  }',
+    "  describe('x', () => {",
+    '  });',
+    '  run(a,',
+    '    b);',
+    '  const local = () => 1;',
+    '  total = (a + b);',
+    '}',
+    'interface Formatter {',
+    '  formatDate: (d: Date) => string;',
+    '  parse(s: string): Date;',
+    '}',
+    'switch (k) {',
+    '  case 1: {',
+    '  }',
+    '  default: {',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(declaredNames(text), [{ name: 'outer', line: 1 }]);
+});
+
+test('declared names: `export { local as name }` gives the file that name; re-exports do not', () => {
+  const text = [
+    "import { formatDate as shared } from './shared/dates';",
+    "import fmt, { type Pattern } from './fmt';",
+    'function local() {}',
+    'export { local as formatDate, shared as sharedDate };',
+    'export {',
+    '  local as parseDate,',
+    '  fmt as fmtDate,',
+    '};',
+    "export { other as otherDate } from './other';",
+    'export { local };',
+    'export { local as default };',
+  ].join('\n');
+  assert.deepEqual(
+    declaredNames(text).map((d) => `${d.name}:${d.line}`),
+    ['local:3', 'formatDate:4', 'parseDate:5'],
+  );
+});
+
 test('a declaration on the first line of a file with a BOM is seen', () => {
   assert.deepEqual(declaredNames(`${BOM}export function formatDate() {}\n`), [{ name: 'formatDate', line: 1 }]);
 });

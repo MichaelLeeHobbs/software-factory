@@ -1,5 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { parseArgs } from 'node:util';
+import { isMain } from './swf-cli.mjs';
 import { catalogHome } from './upkeep-lib.mjs';
 
 const BOM = String.fromCharCode(0xfeff);
@@ -21,22 +24,97 @@ const BOUND = new RegExp(`^(?:export\\s+)?(?:const|let|var)\\s+(${ID})\\s*(?::(?
 const EXPORTS = new RegExp(`^(?:module\\.)?exports\\.(${ID})\\s*=(?![>=])(.*)$`);
 const FN_START = new RegExp(`^\\s*(?:async\\s*)?(?:function\\b|${ID}\\s*=>)`);
 
+const MODIFIERS = '(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\\s+)*';
+const METHOD = new RegExp(`^\\s+${MODIFIERS}\\*?\\s*(${ID})\\s*(?:<[^>]*>)?\\s*\\(`);
+const FIELD = new RegExp(`^\\s+${MODIFIERS}(${ID})\\s*(?::(?:[^=]|=>)*)?=(?![>=])(.*)$`);
+const PROPERTY = new RegExp(`^\\s+(${ID})\\s*:\\s*(.*)$`);
+// A control statement looks like a method head: `if (x) {`.
+const KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'return', 'throw', 'typeof', 'await', 'new', 'super', 'function', 'do', 'else', 'void', 'delete', 'yield', 'import', 'export', 'case', 'in', 'of']);
+const EXPORT_LIST = /^export\s+(?:type\s+)?\{/;
+const IMPORT = /^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/gm;
+
 const openParens = (text) => (text.match(/\(/g) ?? []).length - (text.match(/\)/g) ?? []).length;
 
 // `= (` or `= <` starts a function only when the line has `=>` or leaves its parameters open; `= (1 + 2)` does not.
 const startsFunction = (rest) => FN_START.test(rest) || (/^\s*(?:async\s*)?[(<]/.test(rest) && (rest.includes('=>') || openParens(rest) > 0));
 
-// Functions, function-valued bindings and exports, and classes declared at column 0. Indented code and
-// wrapped values (`memoize(...)`) are not seen: that is the "no parser" trade.
+// An object property only counts with a function keyword or a block-bodied arrow: `name: (d: Date) => string;`
+// is an interface member, not a declaration.
+const propertyFunction = (rest) => /^(?:async\s+)?function\b/.test(rest) || (startsFunction(rest) && /=>\s*\{/.test(rest));
+
+// The text after the parenthesis that closes the one at lines[i][col], or null when it is not closed
+// within a few lines. A method head closes it and opens a body; a call closes it and ends.
+function afterClose(lines, i, col) {
+  let depth = 0;
+  for (let j = i; j < Math.min(lines.length, i + 30); j++) {
+    const line = j === i ? lines[j].slice(col) : lines[j];
+    for (let k = 0; k < line.length; k++) {
+      if (line[k] === '(') depth++;
+      else if (line[k] === ')' && --depth === 0) return line.slice(k + 1);
+    }
+  }
+  return null;
+}
+
+const isMethodHead = (lines, i, m) => {
+  if (KEYWORDS.has(m[1])) return false;
+  const rest = afterClose(lines, i, m[0].length - 1);
+  return rest !== null && /^\s*(?::[^{};=]*)?\{/.test(rest);
+};
+
+const importedNames = (text) => {
+  const names = new Set();
+  for (const [, clause] of text.matchAll(IMPORT)) {
+    const braces = clause.match(/\{([^}]*)\}/);
+    for (const spec of braces ? braces[1].split(',') : []) {
+      const local = spec.trim().split(/\s+as\s+/).pop().replace(/^type\s+/, '');
+      if (local) names.add(local);
+    }
+    for (const part of clause.replace(/\{[^}]*\}/, '').split(',')) {
+      const local = part.trim().replace(/^\*\s*as\s+/, '');
+      if (local) names.add(local);
+    }
+  }
+  return names;
+};
+
+// `export { local as name }` gives this file a `name`; `export { x as name } from` and a re-export of an
+// imported binding hand on someone else's.
+function exportedAliases(lines, i, imported) {
+  let text = lines[i];
+  for (let j = i + 1; !text.includes('}') && j < lines.length; j++) text += ` ${lines[j]}`;
+  const close = text.indexOf('}');
+  if (close < 0 || /^\s*from\b/.test(text.slice(close + 1))) return [];
+  return text
+    .slice(text.indexOf('{') + 1, close)
+    .split(',')
+    .map((spec) => spec.trim().replace(/^type\s+/, '').split(/\s+as\s+/))
+    .filter(([local, name]) => name && name !== 'default' && !imported.has(local) && new RegExp(`^${ID}$`).test(name))
+    .map(([, name]) => name);
+}
+
+// Functions, function-valued bindings and exports, and classes declared at column 0; class and object
+// methods, function-valued fields and properties at any indent; and names given by `export { x as name }`.
+// Wrapped values (`memoize(...)`) and nested function statements are not seen: that is the "no parser" trade.
 export function declaredNames(text) {
-  const lines = stripBom(String(text ?? '')).split(/\r?\n/);
+  const source = stripBom(String(text ?? ''));
+  const lines = source.split(/\r?\n/);
   const nextCode = (i) => lines.slice(i + 1).find((l) => l.trim()) ?? '';
+  let imported;
   const out = [];
   lines.forEach((line, i) => {
     const m = FUNCTION.exec(line) ?? CLASS.exec(line);
     if (m) return out.push({ name: m[1], line: i + 1 });
-    const b = BOUND.exec(line) ?? EXPORTS.exec(line);
-    if (b && (startsFunction(b[2]) || (!b[2].trim() && startsFunction(nextCode(i))))) out.push({ name: b[1], line: i + 1 });
+    const b = BOUND.exec(line) ?? EXPORTS.exec(line) ?? FIELD.exec(line);
+    if (b && (startsFunction(b[2]) || (!b[2].trim() && startsFunction(nextCode(i))))) return out.push({ name: b[1], line: i + 1 });
+    const method = METHOD.exec(line);
+    if (method && isMethodHead(lines, i, method)) return out.push({ name: method[1], line: i + 1 });
+    const p = PROPERTY.exec(line);
+    if (p && propertyFunction(p[2])) return out.push({ name: p[1], line: i + 1 });
+    if (EXPORT_LIST.test(line)) {
+      imported ??= importedNames(source);
+      for (const name of exportedAliases(lines, i, imported)) out.push({ name, line: i + 1 });
+    }
   });
   return out;
 }
@@ -106,12 +184,13 @@ export function parseRule(text) {
   return { rule };
 }
 
-function readRules(file) {
-  if (!existsSync(file)) return { rules: [], skipped: [] };
+const readRules = (file) => parseRules(existsSync(file) ? readFileSync(file, 'utf8') : '');
+
+function parseRules(source) {
   const rules = [];
   const skipped = [];
   const firstLine = new Map();
-  stripBom(readFileSync(file, 'utf8'))
+  stripBom(source)
     .split(/\r?\n/)
     .forEach((text, i) => {
       if (!text.trim()) return;
@@ -148,7 +227,7 @@ const ruleAllows = (rule, rel) => rule.path === rel || rule.allow.some((g) => gl
 const denyReason = (rule, rel, rulesRel) =>
   `\`${rule.name}\` has a canonical home: ${rule.path}, \`${rule.signature}\`. ${rule.behaviour} ` +
   `Import or extend it instead of declaring a new copy in ${rel}. ` +
-  `To allow a copy here, change the rule's allowed paths in ${rulesRel} in a reviewed PR.`;
+  `To allow a copy here, ask the owner to change the rule's allowed paths in ${rulesRel} in a reviewed PR.`;
 
 const readText = (file) => {
   try {
@@ -187,4 +266,177 @@ export function checkWrite(input, { log = () => {}, remaining = () => Infinity }
     .filter((r) => r && !ruleAllows(r, rel))
     .map((r) => denyReason(r, rel, toRel(root, file)));
   return reasons.length ? reasons.join('\n') : null;
+}
+
+export class GuardError extends Error {
+  constructor(message, exitCode = 2) {
+    super(message);
+    this.exitCode = exitCode;
+  }
+}
+
+function findRoot(start) {
+  const root = repoRoot(resolve(start));
+  if (!root) throw new GuardError(`${resolve(start)} is not inside a git repo`);
+  return root;
+}
+
+const rulesFile = (root) => join(catalogHome(root).home, 'guard', 'rules.jsonl');
+
+export function addRule({ repo = '.', name, path, signature, behaviour, allow = [] } = {}) {
+  const root = findRoot(repo);
+  const rule = { kind: 'canonical', name, path, signature, behaviour, allow };
+  const parsed = parseRule(JSON.stringify(rule));
+  if (parsed.error) throw new GuardError(`not added: ${parsed.error}`);
+  if (!declaredNames(readText(join(root, path))).some((d) => d.name === name)) {
+    throw new GuardError(`not added: ${path} does not declare \`${name}\` where the guard can see it`);
+  }
+  const file = rulesFile(root);
+  const lines = stripBom(readText(file))
+    .split(/\r?\n/)
+    .filter((l) => l.trim());
+  const at = parseRules(lines.join('\n')).rules.findIndex((r) => r.name === name);
+  if (at >= 0) throw new GuardError(`not added: ${toRel(root, file)} already has a rule for \`${name}\`; change that line instead`);
+  lines.push(JSON.stringify(rule));
+  lines.sort();
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, lines.join('\n') + '\n');
+  return { file: toRel(root, file), count: lines.length };
+}
+
+function git(root, args) {
+  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  if (r.error) throw new GuardError(`git could not run: ${r.error.message}`);
+  if (r.status !== 0) throw new GuardError(`git ${args.join(' ')} failed: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
+const blob = (root, rev, path) => git(root, ['cat-file', 'blob', `${rev}:${path}`]);
+
+// Found in the commit's own tree, not the working tree's folders, so moving the catalog folder in a change
+// can't hide the base's rules. The places match catalogHome in bin/upkeep-lib.mjs.
+function rulesAt(root, rev) {
+  const top = git(root, ['ls-tree', '-z', '--name-only', rev]).split('\0').filter(Boolean);
+  const candidates = ['.clean-code', ...top.filter((name) => name !== '.git' && name !== 'node_modules').map((name) => `${name}/clean-code`)];
+  const found = git(root, ['ls-tree', '-z', '--name-only', rev, '--', ...candidates.map((dir) => `${dir}/guard/rules.jsonl`)])
+    .split('\0')
+    .filter(Boolean);
+  if (found.length > 1) throw new GuardError(`two rules files at ${rev}, so there is no single home: ${found.join(' and ')}`);
+  if (!found.length) return { path: null, rules: [], skipped: [] };
+  return { path: found[0], ...parseRules(blob(root, rev, found[0])) };
+}
+
+function changedFiles(root, from) {
+  const parts = git(root, ['diff', '-M', '--name-status', '-z', from, 'HEAD']).split('\0');
+  const files = [];
+  for (let i = 0; i + 1 < parts.length; ) {
+    const status = parts[i];
+    if (/^[RC]/.test(status)) {
+      files.push({ status: status[0], from: parts[i + 1], path: parts[i + 2] });
+      i += 3;
+    } else {
+      files.push({ status: status[0], from: parts[i + 1], path: parts[i + 1] });
+      i += 2;
+    }
+  }
+  return files.filter((f) => /^[AMTRC]$/.test(f.status) && isCodeFile(f.path));
+}
+
+// A declaration this change adds is refused when the rules at either end refuse it, so neither a rule
+// widened in the change nor a rule new in it lets a copy through. One only this change's own rule edit
+// allows is `owner`: the release is the owner's yes, not the agent's edit.
+export function checkChange({ repo = '.', base }) {
+  const root = findRoot(repo);
+  const from = git(root, ['merge-base', base, 'HEAD']).trim();
+  const atBase = rulesAt(root, base);
+  const atHead = rulesAt(root, 'HEAD');
+  const result = { base: atBase, head: atHead, files: 0, refused: [], owner: [] };
+  if (!atBase.rules.length && !atHead.rules.length) return result;
+  const baseRules = new Map(atBase.rules.map((r) => [r.name, r]));
+  const headRules = new Map(atHead.rules.map((r) => [r.name, r]));
+  for (const f of changedFiles(root, from)) {
+    result.files++;
+    const before = f.status === 'A' || f.status === 'C' ? '' : blob(root, from, f.from);
+    for (const d of addedDeclarations(before, blob(root, 'HEAD', f.path))) {
+      const b = baseRules.get(d.name);
+      const h = headRules.get(d.name);
+      const hit = { path: f.path, line: d.line, name: d.name };
+      if (h && !ruleAllows(h, f.path)) result.refused.push({ ...hit, rule: h, rulesPath: atHead.path });
+      else if (b && !ruleAllows(b, f.path)) result.owner.push({ ...hit, rule: b, rulesPath: atBase.path, removed: !h });
+    }
+  }
+  return result;
+}
+
+export function formatCheck(result, base) {
+  const out = [];
+  for (const s of result.base.skipped) out.push(`skipped rule line ${s.line} of ${result.base.path} at ${base}: ${s.error}`);
+  for (const s of result.head.skipped) out.push(`skipped rule line ${s.line} of ${result.head.path} at HEAD: ${s.error}`);
+  for (const r of result.refused) out.push(`${r.path}:${r.line}: ${denyReason(r.rule, r.path, r.rulesPath)}`);
+  for (const o of result.owner) {
+    out.push(
+      `${o.path}:${o.line}: \`${o.name}\` is refused by the rule in ${o.rulesPath} at ${base} ` +
+        `(canonical home ${o.rule.path}); this change ${o.removed ? 'removes that rule' : "widens that rule's allowed paths"}. ` +
+        "A copy that only the change's own rule edit allows needs the owner's yes before it merges.",
+    );
+  }
+  if (!result.base.rules.length && !result.head.rules.length) out.push(`swf-guard check: no rules at ${base} or HEAD; nothing to check.`);
+  else {
+    out.push(
+      `swf-guard check: ${result.files} changed code file(s) against ${result.base.rules.length} rule(s) at ${base} and ` +
+        `${result.head.rules.length} at HEAD: ${result.refused.length} refused, ${result.owner.length} need the owner's yes.`,
+    );
+  }
+  return out.join('\n');
+}
+
+export const checkExitCode = (result) => (result.refused.length ? 1 : result.owner.length ? 3 : 0);
+
+const USAGE = `usage:
+  swf-guard.mjs add --name <name> --path <canonical file> --signature <text> --behaviour <text> [--allow <glob>]... [--repo <dir>]
+  swf-guard.mjs check --base <ref> [--repo <dir>]
+check exits 0 when no ruled copy is added, 1 when one is refused, 3 when only the owner's yes can allow one, 2 on an error.`;
+
+export function main(argv) {
+  const [command, ...rest] = argv;
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: rest,
+      options: {
+        repo: { type: 'string', default: '.' },
+        base: { type: 'string' },
+        name: { type: 'string' },
+        path: { type: 'string' },
+        signature: { type: 'string' },
+        behaviour: { type: 'string' },
+        allow: { type: 'string', multiple: true, default: [] },
+      },
+    }));
+  } catch (e) {
+    throw new GuardError(`${e.message}\n${USAGE}`);
+  }
+  if (command === 'add') {
+    const missing = ['name', 'path', 'signature', 'behaviour'].filter((k) => values[k] === undefined);
+    if (missing.length) throw new GuardError(`add needs --${missing.join(', --')}\n${USAGE}`);
+    const { file, count } = addRule(values);
+    return { code: 0, out: `added \`${values.name}\` to ${file} (${count} rule line(s)). Commit it in a reviewed PR.` };
+  }
+  if (command === 'check') {
+    if (!values.base) throw new GuardError(`check needs --base <ref>\n${USAGE}`);
+    const result = checkChange(values);
+    return { code: checkExitCode(result), out: formatCheck(result, values.base) };
+  }
+  throw new GuardError(USAGE);
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    const { code, out } = main(process.argv.slice(2));
+    process.stdout.write(out + '\n');
+    process.exitCode = code;
+  } catch (e) {
+    process.stderr.write(`swf-guard: ${e.message}\n`);
+    process.exitCode = e instanceof GuardError ? e.exitCode : 2;
+  }
 }
