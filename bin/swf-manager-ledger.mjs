@@ -53,6 +53,9 @@ export function managerName({ type, scope, date, home }) {
   if (!TYPES.includes(type)) throw new UsageError(`--type must be one of ${TYPES.join(', ')}.`);
   if (!DATE_RE.test(date)) throw new UsageError(`--date must be YYYY-MM-DD, got "${date}".`);
   const dir = join(home, date);
+  if (type === 'global') {
+    return { type, scope: 'questions, second opinions, research, messages', title: 'Manager: global', slug: 'global', number: 1, path: join(dir, 'global.md') };
+  }
   const base = type === 'scoped' ? scopeSlug(scope) : type;
   const taken = new Set(
     (existsSync(dir) ? readdirSync(dir) : [])
@@ -65,8 +68,7 @@ export function managerName({ type, scope, date, home }) {
   const slug = number === 1 ? base : `${base}-${number}`;
   const path = join(dir, `${slug}.md`);
   // Only general managers run side by side on one day, so only their titles carry the number;
-  // a later scoped or global manager that day replaces one that's gone, under the same title.
-  if (type === 'global') return { type, scope: 'questions, second opinions, research, messages', title: 'Manager: global', slug, number, path };
+  // a later scoped manager that day replaces one that's gone, under the same title.
   if (type === 'scoped') return { type, scope: String(scope).trim(), title: `Manager: ${String(scope).trim()}`, slug, number, path };
   return {
     type,
@@ -98,25 +100,47 @@ export function ledgerText({ title, slug, scope, type, owner, date }) {
 export class LedgerHeldError extends Error {
   constructor(held) {
     super(
-      `Today's global ledger is held by ${held.map((l) => l.owner).join(', ')}. Check each owner with get_session: if one is live, it is the Global manager; if it is gone, rerun with --take-over <owner>.`,
+      `Today's global ledger is held by ${held.map((l) => l.owner ?? `${l.slug} (no owner line)`).join(', ')}. Check each owner with get_session: if one is live, it is the Global manager; if all are gone, rerun with --take-over <owner, or the slug when there is no owner>.`,
     );
     this.held = held;
   }
 }
 
-// Only one Global manager may run, so a replacement that day takes over the gone one's file
-// instead of numbering a second; the script can't see sessions, so the caller checks liveness.
-function takeOverGlobal({ owner, date, home, takeOver }) {
-  const held = readLedgers(join(home, date), date).filter((l) => l.header.type === 'global' && l.header.owner !== owner);
-  if (!held.length) {
-    if (takeOver) throw new UsageError(`No global ledger for ${date} is held by ${takeOver}.`);
-    return null;
+const OWNER_LINE = /^owner:.*$/m;
+
+function withOwner(text, owner, fresh) {
+  if (OWNER_LINE.test(text)) return text.replace(OWNER_LINE, () => `owner: ${owner}`);
+  if (!text.trim()) return fresh;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const i = text.indexOf('\n');
+  return i < 0 ? `${text}${eol}owner: ${owner}${eol}` : `${text.slice(0, i + 1)}owner: ${owner}${eol}${text.slice(i + 1)}`;
+}
+
+// Only one Global manager may run, so global ledgers are never numbered: a replacement that day takes
+// over the gone one's file. Held is decided by file name, not header, so an empty file a racing start
+// has just created still counts. The script can't see sessions, so the caller checks liveness.
+function createGlobal({ owner, date, home, takeOver }) {
+  const name = managerName({ type: 'global', date, home });
+  const number = (l) => Number(/-(\d+)$/.exec(l.slug)?.[1] ?? 1);
+  const held = readLedgers(join(home, date), date)
+    .filter((l) => /^global(-\d+)?$/.test(l.slug) && l.header.owner !== owner)
+    .sort((a, b) => number(a) - number(b));
+  if (takeOver) {
+    const target = held.find((l) => l.header.owner === takeOver || l.slug === takeOver);
+    if (!target) throw new UsageError(`No global ledger for ${date} is held by ${takeOver}.`);
+    const fresh = ledgerText({ ...name, slug: target.slug, owner, date });
+    writeFileSync(target.path, withOwner(readFileSync(target.path, 'utf8'), owner, fresh));
+    return { ...name, slug: target.slug, path: target.path, created: false, tookOverFrom: takeOver };
   }
-  if (!takeOver) throw new LedgerHeldError(held.map((l) => ({ path: l.path, slug: l.slug, owner: l.header.owner ?? null })));
-  const target = held.find((l) => l.header.owner === takeOver);
-  if (!target) throw new UsageError(`No global ledger for ${date} is held by ${takeOver}.`);
-  writeFileSync(target.path, readFileSync(target.path, 'utf8').replace(/^owner:.*$/m, `owner: ${owner}`));
-  return { ...target.header, owner, slug: target.slug, path: target.path, date, created: false, tookOverFrom: takeOver };
+  if (held.length) throw new LedgerHeldError(held.map((l) => ({ path: l.path, slug: l.slug, owner: l.header.owner ?? null })));
+  mkdirSync(dirname(name.path), { recursive: true });
+  try {
+    writeFileSync(name.path, ledgerText({ ...name, owner, date }), { flag: 'wx' });
+  } catch (e) {
+    if (e.code === 'EEXIST') return createGlobal({ owner, date, home });
+    throw e;
+  }
+  return { ...name, created: true };
 }
 
 export function createLedger({ type, scope, owner, date, home, takeOver }) {
@@ -125,16 +149,13 @@ export function createLedger({ type, scope, owner, date, home, takeOver }) {
   // A manager that runs past midnight keeps its first ledger and title.
   const own = findLedgers({ home, owner }).at(-1);
   if (own) return { ...own.header, slug: own.slug, path: own.path, date: own.date, created: false };
-  if (type === 'global') {
-    const taken = takeOverGlobal({ owner, date, home, takeOver });
-    if (taken) return taken;
-  }
+  if (type === 'global') return createGlobal({ owner, date, home, takeOver });
   const name = managerName({ type, scope, date, home });
   mkdirSync(dirname(name.path), { recursive: true });
   try {
     writeFileSync(name.path, ledgerText({ ...name, owner, date }), { flag: 'wx' });
   } catch (e) {
-    if (e.code === 'EEXIST') return createLedger({ type, scope, owner, date, home, takeOver });
+    if (e.code === 'EEXIST') return createLedger({ type, scope, owner, date, home });
     throw e;
   }
   return { ...name, created: true };

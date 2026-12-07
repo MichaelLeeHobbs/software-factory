@@ -149,6 +149,38 @@ describe('create', () => {
     assert.throws(() => createLedger({ type: 'global', owner: 'local_new', date: DATE, home, takeOver: 'local_other' }), /No global ledger/);
     assert.throws(() => createLedger({ type: 'general', owner: 'local_new', date: DATE, home, takeOver: 'local_old' }), /only for --type global/);
   });
+  test('an empty or typeless global.md still counts as held, so no global-2.md is written', () => {
+    mkdirSync(join(home, DATE), { recursive: true });
+    writeFileSync(join(home, DATE, 'global.md'), '');
+    assert.throws(() => createLedger({ type: 'global', owner: 'local_new', date: DATE, home }), (e) => e instanceof LedgerHeldError && e.held[0].owner === null);
+    writeLedger(DATE, 'global', { owner: 'local_old' }, []);
+    assert.throws(() => createLedger({ type: 'global', owner: 'local_new', date: DATE, home }), LedgerHeldError);
+    assert.deepEqual(readdirSync(join(home, DATE)), ['global.md']);
+  });
+  test('a global ledger with no owner line is taken over by slug, and gains an owner line', () => {
+    mkdirSync(join(home, DATE), { recursive: true });
+    const path = join(home, DATE, 'global.md');
+    writeFileSync(path, '');
+    createLedger({ type: 'global', owner: 'local_new', date: DATE, home, takeOver: 'global' });
+    assert.deepEqual(parseLedger(readFileSync(path, 'utf8')).header, { owner: 'local_new', title: 'Manager: global', scope: 'questions, second opinions, research, messages', type: 'global' });
+    writeFileSync(path, '# Manager ledger\r\n\r\ntype: global\r\n');
+    createLedger({ type: 'global', owner: 'local_newer', date: DATE, home, takeOver: 'global' });
+    assert.equal(readFileSync(path, 'utf8'), '# Manager ledger\r\nowner: local_newer\r\n\r\ntype: global\r\n');
+  });
+  test('an owner id is written literally, even with $ in it', () => {
+    createLedger({ type: 'global', owner: 'local_old', date: DATE, home });
+    const r = createLedger({ type: 'global', owner: 'a$&b', date: DATE, home, takeOver: 'local_old' });
+    assert.equal(parseLedger(readFileSync(r.path, 'utf8')).header.owner, 'a$&b');
+  });
+  test('with two global files that day, taking over one still leaves the other held', () => {
+    writeLedger(DATE, 'global', { owner: 'local_a', type: 'global' }, []);
+    writeLedger(DATE, 'global-2', { owner: 'local_b', type: 'global' }, []);
+    createLedger({ type: 'global', owner: 'local_c', date: DATE, home, takeOver: 'local_a' });
+    assert.throws(
+      () => createLedger({ type: 'global', owner: 'local_d', date: DATE, home }),
+      (e) => e instanceof LedgerHeldError && e.held.map((l) => l.owner).join() === 'local_c,local_b',
+    );
+  });
   test('yesterday\'s global ledger does not block today\'s global manager', () => {
     createLedger({ type: 'global', owner: 'local_old', date: YESTERDAY, home });
     const r = createLedger({ type: 'global', owner: 'local_new', date: DATE, home });
