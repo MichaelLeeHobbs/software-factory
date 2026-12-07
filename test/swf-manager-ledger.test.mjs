@@ -91,6 +91,29 @@ describe('names and slugs', () => {
     assert.equal(n.title, 'Manager: Acme Rebuild!');
     assert.equal(n.slug, 'acme-rebuild');
   });
+  test('a send-it manager is "Manager: send it <task>" with a send-it- slug; a second for that task that day gets (2)', () => {
+    const n = managerName({ type: 'send-it', scope: 'Forms MVP', date: DATE, home });
+    assert.deepEqual([n.title, n.slug, n.scope], ['Manager: send it Forms MVP', 'send-it-forms-mvp', 'Forms MVP']);
+    createLedger({ type: 'send-it', scope: 'Forms MVP', owner: 'local_s', date: DATE, home });
+    const second = managerName({ type: 'send-it', scope: 'Forms MVP', date: DATE, home });
+    assert.deepEqual([second.title, second.slug], ['Manager: send it Forms MVP (2)', 'send-it-forms-mvp-2']);
+  });
+  test('a send-it task may be a card key or end in a number, and gets its own file beside a numbered sibling', () => {
+    assert.equal(managerName({ type: 'send-it', scope: 'APP-123', date: DATE, home }).slug, 'send-it-app-123');
+    createLedger({ type: 'send-it', scope: 'forms', owner: 'local_a', date: DATE, home });
+    createLedger({ type: 'send-it', scope: 'forms', owner: 'local_b', date: DATE, home });
+    const third = createLedger({ type: 'send-it', scope: 'forms 2', owner: 'local_c', date: DATE, home });
+    assert.equal(third.created, true);
+    assert.equal(parseLedger(readFileSync(third.path, 'utf8')).header.owner, 'local_c');
+    assert.equal(readdirSync(join(home, DATE)).filter((f) => f.startsWith('send-it-forms')).length, 3);
+  });
+  test('a send-it task with no letters or digits is refused', () => {
+    assert.throws(() => managerName({ type: 'send-it', scope: '!!!', date: DATE, home }), /send-it manager needs a --scope naming its task/);
+  });
+  test('a scope may not take the send-it slugs', () => {
+    for (const s of ['send it', 'Send it forms', 'send-it-2']) assert.throws(() => scopeSlug(s), /reserved for the general, send-it and global managers/);
+    assert.equal(scopeSlug('sending'), 'sending');
+  });
   test('the global manager is "Manager: global"', () => {
     assert.equal(managerName({ type: 'global', date: DATE, home }).title, 'Manager: global');
   });
@@ -275,6 +298,15 @@ describe('can-archive', () => {
     const path = writeLedger(DATE, 'general', { owner: 'local_a', type: 'general' }, [row('APP-7', 'handed over', 'to x'), row('APP-8', 'closed')]);
     assert.equal(cli('can-archive', '--ledger', path).status, 0);
   });
+  test('a send-it run handed off for review counts as not open; one still running refuses', () => {
+    const header = { owner: 'local_s', type: 'send-it', scope: 'forms' };
+    const done = writeLedger(DATE, 'send-it-forms', header, [row('APP-1', 'handed off', 'handed off: app PR 4'), row('- send-it-shape', 'closed')]);
+    assert.equal(cli('can-archive', '--ledger', done).status, 0);
+    assert.deepEqual(openRows({ home, date: DATE, type: 'send-it' }), []);
+    writeLedger(DATE, 'send-it-forms', header, [row('APP-1', 'running')]);
+    assert.equal(cli('can-archive', '--owner', 'local_s').status, EXIT_OPEN_ROWS);
+    assert.deepEqual(openRows({ home, date: DATE, type: 'send-it' }).map((l) => l.ledger), [`${DATE}/send-it-forms`]);
+  });
   test('checks every day the owner wrote a ledger', () => {
     writeLedger(YESTERDAY, 'acme', { owner: 'local_a', type: 'scoped' }, [row('APP-9', 'running')]);
     writeLedger(DATE, 'acme', { owner: 'local_a', type: 'scoped' }, []);
@@ -306,6 +338,13 @@ describe('CLI', () => {
     const taken = cli('create', '--type', 'global', '--owner', 'local_new', '--take-over', 'local_old', '--date', DATE);
     assert.equal(taken.status, 0, taken.stderr);
     assert.equal(JSON.parse(taken.stdout).path, join(home, DATE, 'global.md'));
+  });
+  test('create --type send-it writes a send-it header and prints its title', () => {
+    const r = cli('create', '--type', 'send-it', '--scope', 'APP-123', '--owner', 'local_s', '--date', DATE);
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.deepEqual([out.title, out.path], ['Manager: send it APP-123', join(home, DATE, 'send-it-app-123.md')]);
+    assert.deepEqual(parseLedger(readFileSync(out.path, 'utf8')).header, { owner: 'local_s', title: 'Manager: send it APP-123', scope: 'APP-123', type: 'send-it' });
   });
   test('bad input exits 1 with a message', () => {
     const r = cli('name', '--type', 'boss');
