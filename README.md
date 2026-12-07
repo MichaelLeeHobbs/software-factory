@@ -72,7 +72,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    /plugin install swf@software-factory
    ```
 
-   To update, run `/plugin marketplace update software-factory`. If you turn on auto-update for this marketplace (in `/plugin`, under Marketplaces), background updates of a private repo also need a GitHub token in `GITHUB_TOKEN` or `GH_TOKEN`.
+   To update later, see [Upgrading](#upgrading).
 3. **Install the shared files.** Run the install script from the marketplace copy Claude Code just cloned. macOS, Linux or Git Bash:
 
    ```sh
@@ -85,7 +85,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    node "$HOME\.claude\plugins\marketplaces\software-factory\scripts\install.mjs"
    ```
 
-   It copies `rules.md` (and `windows.md` on Windows), the on-demand rules and the helper scripts into `~/.claude/swf/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each task that is on by default, and Claude, running it in the desktop app, creates those with the scheduled-tasks tool and reruns the script, which then keeps the prompts current. Optional tasks are created only when you opt in. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. A plugin update doesn't refresh those copies, so rerun the script after every update; it's idempotent. The script exits 3 when something needs you: the rules not yet imported (step 4), an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
+   It copies `rules.md` (and `windows.md` on Windows), the on-demand rules and the helper scripts into `~/.claude/swf/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each task that is on by default, and Claude, running it in the desktop app, creates those with the scheduled-tasks tool and reruns the script, which then keeps the prompts current. Optional tasks are created only when you opt in. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. It's idempotent: rerun it after every update ([Upgrading](#upgrading)). The script exits 3 when something needs you: the rules not yet imported (step 4), an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
 4. **Import the rules** in your global `~/.claude/CLAUDE.md`. This is required: sessions and subagents get the factory rules only through it, and the install script exits 3 (IMPORT) until it's there.
 
    ```
@@ -96,6 +96,22 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    (Leave out the second line if you're not on Windows.)
 5. **Add a profile to each repo** you want the factory to work in: a `## Factory profile` block in its `CLAUDE.md` naming the tracker and host. The format and examples are in [docs/profile.md](docs/profile.md). A factory skill that finds no profile stops and offers to add it.
 6. **Take the tour:** start a new session and type `/swf:start`. It rechecks steps 2 to 5 and shows you how to run your day with the factory.
+
+### Upgrading
+
+On every machine that has swf, whenever a new version lands on `main`:
+
+1. **Update the marketplace and the plugin.** In `/plugin`, open the Marketplaces tab, select `software-factory` and choose **Update marketplace**: that refreshes the marketplace copy and updates `swf`. From a shell it takes two commands, because `claude plugin marketplace update` alone leaves installed plugins where they are:
+
+   ```
+   claude plugin marketplace update software-factory
+   claude plugin update swf@software-factory
+   ```
+
+   Auto-update (Marketplaces tab, select `software-factory`) does this for you after a session starts; it's off by default for this marketplace, and background updates of a private repo also need a GitHub token in `GITHUB_TOKEN` or `GH_TOKEN`.
+2. **Rerun the install script** from Install step 3. A plugin update doesn't refresh `~/.claude/swf/`, so skipping this leaves new skills calling helper scripts that aren't there. Read every IMPORT, REGISTER, KEPT and BLOCKED line it prints: IMPORT means the rules import is missing (Install step 4), REGISTER a scheduled task to create in the desktop app, KEPT a file you edited, left alone with the new version beside it as `<file>.new`, and BLOCKED something that isn't a file in the way of one.
+3. **Start new sessions.** A session that's already running keeps the version it started with.
+4. **Check it (optional):** `/swf:start setup` in a new session confirms the plugin and the shared files are current.
 
 ### Unattended runs in auto mode
 
