@@ -197,42 +197,44 @@ test('a method with nested generics is seen', () => {
 
 const unterminatedImports = (n) => 'import x\n'.repeat(n) + 'function f() {}\nexport { f as formatDate };\n';
 
-const elapsed = (fn, input) => {
-  const start = performance.now();
-  fn(input);
-  return performance.now() - start;
+// Process CPU time, not wall time: other processes competing for the machine don't add to it.
+const cpuMs = (run) => {
+  const start = process.cpuUsage();
+  run();
+  const { user, system } = process.cpuUsage(start);
+  return (user + system) / 1000;
 };
 
-// How many times longer the large input takes than the small one. Each size is timed as the fastest of a few
-// interleaved runs, so load that slows both sizes cancels out and a stall on one run is dropped.
-const growth = (fn, small, large) => {
+// One file of 8n lines against eight files of n lines: the same total input, so linear work costs about the
+// same (ratio near 1) and quadratic work 8 times as much. Both sides run long enough that the timer's
+// resolution (about 16 ms on Windows) is noise, and each is the fastest of three interleaved rounds.
+const growth = (fn, n) => {
+  const small = unterminatedImports(n);
+  const large = unterminatedImports(8 * n);
   fn(small);
-  let fastSmall = Infinity;
-  let fastLarge = Infinity;
+  let eightSmall = Infinity;
+  let oneLarge = Infinity;
   for (let round = 0; round < 3; round++) {
-    fastSmall = Math.min(fastSmall, elapsed(fn, small));
-    fastLarge = Math.min(fastLarge, elapsed(fn, large));
+    eightSmall = Math.min(eightSmall, cpuMs(() => Array.from({ length: 8 }, () => fn(small))));
+    oneLarge = Math.min(oneLarge, cpuMs(() => fn(large)));
   }
-  return fastLarge / fastSmall;
+  return oneLarge / eightSmall;
 };
 
-// The inputs below are 8 times apart: linear work grows about 8 times, quadratic about 64.
-const LINEAR_BOUND = 24;
+const LINEAR_BOUND = 3;
 
 test('a file of unterminated import lines is read in linear time', (t) => {
-  const small = unterminatedImports(1000);
-  const large = unterminatedImports(8000);
-  assert.deepEqual(declaredNames(large).map((d) => d.name), ['f', 'formatDate']);
-  const ratio = growth(declaredNames, small, large);
-  t.diagnostic(`declaredNames growth ${ratio.toFixed(1)}x for 8x the lines`);
-  assert.ok(ratio < LINEAR_BOUND, `8x the lines took ${ratio.toFixed(1)}x as long`);
+  assert.deepEqual(declaredNames(unterminatedImports(8000)).map((d) => d.name), ['f', 'formatDate']);
+  const ratio = growth(declaredNames, 1000);
+  t.diagnostic(`declaredNames: one 8,000-line file costs ${ratio.toFixed(2)}x eight 1,000-line files`);
+  assert.ok(ratio < LINEAR_BOUND, `one 8,000-line file cost ${ratio.toFixed(2)}x eight 1,000-line files`);
 });
 
 test('the growth check flags the quadratic import scan the guard used to have', (t) => {
   const preFixScan = (text) => [...text.matchAll(/^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/gm)];
-  const ratio = growth(preFixScan, unterminatedImports(500), unterminatedImports(4000));
-  t.diagnostic(`pre-fix scan growth ${ratio.toFixed(1)}x for 8x the lines`);
-  assert.ok(ratio > LINEAR_BOUND, `8x the lines took only ${ratio.toFixed(1)}x as long`);
+  const ratio = growth(preFixScan, 500);
+  t.diagnostic(`pre-fix scan: one 4,000-line file costs ${ratio.toFixed(2)}x eight 500-line files`);
+  assert.ok(ratio > LINEAR_BOUND, `one 4,000-line file cost only ${ratio.toFixed(2)}x eight 500-line files`);
 });
 
 test('declared names: `export { local as name }` gives the file that name; re-exports do not', () => {
