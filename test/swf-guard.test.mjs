@@ -195,11 +195,44 @@ test('a method with nested generics is seen', () => {
   assert.deepEqual(declaredNames('class A {\n  formatDate<T extends Array<string>>(d: T): string {\n  }\n}\n').map((d) => d.name), ['A', 'formatDate']);
 });
 
-test('a file of unterminated import lines is read in linear time', () => {
-  const text = 'import x\n'.repeat(20000) + 'function f() {}\nexport { f as formatDate };\n';
-  const start = Date.now();
-  assert.deepEqual(declaredNames(text).map((d) => d.name), ['f', 'formatDate']);
-  assert.ok(Date.now() - start < 1000, `took ${Date.now() - start} ms`);
+const unterminatedImports = (n) => 'import x\n'.repeat(n) + 'function f() {}\nexport { f as formatDate };\n';
+
+const elapsed = (fn, input) => {
+  const start = performance.now();
+  fn(input);
+  return performance.now() - start;
+};
+
+// How many times longer the large input takes than the small one. Each size is timed as the fastest of a few
+// interleaved runs, so load that slows both sizes cancels out and a stall on one run is dropped.
+const growth = (fn, small, large) => {
+  fn(small);
+  let fastSmall = Infinity;
+  let fastLarge = Infinity;
+  for (let round = 0; round < 3; round++) {
+    fastSmall = Math.min(fastSmall, elapsed(fn, small));
+    fastLarge = Math.min(fastLarge, elapsed(fn, large));
+  }
+  return fastLarge / fastSmall;
+};
+
+// The inputs below are 8 times apart: linear work grows about 8 times, quadratic about 64.
+const LINEAR_BOUND = 24;
+
+test('a file of unterminated import lines is read in linear time', (t) => {
+  const small = unterminatedImports(1000);
+  const large = unterminatedImports(8000);
+  assert.deepEqual(declaredNames(large).map((d) => d.name), ['f', 'formatDate']);
+  const ratio = growth(declaredNames, small, large);
+  t.diagnostic(`declaredNames growth ${ratio.toFixed(1)}x for 8x the lines`);
+  assert.ok(ratio < LINEAR_BOUND, `8x the lines took ${ratio.toFixed(1)}x as long`);
+});
+
+test('the growth check flags the quadratic import scan the guard used to have', (t) => {
+  const preFixScan = (text) => [...text.matchAll(/^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/gm)];
+  const ratio = growth(preFixScan, unterminatedImports(500), unterminatedImports(4000));
+  t.diagnostic(`pre-fix scan growth ${ratio.toFixed(1)}x for 8x the lines`);
+  assert.ok(ratio > LINEAR_BOUND, `8x the lines took only ${ratio.toFixed(1)}x as long`);
 });
 
 test('declared names: `export { local as name }` gives the file that name; re-exports do not', () => {
@@ -267,13 +300,13 @@ test('allowed-path globs', () => {
   assert.ok(!globToRegExp('src/a.ts').test('srcxa.ts'));
 });
 
-test('a glob with repeated **/ matches like one and does not backtrack on a deep path', () => {
+test('a glob with repeated **/ compiles to the same pattern as one, so it does not backtrack on a deep path', () => {
   const glob = '**/'.repeat(8) + 'x.ts';
   const deep = Array.from({ length: 40 }, (_, i) => `d${i}`).join('/');
-  const start = Date.now();
+  assert.equal(globToRegExp(glob).source, globToRegExp('**/x.ts').source);
+  assert.equal(globToRegExp('src/**/**/x.ts').source, globToRegExp('src/**/x.ts').source);
   assert.ok(!globToRegExp(glob).test(`${deep}/y.ts`));
   assert.ok(globToRegExp(glob).test(`${deep}/x.ts`));
-  assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);
 });
 
 test('the rule tier gives up, logs and allows the write once its time has run out', () => {
