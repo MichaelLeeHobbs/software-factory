@@ -1,5 +1,5 @@
 {
-  "description": "swf:manager guards: keep a check-in timer while children work, list children's open asks, and refuse to archive a manager whose ledger has open rows.",
+  "description": "swf hooks: the swf:manager guards (keep a check-in timer while children work, list children's open asks, refuse to archive a manager whose ledger has open rows) and the write guard on every Write and Edit (refuse a new copy of a function a committed rule names, note a function already declared elsewhere).",
   "hooks": {
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/manager-timer-guard.mjs\"", "timeout": 15 }] },
@@ -9,6 +9,16 @@
       {
         "matcher": "^mcp__.*__archive_session$",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/manager-archive-guard.mjs\"", "timeout": 15 }]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/swf-guard.mjs\"", "timeout": 5 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/swf-guard.mjs\"", "timeout": 5 }]
       }
     ]
   }
