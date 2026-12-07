@@ -16,8 +16,10 @@ export function guardEnabled({ env = process.env, config = {} } = {}) {
   return config?.guard?.enabled !== false;
 }
 
+// No two whitespace quantifiers may meet without a required character between them (`\s*\*?\s*`), and no
+// lazy class may run into `\s*`: on one long run of spaces either one backtracks quadratically.
 const ID = '[A-Za-z_$][\\w$]*';
-const FUNCTION = new RegExp(`^(?:export\\s+(?:default\\s+)?)?(?:declare\\s+)?(?:async\\s+)?function\\b\\s*\\*?\\s*(${ID})`);
+const FUNCTION = new RegExp(`^(?:export\\s+(?:default\\s+)?)?(?:declare\\s+)?(?:async\\s+)?function\\b\\s*(?:\\*\\s*)?(${ID})`);
 const CLASS = new RegExp(`^(?:export\\s+(?:default\\s+)?)?(?:declare\\s+)?(?:abstract\\s+)?class\\s+(${ID})`);
 // The type annotation may hold `=>`; the initializer is the first `=` that does not start one.
 const BOUND = new RegExp(`^(?:export\\s+)?(?:const|let|var)\\s+(${ID})\\s*(?::(?:[^=]|=>)*)?=(?![>=])(.*)$`);
@@ -25,13 +27,27 @@ const EXPORTS = new RegExp(`^(?:module\\.)?exports\\.(${ID})\\s*=(?![>=])(.*)$`)
 const FN_START = new RegExp(`^\\s*(?:async\\s*)?(?:function\\b|${ID}\\s*=>)`);
 
 const MODIFIERS = '(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\\s+)*';
-const METHOD = new RegExp(`^\\s+${MODIFIERS}\\*?\\s*(${ID})\\s*(?:<(?:[^<>]|<[^<>]*>)*>)?\\s*\\(`);
+const METHOD = new RegExp(`^\\s+${MODIFIERS}(?:\\*\\s*)?(${ID})\\s*(?:<(?:[^<>]|<[^<>]*>)*>\\s*)?\\(`);
 const FIELD = new RegExp(`^\\s+${MODIFIERS}(${ID})\\s*(?::(?:[^=]|=>)*)?=(?![>=])(.*)$`);
 const PROPERTY = new RegExp(`^\\s+(${ID})\\s*:\\s*(.*)$`);
 // A control statement looks like a method head: `if (x) {`.
 const KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'return', 'throw', 'typeof', 'await', 'new', 'super', 'function', 'do', 'else', 'void', 'delete', 'yield', 'import', 'export', 'case', 'in', 'of']);
 const EXPORT_LIST = /^export\s+(?:type\s+)?\{/;
-const IMPORT = /^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/;
+const IMPORT_HEAD = /^import\s+(?:type\s+)?/;
+// Splits like /\s+as\s+/; the lookbehind tries each whitespace run once, from its start.
+const AS = /(?<!\s)\s+as\s+/;
+
+// What /^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/ captures: the text before the `from` that ends just
+// before the first quote, or null when there is none.
+const importClause = (statement) => {
+  const head = IMPORT_HEAD.exec(statement);
+  if (!head) return null;
+  const rest = statement.slice(head[0].length);
+  const quote = rest.search(/['"]/);
+  if (quote < 0) return null;
+  const before = rest.slice(0, quote).trimEnd();
+  return before.endsWith('from') ? before.slice(0, -4).trimEnd() : null;
+};
 
 const openParens = (text) => (text.match(/\(/g) ?? []).length - (text.match(/\)/g) ?? []).length;
 
@@ -71,16 +87,20 @@ const importedNames = (lines) => {
   lines.forEach((line, i) => {
     if (!/^import\s/.test(line)) return;
     let statement = line;
-    for (let j = i + 1; !/['"]/.test(statement) && j < Math.min(lines.length, i + STATEMENT_LINES); j++) statement += ` ${lines[j]}`;
-    const m = IMPORT.exec(statement);
-    if (!m) return;
-    const clause = m[1];
-    const braces = clause.match(/\{([^}]*)\}/);
-    for (const spec of braces ? braces[1].split(',') : []) {
-      const local = spec.trim().split(/\s+as\s+/).pop().replace(/^type\s+/, '');
+    let quoted = /['"]/.test(line);
+    for (let j = i + 1; !quoted && j < Math.min(lines.length, i + STATEMENT_LINES); j++) {
+      statement += ` ${lines[j]}`;
+      quoted = /['"]/.test(lines[j]);
+    }
+    const clause = importClause(statement);
+    if (clause === null) return;
+    const open = clause.indexOf('{');
+    const close = open < 0 ? -1 : clause.indexOf('}', open);
+    for (const spec of close < 0 ? [] : clause.slice(open + 1, close).split(',')) {
+      const local = spec.trim().split(AS).pop().replace(/^type\s+/, '');
       if (local) names.add(local);
     }
-    for (const part of clause.replace(/\{[^}]*\}/, '').split(',')) {
+    for (const part of (close < 0 ? clause : clause.slice(0, open) + clause.slice(close + 1)).split(',')) {
       const local = part.trim().replace(/^\*\s*as\s+/, '');
       if (local) names.add(local);
     }
@@ -102,7 +122,7 @@ function exportedAliases(lines, i, imported) {
   return text
     .slice(text.indexOf('{') + 1, close)
     .split(',')
-    .map((spec) => spec.trim().replace(/^type\s+/, '').split(/\s+as\s+/))
+    .map((spec) => spec.trim().replace(/^type\s+/, '').split(AS))
     .filter(([local, name]) => name && name !== 'default' && !imported.has(local) && new RegExp(`^${ID}$`).test(name))
     .map(([, name]) => name);
 }

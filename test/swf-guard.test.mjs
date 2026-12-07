@@ -208,17 +208,33 @@ test('an `export {` list is read for aliases up to its 50th line, the same cap i
   assert.deepEqual(declaredNames(list(51)), []);
 });
 
+const thousands = (k) => k.toLocaleString('en-US');
+
+const assertLinear = async (t, file, n, size) => {
+  const ratio = await declaredNamesGrowth(file, n);
+  const sizes = `one ${size(8 * n)} cost ${ratio.toFixed(2)}x eight ${size(n)}s`;
+  t.diagnostic(`declaredNames: ${sizes}`);
+  assert.ok(ratio < LINEAR_BOUND, sizes);
+};
+
 for (const [shape, file, n] of [
   ['unterminated import lines', 'unterminatedImports', 1000],
   ['unterminated export lists', 'unterminatedExports', 4000],
   ['bindings with nothing after `=`', 'emptyBindings', 20_000],
 ]) {
-  test(`a file of ${shape} is read in linear time`, async (t) => {
-    const ratio = await declaredNamesGrowth(file, n);
-    const sizes = `one ${(8 * n).toLocaleString('en-US')}-line file cost ${ratio.toFixed(2)}x eight ${n.toLocaleString('en-US')}-line files`;
-    t.diagnostic(`declaredNames: ${sizes}`);
-    assert.ok(ratio < LINEAR_BOUND, sizes);
-  });
+  test(`a file of ${shape} is read in linear time`, (t) => assertLinear(t, file, n, (k) => `${thousands(k)}-line file`));
+}
+
+for (const [shape, file] of [
+  ['a line of nothing but spaces', 'blankLine'],
+  ['spaces inside an import clause', 'spacedImportClause'],
+  ['spaces inside an `import { }` specifier', 'spacedImportAlias'],
+  ['spaces inside an `export { }` specifier', 'spacedExportAlias'],
+  ['an import clause of opening braces', 'importBraces'],
+  ['spaces after `function`', 'spacedFunction'],
+  ['spaces after a method name', 'spacedMethod'],
+]) {
+  test(`${shape} cost time linear in the run's length`, (t) => assertLinear(t, file, 1_000_000, (k) => `${thousands(k)}-character run`));
 }
 
 test('the growth check flags the quadratic import scan the guard used to have', (t) => {
@@ -226,6 +242,46 @@ test('the growth check flags the quadratic import scan the guard used to have', 
   const ratio = growth(preFixScan, files.unterminatedImports, 500);
   t.diagnostic(`pre-fix scan: one 4,000-line file costs ${ratio.toFixed(2)}x eight 500-line files`);
   assert.ok(ratio > LINEAR_BOUND, `one 4,000-line file cost only ${ratio.toFixed(2)}x eight 500-line files`);
+});
+
+// The patterns #56 replaced, each run on the first line of the shape it was slow on.
+const OLD_METHOD = /^\s+(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\s+)*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<(?:[^<>]|<[^<>]*>)*>)?\s*\(/;
+for (const [file, name, pattern, n = 1500] of [
+  ['blankLine', 'METHOD', OLD_METHOD],
+  ['spacedImportClause', 'IMPORT', /^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/],
+  ['spacedImportAlias', 'alias split', /\s+as\s+/],
+  ['spacedExportAlias', 'alias split', /\s+as\s+/],
+  ['importBraces', 'brace match', /\{([^}]*)\}/, 3000],
+  ['spacedFunction', 'FUNCTION', /^(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\b\s*\*?\s*([A-Za-z_$][\w$]*)/],
+  ['spacedMethod', 'METHOD', OLD_METHOD],
+]) {
+  test(`the growth check flags the old ${name} pattern on ${file}`, (t) => {
+    const firstLine = (text) => pattern.exec(text.slice(0, text.indexOf('\n')));
+    const ratio = growth(firstLine, files[file], n);
+    const sizes = `one ${thousands(8 * n)}-character run cost ${ratio.toFixed(2)}x eight ${thousands(n)}-character runs`;
+    t.diagnostic(`pre-fix pattern: ${sizes}`);
+    assert.ok(ratio > LINEAR_BOUND, sizes);
+  });
+}
+
+test('spacing inside declarations, imports and export lists does not change what is read', () => {
+  const text = [
+    "import   {  x   as   shared ,  type   Pattern  }   from   './dates';",
+    "import   fmt  ,  *   as   all   from  './fmt';",
+    'function   *   gen() {}',
+    'class A {',
+    '  static   *   items <T>  () {',
+    '  }',
+    '  name   ()  {',
+    '  }',
+    '}',
+    'function local() {}',
+    'export {  local   as   formatDate ,  shared   as   sharedDate ,  all   as   allDates  };',
+  ].join('\n');
+  assert.deepEqual(
+    declaredNames(text).map((d) => `${d.name}:${d.line}`),
+    ['gen:3', 'A:4', 'items:5', 'name:7', 'local:10', 'formatDate:11'],
+  );
 });
 
 test('declared names: `export { local as name }` gives the file that name; re-exports do not', () => {
