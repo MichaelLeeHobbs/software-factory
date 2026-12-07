@@ -3,11 +3,12 @@
 //
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs home
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs name   --type general|scoped|global [--scope <s>] [--date D]
-//   node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type ... [--scope <s>] --owner <session id> [--date D]
+//   node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type ... [--scope <s>] --owner <session id> [--take-over <gone owner>] [--date D]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs open   [--date D] [--type general|scoped|global] [--scope <s>]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs can-archive (--owner <session id> | --ledger <path>)
 //
 // Prints JSON. Exit 1: bad input or a ledger that can't be written. Exit 2 (can-archive): open rows remain.
+// Exit 3 (create --type global): another owner holds today's global ledger; prints { held: [{ path, slug, owner }] }.
 // Config: manager.ledgerHome in ~/.claude/swf/config.json (or the file in env SWF_CONFIG).
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -17,6 +18,7 @@ import { isMain, localDate } from './swf-cli.mjs';
 
 export const TYPES = ['general', 'scoped', 'global'];
 export const EXIT_OPEN_ROWS = 2;
+export const EXIT_LEDGER_HELD = 3;
 const CLOSED_STATE = /^(closed|handed over)\b/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FROM_RE = /\bfrom (\d{4}-\d{2}-\d{2}\/[a-z0-9-]+)/gi;
@@ -51,6 +53,9 @@ export function managerName({ type, scope, date, home }) {
   if (!TYPES.includes(type)) throw new UsageError(`--type must be one of ${TYPES.join(', ')}.`);
   if (!DATE_RE.test(date)) throw new UsageError(`--date must be YYYY-MM-DD, got "${date}".`);
   const dir = join(home, date);
+  if (type === 'global') {
+    return { type, scope: 'questions, second opinions, research, messages', title: 'Manager: global', slug: 'global', number: 1, path: join(dir, 'global.md') };
+  }
   const base = type === 'scoped' ? scopeSlug(scope) : type;
   const taken = new Set(
     (existsSync(dir) ? readdirSync(dir) : [])
@@ -63,8 +68,7 @@ export function managerName({ type, scope, date, home }) {
   const slug = number === 1 ? base : `${base}-${number}`;
   const path = join(dir, `${slug}.md`);
   // Only general managers run side by side on one day, so only their titles carry the number;
-  // a later scoped or global manager that day replaces one that's gone, under the same title.
-  if (type === 'global') return { type, scope: 'questions, second opinions, research, messages', title: 'Manager: global', slug, number, path };
+  // a later scoped manager that day replaces one that's gone, under the same title.
   if (type === 'scoped') return { type, scope: String(scope).trim(), title: `Manager: ${String(scope).trim()}`, slug, number, path };
   return {
     type,
@@ -93,11 +97,59 @@ export function ledgerText({ title, slug, scope, type, owner, date }) {
   ].join('\n');
 }
 
-export function createLedger({ type, scope, owner, date, home }) {
+export class LedgerHeldError extends Error {
+  constructor(held) {
+    super(
+      `Today's global ledger is held by ${held.map((l) => l.owner ?? `${l.slug} (no owner line)`).join(', ')}. Check each owner with get_session: if one is live, it is the Global manager; if all are gone, rerun with --take-over <owner, or the slug when there is no owner>.`,
+    );
+    this.held = held;
+  }
+}
+
+const OWNER_LINE = /^owner:.*$/m;
+
+function withOwner(text, owner, fresh) {
+  if (OWNER_LINE.test(text)) return text.replace(OWNER_LINE, () => `owner: ${owner}`);
+  if (!text.trim()) return fresh;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const i = text.indexOf('\n');
+  return i < 0 ? `${text}${eol}owner: ${owner}${eol}` : `${text.slice(0, i + 1)}owner: ${owner}${eol}${text.slice(i + 1)}`;
+}
+
+// Only one Global manager may run, so global ledgers are never numbered: a replacement that day takes
+// over the gone one's file. Held is decided by file name, not header, so an empty file a racing start
+// has just created still counts. The script can't see sessions, so the caller checks liveness.
+function createGlobal({ owner, date, home, takeOver }) {
+  const name = managerName({ type: 'global', date, home });
+  const number = (l) => Number(/-(\d+)$/.exec(l.slug)?.[1] ?? 1);
+  const held = readLedgers(join(home, date), date)
+    .filter((l) => /^global(-\d+)?$/.test(l.slug) && l.header.owner !== owner)
+    .sort((a, b) => number(a) - number(b));
+  if (takeOver) {
+    const target = held.find((l) => l.header.owner === takeOver || l.slug === takeOver);
+    if (!target) throw new UsageError(`No global ledger for ${date} is held by ${takeOver}.`);
+    const fresh = ledgerText({ ...name, slug: target.slug, owner, date });
+    writeFileSync(target.path, withOwner(readFileSync(target.path, 'utf8'), owner, fresh));
+    return { ...name, slug: target.slug, path: target.path, created: false, tookOverFrom: takeOver };
+  }
+  if (held.length) throw new LedgerHeldError(held.map((l) => ({ path: l.path, slug: l.slug, owner: l.header.owner ?? null })));
+  mkdirSync(dirname(name.path), { recursive: true });
+  try {
+    writeFileSync(name.path, ledgerText({ ...name, owner, date }), { flag: 'wx' });
+  } catch (e) {
+    if (e.code === 'EEXIST') return createGlobal({ owner, date, home });
+    throw e;
+  }
+  return { ...name, created: true };
+}
+
+export function createLedger({ type, scope, owner, date, home, takeOver }) {
   if (!owner) throw new UsageError('--owner <session id> is required.');
+  if (takeOver && type !== 'global') throw new UsageError('--take-over is only for --type global.');
   // A manager that runs past midnight keeps its first ledger and title.
   const own = findLedgers({ home, owner }).at(-1);
   if (own) return { ...own.header, slug: own.slug, path: own.path, date: own.date, created: false };
+  if (type === 'global') return createGlobal({ owner, date, home, takeOver });
   const name = managerName({ type, scope, date, home });
   mkdirSync(dirname(name.path), { recursive: true });
   try {
@@ -240,7 +292,14 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
         print(managerName({ type: opts.type, scope: opts.scope, date, home }));
         return 0;
       case 'create':
-        print(createLedger({ type: opts.type, scope: opts.scope, owner: opts.owner, date, home }));
+        try {
+          print(createLedger({ type: opts.type, scope: opts.scope, owner: opts.owner, date, home, takeOver: opts['take-over'] }));
+        } catch (e) {
+          if (!(e instanceof LedgerHeldError)) throw e;
+          print({ held: e.held });
+          err(e.message);
+          return EXIT_LEDGER_HELD;
+        }
         return 0;
       case 'open':
         print(openRows({ home, date, type: opts.type, scope: opts.scope }));
