@@ -16,8 +16,8 @@ export function guardEnabled({ env = process.env, config = {} } = {}) {
   return config?.guard?.enabled !== false;
 }
 
-// No two whitespace quantifiers may meet without a required character between them (`\s*\*?\s*`), and no
-// lazy class may run into `\s*`: on one long run of spaces either one backtracks quadratically.
+// A whitespace quantifier must not meet another (`\s*\*?\s*`), a lazy class (`[^'"]*?\s*`) or a class that
+// also matches spaces (`\s*(.*)`) unless `(?!\s)` ends it: on one long run of spaces each backtracks quadratically.
 const ID = '[A-Za-z_$][\\w$]*';
 const FUNCTION = new RegExp(`^(?:export\\s+(?:default\\s+)?)?(?:declare\\s+)?(?:async\\s+)?function\\b\\s*(?:\\*\\s*)?(${ID})`);
 const CLASS = new RegExp(`^(?:export\\s+(?:default\\s+)?)?(?:declare\\s+)?(?:abstract\\s+)?class\\s+(${ID})`);
@@ -29,7 +29,7 @@ const FN_START = new RegExp(`^\\s*(?:async\\s*)?(?:function\\b|${ID}\\s*=>)`);
 const MODIFIERS = '(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\\s+)*';
 const METHOD = new RegExp(`^\\s+${MODIFIERS}(?:\\*\\s*)?(${ID})\\s*(?:<(?:[^<>]|<[^<>]*>)*>\\s*)?\\(`);
 const FIELD = new RegExp(`^\\s+${MODIFIERS}(${ID})\\s*(?::(?:[^=]|=>)*)?=(?![>=])(.*)$`);
-const PROPERTY = new RegExp(`^\\s+(${ID})\\s*:\\s*(.*)$`);
+const PROPERTY = new RegExp(`^\\s+(${ID})\\s*:\\s*(?!\\s)(.*)$`);
 // A control statement looks like a method head: `if (x) {`.
 const KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'return', 'throw', 'typeof', 'await', 'new', 'super', 'function', 'do', 'else', 'void', 'delete', 'yield', 'import', 'export', 'case', 'in', 'of']);
 const EXPORT_LIST = /^export\s+(?:type\s+)?\{/;

@@ -4,7 +4,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.23.1 (2026-12-07)
 
-- **The write guard stays fast on long runs of spaces.** Reading a file's declared names took time growing with the square of a run's length when the run sat in an `import` clause, between the names of an `import { }` or `export { }` entry, after `function` or a method name, or filled a whole line; an `import` clause of many `{` did the same. A line of 16,000 spaces cost about 300 ms, and 1 MB would have cost minutes on every Write or Edit. All are now linear, and the names read are unchanged.
+- **The write guard stays fast on long runs of spaces.** Reading a file's declared names took time growing with the square of a run's length when the run sat in an `import` clause, between the names of an `import { }` or `export { }` entry, after `function`, a method name or an object property's `:` on a line holding a lone carriage return, or filled a whole line; an `import` clause of many `{` did the same. A line of 16,000 spaces cost about 300 ms, and 1 MB would have cost minutes on every Write or Edit. All are now linear, and the names read are unchanged.
 
 By hand: nothing.
 

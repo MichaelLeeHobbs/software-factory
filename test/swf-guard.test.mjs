@@ -218,7 +218,7 @@ const assertLinear = async (t, file, n, size) => {
 };
 
 for (const [shape, file, n] of [
-  ['unterminated import lines', 'unterminatedImports', 1000],
+  ['unterminated import lines', 'unterminatedImports', 8000],
   ['unterminated export lists', 'unterminatedExports', 4000],
   ['bindings with nothing after `=`', 'emptyBindings', 20_000],
 ]) {
@@ -233,8 +233,10 @@ for (const [shape, file] of [
   ['an import clause of opening braces', 'importBraces'],
   ['spaces after `function`', 'spacedFunction'],
   ['spaces after a method name', 'spacedMethod'],
+  ['spaces after a property name and a lone CR', 'spacedProperty'],
 ]) {
-  test(`${shape} cost time linear in the run's length`, (t) => assertLinear(t, file, 1_000_000, (k) => `${thousands(k)}-character run`));
+  test(`declared names: reading ${shape} takes time linear in the run's length`, (t) =>
+    assertLinear(t, file, 1_000_000, (k) => `${thousands(k)}-character run`));
 }
 
 test('the growth check flags the quadratic import scan the guard used to have', (t) => {
@@ -246,7 +248,8 @@ test('the growth check flags the quadratic import scan the guard used to have', 
 
 // The patterns #56 replaced, each run on the first line of the shape it was slow on.
 const OLD_METHOD = /^\s+(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\s+)*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<(?:[^<>]|<[^<>]*>)*>)?\s*\(/;
-for (const [file, name, pattern, n = 1500] of [
+// Each `n` puts the eight short runs well past the Windows CPU timer's 16 ms step.
+for (const [file, name, pattern, n = 2500] of [
   ['blankLine', 'METHOD', OLD_METHOD],
   ['spacedImportClause', 'IMPORT', /^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/],
   ['spacedImportAlias', 'alias split', /\s+as\s+/],
@@ -254,6 +257,7 @@ for (const [file, name, pattern, n = 1500] of [
   ['importBraces', 'brace match', /\{([^}]*)\}/, 3000],
   ['spacedFunction', 'FUNCTION', /^(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\b\s*\*?\s*([A-Za-z_$][\w$]*)/],
   ['spacedMethod', 'METHOD', OLD_METHOD],
+  ['spacedProperty', 'PROPERTY', /^\s+([A-Za-z_$][\w$]*)\s*:\s*(.*)$/],
 ]) {
   test(`the growth check flags the old ${name} pattern on ${file}`, (t) => {
     const firstLine = (text) => pattern.exec(text.slice(0, text.indexOf('\n')));
@@ -277,10 +281,15 @@ test('spacing inside declarations, imports and export lists does not change what
     '}',
     'function local() {}',
     'export {  local   as   formatDate ,  shared   as   sharedDate ,  all   as   allDates  };',
+    'const o = {',
+    '  handler:   function () {',
+    '  },',
+    '  broken:   function () {\r},',
+    '};',
   ].join('\n');
   assert.deepEqual(
     declaredNames(text).map((d) => `${d.name}:${d.line}`),
-    ['gen:3', 'A:4', 'items:5', 'name:7', 'local:10', 'formatDate:11'],
+    ['gen:3', 'A:4', 'items:5', 'name:7', 'local:10', 'formatDate:11', 'handler:13'],
   );
 });
 
