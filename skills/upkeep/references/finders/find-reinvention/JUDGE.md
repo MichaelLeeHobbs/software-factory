@@ -35,8 +35,9 @@ is BLOCKED.
    and `b` are row ids from `rows.jsonl` in the work folder, or `{"id":"<path>:<line>:<name>","text"}`
    for a copy you wrote (an id no row has); `known` is `SAME`, `VARIANT` or `DIFFERENT`; `superset`, on a
    VARIANT only, is `"a"` or `"b"`, the parameterised member. Pass it as `judge --calibration <file>` on a
-   first run; later runs reuse the catalog's `calibration.jsonl`. Exit 2 naming a line means the set
-   names a row that moved or is gone: write the set again.
+   first run; later runs reuse the catalog's `calibration.jsonl`, which keeps each row's hash, so a
+   function that only moved is found by it. Exit 2 naming a line means the set names a row that changed
+   or is gone: write the set again.
 3. Before its first judge call on a tier, `judge` judges the set twice on that tier, in two fresh calls
    with the brief below. If any verdict differs between the two, or from the known answer, or a superset
    pair's `note` does not name the parameterised member, it exits 1 with `calibration: failed` and the

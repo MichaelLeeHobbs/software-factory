@@ -1466,11 +1466,15 @@ function readCalibration(path, fns) {
       } catch {
         throw usage(`calibration line ${n} is not JSON`);
       }
-      const side = (v) => {
+      // A member the set recorded with its hash is the row with that hash: under its id, or, when the function moved
+      // unchanged and its id with it, the one real row that has the hash now.
+      const side = (v, hash) => {
         if (typeof v === 'string') {
-          if (!fns.has(v)) throw usage(`calibration line ${n} names ${v}, which is not a described row: write the set again`);
-          if (fns.get(v).canary) throw usage(`calibration line ${n} names the canary ${v}: a canary never enters calibration`);
-          return v;
+          if (fns.get(v)?.canary) throw usage(`calibration line ${n} names the canary ${v}: a canary never enters calibration`);
+          const moved = typeof hash === 'string' ? [...fns.values()].filter((f) => !f.canary && f.hash === hash) : [];
+          const id = typeof hash !== 'string' ? v : fns.get(v)?.hash === hash ? v : moved.length === 1 ? moved[0].id : null;
+          if (!fns.has(id ?? '')) throw usage(`calibration line ${n} names ${v}, which is not a described row: write the set again`);
+          return id;
         }
         if (v === null || typeof v !== 'object' || typeof v.id !== 'string' || v.id.split(':').length < 3 || typeof v.text !== 'string' || !v.text.trim())
           throw usage(`calibration line ${n}: a and b are each a row id, or {"id":"<path>:<line>:<name>","text"} for a copy you wrote`);
@@ -1482,10 +1486,11 @@ function readCalibration(path, fns) {
         extra.set(v.id, f);
         return v.id;
       };
-      const pair = { a: side(c?.a), b: side(c?.b), known: c.known, superset: c.superset };
+      const pair = { a: side(c?.a, c?.a_hash), b: side(c?.b, c?.b_hash), known: c.known, superset: c.superset };
       if (pair.a === pair.b || !VERDICTS.includes(pair.known) || ![undefined, 'a', 'b'].includes(pair.superset) || (pair.superset && pair.known !== 'VARIANT'))
         throw usage(`calibration line ${n} needs two different functions a and b, known (SAME, VARIANT or DIFFERENT), and superset "a" or "b" only on a VARIANT pair`);
-      return { ...pair, line: JSON.stringify({ a: c.a, b: c.b, known: c.known, ...(c.superset ? { superset: c.superset } : {}) }) };
+      const member = (k) => (typeof c[k] === 'string' ? { [k]: pair[k], [`${k}_hash`]: fns.get(pair[k]).hash } : { [k]: c[k] });
+      return { ...pair, line: JSON.stringify({ ...member('a'), ...member('b'), known: c.known, ...(c.superset ? { superset: c.superset } : {}) }) };
     });
   if (!pairs.length) throw usage(`the calibration set at ${path} is empty`);
   return { pairs, extra };

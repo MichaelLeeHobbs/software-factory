@@ -492,7 +492,11 @@ describe('upkeep-run judge', () => {
     ]);
     for (const c of calls) assert.ok(!/job:|stem:|cross:|canar/i.test(c.prompt), 'a judge prompt names a grouping key or canaries');
     assert.deepEqual(storeOf(work, 'calibration').map((l) => [l.tier, l.answer.pass]), [['opus', true], ['sonnet', true]]);
-    assert.equal(text(join(work, 'calibration.jsonl')), text(cal));
+    const hashOf = (id) => eligibleRows(work).find((row) => row.id === id).hash;
+    assert.deepEqual(
+      jsonl(join(work, 'calibration.jsonl')),
+      jsonl(cal).map((p) => ({ a: p.a, a_hash: hashOf(p.a), b: p.b, ...(typeof p.b === 'string' ? { b_hash: hashOf(p.b) } : {}), known: p.known, ...(p.superset ? { superset: p.superset } : {}) })),
+    );
     assert.deepEqual(jsonl(join(work, 'judge-tier.jsonl')).map(({ at, ...t }) => t), [{ tier: 'sonnet', compared: 33, differ: 0, method: 'judge-1' }]);
     const g1 = storeOf(work, 'verdict').filter((l) => l.answer.anchor === rowId(work, 'toBytes') && l.tier === 'opus');
     assert.deepEqual(g1.map((l) => [l.answer.member, l.answer.verdict]).sort(), [
@@ -590,6 +594,28 @@ describe('upkeep-run judge', () => {
     assert.deepEqual(rest, []);
     const [group] = askedIn(call.prompt);
     assert.deepEqual([group[0], group[1], group.slice(2).sort()], ['G0001', 'Anchor: pick one', ['formatBytes', 'getBytes', 'humanSize', 'toBytes'].map((n) => `### ${rowId(work, n)}`).sort()]);
+  });
+
+  it('finds a calibration member that moved unchanged by its hash and reuses the stored pass, but refuses one whose code changed', () => {
+    const { root, work, cal } = grouped({ tier: 'opus' });
+    assert.equal(judgeRun(work, cal).status, 0);
+    const old = jsonl(join(work, 'calibration.jsonl'));
+    edit(root, 'format.ts', 'const UNITS', '// moved down a line\nconst UNITS');
+    regroup(root, work);
+    const before = ctx.calls().length;
+    const r = judgeRun(work);
+    assert.deepEqual([r.status, r.summary.failing], [0, []], r.stderr);
+    assert.deepEqual(callsSince(before), []);
+    const moved = jsonl(join(work, 'calibration.jsonl'));
+    assert.deepEqual([old[0].a, moved[0].a, moved[0].a_hash === old[0].a_hash], ['src/format.ts:3:formatBytes', 'src/format.ts:4:formatBytes', true]);
+
+    edit(root, 'format.ts', 'return handle.size;', 'return handle.size * 1;');
+    assert.equal(stage(['init', '--root', root, '--work', work]).status, 0);
+    judgeAnswers(work, RULES);
+    for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', work, '--cap', '100000']).status, 0, s);
+    const changed = spawnSync(process.execPath, [CLI, 'judge', '--work', work, '--cap', '100000'], { encoding: 'utf8', env: ctx.env });
+    assert.equal(changed.status, 2);
+    assert.match(changed.stderr, /^calibration line 2 names src\/format\.ts:16:getBytes, which is not a described row: write the set again/);
   });
 
   it('an opus verdict satisfies a sonnet lookup: a switch to sonnet only calibrates sonnet', () => {
