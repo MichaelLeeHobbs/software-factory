@@ -33,28 +33,43 @@ record covers each file not excluded whole: parser is its named callables before
 exclusion. importers counts the in-scope files that import a row, directly, through a
 re-export or by a namespace import, resolving relative specifiers only.
 
-The parser is the typescript package resolved from the package folder. Supported:
-${TS_RANGE} (the classic compiler API; 7.x ships without it). When none resolves, or its version is
-outside that range, the only record is {"t":"degraded","reason":"parser","detail":...}
-and the exit code is 4.
+The parser is the typescript package resolved from the package folder, or when that is
+missing or outside ${TS_RANGE} (the classic compiler API; 7.x ships without it),
+@typescript/typescript6, the 6.x a TypeScript 7 repo keeps beside it. The parser record
+names the one used. When neither fits, the only record is
+{"t":"degraded","reason":"parser","detail":...} and the exit code is 4.
 
 Exit codes: 0 inventory printed; 2 usage error or not a git work tree; 3 internal error;
 4 degraded: parser.`;
 
 const EXIT ={ ok: 0, usage: 2, internal: 3, degraded: 4 };
 
+// TypeScript 7 has no classic compiler API; its release notes tell tools that need one to keep this 6.x compatibility
+// package beside it. Why not a 7.x driver: issue #32.
+const FALLBACK = '@typescript/typescript6';
+
 export function loadTypescript(fromDir) {
-  let ts;
-  try {
-    ts = createRequire(join(resolve(fromDir), 'noop.js'))('typescript');
-  } catch {
-    return { degraded: 'no typescript package resolves from the package folder' };
+  const load = createRequire(join(resolve(fromDir), 'noop.js'));
+  const misfits = [];
+  let broken = false;
+  for (const name of ['typescript', FALLBACK]) {
+    let ts;
+    try {
+      ts = load(name);
+    } catch (e) {
+      if (e?.code === 'MODULE_NOT_FOUND' && String(e.message).includes(`'${name}'`)) continue;
+      broken = true;
+      misfits.push(`${name} fails to load (${String(e?.message ?? e).split('\n')[0]})`);
+      continue;
+    }
+    const version = typeof ts?.version === 'string' ? ts.version : 'of unknown version';
+    const major = Number(version.split('.')[0]);
+    if (major >= 5 && major < 7 && typeof ts.createSourceFile === 'function') return { ts, name };
+    misfits.push(`${name} ${version} is outside the supported range ${TS_RANGE}`);
   }
-  const version = typeof ts?.version === 'string' ? ts.version : 'of unknown version';
-  const major = Number(version.split('.')[0]);
-  if (!(major >= 5 && major < 7) || typeof ts.createSourceFile !== 'function')
-    return { degraded: `typescript ${version} is outside the supported range ${TS_RANGE}` };
-  return { ts };
+  if (!misfits.length) return { degraded: `neither typescript nor ${FALLBACK} resolves from the package folder; add typescript 5.x or 6.x, or ${FALLBACK}, as a devDependency` };
+  const fix = broken ? "reinstall the package folder's dependencies" : `add ${FALLBACK} as a devDependency`;
+  return { degraded: `${misfits.join(', and ')}; ${fix}` };
 }
 
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -279,7 +294,7 @@ export function scopeFiles(root, pkg = '.') {
   });
 }
 
-export function inventory({ root, pkg = '.', ts, scope = scopeFiles(root, pkg) }) {
+export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root, pkg) }) {
   if (!scope) return null;
   const excluded = new Map();
   const bump = (reason, n = 1) => n && excluded.set(reason, (excluded.get(reason) ?? 0) + n);
@@ -431,7 +446,7 @@ export function inventory({ root, pkg = '.', ts, scope = scopeFiles(root, pkg) }
   aliases.sort((a, b) => byteCompare(a.id, b.id));
   const excludedRecs = byteSort(excluded.keys()).map((reason) => ({ t: 'excluded', reason, count: excluded.get(reason) }));
   const summary = { t: 'summary', files: fileRecs.length, rows: rows.length, aliases: aliases.length, excluded: excludedRecs.reduce((s, r) => s + r.count, 0) };
-  return [{ t: 'parser', name: 'typescript', version: ts.version }, ...fileRecs, ...rows, ...aliases, ...counts, ...excludedRecs, summary];
+  return [{ t: 'parser', name: parser, version: ts.version }, ...fileRecs, ...rows, ...aliases, ...counts, ...excludedRecs, summary];
 }
 
 function main(argv) {
@@ -453,7 +468,7 @@ function main(argv) {
     process.stdout.write(JSON.stringify({ t: 'degraded', reason: 'parser', detail: loaded.degraded }) + '\n');
     return EXIT.degraded;
   }
-  const records = inventory({ root, pkg, ts: loaded.ts });
+  const records = inventory({ root, pkg, ts: loaded.ts, parser: loaded.name });
   if (!records) {
     process.stderr.write(`${root} is not a git work tree, or git is not installed\n`);
     return EXIT.usage;

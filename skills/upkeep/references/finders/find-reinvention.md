@@ -16,7 +16,10 @@ Follow the [run protocol](../../SKILL.md#run-protocol-every-entry) (R1 to R12). 
 ## Prerequisites
 
 TypeScript or JavaScript source, and the target repo's own `typescript` package resolving from the
-package folder, version 5 or 6 (no parser ships with the factory). Without it `init` prints
+package folder, version 5 or 6 (no parser ships with the factory). TypeScript 7 has no compiler API
+for this, so a repo on 7.x needs `@typescript/typescript6` beside it, the 6.x its release notes tell
+tools to keep; the inventory uses that one whenever `typescript` is missing or outside 5 and 6. Without
+either, `init` prints
 `{"t":"degraded","reason":"parser",...}` and exits 4: the run stops there, and its ledger line records
 `"degraded":"parser"` (CATALOG.md "Run record"). The headless `claude` sign-in must pass swf-model's
 preflight. Running copies uses copied function text only, never the application.
