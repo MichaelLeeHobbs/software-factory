@@ -126,6 +126,10 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 | `maintenance.home` | `swf:maintenance` | Where nightly reports and scans go (default `~/.claude/swf/maintenance/`) |
 | `maintenance.repoRoots`, `maintenance.watchRepos`, `maintenance.strayNames`, `maintenance.contextCeiling` | `swf:maintenance` | What the nightly run scans and its thresholds |
 | `guard.enabled` | write guard hook | `false` turns the write guard off (default on); `SWF_GUARD=off` in the environment does the same for one session |
+| `model.maxCap` | `swf-model.mjs` | The largest token cap a lean run may pass as its required `--cap`, in usage-scan weighted tokens (default 2000000) |
+| `model.allowNonSubscription` | `swf-model.mjs` | `true` lets model calls run on a sign-in other than a claude.ai subscription, such as an API key or a cloud provider, which bills per token (default `false`: the preflight stops) |
+| `model.usageLog` | `swf-model.mjs` | Where each model call's usage is appended (default `usage.jsonl` in `~/.claude/swf/model/`; the usage scan does not read it yet) |
+| `SWF_CLAUDE` (environment) | `swf-model.mjs` | Path to the `claude` executable, for when `claude` on the path is an npm `.cmd` shim that a spawn without a shell cannot start |
 
 ## Layout
 

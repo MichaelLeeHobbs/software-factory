@@ -11,6 +11,7 @@ comparability fields, its report) comes from the skill's own run record in the l
 - **Setup.** What the skill's own prerequisites need beyond running commands and writing files. When the
   Survey finds one missing, put its name in the unit's `absent` list. The bold names match the
   `degraded` values a skill records, so a degraded run and a missing setup line up.
+- **model-auth.** The headless `claude` sign-in a lean run calls the model through. The Survey runs `node ~/.claude/swf/bin/swf-model.mjs check --no-probe`, which finds `claude` and reads its sign-in at no token cost and never sends the probe; any line it prints other than `ready:` makes the unit needs setup `model-auth`, with that line as the fix.
 - **Evidence.** `source` skills age by commits touching the scope; `runtime` skills by days, because
   their evidence (logs, CI runs, rendered pages) changes without a commit. `none` skills record no
   metric and stay out of coverage.
@@ -20,7 +21,7 @@ comparability fields, its report) comes from the skill's own run record in the l
 
 | Skill | Domain | Scope unit | Probe (applies when) | Setup | Evidence | Due |
 |---|---|---|---|---|---|---|
-| find-reinvention | duplicate helpers | package | source files in a language with a parser you can drive (compiler API, tree-sitter grammar, AST module) | **parser** | source | 25 commits |
+| find-reinvention | duplicate helpers | package | source files in a language with a parser you can drive (compiler API, tree-sitter grammar, AST module) | **parser**; **model-auth** for a lean run | source | 25 commits |
 | find-component-reinvention | duplicate UI components | package | component files (`.tsx`, `.jsx`, `.vue`, `.svelte` or the framework's template files) | **parser**; **browser** and an installed build toolchain for the visual half | source | 25 commits |
 | vocabulary-drift | naming and domain terms | repo | source plus at least one other naming surface (schema, routes, UI strings, docs) | **parser** or one pattern per declaration form | source | 25 commits |
 | find-dependency-overlap | overlapping libraries | repo | a dependency manifest with a lockfile, at the root or in any workspace | dependencies installed and matching the lockfile (read-only check); **parser**; **build** for bundle sizes | source | 25 commits |
