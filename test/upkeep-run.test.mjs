@@ -72,6 +72,7 @@ const SLOTS = {
   toDateLabel: ['format', 'timestamp', 'text', 'throws RangeError', 'throws RangeError', 'UTC, date-only', 'pure'],
   formatTrimText: ['build', 'list of words', 'text', 'returns an empty string', 'joins them anyway', 'none', 'pure'],
   total: ['compute', 'list of numbers', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
+  sumAll: ['compute', 'list of numbers', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
   humanReadableSize: ['format', 'byte count', 'text', 'returns "0 B"', 'returns "NaN B"', 'binary units, no decimals', 'pure'],
   bitCount: ['compute', 'size in bytes', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
   getTotal: ['compute', 'bounded number', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
@@ -183,6 +184,19 @@ describe('upkeep-run init', () => {
     assert.equal(r.status, 1);
     assert.deepEqual(r.summary.failing, ['accepted.jsonl line 1: bad_field']);
     assert.equal(existsSync(join(work, 'run.json')), false);
+  });
+
+  it('pins +dirty for a change outside the catalog home, never for what runs write inside it', () => {
+    const { root, work, catalog } = setup();
+    git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'fixture');
+    const head = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, head);
+    assert.ok(existsSync(join(catalog, '.gitignore')), 'the first init wrote nothing into the catalog home');
+    mkdirSync(join(catalog, 'find-reinvention'), { recursive: true });
+    writeFileSync(join(catalog, 'find-reinvention', 'judgments.jsonl'), '');
+    assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, head, 'the run\'s own output pinned +dirty');
+    writeFileSync(join(root, 'src', 'dates.ts'), `${text(join(root, 'src', 'dates.ts'))}\n`);
+    assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, `${head}+dirty`);
   });
 
   it('runs the free checks before the paid preflight: a parser out of range stops it with no call', () => {
@@ -895,6 +909,28 @@ describe('upkeep-run runs', () => {
 });
 
 describe('upkeep-run finish', () => {
+  it('anchors a group that mixes canaries and real rows on a real row, and counts only real pairs, so reinvented equals the units', () => {
+    // The judge, asked to pick, would take the canary: humanReadableSize joins three real rows, sumAll is total's only company.
+    const sumAll = { path: 'src/lib/sumAll.ts', text: 'export function sumAll(values: number[]): number {\n  return values.reduce((n, v) => n + v, 0);\n}\n', source: 'src/store.ts:2:total', expect: 'VARIANT' };
+    const rules = { ...CANARY_RULES, verdicts: { ...CANARY_RULES.verdicts, sumAll: 'VARIANT' }, pick: ['humanReadableSize', 'sumAll'] };
+    const { work, finish } = finishedRun({ rules, canaries: [...CANARIES, sumAll] });
+    assert.equal(finish.status, 0, JSON.stringify(finish.summary));
+    const canary = (id) => id.startsWith('src/lib/');
+    const judged = jsonl(join(work, 'judged.jsonl'));
+    const mixed = judged.filter((j) => j.kind === 'group' && Object.keys(j.verdicts).some(canary));
+    assert.deepEqual(mixed.map((j) => [canary(j.anchor), Object.keys(j.verdicts).length]).sort(), [[false, 1], [false, 4]]);
+    const prompts = ctx.calls().map((c) => c.prompt).filter((p) => p.startsWith(JUDGE) && !p.includes('\n## Group C01\n'));
+    for (const j of mixed) assert.ok(prompts.some((p) => p.includes(`\n## Group ${j.job}\nAnchor: ${j.anchor}\n`)), `${j.job} was not sent with its real anchor named`);
+
+    const units = jsonl(join(work, 'units.jsonl'));
+    const verdicts = jsonl(join(work, 'verdicts.jsonl'));
+    const anchorOf = (v) => judged.find((j) => j.counts_as === v.job && Object.hasOwn(j.verdicts, v.member))?.anchor ?? judged.find((j) => j.kind === 'cross' && Object.hasOwn(j.verdicts, v.member)).anchor;
+    for (const v of verdicts) assert.ok(!canary(v.member) && !canary(anchorOf(v)), `${v.job} counts a pair with a canary`);
+    for (const v of verdicts.filter((x) => x.verdict !== 'DIFFERENT')) assert.ok(units.some((u) => u.job === v.job && u.members.length >= 2), `${v.job} counts with fewer than two real members`);
+    assert.equal(finish.summary.reinvented, units.length);
+    assert.deepEqual([finish.summary.canaries, finish.summary.canaries_ok], [3, 3]);
+  });
+
   it('writes each catalog file, merges judgments without duplicates, keeps canaries out, and prints the tokens spent', () => {
     const paths = judgedRun();
     const old = storeLine({ check: 'describe', inputs: ['0'.repeat(64)], method: 'describe-1', tier: 'sonnet', answer: {}, path: 'src/gone.ts:1:gone', tokens: 3 });

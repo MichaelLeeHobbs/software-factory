@@ -330,10 +330,11 @@ function git(cwd, args) {
   return spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 1 << 28 });
 }
 
-function pinCommit(root) {
+// The catalog home holds what runs write (the .gitignore line, the catalog files), so changes there are not dirt.
+function pinCommit(root, home) {
   const head = git(root, ['rev-parse', 'HEAD']);
   if (head.error || head.status !== 0) return 'none';
-  const status = git(root, ['status', '--porcelain']);
+  const status = git(root, ['status', '--porcelain', '--', '.', `:(exclude)${relative(root, home).split(sep).join('/')}`]);
   return `${head.stdout.trim()}${status.stdout.trim() ? '+dirty' : ''}`;
 }
 
@@ -443,7 +444,7 @@ async function init(opts, env) {
     if (e instanceof CatalogHomeError) throw usage(e.message);
     throw e;
   }
-  const commit = pinCommit(root);
+  const commit = pinCommit(root, home);
   const loaded = loadTypescript(join(root, pkg));
   if (loaded.degraded) return { raw: JSON.stringify({ t: 'degraded', reason: 'parser', detail: loaded.degraded }), exit: EXIT.cap };
   const scope = scopeFiles(root, pkg);
@@ -948,14 +949,17 @@ function partition(members, keyOf) {
   return byteSort(m.keys()).map((k) => m.get(k));
 }
 
+// A canary is never the anchor of a set that holds a real row: real verdicts against a fake function would be counted.
 function pickAnchor(members, rowById) {
   const tuple = (id) => {
     const r = rowById.get(id);
     return JSON.stringify([r.empty, r.invalid, r.zone_or_units, r.effects, r.domain_out]);
   };
+  const real = members.filter((id) => !rowById.get(id).canary);
+  const pool = real.length ? real : members;
   const counts = new Map();
   for (const id of members) counts.set(tuple(id), (counts.get(tuple(id)) ?? 0) + 1);
-  return [...members].sort((a, b) => counts.get(tuple(b)) - counts.get(tuple(a)) || (rowById.get(b).importers ?? 0) - (rowById.get(a).importers ?? 0) || byteCompare(a, b))[0];
+  return [...pool].sort((a, b) => counts.get(tuple(b)) - counts.get(tuple(a)) || (rowById.get(b).importers ?? 0) - (rowById.get(a).importers ?? 0) || byteCompare(a, b))[0];
 }
 
 // Two groups sharing two or more members merge when the union fits; a group merges at most once, so membership
@@ -1249,25 +1253,31 @@ function judgeLookups(find, fn, tier, exact = false) {
   const read = (hit) => (hit && VERDICTS.includes(hit.answer?.verdict) ? { verdict: hit.answer.verdict, check: hit.check } : null);
   const pairOf = (a, m) => (exact ? null : read(find('pair', byteSort([fn(a).hash, fn(m).hash]), METHODS.judge, tier)));
   const verdictOf = (a, m) => pairOf(a, m) ?? read(find('verdict', [fn(a).hash, fn(m).hash], METHODS.judge, tier, exact));
-  const anchorFor = (members) => {
+  const anchorFor = (members, candidates = members) => {
     let best = null;
     let most = 0;
-    for (const c of byteSort(members)) {
+    for (const c of byteSort(candidates)) {
       const n = members.filter((m) => m !== c && verdictOf(c, m)).length;
       if (n > most) [best, most] = [c, n];
     }
     return best;
   };
-  return { verdictOf, pairOf, anchorFor };
+  return { verdictOf, pairOf, anchorFor, fn };
 }
 
 // The anchor: the member stored verdicts already use for the most members, else the part's anchor, else the judge's
-// pick. Only members with no stored verdict against it are asked.
+// pick. Only members with no stored verdict against it are asked. Where canaries and real rows mix, only a real row
+// anchors, and it is named rather than left to the judge.
 function resolveJobs(units, look, full) {
   const asks = [];
   const jobs = [];
+  const canary = (id) => look.fn(id).canary === true;
+  const rowById = { get: (id) => look.fn(id).row };
   const visit = (u) => {
-    const anchor = u.fixed ?? look.anchorFor(u.members) ?? u.anchor ?? null;
+    const real = u.members.filter((m) => !canary(m));
+    const mixed = real.length > 0 && real.length < u.members.length;
+    const preset = u.anchor && !(mixed && canary(u.anchor)) ? u.anchor : null;
+    const anchor = u.fixed ?? look.anchorFor(u.members, mixed ? real : u.members) ?? preset ?? (mixed ? pickAnchor(real, rowById) : null);
     const job = { ...u, anchor, verdicts: new Map(), complete: false };
     jobs.push(job);
     if (!anchor) {
@@ -1310,10 +1320,10 @@ function resolveJobs(units, look, full) {
   for (const job of [...jobs]) {
     for (const [m, v] of job.verdicts) {
       const back = v.check === 'verdict' ? look.verdictOf(m, job.anchor) : null;
-      const [a, b] = byteSort([job.anchor, m]);
-      const key = `${a}\n${b}`;
+      const key = byteSort([job.anchor, m]).join('\n');
       if (!back || back.verdict === v.verdict || seen.has(key)) continue;
       seen.add(key);
+      const [a, b] = byteSort([job.anchor, m]).sort((x, y) => canary(x) - canary(y));
       visit({ id: `P-${sha(key).slice(0, 12)}`, kind: 'pair', group: job.group, members: [b], fixed: a });
     }
   }
@@ -1556,29 +1566,25 @@ async function chooseTier(sp, ctx, sample) {
   return { tier: differ <= 1 ? 'sonnet' : 'opus', compared, differ, method: METHODS.judge, at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') };
 }
 
+// The tally inputs count only pairs of real rows, and a unit is built from exactly those pairs, so verdicts.jsonl and
+// units.jsonl agree on which jobs are implemented twice. Pairs with a canary stay in judged.jsonl for the Check.
 function judgeOutputs(jobs, fn) {
   const tallied = jobs.filter((j) => TALLIED.has(j.kind));
   const jobOf = (j) => j.linked ?? j.id;
-  const verdicts = [];
-  const members = new Map();
-  for (const j of tallied) {
-    if (j.anchor) pushTo(members, jobOf(j), j.anchor);
-    for (const [m, v] of j.verdicts) {
-      verdicts.push({ t: 'verdict', job: jobOf(j), verdict: v.verdict, member: m });
-      if (v.verdict !== 'DIFFERENT') pushTo(members, jobOf(j), m);
-    }
-  }
+  const real = (id) => !fn(id).canary;
+  const pairs = [];
+  for (const j of tallied) for (const [m, v] of j.verdicts) pairs.push({ job: jobOf(j), anchor: j.anchor, member: m, verdict: v.verdict });
   for (const c of jobs.filter((j) => j.kind === 'cross')) {
     for (const [m, v] of c.verdicts) {
       const part = tallied.find((t) => t.kind === 'part' && t.group === c.group && t.anchor === m && t.linked);
-      if (part) verdicts.push({ t: 'verdict', job: part.linked, verdict: v.verdict, member: m });
+      if (part) pairs.push({ job: part.linked, anchor: c.anchor, member: m, verdict: v.verdict });
     }
   }
-  const real = (id) => !fn(id).canary;
-  const units = [...members]
-    .map(([job, ids]) => ({ t: 'unit', job, members: byteSort(new Set(ids.filter(real))) }))
-    .filter((u) => u.members.length >= 2)
-    .sort((a, b) => byteCompare(a.job, b.job));
+  const counted = pairs.filter((p) => real(p.anchor) && real(p.member));
+  const verdicts = counted.map(({ job, verdict, member }) => ({ t: 'verdict', job, verdict, member }));
+  const members = new Map();
+  for (const p of counted.filter((x) => x.verdict !== 'DIFFERENT')) for (const id of [p.anchor, p.member]) pushTo(members, p.job, id);
+  const units = [...members].map(([job, ids]) => ({ t: 'unit', job, members: byteSort(new Set(ids)) })).sort((a, b) => byteCompare(a.job, b.job));
   const failing = new Set();
   for (const j of jobs) for (const m of j.members) if (m !== j.anchor && !j.verdicts.has(m)) failing.add(m);
   const detail = jobs
@@ -1592,7 +1598,7 @@ function judgeOutputs(jobs, fn) {
     }))
     .sort((a, b) => byteCompare(a.job, b.job));
   return {
-    verdicts: verdicts.filter((v) => real(v.member)).sort((a, b) => byteCompare(a.job, b.job) || byteCompare(a.member, b.member)),
+    verdicts: verdicts.sort((a, b) => byteCompare(a.job, b.job) || byteCompare(a.member, b.member)),
     units,
     detail,
     failing: byteSort(failing),
