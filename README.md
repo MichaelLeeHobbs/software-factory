@@ -101,17 +101,19 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
 
 On every machine that has swf, whenever a new version lands on `main`:
 
-1. **Update the marketplace and the plugin.** In `/plugin`, open the Marketplaces tab, select `software-factory` and choose **Update marketplace**: that refreshes the marketplace copy and updates `swf`. From a shell it takes two commands, because `claude plugin marketplace update` alone leaves installed plugins where they are:
+1. **Update the marketplace, then the plugin,** in your own terminal. The first command alone refreshes the marketplace copy but leaves the installed `swf` where it is:
 
    ```
    claude plugin marketplace update software-factory
    claude plugin update swf@software-factory
    ```
-
-   Auto-update (Marketplaces tab, select `software-factory`) does this step for you after a session starts; it's off by default for this marketplace, and background updates of a private repo also need a GitHub token in `GITHUB_TOKEN` or `GH_TOKEN`. It covers step 1 only: when Claude Code says `Plugin updated: swf`, still do steps 2 and 3.
 2. **Rerun the install script** from Install step 3. A plugin update doesn't refresh `~/.claude/swf/`, so skipping this leaves new skills calling helper scripts that aren't there. Read every IMPORT, REGISTER, KEPT and BLOCKED line it prints: IMPORT means the rules import is missing (Install step 4), REGISTER a scheduled task to create in the desktop app, KEPT a file you edited, left alone with the new version beside it as `<file>.new`, and BLOCKED something that isn't a file in the way of one. An `orphaned` line is a file the factory no longer ships, left in place for you to delete.
 3. **Start new sessions,** even after `/reload-plugins`: the factory rules load only when a session starts, and a running session keeps the version it started with.
 4. **Check it (optional):** `/swf:start setup` in a new session compares the plugin and every shared file with the marketplace copy.
+
+#### Updates without asking (optional)
+
+Claude Code doesn't auto-update plugins from a marketplace outside Anthropic's own unless you turn it on: `/plugin` → Marketplaces → `software-factory` → Enable auto-update. We recommend leaving it off: swf's hooks run on tool calls, and with auto-update a new release runs before you've read what changed. It also covers step 1 only, so when Claude Code says `Plugin updated: swf`, still do steps 2 and 3. Background updates of this private repo need a GitHub token in `GITHUB_TOKEN` or `GH_TOKEN`.
 
 ### Unattended runs in auto mode
 
