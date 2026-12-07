@@ -4,10 +4,25 @@ import { declaredNames } from '../../bin/swf-guard.mjs';
 export const LINEAR_BOUND = 3;
 
 const TAIL = 'function f() {}\nexport { f as formatDate };\n';
+const run = (n) => ' '.repeat(n);
+// The scans of one long line are fast enough that the CPU timer can't see them, so the blank line of the
+// same length is there to give it work.
+const longLine = (line) => (n) => `${line(n)}\n${run(n)}\n${TAIL}`;
+
+// `n` counts lines in the first three shapes and characters in one line in the rest.
 export const files = {
   unterminatedImports: (n) => 'import x\n'.repeat(n) + TAIL,
   unterminatedExports: (n) => 'export { x\n'.repeat(n) + TAIL,
   emptyBindings: (n) => 'const a =\n'.repeat(n) + TAIL,
+  blankLine: (n) => `${run(n)}\n${TAIL}`,
+  spacedImportClause: longLine((n) => `import x${run(n)}y from 'x';`),
+  spacedImportAlias: longLine((n) => `import { a${run(n)}b } from 'x';`),
+  spacedExportAlias: longLine((n) => `export { a${run(n)}b };`),
+  importBraces: longLine((n) => `import ${'{'.repeat(n)} from 'x';`),
+  spacedFunction: longLine((n) => `function${run(n)}(`),
+  spacedMethod: longLine((n) => `  name${run(n)}x`),
+  // A lone CR survives the split into lines and stops `.*` short of the line's end.
+  spacedProperty: longLine((n) => `  name:${run(n)}x\ry`),
 };
 
 // Process CPU time, not wall time: other processes competing for the machine don't add to it.

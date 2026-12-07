@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.23.1 (2026-12-07)
+
+- **The write guard stays fast on long runs of spaces.** Reading a file's declared names took time growing with the square of a run's length when the run sat in an `import` clause, between the names of an `import { }` or `export { }` entry, after `function`, a method name or an object property's `:` on a line holding a lone carriage return, or filled a whole line; an `import` clause of many `{` did the same. A line of 16,000 spaces cost about 300 ms, and 1 MB would have cost minutes on every Write or Edit. All are now linear, and the names read are unchanged.
+
+By hand: nothing.
+
 ## 0.23.0 (2026-12-07)
 
 - **find-reinvention reads repos on TypeScript 7.** TypeScript 7 ships no classic compiler API, so when a repo's `typescript` is 7.x (or missing, or older than 5) the inventory now uses `@typescript/typescript6`, the 6.x the TypeScript team tells 7.x repos to keep beside it. Rows and hashes are the same as on 6.x, so stored answers still match. The inventory's `parser` record names the package it used. A 7.x repo without it gets `degraded: parser`, and its detail says to add `@typescript/typescript6` as a devDependency.
