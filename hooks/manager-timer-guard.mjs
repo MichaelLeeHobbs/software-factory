@@ -69,8 +69,8 @@ const workingChildren = (cliSessionId, live) => {
     .map(({ session, record }) => record.title || session.name || session.hostSessionId);
 };
 
-// A failed row changes only by hand, and the human answers an archive question in this chat, which
-// wakes the manager itself: a timer would only re-ask them all night.
+// A failed row changes only by hand, and a refused archive waits for the next turn the human starts,
+// which no timer can bring: a check-in would only retry it all night.
 const waitsOnNoCheckin = (r) => /^failed\b/i.test(r.state ?? '') || /^archive\b/i.test(String(r.notes ?? '').trim());
 
 const openRows = (owner) => {

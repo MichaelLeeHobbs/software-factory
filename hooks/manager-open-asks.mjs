@@ -1,7 +1,8 @@
 // Stop hook: a manager session may not end a turn until its final message lists,
 // under **Needs you**, every question a child in its ledger's open rows has open
 // for the human, no 🟠 line names a question already answered in the child, every
-// line the human acts from links each child it names, and none quotes a cut-off fragment.
+// line the human acts from links each child it names, none quotes a cut-off fragment, and none asks
+// them to archive a child whose row is verified finished (the manager archives those itself).
 // The app relays only a child's recap and last message (400 chars), so a wrap_up
 // ask without blocked: true, or an AskUserQuestion, never reaches the manager.
 // Any error or missing data lets the turn end: this hook must never trap a session.
@@ -50,6 +51,9 @@ const namesChild = (line, child) => {
   if (child.title && child.title.length >= MIN_TITLE && new RegExp(`(?<![\\w-])${escapeRe(child.title)}(?![\\w-])`, 'i').test(line)) return true;
   return !!child.key && new RegExp(`(?<![\\w#/-])${escapeRe(child.key)}(?!\\d)`, 'i').test(line);
 };
+
+const FINISHED = /^finished\b/i;
+const ARCHIVE = /\barchiv/i;
 
 // "Con…" or "the "Con..." card" reads as a message cut off mid-word.
 const CUT_OFF_QUOTE = /(["“‘`])[^"”’`\n]{0,60}(?:…|\.\.\.)\s*["”’`]/;
@@ -162,7 +166,7 @@ const decide = (input) => {
   const open = [];
   const answered = [];
   const known = [];
-  for (const [localId, { label, key }] of ledgerChildren(myId)) {
+  for (const [localId, { label, key, state: rowState }] of ledgerChildren(myId)) {
     if (localId === myId) continue;
     const record = appRecord(localId);
     if (!record) {
@@ -170,7 +174,7 @@ const decide = (input) => {
       continue;
     }
     if (record.isArchived) continue;
-    known.push({ localId, title: record.title || label, key });
+    known.push({ localId, title: record.title || label, key, finished: FINISHED.test(rowState ?? '') });
     const path = transcriptPath(record);
     if (!path) {
       log(`no transcript for ${localId}`);
@@ -214,8 +218,11 @@ const decide = (input) => {
   const humanLines = [...message.split('\n').filter(isHumanLine), ...section.split('\n').filter(isNeedsYouItem)];
   const unlinked = known.filter((c) => humanLines.some((l) => namesChild(l, c) && !l.includes(`(#${c.localId})`)));
   const cutOff = humanLines.filter((l) => CUT_OFF_QUOTE.test(l));
+  const archiveAsks = known.filter(
+    (c) => c.finished && humanLines.some((l) => ARCHIVE.test(l) && (l.includes(`(#${c.localId})`) || namesChild(l, c))),
+  );
 
-  if (missing.length === 0 && stale.length === 0 && unlinked.length === 0 && cutOff.length === 0) {
+  if (missing.length === 0 && stale.length === 0 && unlinked.length === 0 && cutOff.length === 0 && archiveAsks.length === 0) {
     const stillOpen = new Set(open.map(askKey));
     const nowShown = [...shown].filter((k) => stillOpen.has(k)).concat(open.filter(listed).map(askKey));
     save({ ...state, shown: [...new Set(nowShown)] });
@@ -246,6 +253,13 @@ const decide = (input) => {
     parts.push(
       'A quoted fragment ending in an ellipsis reads as a message cut off mid-word. Name the item in plain words that stand alone (e.g. "the operator-label truncation card"):',
       ...cutOff.map((l) => `- ${clip(l)}`),
+    );
+  }
+  if (archiveAsks.length) {
+    parts.push(
+      "These children are verified finished, so archiving them is yours, not the human's (swf:manager runs.md section 7). " +
+        'Drop the archive question: archive them now, or leave the row `finished, archive pending` for the next turn the human starts:',
+      ...archiveAsks.map((c) => `- [${c.title}](#${c.localId})`),
     );
   }
   return { reason: parts.join('\n'), turn };

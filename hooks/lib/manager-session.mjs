@@ -207,7 +207,7 @@ const CARD_KEY = /^(?:[A-Za-z][A-Za-z0-9]*-\d+|(?:[\w.-]+\/[\w.-]+)?#\d+)$/;
 
 // Sessions linked from the open rows of this manager's own ledgers: another manager's children report to that manager.
 // inSession is true when the link sits in the row's Session column (a link in Notes may name any session);
-// key is then the row's card key.
+// key and state are then the row's card key and State.
 export const ledgerChildren = (owner) => {
   const ids = new Map();
   for (const ledger of findLedgers({ home: ledgerHome(), owner })) {
@@ -218,7 +218,9 @@ export const ledgerChildren = (owner) => {
       for (const m of Object.values(row).join(' | ').matchAll(LINK)) {
         const inSession = session.includes(`(#${m[2]})`);
         const known = ids.get(m[2]);
-        if (!known || (inSession && !known.inSession)) ids.set(m[2], { label: m[1], key: inSession ? key : null, inSession });
+        if (!known || (inSession && !known.inSession)) {
+          ids.set(m[2], { label: m[1], key: inSession ? key : null, state: inSession ? String(row.state ?? '').trim() : null, inSession });
+        }
       }
     }
   }

@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,19 +13,28 @@ const TOOL = 'mcp__ccd_session_mgmt__archive_session';
 const MANAGER = 'local_00000000-0000-0000-0000-00000000aaaa';
 const CLI = 'cli-manager';
 
-const setup = ({ type = 'general', states = [], config } = {}) => {
+// records: app session records by local id ({ spawnedFrom, worktreePath, sourceBranch }).
+// rows: extra ledger rows as [card, session id, state].
+const setup = ({ type = 'general', states = [], config, records = {}, rows: extraRows = [] } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'mag-'));
   const home = join(dir, 'ledgers');
   const date = '2026-12-04';
   mkdirSync(join(home, date), { recursive: true });
-  const rows = states.map((s, i) => `| APP-${i + 1} Card | app | [c](#local_x) | | claude | pr | ${s} | | | |`);
+  const rows = [
+    ...states.map((s, i) => `| APP-${i + 1} Card | app | [c](#local_x) | | claude | pr | ${s} | | | |`),
+    ...extraRows.map(([card, id, state]) => `| ${card} | app | [c](#${id}) | | claude | pr | ${state} | | | |`),
+  ];
   writeFileSync(join(home, date, `${type}.md`), ledgerText({ title: 'Manager', slug: type, scope: 's', type, owner: MANAGER, date }) + rows.join('\n') + '\n');
   const sessionsDir = join(dir, 'sessions');
   mkdirSync(sessionsDir);
   writeFileSync(join(sessionsDir, '1.json'), JSON.stringify({ pid: 1, sessionId: CLI, hostSessionId: MANAGER }));
+  const appDir = join(dir, 'app');
+  const orgDir = join(appDir, 'account', 'org');
+  mkdirSync(orgDir, { recursive: true });
+  for (const [id, record] of Object.entries(records)) writeFileSync(join(orgDir, `${id}.json`), JSON.stringify({ sessionId: id, ...record }));
   const configFile = join(dir, 'config.json');
   writeFileSync(configFile, config ?? JSON.stringify({ manager: { ledgerHome: home } }));
-  return { dir, sessionsDir, configFile };
+  return { dir, sessionsDir, appDir, configFile };
 };
 
 const run = (env, { toolName = TOOL, sessionId = MANAGER, raw, transcript } = {}) => {
@@ -39,7 +48,14 @@ const run = (env, { toolName = TOOL, sessionId = MANAGER, raw, transcript } = {}
     JSON.stringify({ session_id: CLI, transcript_path: transcriptPath, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: { session_id: sessionId } });
   const result = spawnSync(process.execPath, [hook], {
     input,
-    env: { ...process.env, SWF_CONFIG: env.configFile, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1', SWF_HOOK_STATE_DIR: join(env.dir, 'state') },
+    env: {
+      ...process.env,
+      SWF_CONFIG: env.configFile,
+      SWF_HOOK_SESSIONS_DIR: env.sessionsDir,
+      SWF_HOOK_APP_DIR: env.appDir,
+      SWF_HOOK_SKIP_PID_CHECK: '1',
+      SWF_HOOK_STATE_DIR: join(env.dir, 'state'),
+    },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
@@ -75,19 +91,31 @@ const taskNote = (content) => user(content, { origin: { kind: 'task-notification
 const skillBody = user('Base directory for this skill: x', { isMeta: true });
 const MANAGER_START = human('<command-message>swf:manager</command-message>\n<command-name>/swf:manager</command-name>');
 
-test("a manager archiving a child in a turn the human didn't start is denied", () => {
-  const starts = { scheduled: scheduled('Manager check-in: read my runs'), peer: peer('Merge refused: app PR 3'), task: taskNote('<task-notification>x</task-notification>') };
-  for (const [name, start] of Object.entries(starts)) {
-    const out = run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, skillBody, human('check-in'), start] });
-    assert.ok(denied(out), name);
-    assert.match(out.hookSpecificOutput.permissionDecisionReason, /didn't start this turn.*batched archive question/);
+const STRANGER = 'local_00000000-0000-0000-0000-000000000009';
+const unstartedTurns = { scheduled: scheduled('Manager check-in: read my runs'), peer: peer('Merge refused: app PR 3'), task: taskNote('<task-notification>x</task-notification>') };
+
+test("a manager archives its own finished child in a turn the human didn't start (issue #107)", () => {
+  const env = setup({ records: { [CHILD]: { spawnedFrom: { sessionId: MANAGER } } } });
+  for (const [name, start] of Object.entries(unstartedTurns)) {
+    assert.equal(run(env, { sessionId: CHILD, transcript: [MANAGER_START, skillBody, human('check-in'), start] }), null, name);
   }
 });
 
-test('a manager archiving a child in a turn the human started may, after a skill load or a compaction', () => {
-  assert.equal(run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, human('yes, archive them'), skillBody] }), null);
+test("a manager archives a child it carried into its ledger from another manager, in any turn", () => {
+  const env = setup({ records: { [CHILD]: { spawnedFrom: { sessionId: 'local_earlier-manager' } } }, rows: [['APP-7 Card', CHILD, 'finished, archive pending']] });
+  assert.equal(run(env, { sessionId: CHILD, transcript: [MANAGER_START, unstartedTurns.scheduled] }), null);
+});
+
+test("a manager archiving a session it neither started nor carries is denied unless the human started the turn", () => {
+  const env = setup({ records: { [STRANGER]: { spawnedFrom: { sessionId: 'local_someone' } } } });
+  for (const [name, start] of Object.entries(unstartedTurns)) {
+    const out = run(env, { sessionId: STRANGER, transcript: [MANAGER_START, human('check-in'), start] });
+    assert.ok(denied(out), name);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /neither a child you started nor a session in your ledger.*human's yes/);
+  }
+  assert.equal(run(env, { sessionId: STRANGER, transcript: [MANAGER_START, human('archive that one too'), skillBody] }), null);
   const continued = user('This session is being continued from a previous conversation.', { turnOrigin: 'human' });
-  assert.equal(run(setup(), { sessionId: CHILD, transcript: [MANAGER_START, human('yes, archive them'), continued] }), null);
+  assert.equal(run(env, { sessionId: STRANGER, transcript: [MANAGER_START, human('yes, archive it'), continued] }), null);
 });
 
 test("a session that isn't a manager may archive in any turn", () => {
@@ -104,6 +132,53 @@ test("a global manager's open rows don't block its archive", () => {
 
 test('the archive tool under another server prefix is guarded too', () => {
   assert.ok(denied(run(setup({ states: ['running'] }), { toolName: 'mcp__remote-devices__ccd_session_mgmt__archive_session' })));
+});
+
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const gitRepo = (dir) => {
+  const globalConfig = join(dir, 'gitconfig');
+  writeFileSync(globalConfig, '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n');
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: '1' });
+  const origin = join(dir, 'origin.git');
+  const wt = join(dir, 'wt');
+  git(dir, 'init', '--quiet', '--bare', '-b', 'main', origin);
+  git(dir, 'clone', '--quiet', origin, wt);
+  const commit = (file, message) => {
+    writeFileSync(join(wt, file), `${file}\n`);
+    git(wt, 'add', file);
+    git(wt, 'commit', '--quiet', '-m', message);
+  };
+  commit('a.txt', 'base');
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', '-c', 'feat');
+  commit('b.txt', 'feat: add b');
+  commit('c.txt', 'feat: add c');
+  git(wt, 'switch', '--quiet', '--detach', 'HEAD');
+  git(wt, 'branch', '--quiet', '-D', 'feat');
+  const squashMerge = () => {
+    const head = git(wt, 'rev-parse', 'HEAD');
+    git(wt, 'switch', '--quiet', 'main');
+    git(wt, 'merge', '--quiet', '--squash', head);
+    git(wt, 'commit', '--quiet', '-m', 'feat (squashed)');
+    git(wt, 'push', '--quiet', 'origin', 'main');
+    git(wt, 'switch', '--quiet', '--detach', head);
+  };
+  return { wt, squashMerge };
+};
+
+test('archiving a session whose worktree holds commits on no remote, not on main, is denied, listing them (issue #109)', () => {
+  const env = setup();
+  const { wt, squashMerge } = gitRepo(env.dir);
+  writeFileSync(join(env.appDir, 'account', 'org', `${CHILD}.json`), JSON.stringify({ sessionId: CHILD, worktreePath: wt, sourceBranch: 'main' }));
+  const out = run(env, { sessionId: CHILD, transcript: [human('archive it')] });
+  assert.ok(denied(out));
+  const reason = out.hookSpecificOutput.permissionDecisionReason;
+  assert.match(reason, /holds 2 commit\(s\) on no remote whose changes aren't on origin\/main/);
+  assert.match(reason, /feat: add c; [0-9a-f]{9} feat: add b/);
+  assert.match(reason, /swf-unpushed\.mjs/);
+
+  squashMerge();
+  assert.equal(run(env, { sessionId: CHILD, transcript: [human('archive it')] }), null);
 });
 
 test('other tools are left alone', () => {

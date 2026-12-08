@@ -28,7 +28,7 @@ For cards and PRs, read the repo's profile (`node ~/.claude/swf/bin/swf-profile.
 | Cards at their finish state | `read` each card: state and title (`finish:` in the profile says which state counts) |
 | PR merged | `read-change`, then the merge commit is on the base branch: `git -C <repo> fetch`, `git -C <repo> branch -r --contains <sha>` |
 | Deployed | its own evidence plus a live check when cheap; otherwise say "not rechecked" |
-| Nothing left in the worktree | `git -C <worktree> status -sb` and `git -C <worktree> log origin/<base>..HEAD --oneline` print nothing to keep |
+| Nothing left in the worktree | `git -C <worktree> status --short` prints nothing to keep, and `node ~/.claude/swf/bin/swf-unpushed.mjs <worktree>` exits 0. It compares content, not ancestry, so a squash- or rebase-merged branch passes; exit 2 lists the commits that exist only here |
 | Holds no card | `search` for cards claimed by its session id; `read` one to confirm (search can lag a write by minutes) |
 | "It created card X" | grep its transcript for the key; don't credit it with every card made that week |
 
@@ -53,6 +53,7 @@ Each archive needs the human's ask in this chat, per session. "It can go" or "ar
 - **Pinned:** archiving refuses it. Unpin first with `set_pinned` (they asked for it to go, so unpinning is part of that).
 - **Refused as kept for the user while unpinned:** it's open on their screen. Ask them to close it, or archive it from the sidebar.
 - If a call is refused for a missing field, reissue it with the exact input the error quotes.
+- **Refused by the archive guard for local-only commits:** the app would recycle the worktree and they'd live only in the reflog. Show the human the commits it lists. Archive once they're pushed, or once the human says to drop them and you've moved the worktree off them (`git -C <worktree> switch --detach <base>`; the reflog keeps them about 30 days).
 - Archiving a parent also archives its finished child sessions; say so.
 
 ## 6. Report

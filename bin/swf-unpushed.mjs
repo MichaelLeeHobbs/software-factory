@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+// Commits that exist only on this machine: reachable from HEAD (or a branch), on no remote ref, and whose
+// changes aren't on the base branch. Decided by content, not ancestry: `git log <base>..HEAD` and
+// `merge-base --is-ancestor` flag every squash- or rebase-merged branch (issue #109).
+//
+//   node ~/.claude/swf/bin/swf-unpushed.mjs <dir> [--base <branch or ref>] [--ref <branch>] [--fetch]
+//   node ~/.claude/swf/bin/swf-unpushed.mjs <dir> --all-branches [--base <branch or ref>] [--fetch]
+//
+// Prints JSON. Exit 0: nothing local-only. Exit 2: local-only commits, listed. Exit 1: it couldn't check
+// (not a repo, no base branch found); the message says why.
+import { execFileSync } from 'node:child_process';
+import { isMain } from './swf-cli.mjs';
+
+export const EXIT_LOCAL_ONLY = 2;
+
+export class CheckError extends Error {}
+
+const runner = (dir, timeout) => (...args) =>
+  execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout, windowsHide: true }).trim();
+
+const lines = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
+
+const tryGit = (git, ...args) => {
+  try {
+    return git(...args);
+  } catch {
+    return null;
+  }
+};
+
+const isCommit = (git, ref) => tryGit(git, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`) !== null;
+
+export function resolveBase(git, preferred) {
+  const candidates = preferred ? [`origin/${preferred}`, preferred] : [];
+  const originHead = tryGit(git, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD');
+  if (originHead) candidates.push(originHead);
+  candidates.push('origin/main', 'origin/master', 'main', 'master');
+  return candidates.find((ref) => isCommit(git, ref)) ?? null;
+}
+
+// Merging head into base changes nothing: its whole content is already there, however it was squashed.
+// A conflict, or a git older than 2.38 (no --write-tree), counts as not there.
+const contentOnBase = (git, base, head) => {
+  const merged = tryGit(git, 'merge-tree', '--write-tree', '--no-messages', base, head);
+  if (!merged) return false;
+  return lines(merged)[0] === tryGit(git, 'rev-parse', `${base}^{tree}`);
+};
+
+const localOnly = (git, base, head) => {
+  const candidates = lines(git('rev-list', head, '--not', '--remotes', base));
+  if (candidates.length === 0) return [];
+  const noEquivalent = new Set(lines(git('cherry', base, head)).filter((l) => l.startsWith('+ ')).map((l) => l.slice(2)));
+  const left = candidates.filter((sha) => noEquivalent.has(sha));
+  if (left.length === 0 || contentOnBase(git, base, head)) return [];
+  return lines(git('log', '--no-walk=unsorted', '--format=%H%x09%s', ...left)).map((l) => {
+    const [sha, ...subject] = l.split('\t');
+    return { sha, subject: subject.join('\t') };
+  });
+};
+
+const open = ({ dir, base, fetch, timeout = 20000 }) => {
+  const git = runner(dir, timeout);
+  if (tryGit(git, 'rev-parse', '--git-dir') === null) throw new CheckError(`${dir} is not a git checkout.`);
+  if (fetch && tryGit(git, 'remote', 'get-url', 'origin') !== null) tryGit(runner(dir, Math.min(timeout, 10000)), 'fetch', '--quiet', 'origin');
+  const baseRef = resolveBase(git, base);
+  if (!baseRef) throw new CheckError(`no base branch found in ${dir}: pass --base <branch>.`);
+  return { git, baseRef };
+};
+
+export function localOnlyCommits({ dir, base, ref = 'HEAD', fetch = false, timeout }) {
+  const { git, baseRef } = open({ dir, base, fetch, timeout });
+  if (!isCommit(git, ref)) return { dir, base: baseRef, ref, commits: [] };
+  return { dir, base: baseRef, ref, commits: localOnly(git, baseRef, ref) };
+}
+
+export function localOnlyBranches({ dir, base, fetch = false, timeout }) {
+  const { git, baseRef } = open({ dir, base, fetch, timeout });
+  const branches = lines(git('for-each-ref', '--format=%(refname:short)', 'refs/heads'))
+    .map((branch) => ({ branch, commits: localOnly(git, baseRef, `refs/heads/${branch}`) }))
+    .filter((b) => b.commits.length > 0);
+  return { dir, base: baseRef, branches };
+}
+
+function parseArgs(argv) {
+  const opts = { dir: null, base: undefined, ref: undefined, fetch: false, allBranches: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--fetch') opts.fetch = true;
+    else if (a === '--all-branches') opts.allBranches = true;
+    else if (a === '--base' || a === '--ref') {
+      if (!argv[i + 1]) throw new CheckError(`${a} needs a value.`);
+      opts[a.slice(2)] = argv[++i];
+    } else if (!a.startsWith('--') && !opts.dir) opts.dir = a;
+    else throw new CheckError(`unknown argument ${a}.`);
+  }
+  if (!opts.dir) throw new CheckError('usage: swf-unpushed.mjs <dir> [--base <branch>] [--ref <branch> | --all-branches] [--fetch]');
+  return opts;
+}
+
+export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n')) {
+  try {
+    const opts = parseArgs(argv);
+    const result = opts.allBranches ? localOnlyBranches(opts) : localOnlyCommits(opts);
+    out(JSON.stringify(result, null, 2));
+    const found = opts.allBranches ? result.branches.length > 0 : result.commits.length > 0;
+    return found ? EXIT_LOCAL_ONLY : 0;
+  } catch (e) {
+    err(e instanceof CheckError ? e.message : `could not check: ${e?.message ?? e}`);
+    return 1;
+  }
+}
+
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
