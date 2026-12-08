@@ -63,6 +63,9 @@ Field types used below:
   Its **path** is everything before the second-to-last `:`, and its **name** everything after the last
   `:`. Only fields listed as `id` are checked this way: group `members` arrays, `alone`, `keep`, `reuse`
   members and every record of `verify --check groups` are plain names.
+- **place**: a shape ID without its line, `path:name`, for a value with at least two `:`; otherwise the
+  whole value. Records saved by an earlier run (`accept`, and `reuse`'s `old` members) are matched to
+  this run's shapes by place, because a shape's line moves whenever code above it changes.
 
 ## Closed lists
 
@@ -116,7 +119,7 @@ Field types used below:
 | `missing_field` | a required field is absent |
 | `bad_field` | a required field has the wrong type or a value outside its closed list |
 | `duplicate` | a value that must be unique repeats |
-| `unknown_shape` | a record names a shape no `shape` record declared |
+| `unknown_shape` | a record names a shape no `shape` record declared; for an `accept`, no shape has that place |
 | `unknown_path` | an `adjust` names a path no `count` record declared |
 | `unknown_group` | a record names a group no `group` record declared |
 
@@ -171,7 +174,7 @@ Input:
   `note` must be one of `""`, `ambiguous`, `naming_unknown`; any other value is `bad_field`.
 - `{"t":"group","id":name,"keys":names,"members":names}` as `group` prints them.
 - `{"t":"accept","anchor":id,"member":id,"a_field":str,"m_field":str,"kind":word,"anchor_hash":name,"member_hash":name}`:
-  a difference the team marked intended.
+  a difference the team marked intended. Its `anchor` and `member` name shapes by place.
 
 Output, per group in id order: one `gdiff` record, then its `cell` records (each followed by a
 `reopened` record when an accept no longer matches), then its `rename` records. Then `summary`.
@@ -251,6 +254,8 @@ or `bad_cite`.
 Input:
 - `{"t":"old","group":name,"members":members}`: a saved verdict's group, from the catalog.
 - `{"t":"new","group":name,"members":members}`: this run's `gdiff` group.
+
+Members are compared by place, hash and eff string, never by line.
 
 Output: one record per new group in group order, then `summary`.
 ```

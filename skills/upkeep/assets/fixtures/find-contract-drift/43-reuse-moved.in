@@ -1,0 +1,9 @@
+reuse
+{"t":"old","group":"G0001","members":[{"id":"c/user.ts:4:UserDto","hash":"h1","eff":"n=x"},{"id":"s/U.kt:3:UserResponse","hash":"h2","eff":"n=x"}]}
+{"t":"old","group":"G0002","members":[{"id":"c/a.ts:1:A","hash":"h3","eff":"n=x"},{"id":"s/A.kt:1:A","hash":"h4","eff":"n=x"}]}
+{"t":"old","group":"G0003","members":[{"id":"c/b.ts:1:B","hash":"h5","eff":"n=x"},{"id":"s/B.kt:1:B","hash":"h6","eff":"n=x"}]}
+{"t":"old","group":"G0004","members":[{"id":"c/d.ts:2:D","hash":"h9","eff":"n=x"},{"id":"c/d.ts:8:D","hash":"h8","eff":"n=x"}]}
+{"t":"new","group":"G0001","members":[{"id":"c/user.ts:9:UserDto","hash":"h1","eff":"n=x"},{"id":"s/U.kt:3:UserResponse","hash":"h2","eff":"n=x"}]}
+{"t":"new","group":"G0002","members":[{"id":"c/a.ts:2:A","hash":"h7","eff":"n=x"},{"id":"s/A.kt:1:A","hash":"h4","eff":"n=x"}]}
+{"t":"new","group":"G0003","members":[{"id":"c/moved/b.ts:1:B","hash":"h5","eff":"n=x"},{"id":"s/B.kt:1:B","hash":"h6","eff":"n=x"}]}
+{"t":"new","group":"G0004","members":[{"id":"c/d.ts:1:D","hash":"h8","eff":"n=x"},{"id":"c/d.ts:7:D","hash":"h9","eff":"n=x"}]}

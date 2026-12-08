@@ -52,7 +52,8 @@ against the fixtures on every run.
 2. Run `keys`, `group` and `diff` as usual, with `accepted.jsonl` as `accept` input. An accept whose
    hashes no longer match is reported as reopened, and the cell comes back.
 3. Run `reuse` with the saved `verdicts.jsonl` groups as `old` records and this run's `gdiff` records as
-   `new`. A `reuse` group keeps its saved verdicts and evidence; a `judge` group is judged again.
+   `new`. A `reuse` group keeps its saved verdicts and evidence, each moved to this run's member id with
+   the same place and hash (a member's line may have changed); a `judge` group is judged again.
 4. Report the since-last-run line, and replace the catalog files with this run's versions. Keep
    `accepted.jsonl` as the user wrote it.
 
