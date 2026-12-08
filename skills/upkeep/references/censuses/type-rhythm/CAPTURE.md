@@ -27,6 +27,10 @@ How to build the screen list, prepare a safe environment, run the capture loop a
   environment holding real customer data, needs the user's separate explicit yes, recorded in the header.
 - The user starts the app and signs in once, in a browser profile used only for this run. Never type,
   store or ask for credentials.
+- **No sign-in.** When source has no sign-in (no login route, session or auth guard) and the user
+  confirms it, write a `no_signin` record with the reason. The `auth` marker is then a selector on every
+  page of the app (its root element), and `login` is `input[type=password]`, so a sign-in form the source
+  read missed still rejects the capture.
 - Navigate by URL only. Never click, type, submit, save, delete or confirm. Refuse downloads.
 - Read only the collector's output. If your browser control returns page snapshots or screenshots to you
   on each step, tell the user before capturing, and offer test data or the static tier instead.
@@ -57,7 +61,8 @@ mixes with real captures.
 
 **Capture canaries.**
 - `canary-logged-out`: one real screen, in a fresh browser context that shares no storage with the
-  signed-in profile, closed afterwards. It must be rejected (`auth_lost` or `login`).
+  signed-in profile, closed afterwards. It must be rejected (`auth_lost` or `login`). With a
+  `no_signin` record, skip it: the tool reports it `not_applicable`, and the header says why.
 - `canary-bad-route`: a path that cannot exist (`/type-rhythm-canary-404`) under the signed-in session.
   It must be rejected (`notfound` or `wrong_page`).
 

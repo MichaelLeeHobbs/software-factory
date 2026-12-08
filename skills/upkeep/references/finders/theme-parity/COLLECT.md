@@ -23,7 +23,15 @@ string content, input placeholders (`::placeholder`, which WCAG does not exempt)
 Set `skip` (the node is counted but not measured) to:
 - `hidden`: `display: none`, `visibility: hidden`, `content-visibility: hidden`, zero size, or the
   visually-hidden clip pattern (1px box with overflow hidden or a clip rectangle);
-- `offscreen`: entirely outside the document.
+- `offscreen`: entirely outside the document;
+- `inert`: the node gets the `overlap` flag (below), and either the element or an ancestor has the
+  `inert` attribute, or a modal is open and the node is outside it. A modal is open when an element that
+  matches `:modal` (a `<dialog>` opened with `showModal()`) or has `aria-modal="true"` passes
+  `checkVisibility({ opacityProperty: true, visibilityProperty: true })` and has a non-zero box; a
+  dialog kept mounted while closed is not open. The text is covered and unreachable while the modal is
+  open, and the screen without the modal measures it. Hit testing passes over inert elements, so inert
+  text always gets `overlap`; the condition keeps text that is not inert but drawn above an
+  `aria-modal` dialog (a toast) measured. A dialog that sets neither leaves the text behind it `overlap`.
 
 Set `exempt` to:
 - `disabled`: the element or an ancestor is `:disabled` or has `aria-disabled="true"` (WCAG 1.4.3 exempts
@@ -43,7 +51,7 @@ Text with `aria-hidden` is still measured: sighted users see it.
 | `fg` | the computed `color` (for SVG, `fill`; when `-webkit-text-fill-color` is set and not `currentcolor`, that) |
 | `layers` | walk from the text's element to the root; keep each element whose computed `background-color` is not fully transparent or whose `opacity` is below 1, innermost first, with `color` the computed background colour, `opacity` the computed opacity as a decimal string, `src` the token that set the background (below) |
 | `canvas` | the probed canvas colour |
-| `size`, `weight` | computed font size in px as a decimal string, numeric font weight |
+| `size`, `weight` | computed font size in px as a decimal string, as the browser gives it when the rendered scale (below) is 1, else times that scale, floored to 4 decimal places; numeric font weight |
 | `flags` | every reason from the list below that applies, or `[]` |
 | `skip`, `exempt` | as above, or `""` |
 | `fg_src` | the token that set the text colour (below) |
@@ -51,10 +59,22 @@ Text with `aria-hidden` is still measured: sighted users see it.
 **Undecided flags.** Add each that applies between the text and the root: `image` (a background image
 that is not `none`), `gradient`, `filter` (`filter` or `backdrop-filter` not `none`), `blend`
 (`mix-blend-mode` or `background-blend-mode` not `normal`), `mask`, `clip-text` (`background-clip:
-text`), `shadow` (`text-shadow` or `-webkit-text-stroke` on the text), `transform` (a scale transform
-that changes the rendered size), `overlap` (the topmost element at the text's centre point, from an
+text`), `shadow` (`text-shadow` or `-webkit-text-stroke` on the text), `transform` (the rendered scale
+below is not uniform), `overlap` (the topmost element at the text's centre point, from an
 elements-at-point query, is neither the text's element nor one of its descendants), `canvas-text`,
 `iframe` (text in a cross-origin frame you cannot read), `shadow-root` (a closed shadow root).
+
+**Rendered scale.** Multiply, from the text's element out to the root, each element's computed
+`transform`, `scale` and `rotate` into one `DOMMatrix`. Convert the individual properties first:
+`scale: x` is `scale(x)`, `scale: x y` is `scale(x, y)`, `scale: x y z` is `scale3d(x, y, z)`,
+`rotate: <angle>` is `rotate(<angle>)`, `rotate: <axis> <angle>` is `rotate3d(<axis>, <angle>)` with the
+axis as three numbers (`z` is `0, 0, 1`). Translation does not matter. Read the 2D part `a`, `b`, `c`,
+`d` (`m11`, `m12`, `m21`, `m22`); the matrix is flat when `m13`, `m14`, `m23`, `m24`, `m31`, `m32` and
+`m34` are 0 (a `translateZ` or a z scale keeps it flat). When it is flat with `a` = `d` and `b` = −`c`
+(each within 0.001), the scale is uniform: `√(a² + b²)` rounded to 3 decimal places, because the browser
+prints matrices to about 6 digits. A scale of 1.000 is 1. Otherwise `size` is the font size times it: a
+floating label shrunk with `transform: scale(0.75)` is measured at three quarters of its font size, not
+flagged. A skew, an unequal scale or a matrix that is not flat is `transform`.
 
 **Colour strings.** Write computed colours as the browser gives them when they are `rgb()`, `rgba()` or
 hex. When the browser gives another syntax (`oklch()`, `lab()`, `color()`, `color-mix()`), normalise it:

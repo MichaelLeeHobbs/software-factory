@@ -58,7 +58,7 @@ present and graded only at the measured widths.
 Build the screen list and set up the environment as [CAPTURE.md](type-rhythm/CAPTURE.md) says: route
 patterns from the router, routes that act on load excluded, an independent route count, the user's
 confirmation of the list; a test environment the user starts and signs in to once in a dedicated browser
-profile; navigation by URL only.
+profile, or a `no_signin` record when the app has no sign-in; navigation by URL only.
 
 ## 3. Pilot
 
@@ -98,10 +98,10 @@ R10, with REPORT.md. Give the work folder's path and size and offer to delete it
 Beyond R9, **the run fails** when:
 - the collector's source contains a banned name (COLLECTOR.md "Limits");
 - `verify --check captures` does not pass after the recapture;
-- `verify --check canaries` reports any failed entry: a signed-out capture or an impossible route was
-  accepted; an off-scale label (c1) or an inherited off-scale size (c3) graded on, or c3's owner was not
-  its parent; an on-scale heading (c2) graded off; off-scale padding (c4) graded on; screen-reader text
-  (c5) counted; a `display: none` element (c6) seen; a centred block (c7) not graded auto; a planted id
+- `verify --check canaries` reports any failed entry: a signed-out capture (on an app with a sign-in)
+  or an impossible route was accepted; an off-scale label (c1) or an inherited off-scale size (c3)
+  graded on, or c3's owner was not its parent; an on-scale heading (c2) graded off; off-scale padding
+  (c4) graded on; screen-reader text (c5) counted; a `display: none` element (c6) seen; a centred block (c7) not graded auto; a planted id
   (c8) not normalised;
 - `tally` reports a `FAIL` gate in the final run;
 - the user named an inconsistency they see, and no finding in the report covers it.

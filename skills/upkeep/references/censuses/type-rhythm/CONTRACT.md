@@ -107,6 +107,7 @@ Fields in the order listed. Closed lists are checked by every subcommand.
 {"t":"variant","variant":"base"}
 {"t":"routes","count":41}
 {"t":"exclude","route":"/logout","reason":"side-effect"}
+{"t":"no_signin","reason":"no sign-in route or session code in source; user confirmed"}
 ```
 
 - `scale`: `kind` `name` in size | weight | line | space; `value` `int`; `viewport` `int`, 0 meaning every
@@ -115,6 +116,7 @@ Fields in the order listed. Closed lists are checked by every subcommand.
 - `exception`: `site` `key`; `reason` `name`.
 - `screen`: `screen` `name`; `route` `name`. `viewport`: `width` `int`. `variant`: `variant` `name` that
   does not start with `canary-`. `routes`: `count` `int`. `exclude`: `route` `name`; `reason` `name`.
+  `no_signin`: `reason` `name`; written only when the app has no sign-in.
 
 **Captures**, written by the collector (COLLECTOR.md):
 
@@ -141,9 +143,9 @@ A value outside its range or list is `bad_field`.
 
 ## Semantic checks (every subcommand)
 
-In input order; the first failing record decides. A second `mode`, `routes`; a second `scale` with the
-same `kind`, `value` and `viewport`; a second `rolemap` or `exception` with the same `site`; a second
-`screen`, `viewport`, `variant` or `exclude` with the same identifying field; an `exclude` whose `route`
+In input order; the first failing record decides. A second `mode`, `routes`, `no_signin`; a second
+`scale` with the same `kind`, `value` and `viewport`; a second `rolemap` or `exception` with the same
+`site`; a second `screen`, `viewport`, `variant` or `exclude` with the same identifying field; an `exclude` whose `route`
 is some `screen`'s `route`; a second `capture` with the same capture key; a second `end` for a `cap`:
 `duplicate`. A `text`, `box`, `skip` or `end` whose `cap` is no capture key: `unknown_cap`. Then the
 subcommand's own checks below.

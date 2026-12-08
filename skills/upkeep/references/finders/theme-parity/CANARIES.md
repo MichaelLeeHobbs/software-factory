@@ -1,7 +1,7 @@
 # Canaries
 
-Six planted nodes whose correct result is known. Inject them into the live page on the first collected
-screen of every theme. Never write them to a file in the repo.
+Eight planted nodes whose correct result is known. Inject them into the live page on the first collected
+screen of every theme, one with no open modal (an open modal makes the container `inert`). Never write them to a file in the repo.
 
 ## What to inject
 
@@ -25,6 +25,12 @@ theme it is closest to by root luminance).
   <p data-tp="hidden" style="position:absolute;width:1px;height:1px;overflow:hidden;
      clip:rect(0 0 0 0);color:#eeeeee">canary hidden</p>
   <p data-tp="large" style="color:#949494;background:#ffffff;font-size:18.6667px;font-weight:700">canary large</p>
+  <div inert style="position:relative">
+    <p data-tp="inert" style="color:#eeeeee;background:#ffffff;font-size:16px">canary inert</p>
+    <div style="position:absolute;inset:0;background:rgba(0,0,0,0.5)"></div>
+  </div>
+  <p data-tp="scale" style="color:#949494;background:#ffffff;font-size:32px;transform:scale(0.5);
+     transform-origin:0 0">canary scale</p>
 </div>
 ```
 
@@ -42,8 +48,10 @@ never enter the main `measure`, `parity` or `cluster` runs, the report's counts 
 | gradient | `UNDECIDED` | `UNDECIDED` | the undecided flags |
 | hidden | `SKIPPED` | `SKIPPED` | the `skip` rules |
 | large | `PASS` | `PASS` | `size` or `weight` (a negative: it must not fail) |
+| inert | `SKIPPED` | `SKIPPED` | the `inert` skip rule |
+| scale | `FAIL` | `FAIL` | the rendered scale: `UNDECIDED` means a uniform scale was flagged, `PASS` that `size` ignored it (32px is large text, 16px is not) |
 
-Write one `expect` record per canary and theme (12 for two themes), with `fg_src` set only for the token
+Write one `expect` record per canary and theme (16 for two themes), with `fg_src` set only for the token
 canary, and one `expect_fixed` with key `canary|literal` and side `fg`. Run `measure` on the canary file,
 `parity` on its pairs, then `verify --check canaries` on the pairs, the `fixed` records and the
 expectations.

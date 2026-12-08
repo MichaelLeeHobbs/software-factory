@@ -129,9 +129,10 @@ Entries, each `{cap, id, pass, got}`:
   viewport: an entry with `cap` `-@<width>/canary-elements`, id `capture`, got `missing`. With no
   declared viewport and no `canary-elements` capture: one entry with `cap` `-`, id `capture`, got
   `missing`.
-- For each `canary-logged-out` capture: id `logged-out`, got its problems joined by `,` or `accepted`
-  when it has none; pass when the problems include `auth_lost` or `login`. With none: `cap` `-`, got
-  `missing`, fail.
+- With a `no_signin` record: one entry `cap` `-`, id `logged-out`, got `not_applicable`, pass; every
+  `canary-logged-out` capture is ignored. Otherwise, for each `canary-logged-out` capture: id
+  `logged-out`, got its problems joined by `,` or `accepted` when it has none; pass when the problems
+  include `auth_lost` or `login`. With none: `cap` `-`, got `missing`, fail.
 - For each `canary-bad-route` capture: id `bad-route`, likewise; pass when the problems include
   `notfound` or `wrong_page`.
 
