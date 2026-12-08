@@ -1,12 +1,9 @@
 ---
 name: open-card
 description: >-
-  Open one new, small card that a fresh session can build from the card alone. Use for "open a card to
-  X", "file an issue for that", "make a card for this, assigned to me", usually for a follow-up spotted in
-  this or another session's work. Checks the claim in code and cheap live evidence, looks for duplicates,
-  drafts the card with a single-card run brief, files it on the human's yes labelled plan-ready so
-  run-plan can build it as is, and offers to start the build. NOT for an epic or several cards, NOT for
-  work that needs a design choice (shape-plan), and NOT for judging an existing card (triage-card).
+  Open one small card a fresh session can build from alone: check the claim, look for duplicates,
+  draft a run brief, file it plan-ready on the human's yes. Use for "open a card to X", "file an issue
+  for that". NOT for several cards or a design choice (swf:shape-plan).
 ---
 
 # Open one small card a fresh session can build

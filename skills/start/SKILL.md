@@ -1,11 +1,9 @@
 ---
 name: start
 description: >-
-  The factory's guided tour for someone new to it: checks this machine's setup and the repo's profile,
-  then walks through the session layout (Global, general, scoped and send-it managers), the flow from idea
-  to merge, "full send" versus "full stop", and what to do on day one, one short step per reply. Started
-  only by the human with /swf:start. NOT a manual (each skill holds its own detail) and NOT the skill list
-  (/swf:help).
+  The factory's guided tour for newcomers: checks setup and the profile, then walks the session layout
+  and the idea-to-merge flow, one step per reply. Started only by the human with /swf:start. NOT the
+  skill list (/swf:help).
 disable-model-invocation: true
 ---
 

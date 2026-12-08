@@ -1,12 +1,9 @@
 ---
 name: shape-plan
 description: >-
-  Work an idea, problem or feature into an agreed plan with the human before anything is built, then file
-  it as one card or an epic with child cards that a fresh session can build from alone. Use for "let's
-  think about X", "I'm not happy with how Y turned out", "help me plan Z", "brainstorm this and make
-  cards". Short loops with the human, swf:thinking, swf:debate-plan or swf:explore when they earn it, then
-  a run brief in the card and the plan-ready label. NOT for judging an existing card (swf:triage-card),
-  one small follow-up (swf:open-card), or building the plan (swf:run-plan). Changes no code.
+  Work an idea or problem into an agreed plan with the human, then file it as a card or epic a fresh
+  session can build from. Use for "let's think about X", "help me plan Z", "brainstorm this and make
+  cards". Changes no code. NOT for building it (swf:run-plan).
 ---
 
 # Shape a plan with the human

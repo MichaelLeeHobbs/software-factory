@@ -1,13 +1,9 @@
 ---
 name: triage-card
 description: >-
-  Judge one or more cards, or an epic, before anyone builds them: is it still valid, what is it really
-  about, where is its diagnosis wrong, what does it collide with, how big is it, and what should happen
-  next. Use for "review APP-123", "what do you think of this card", "is this still a thing?", "triage
-  these", "look at this epic". Ends with a recommendation, numbered questions and a triage comment on each
-  card. No code changes until the human picks a path. NOT for reviewing a change or diff (that is code
-  review), NOT for building the fix, and NOT for a whole-backlog sweep when the project has its own
-  backlog process.
+  Judge cards or an epic before building: still valid, real cause, collisions, size, next step; ends
+  in a triage comment. Use for "review APP-123", "what do you think of this card", "is this still a
+  thing?", "triage these". NOT for reviewing a diff or building the fix.
 ---
 
 # Triage a card (or a batch of cards)

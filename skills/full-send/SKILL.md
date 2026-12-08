@@ -1,11 +1,9 @@
 ---
 name: full-send
 description: >-
-  Take a task from where it stands to a merged change, unattended. Use when the human says "full send"
-  (or "/full-send") about the work in hand: finish it, prove it, open the change, get review and CI
-  green, merge once the merge gate passes, and report. The human isn't watching, so it asks only for a
-  short fixed list of reasons and decides the rest. NOT when the human said "full stop" (swf:full-stop:
-  same work, never merges), and NOT without the words: a general "go ahead" doesn't grant merging.
+  Take the task in hand to a merged change, unattended: finish, prove, open the change, get review and
+  CI green, merge once the gate passes. Use only when the human says "full send" or "/full-send". NOT
+  for "full stop" (swf:full-stop); a plain "go ahead" grants no merge.
 ---
 
 # Full send
@@ -29,7 +27,7 @@ In a repo whose profile says `merge: gated`, the words don't grant merging: when
 3. **Prove it** ([proof](references/merge-gate.md#proof)).
 4. **Review it:** the pre-PR review (rules.md, or the profile's `review:` path). Fix findings and prove each fix.
 5. **Open the change:** rebase on the latest base. If the branch already has an open change, use it, and mark a draft ready with `update-change`; otherwise `open-change`, not as a draft. Either way the body has a Verification note giving the proof, and a card is `tie`d to it.
-6. **See it through:** `ci-wait` as a background command; read failures with `ci-logs`, fix and prove them, push again. Answer every review and bot finding (fix it, or dismiss it with a reason). Keep the branch up to date.
+6. **See it through:** `ci-wait` as a background command; read failures with `ci-logs`, fix and prove them, push again. With `ci wait: none`, run the full checks locally on the final head instead ([the gate](references/merge-gate.md#the-gate), item 2). Answer every review and bot finding (fix it, or dismiss it with a reason). Keep the branch up to date.
 7. **Merge** with `merge-change` when the gate passes. With `main deploys: prod` or `staging`, watch the deploy and verify it on the running build; a failed check is a blocker ([Asking](references/merge-gate.md#asking)).
 8. **Close out:** a card goes to its finish state only once merged (and, where it deploys, verified), then `release`; leftovers follow the on-demand leftovers rule.
 

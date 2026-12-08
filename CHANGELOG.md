@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.36.0 (2026-12-08)
+
+- **A repo with CI switched off says `ci wait: none`, and the merge gate stops waiting for checks.** The gate (`skills/full-send/references/merge-gate.md`, used by full-send, full-stop, land-pr and run-plan) becomes a full local run of the repo's checks on the exact head being merged, run again after any new commit or rebase, with the head SHA and pass count in the report. rules.md's "Waiting on CI" line says the same, and the GitHub adapter says that `gh pr checks` reporting no checks is never a merge conflict: `mergeable` is. `swf-profile.mjs` now refuses `ci wait: none` with text after it (`none while private`), which it used to accept as a command to run. The factory's own profile says `ci wait: none` while its `test` workflow is disabled (#125).
+- **Every swf skill keeps its description in a crowded skill listing.** Claude Code caps the skill listing in each session, and with many plugins installed ten swf skills showed only their name, so nothing routed to them by description. Each description is now its trigger phrases and NOT line, at most 300 characters (`test/skills.test.mjs` fails past that, or on a skill with none). upkeep, on hold, keeps its long description for now. run-plan's description, a plain YAML string, was cut at `#42` as a comment; descriptions are folded blocks now, and a test refuses a plain one holding `: ` or ` #` (#128).
+
+By hand: nothing.
+
 ## 0.35.0 (2026-12-08)
 
 - **End-of-turn reports are written for the reader.** On every working turn, not only when a card finishes, the closing message runs **Needs you** (yes/no asks), **Decide** (choices), **Done** (links to what was made), **Heads up** (only what changes what the human would do), then the Where we stand block and the closing question. No section per workstream. Every line has to need the human, change what they'd do, answer them or link to something made; how it was built stays in the PR and the card.

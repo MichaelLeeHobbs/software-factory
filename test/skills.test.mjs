@@ -110,6 +110,52 @@ function frontmatter(name) {
   return text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
 }
 
+function skillNames() {
+  return readdirSync(skills, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && existsSync(join(skills, e.name, 'SKILL.md')))
+    .map((e) => e.name)
+    .sort();
+}
+
+function parseDescription(fm) {
+  const m = fm.match(/^description:[ \t]*(.*)((?:\r?\n[ \t]+.*)*)/m);
+  if (!m) return { text: '', plain: false };
+  const [, first, rest] = m;
+  const block = /^[>|][-+]?$/.test(first.trim());
+  const text = (block ? rest : `${first}${rest}`).replace(/\s+/g, ' ').trim();
+  return { text, plain: !block && !/^['"]/.test(first.trim()) };
+}
+
+const description = (name) => parseDescription(frontmatter(name));
+
+test('parseDescription reads folded, plain, quoted and missing descriptions', () => {
+  assert.deepEqual(parseDescription('name: a\ndescription: >-\n  One two\n  three.\nother: x'), { text: 'One two three.', plain: false });
+  assert.deepEqual(parseDescription('name: a\ndescription: One: two'), { text: 'One: two', plain: true });
+  assert.deepEqual(parseDescription('description: "One: two"'), { text: '"One: two"', plain: false });
+  assert.deepEqual(parseDescription('name: a\ndisable-model-invocation: true'), { text: '', plain: false });
+});
+
+test('every skill has a description short enough that Claude Code\'s capped skill listing keeps it (#128)', () => {
+  const CAP = 300;
+  // upkeep is on hold, its SKILL.md included; its description is the part of #128 left for then.
+  const held = new Set(['upkeep']);
+  const problems = [];
+  for (const name of skillNames().filter((n) => !held.has(n))) {
+    const { text } = description(name);
+    if (!text) problems.push(`${name}: no description`);
+    else if (text.length > CAP) problems.push(`${name}: ${text.length} chars, over ${CAP}`);
+  }
+  assert.deepEqual(problems, [], 'keep each description to its trigger phrases and NOT line; the detail belongs in the body');
+});
+
+test('no plain-scalar description holds ": " or " #", which YAML misreads or cuts as a comment', () => {
+  const bad = skillNames().filter((name) => {
+    const { text, plain } = description(name);
+    return plain && (text.includes(': ') || text.includes(' #'));
+  });
+  assert.deepEqual(bad, [], 'write the description as a folded block (`description: >-`)');
+});
+
 function humanOnly(name) {
   return /^disable-model-invocation: true$/m.test(frontmatter(name));
 }

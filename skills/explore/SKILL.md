@@ -1,12 +1,9 @@
 ---
 name: explore
 description: >-
-  Run a metric-driven moonshot between shaping and building: build a benchmark for the exact complaint,
-  set a target number, iterate boldly on a do-not-merge branch within a token or time budget, write a
-  findings note, then file small distill cards that swf:run-plan builds as normal PRs. Use for "explore
-  how far we can push X", "cut load time 80%", "make this 10x faster", "halve the test suite", "moonshot
-  this", or a goal that is a number with no known path to it. NOT for a change with a known design
-  (swf:shape-plan, then swf:run-plan), a single bug fix, or a fuzzy quality with no metric.
+  A metric-driven moonshot: benchmark the complaint, set a target number, iterate on a do-not-merge
+  branch within a budget, then file distill cards. Use for "explore how far we can push X", "make this
+  10x faster", "moonshot this". NOT for a known design (swf:shape-plan).
 ---
 
 # Explore

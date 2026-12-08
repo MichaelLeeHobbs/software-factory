@@ -1,6 +1,9 @@
 ---
 name: land-pr
-description: Use when the human hands over someone else's open PR, or a teammate's queue of them ("review PR <url>", "PR review <url>", "land this PR", "review, fix and merge <url>", "review <name>'s PRs"), or a brief says to land a PR. Reviews it once adversarially, checks its diagnosis, fixes the minor findings on its branch with tests, brings it up to date with main, gets CI green, merges, deploys when the profile says main deploys, verifies, moves the card and comments on the PR. A PR that fixes the wrong cause is flagged to the human; major rework goes back to the author; everything else gets fixed. NOT for the human's own PRs (they merge on their own word), a plan to build (run-plan), or auditing a whole service (/code-review, /security-review).
+description: >-
+  Land someone else's open PR: review it adversarially, check its diagnosis, fix minor findings,
+  update it, get CI green, merge, deploy where the profile says, close out. Use for "review PR <url>",
+  "land this PR", "review <name>'s PRs". NOT for the human's own PRs.
 ---
 
 # Land a PR
@@ -57,7 +60,7 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 - Update with the base: rebase and `git push --force-with-lease=<branch>:<head you read>` when the repo allows force-pushes to the branch; if the host refuses it, merge the base in and push normally. Resolve conflicts from both sides' intent; one that needs a product call is a stop.
 - Run the pre-merge checks locally, autofix lint and format first (one pass per file), and regenerate snapshots or baselines the change moves, reading each regenerated diff: it must show the intended change and nothing else.
 - Before each push, `read-change`: still open, head unchanged. If the author pushed meanwhile, review their new commits (steps 2 and 3), then put your fixes on top.
-- Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them. One you can't fix (an outside service, missing access, a failure that predates the PR) is a stop. A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
+- Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them. With `ci wait: none`, the full local checks on the final head are the CI ([the gate](../full-send/references/merge-gate.md#the-gate), item 2). One you can't fix (an outside service, missing access, a failure that predates the PR) is a stop. A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
 
 ## 6. Merge and deploy
 

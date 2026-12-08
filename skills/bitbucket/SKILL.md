@@ -1,11 +1,9 @@
 ---
 name: bitbucket
 description: >-
-  The Bitbucket host adapter: maps the factory's host verbs (search-changes, read-change, open-change,
-  update-change, comment-change, approve-change, merge-change, stop-auto-merge, ci-wait, ci-logs) onto `twg bb` and the
-  shared Pipelines waiter. Use when a factory skill does a pull request or CI step "with the verbs" and the
-  repo profile says `host: bitbucket <workspace>/<repo>`. NOT for Jira work (swf:jira), not for reviewing
-  a pull request's code, and not for a GitHub repo (swf:github).
+  The Bitbucket host adapter: maps the factory's host verbs (PRs, CI waits, merges) onto `twg bb`. Use
+  when a skill does a PR or CI step "with the verbs" and the profile says `host: bitbucket`. NOT for
+  Jira (swf:jira) or a GitHub repo (swf:github).
 ---
 
 # Bitbucket host adapter

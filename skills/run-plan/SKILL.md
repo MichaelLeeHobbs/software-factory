@@ -1,6 +1,9 @@
 ---
 name: run-plan
-description: Use when the human asks to run, build or execute a plan from a card that shape-plan, open-card or explore filed ("/run-plan APP-123", "run the plan on APP-12", "build epic APP-40", "run-plan #42"), or to build several small cards as one batch ("batch these up", "one PR for all of these", "do these five cards", find-work's Easy picks). A single card or epic must be labelled plan-ready with a run brief; a batch card may instead be a small card whose description is specific enough to build from. Builds the slices wave by wave with parallel builders, runs one review and one test run, verifies, opens the PRs and moves each card as far as the profile's finish state allows; slow-CI mode ships several cards as one batch branch and one PR. NOT for a lone card without a run brief or a vague batch card (triage-card or open-card first), picking which cards to build (find-work), someone else's PR (land-pr), or design work (shape-plan).
+description: >-
+  Build a plan-ready card or epic, or a batch of small cards, wave by wave with parallel builders;
+  review, test, open PRs, move the cards. Use for "/run-plan APP-123", "build epic APP-40", "batch
+  these up", "do these five cards". NOT for a card with no run brief.
 ---
 
 # Run a plan from a card

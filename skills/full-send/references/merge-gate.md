@@ -19,7 +19,7 @@ When you can't find a way to prove a change, you don't have it: ask (below).
 All of these hold on the change's latest head commit:
 
 1. Proof covers every change in the diff, including fixes made after review.
-2. Every required check is green (`ci-wait`, then `read-change`). A repo with `ci wait: none`: your local run of its checks on that head is the gate, and the report says so.
+2. Every required check is green (`ci-wait`, then `read-change`). A repo with `ci wait: none` has no CI: the gate is a full local run of its checks (every test, not a subset) on that exact head commit, run again after any new commit, rebase or base merge; the report names the head SHA and the pass count. There, a host saying no checks were reported is expected and says nothing about conflicts (item 5 reads those).
 3. The pre-PR review is done (rules.md, or the profile's `review:` path), and every review or bot finding is fixed or answered with `comment-change` giving the reason it's dismissed. In a `merge: open` repo, a bot that isn't a required check asking for "human review" can be dismissed when your proof is complete.
 4. No human review requests changes.
 5. The branch is up to date with its base and the host reports it mergeable. A change stacked on another change's branch merges only after that one has merged and it's retargeted to the default branch.

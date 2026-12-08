@@ -1,13 +1,9 @@
 ---
 name: form-idea
 description: >-
-  Partner with the human to take a vague idea to a well-formed one that is ready to plan: a moonshot, a
-  big feature nobody has defined, or a feature moving between systems. Argues as a peer, asks which
-  connected systems the idea touches, reads code and runs research, shows options as diagrams, and keeps
-  a messy brainstorming.md and a clean idea.md in a folder that outlives the session. What and why, never
-  how. Started only by the human with /swf:form-idea. NOT for one question or one either/or
-  (swf:thinking), turning an idea into cards (swf:shape-plan, which takes the idea.md), or a moonshot with
-  a number to hit (swf:explore). Never builds.
+  Take a vague idea to a well-formed idea.md ready to plan, arguing as a peer: what and why, never
+  how. Started only by the human with /swf:form-idea. NOT for one either/or (swf:thinking) or making
+  cards (swf:shape-plan). Never builds.
 disable-model-invocation: true
 ---
 

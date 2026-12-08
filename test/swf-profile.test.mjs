@@ -106,6 +106,19 @@ describe('defaults', () => {
     assert.equal(ok(parseBlock('tracker: jira APP\nhost: bitbucket acme/app\nci wait: none')).ciWait, 'none');
   });
 
+  for (const value of ['none while private', 'none (workflow disabled)', 'None']) {
+    test(`ci wait \`${value}\` is an error, not a command to run`, () => {
+      const r = parseBlock(`tracker: github-issues\nhost: github\nci wait: ${value}`);
+      assert.deepEqual(errorKeys(r), ['ci wait']);
+      assert.match(r.proposal, /^ci wait: none$/m);
+    });
+  }
+
+  test('this repo\'s own profile says no CI while the test workflow is disabled (#125)', () => {
+    const p = ok(parseProfile(readFileSync(join(REPO_ROOT, 'CLAUDE.md'), 'utf8')));
+    assert.equal(p.ciWait, 'none', 'once `gh workflow enable test` turns CI back on, drop `ci wait: none` from CLAUDE.md and this test');
+  });
+
   test('a value keeps colons after the first', () => {
     assert.equal(ok(parseBlock('tracker: github-issues\nhost: github\nverify: open http://localhost:3000')).verify,
       'open http://localhost:3000');

@@ -1,13 +1,9 @@
 ---
 name: verbs
 description: >-
-  The verb contract every factory skill writes its card and pull request steps in. Tracker verbs
-  (search, read, file, edit, comment, label, unlabel, assign, claim, release, link, nest, start, review,
-  close, reopen, tie) and host verbs (search-changes, read-change, open-change, update-change,
-  comment-change, approve-change, merge-change, stop-auto-merge, ci-wait, ci-logs), what each must leave behind, and which adapter the repo profile
-  picks. Read it when a skill says to do a step "with the verbs", or when writing or fixing an adapter
-  (swf:jira, swf:github-issues, swf:bitbucket, swf:github). NOT a task on its own: it files, moves and
-  merges nothing until another skill asks.
+  The verb contract factory skills write card and PR steps in: what each tracker and host verb must
+  leave behind, and which adapter the profile picks. Read it when a skill says "with the verbs" or
+  when writing an adapter. NOT a task on its own.
 ---
 
 # Verbs

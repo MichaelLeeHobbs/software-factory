@@ -1,12 +1,9 @@
 ---
 name: github-issues
 description: >-
-  The GitHub Issues tracker adapter: maps the factory's tracker verbs (search, read, file, edit, comment,
-  label, unlabel, assign, claim, release, link, nest, start, review, close, reopen, tie) onto the gh CLI,
-  with read-back, labels carrying status (no Projects board) and claims as assignee plus an in-progress
-  label plus a hidden session marker. Use when a skill does a card step "with the verbs" and the repo
-  profile says `tracker: github-issues`. NOT for pull requests, checks or merges (swf:github), GitHub
-  Projects boards or Actions, and not a task on its own.
+  The GitHub Issues tracker adapter: maps the factory's card verbs onto gh, with read-back, status
+  labels and claims. Use when a skill does a card step "with the verbs" and the profile says `tracker:
+  github-issues`. NOT for PRs, checks or merges (swf:github).
 ---
 
 # GitHub Issues tracker adapter

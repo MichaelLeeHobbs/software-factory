@@ -1,6 +1,9 @@
 ---
 name: write-tests
-description: Use whenever you write, change or review a test, or ask whether a green suite means anything. Stops tests that pass while proving nothing: vacuous assertions, tests that encode the bug, green from two cancelling faults, unscoped queries, fixtures the product never builds, shared state between tests, sleeps instead of conditions, probe-and-skip fake passes, and mocks so broad nothing real is asserted. Also says what to do with a flaky test. NOT for choosing a test runner or setting up CI.
+description: >-
+  Use whenever you write, change or review a test, or ask whether a green suite means anything: stops
+  tests that pass while proving nothing (vacuous asserts, tests encoding the bug, sleeps, broad mocks)
+  and says what to do with a flaky one. NOT for choosing a runner or setting up CI.
 ---
 
 # Writing tests that mean something

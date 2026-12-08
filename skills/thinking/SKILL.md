@@ -1,12 +1,9 @@
 ---
 name: thinking
 description: >-
-  Think a question through before anything is built, in one of two modes. Brainstorm: the user has a
-  problem and a goal but no chosen solution ("brainstorm X", "help me think through", "I don't know how
-  to approach this"). Steelman: a real either/or design choice argued at full strength by opposing agents
-  and judged against ground truth ("steelman both sides", "argue for and against", "set up a panel on A vs
-  B"). Builds nothing. NOT for a decision already made, a whole design with slices (swf:debate-plan), or
-  turning an idea into cards (swf:shape-plan).
+  Think a question through before building: brainstorm a problem with no chosen solution ("brainstorm
+  X", "help me think through"), or steelman an either/or with opposing agents ("steelman both sides",
+  "argue for and against"). Builds nothing. NOT for a whole design (swf:debate-plan).
 ---
 
 # Thinking
