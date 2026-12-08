@@ -1,6 +1,9 @@
 ---
 name: run-plan
-description: Use when the human asks to run, build or execute a plan from a card that shape-plan, open-card or explore filed ("/run-plan APP-123", "run the plan on APP-12", "build epic APP-40", "run-plan #42"), or to build several small cards as one batch ("batch these up", "one PR for all of these", "do these five cards", find-work's Easy picks). A single card or epic must be labelled plan-ready with a run brief; a batch card may instead be a small card whose description is specific enough to build from. Builds the slices wave by wave with parallel builders, runs one review and one test run, verifies, opens the PRs and moves each card as far as the profile's finish state allows; slow-CI mode ships several cards as one batch branch and one PR. NOT for a lone card without a run brief or a vague batch card (triage-card or open-card first), picking which cards to build (find-work), someone else's PR (land-pr), or design work (shape-plan).
+description: >-
+  Build a plan-ready card or epic, or a batch of small cards, wave by wave with parallel builders;
+  review, test, open PRs, move the cards. Use for "/run-plan APP-123", "build epic APP-40", "batch
+  these up", "do these five cards". NOT for a vague card with no run brief (swf:triage-card).
 ---
 
 # Run a plan from a card
@@ -52,9 +55,9 @@ Only for: the brief's **Stop and ask** items, an irreversible action (a data del
 ## 6. Review, test, verify, ship
 
 1. **Review** once per PR, after the last change: the profile's `review:` path when it names one, otherwise one fresh-context adversarial review (rules.md) on the strongest model, given the diff, the cards' goals and acceptance criteria, the sheet, and the repo's CLAUDE.md, never your reasoning. It checks correctness, the criteria, and that each owning pattern was used with no second way invented. Fix findings with regression tests (slow-CI mode: on the owning card's branch).
-2. **One test run** on the final branch, per the project's policy and the brief's **Verify**: redirected to a file, exit status recorded, each package's result read. After merging the base in, rerun only the packages the incoming commits touched.
+2. **One test run** on the final branch, per the project's policy and the brief's **Verify**: redirected to a file, exit status recorded, each package's result read. After merging the base in, rerun only the packages the incoming commits touched; with `ci wait: none`, rerun the full suite on the final head ([the gate](../full-send/references/merge-gate.md#the-gate), item 2).
 3. **Verify** with the profile's `verify:` step, on data from `seed data:` (never a copy of real records), and check each card's acceptance in the running app. Keep the evidence for the PR. With `verify: none`, say so in the PR.
-4. **Ship:** clean up test stacks, push once, `open-change` each PR and `tie` its cards. Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them on the owning branch (slow-CI mode: or drop the card). A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
+4. **Ship:** clean up test stacks, push once, `open-change` each PR and `tie` its cards. Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them on the owning branch (slow-CI mode: or drop the card). With `ci wait: none`, the full local run on the final head is the CI. A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
 5. **Merge** only with the go-ahead swf:verbs "Merging" requires (a "full send" from the human grants it; "full stop" or `merge: gated` never does), and only when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; otherwise hand off each PR as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. With `main deploys: prod`, a merge is a production deploy: it needs the human's yes for that PR unless the brief's **Decided** list grants it in words. Merge with `merge-change` (a merge commit in slow-CI mode, never a squash). After a deploying merge, wait for the deploy and run the brief's live checks; with `main deploys: none`, the report says "merged, not deployed: the next deploy ships it".
 
 ## 7. Close out

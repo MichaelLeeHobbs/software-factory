@@ -1,14 +1,10 @@
 ---
 name: where-we-stand
 description: >-
-  Check in on a session's work after time away and report what is really true: "/where-we-stand",
-  "status?", "where are we?", "are we done?", "can we archive this?", "everything is merged and deployed,
-  update the cards and give me a status". Rebuilds what the session committed to, verifies each item
-  against live state (changes, the base branch, CI, deploys, cards, sessions it started), runs the
-  profile's verify step, finds steps only the human can do, tidies what is safe, and reports in a few
-  lines. Also owns the end-of-turn "Where we stand" block every factory session ends a working turn with
-  (references/end-of-turn.md). NOT for starting new work, and it never merges, deploys or pushes anything
-  the human has not already approved.
+  Check in on a session's work and report what is really true, verified against live state. Use for
+  "/where-we-stand", "status?", "where are we?", "are we done?", "can we archive this?". Owns the
+  end-of-turn Where we stand block. Never merges or deploys. NOT for another session
+  (swf:sweep-sessions).
 ---
 
 # Where we stand

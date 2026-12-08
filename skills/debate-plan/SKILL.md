@@ -1,14 +1,10 @@
 ---
 name: debate-plan
 description: >-
-  Turn a vague card, screen or idea into buildable work by having panels of agents argue it out:
-  builders design and rebut each other, real users and guardians (architecture, volume, access, data
-  leaving the system) review, and the result comes back as a recommended design, slices in build order and
-  numbered decisions with defaults. Use for "debate this", "get a panel on this card", "have agents design
-  and rebut", "plan this screen properly", or a card too vague to build. Read-only until the human
-  approves. NOT for a single either/or question or open option-finding (swf:thinking), planning with the
-  human in short loops (swf:shape-plan, which calls this skill), or judging an existing card
-  (swf:triage-card).
+  Turn a vague card, screen or idea into buildable work: agent panels design, rebut and review it,
+  returning a design, slices and decisions. Use for "debate this", "get a panel on this card", "plan
+  this screen properly". NOT for one either/or (swf:thinking) or planning with the human
+  (swf:shape-plan).
 ---
 
 # Debate plan

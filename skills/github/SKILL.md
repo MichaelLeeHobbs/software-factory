@@ -1,11 +1,9 @@
 ---
 name: github
 description: >-
-  The GitHub host adapter: maps the factory's host verbs (search-changes, read-change, open-change,
-  update-change, comment-change, approve-change, merge-change, stop-auto-merge, ci-wait, ci-logs) onto the gh command-line
-  tool. Use when a factory skill does a pull request or CI step "with the verbs" and the repo profile says
-  `host: github`. NOT for tracker work (GitHub Issues is the separate swf:github-issues adapter), not for
-  reviewing a pull request's code, and not for a Bitbucket repo (swf:bitbucket).
+  The GitHub host adapter: maps the factory's host verbs (PRs, CI waits, merges) onto gh. Use when a
+  skill does a PR or CI step "with the verbs" and the profile says `host: github`. NOT for issues
+  (swf:github-issues) or a Bitbucket repo (swf:bitbucket).
 ---
 
 # GitHub host adapter
@@ -35,7 +33,7 @@ This file turns each host verb from `swf:verbs` into `gh` commands. The verbs an
 
 `read-change` details that bite:
 
-- `mergeable` CONFLICTING means it conflicts. UNKNOWN means GitHub has not computed it yet: read again, never read it as "no conflict".
+- `mergeable` CONFLICTING means it conflicts. UNKNOWN means GitHub has not computed it yet: read again, never read it as "no conflict". `gh pr checks` saying "no checks reported" means no check ran, never a conflict: read `mergeable`. With `ci wait: none` it is expected.
 - `statusCheckRollup` lists each check with its own status, conclusion and completion time. A check still `IN_PROGRESS` or `QUEUED` is not a pass.
 - `reviewDecision` empty means the repo requires no review, not that the pull request was approved.
 

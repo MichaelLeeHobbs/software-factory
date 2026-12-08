@@ -9,6 +9,7 @@ tracker: github-issues
 host: github
 finish: closed
 main deploys: none
+ci wait: none
 review: default
 verify: npm ci && npm test (no app to run; the tests install into a temp dir)
 seed data: none
@@ -16,6 +17,8 @@ benches: none
 ```
 
 The format is in [docs/profile.md](docs/profile.md).
+
+CI is off while the repo is private: the `test` workflow (`.github/workflows/test.yml`) is disabled, so the merge gate is a full local `npm test` on the exact head being merged. If the repo goes public, `gh workflow enable test` turns it back on; then drop the `ci wait: none` line and its assertion in `test/swf-profile.test.mjs`.
 
 ## Rules for this repo
 

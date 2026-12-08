@@ -1,12 +1,9 @@
 ---
 name: jira
 description: >-
-  The Jira tracker adapter: maps the factory's tracker verbs (search, read, file, edit, comment, label,
-  unlabel, assign, claim, release, link, nest, start, review, close, reopen, tie) onto the twg CLI, with
-  read-back, per-card transition discovery and claims (assignee, a "Claude Sessions" field, Start date).
-  Use when a skill does a card step "with the verbs" and the repo profile says `tracker: jira <BOARD>`.
-  The only place twg commands and traps live. NOT for pull requests or CI (the host adapter: swf:bitbucket
-  or swf:github), and not a task on its own.
+  The Jira tracker adapter: maps the factory's card verbs onto twg, with read-back, transition
+  discovery and claims; the only home of twg commands. Use when a skill does a card step "with the
+  verbs" and the profile says `tracker: jira`. NOT for PRs or CI.
 ---
 
 # Jira tracker adapter

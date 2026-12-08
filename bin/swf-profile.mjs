@@ -238,8 +238,17 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
     defaulted.push('merge');
   }
 
-  if (values['ci wait']) profile.ciWait = values['ci wait'].value;
-  else if (!seen.has('ci wait')) {
+  if (values['ci wait']) {
+    const v = values['ci wait'].value;
+    if (v !== 'none' && /^none\b/i.test(v)) {
+      errors.push({
+        line: values['ci wait'].line,
+        key: 'ci wait',
+        message: '`ci wait: none` takes nothing after `none`, or it is run as a command; give the reason in prose under the block',
+      });
+      fixes.set('ci wait', 'ci wait: none');
+    } else profile.ciWait = v;
+  } else if (!seen.has('ci wait')) {
     const fallback = { github: GITHUB_CI_WAIT_DEFAULT, bitbucket: BITBUCKET_CI_WAIT_DEFAULT }[hostKind] ?? null;
     if (fallback) {
       profile.ciWait = fallback;

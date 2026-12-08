@@ -1,6 +1,9 @@
 ---
 name: sweep-sessions
-description: Check whether a Claude Code session is finished, save what's worth keeping from it, and archive it on the human's yes. Use when the human names a session and asks "is this done?", "did it meet its goals?", "what did it defer?", "can X go?", "it's OBE", "archive X", or wants to clean up or sweep sessions. Works one session at a time. Verifies live state (cards, PRs, commits, worktree, claims) with the verbs instead of trusting the session's last report, routes leftover knowledge to the repo's docs, a card, a skill or a todo list, and archives only on the human's yes. Not for a status check on a session that's still working (swf:where-we-stand in that session), or for running a build day (swf:manager).
+description: >-
+  Check whether another Claude Code session is finished, save what's worth keeping and archive it on
+  the human's yes. Use when the human names a session: "is X done?", "what did it defer?", "can X
+  go?", "archive X", "sweep sessions". NOT for this session's status (swf:where-we-stand).
 ---
 
 # Sweep sessions

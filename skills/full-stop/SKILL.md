@@ -1,10 +1,9 @@
 ---
 name: full-stop
 description: >-
-  Do everything swf:full-send does but never merge: stop at the merge gate and hand off with a verdict
-  (ready to merge, waiting on approval only, or blocked). Use when the human says "full stop" about the
-  work in hand, including a closing "Full stop." that reads like emphasis, or when swf:full-send meets a
-  repo whose profile says `merge: gated`. NOT for merging (swf:full-send).
+  Everything swf:full-send does except merging: stop at the merge gate and hand off with a verdict.
+  Use when the human says "full stop" about the work in hand (even a closing "Full stop."), or
+  full-send meets `merge: gated`. NOT for merging (swf:full-send).
 ---
 
 # Full stop

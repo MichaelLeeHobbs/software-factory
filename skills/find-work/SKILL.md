@@ -1,12 +1,9 @@
 ---
 name: find-work
 description: >-
-  Find what to work on next in the current project: "/find-work", "find me work", "what's easy on the
-  board?", "give me some cards", "anything my teammates left I can pick up?". Reads the board from the
-  repo's profile, sorts its open cards into Easy, Quick questions, Risky or unclear, Plan it and Close
-  these, checks the likely ones against the code, and lists them on one screen for the human to pick by
-  number. Read-only until the human picks. NOT for judging one card in depth (triage-card), a
-  whole-backlog audit (the project's own backlog process), or building (run-plan).
+  Find what to work on next: sorts the board's open cards into Easy, Quick questions, Risky, Plan it
+  and Close these, to pick by number. Use for "/find-work", "find me work", "what's easy on the
+  board?". Read-only. NOT for judging one card (swf:triage-card).
 ---
 
 # Find work

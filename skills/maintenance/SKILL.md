@@ -1,6 +1,9 @@
 ---
 name: maintenance
-description: Machine housekeeping - the nightly maintenance run (token efficiency review, rules compliance, stray-process cleanup, worktree prune, each as a subagent, one report per night), or any one of those steps on demand. Use when the swf-nightly-maintenance scheduled task starts it, or when the human says "run maintenance", "run the nightly", "where did my tokens go this week?", "token efficiency review", "are agents reading the on-demand rules?", "we have stray processes", "kill the leftovers from tests", "what's PID 1234?", "why is the machine hot/slow?", "prune worktrees", "clean up old worktrees". Kills processes and removes worktrees only on the human's yes when run interactively; the unattended run acts only on what clearly meets the rules. Not for one session's cleanup and archive (swf:sweep-sessions), a single session's usage chart (explain-usage), or code health (swf:upkeep).
+description: >-
+  Machine housekeeping: the nightly run (token review, rules compliance, stray processes, worktree
+  prune) or one step on demand. Use for "run maintenance", "where did my tokens go?", "we have stray
+  processes", "what's PID 1234?", "prune worktrees". NOT for one session's cleanup or usage chart.
 ---
 
 # Maintenance

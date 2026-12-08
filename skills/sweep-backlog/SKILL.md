@@ -1,6 +1,9 @@
 ---
 name: sweep-backlog
-description: Walk a backlog with the human one card at a time and send each card on its way - keep, rescope, plan-ready, won't do or duplicate - so every card kept ends plan-ready or is closed. Use when the human says "sweep my backlog", "let's go through my backlog", "backlog sweep", or names someone else's backlog, another board or "all". Plans cards through triage or shape-plan sessions in the card's repo; never builds them. Not for judging one card in depth (swf:triage-card), picking what to build next (swf:find-work), or building (swf:run-plan).
+description: >-
+  Walk a backlog with the human one card at a time: keep, rescope, plan-ready, won't do or duplicate.
+  Use for "sweep my backlog", "let's go through my backlog", "backlog sweep". Never builds. NOT for
+  one card in depth (swf:triage-card) or picking work (swf:find-work).
 ---
 
 # Sweep the backlog
