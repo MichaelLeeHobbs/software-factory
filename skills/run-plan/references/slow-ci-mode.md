@@ -65,7 +65,7 @@ Report the grouping before any code is written.
 
 ## Build
 
-Cut the batch from a freshly fetched base and each card branch from the batch, each in its own worktree. Builders write tests but don't run them ([builder-brief.md](builder-brief.md) item 8). For a new security, access or scope guard, break the fix during the batch's test run, watch its test go red, then restore it.
+Cut the batch from a freshly fetched base and each card branch from the batch, each in its own worktree. Builders write tests but don't run them ([builder-brief.md](builder-brief.md) item 7). For a new security, access or scope guard, break the fix during the batch's test run, watch its test go red, then restore it.
 
 ## Integrate
 

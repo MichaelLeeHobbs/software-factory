@@ -138,3 +138,34 @@ test('the /swf:help list names every skill once, and only real ones, with who st
     .map((r) => `${r.name}: "${r.startedBy}"`);
   assert.deepEqual(wrong, [], 'a "Started by" cell disagrees with the skill\'s disable-model-invocation');
 });
+
+function doc(path) {
+  return readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
+}
+
+test('mechanical work runs on sonnet however many files it touches, in the run brief and the builder brief fallback', () => {
+  const rule = doc('skills/shape-plan/references/run-brief.md').match(/^## Model rule\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  const fast = rule.match(/^- The fast model \(`sonnet`\):.*$/m)?.[0] ?? '';
+  const strong = rule.match(/^- The strongest model \(`opus`\):.*$/m)?.[0] ?? '';
+  assert.match(fast, /mechanical work however many files it touches: lint fixes, codemods, renames, type tightening by pattern/);
+  assert.doesNotMatch(strong, /many files/, 'file count alone must not put a slice on opus');
+  const fallback = doc('skills/run-plan/references/builder-brief.md').match(/^.*A batch card without a run brief.*$/m)?.[0] ?? '';
+  assert.match(fallback, /`sonnet` for [^;]*mechanical work however many files it touches/);
+  const fallbackStrong = fallback.split('; `opus` for ')[1];
+  assert.ok(fallbackStrong, 'the fallback names what goes to opus after "; `opus` for "');
+  assert.doesNotMatch(fallbackStrong, /many files/);
+});
+
+test('the builder brief tells mechanical slices to autofix, run one codemod over the slice, then hand-edit the rest', () => {
+  const item = doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*Mechanical work\*\*.*$/m)?.[0] ?? '';
+  assert.match(item, /autofix first/);
+  assert.match(item, /one codemod run over the whole slice/);
+  assert.match(item, /Hand-edit only what's left/);
+});
+
+test('the builder brief numbers its items without a gap, and slow-CI mode\'s item reference lands on Tests', () => {
+  const numbers = [...doc('skills/run-plan/references/builder-brief.md').matchAll(/^(\d+)\. \*\*/gm)].map(([, n]) => Number(n));
+  assert.deepEqual(numbers, numbers.map((_, i) => i + 1));
+  const ref = Number(doc('skills/run-plan/references/slow-ci-mode.md').match(/\(builder-brief\.md\) item (\d+)/)?.[1]);
+  assert.match(doc('skills/run-plan/references/builder-brief.md'), new RegExp(`^${ref}\\. \\*\\*Tests:\\*\\*`, 'm'));
+});

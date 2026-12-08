@@ -2,6 +2,14 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.28.0 (2026-12-08)
+
+- **Mechanical slices run on `sonnet` however many files they touch.** The run brief's model rule gave `opus` to any slice touching many files, so every lint wave ran on it. Lint fixes, codemods, renames and type tightening by pattern now go to `sonnet`; `opus` keeps logic changes, security, data integrity, database work and CI/CD. The builder brief's fallback for a batch card without a run brief follows the same rule, and a stuck `sonnet` builder still escalates to `opus` (#116).
+- **The builder brief carries the lint-fix order to mechanical slices:** autofix first, one codemod run over the whole slice rather than one per file, then hand-edit only what's left. Its items are renumbered without the gap at 8, and slow-CI mode's reference to the tests item points at it again.
+- **write-tests: a gate or state machine gets a table test of every state × input,** asserting the exact outcome, refusals included, with the expected table written from the spec (#105, part 2).
+
+By hand: nothing.
+
 ## 0.27.0 (2026-12-08)
 
 - **find-reinvention groups a copy whose input is worded differently.** `group` adds a shape key: the row's verb, output and normalised parameter types, which no wording of `domain_in` changes. A copy that describe and map put in another domain than its source now meets it, so the positive canary groups with its source. A shape shared by more rows than `--max-stem` is logged in `stopshapes.jsonl`, like a stop stem, and not grouped. A group only a shape proposed is judged last, so a member it shares with a job or stem group is judged there.

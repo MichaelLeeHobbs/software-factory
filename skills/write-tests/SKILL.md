@@ -56,6 +56,7 @@ A test that fails and then passes on a rerun with no code change gets its own ca
 
 - [ ] **Break the fix and watch the right test fail,** then commit the input that made it fail.
 - [ ] **Mutation-check anything load-bearing** (a guard, a projection, a scope filter): change the value the assertion depends on and confirm the test notices, with a tool where your stack has one.
+- [ ] **A gate or state machine gets a table test of every state × input** that asserts the exact outcome, refusals included (which refusal, not just "rejected"). Write the expected table from the spec, not the code. One accepted and one rejected case miss a swapped refusal, a flipped check order or a dropped check.
 - [ ] **Confirm it passed via the path you meant:** put a temporary failure inside the branch you think runs. If the test still passes, it isn't running there.
 - [ ] **Read the file-and-test split, not just the test count.** A file that failed to load reports zero failures.
 - [ ] **Run the slow suite too** if there is one: layout, real events and focus order live there.

@@ -50,8 +50,10 @@ Each child card holds its own acceptance criteria. Size each slice so one builde
 
 The **Model** cell is the model the builder runs on, passed straight to it, optionally followed by an effort level.
 
-- The fast model (`sonnet`): a small change touching a few files.
-- The strongest model (`opus`): many files, complex logic, security, data integrity or database work, CI/CD.
+- The fast model (`sonnet`): a small change touching a few files, and mechanical work however many files it touches: lint fixes, codemods, renames, type tightening by pattern.
+- The strongest model (`opus`): logic changes, security, data integrity or database work, CI/CD.
+
+A stuck `sonnet` builder escalates to `opus` on the same branch (`run-plan`), so file count alone never earns `opus`.
 
 ## Rules
 
