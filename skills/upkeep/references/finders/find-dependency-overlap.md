@@ -67,7 +67,7 @@ production build command and expected minutes; let the user pick which apps to b
 [MEASURE.md](find-dependency-overlap/MEASURE.md): build each approved app with source maps switched on by
 a flag or environment variable only, output in the work folder, run `bytes`, and run `pins` for each
 candidate drop set (the loser plus its attached packages). A saving exists only when `pins` says
-`gross`. Backends get install cost, labelled as such.
+`gross`. Backends and tooling families get install cost, labelled as such.
 
 ## 5. Judge
 

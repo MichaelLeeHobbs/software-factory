@@ -132,14 +132,16 @@ Semantic checks, per record in input order:
   `app` and `package`: `duplicate`.
 - A `drop` or `size` whose `app` has no `app` record: `unknown_app`.
 
-Only `dep` edges of kind `prod` or `peer` are followed. An instance is dropped when its name is one of
-the drop's `names`. The root is never treated as dropped.
+An app's roots are its `root`, plus every `local` instance when its `tooling` is true. `dep` edges of
+kind `prod` or `peer` are followed; when `tooling` is true, so are `dev` edges that leave a `local`
+instance. An instance is dropped when its name is one of the drop's `names`. A root is never treated as
+dropped.
 
 For each `drop`, in input order:
-1. `R`: every instance reachable from the app's root, root included.
-2. `K`: every instance reachable from the root without entering a dropped instance, root included.
+1. `R`: every instance reachable from the app's roots, roots included.
+2. `K`: every instance reachable from the roots without entering a dropped instance, roots included.
 3. If no instance in `R` is dropped: status `absent`.
-4. `pinned_by`: the distinct instances in `K`, other than the root and other than `local` instances,
+4. `pinned_by`: the distinct instances in `K`, other than the roots and other than `local` instances,
    that have a followed edge to a dropped instance, sorted. If non-empty: status `pinned`.
 5. Otherwise status `gross`. `closure` is the distinct names of the instances in `R` and not in `K`,
    sorted. `initial` and `lazy` are the sums of those fields over the `size` records with the drop's

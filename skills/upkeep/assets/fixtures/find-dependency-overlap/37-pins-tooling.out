@@ -1,0 +1,7 @@
+{"t":"drop","app":"repo","names":["eslint"],"status":"absent","pinned_by":[],"closure":[],"initial":0,"lazy":0}
+{"t":"drop","app":"tooling","names":["eslint"],"status":"gross","pinned_by":[],"closure":["acorn","eslint","espree"],"initial":3600000,"lazy":0}
+{"t":"drop","app":"tooling","names":["prettier"],"status":"gross","pinned_by":[],"closure":["prettier"],"initial":8000000,"lazy":0}
+{"t":"drop","app":"tooling","names":["vitest"],"status":"gross","pinned_by":[],"closure":["vitest"],"initial":1500000,"lazy":0}
+{"t":"drop","app":"tooling","names":["acorn"],"status":"pinned","pinned_by":["espree@10.0.0"],"closure":[],"initial":0,"lazy":0}
+{"t":"drop","app":"tooling","names":["acorn-walk"],"status":"absent","pinned_by":[],"closure":[],"initial":0,"lazy":0}
+{"t":"summary","drops":6,"gross":3,"pinned":1,"absent":2}

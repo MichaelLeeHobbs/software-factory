@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.24.3 (2026-12-08)
+
+- **find-dependency-overlap no longer pairs eslint with prettier.** The seed job "linting and formatting" (J30) is now two: J30 linting and the new J32 formatting, kept apart on the close-pairs list. Two linters or two formatters still form a family; biome and ruff get a map in each. A catalog that still holds the old J30 renames it, appends formatting and remaps J30's packages on its next run.
+- **find-dependency-overlap measures tooling families.** `pins` read every tooling drop as `absent` because it followed only `prod` and `peer` edges. An `app` record now carries `tooling`: true for the repo's development tooling, which then starts from every workspace and follows their `dev` edges, so a tooling drop gets its install cost. The tool is rebuilt from ALGORITHM.md on each run, so nothing to migrate.
+
+By hand: nothing.
+
 ## 0.24.2 (2026-12-08)
 
 - **The nightly token scan ranks sessions by list-price dollars.** `swf-usage-scan.mjs` weighed every model the same, cache reads at 0.1x input and every cache write at 1.25x, so a long-context Opus session counted about twice its real cost against an output-heavy one, and a session that handed work to Haiku or Sonnet got no credit. It now prices each call by its model from a price table beside the scanner: cache reads at each model's own rate, 1-hour cache writes at 2x input and 5-minute ones at 1.25x from the usage record's split, Haiku 5.5's long-prompt rates over 100K tokens, and fast mode at 2x. The table, the model mix and the headline show dollars; the JSON adds `dollars` at every level and keeps the old weighted tokens as `total` and `weighted`, so earlier reports still compare. Calls from a model the table lacks are named on a "Not priced" line, and every session with such calls stays in the table, marked, whatever its rank.

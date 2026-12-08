@@ -61,5 +61,7 @@ finding.
 Nothing is downloaded, so report install cost and say so. Measure each installed package folder's size on
 disk and write it as a `size` record with `initial` set to those bytes and `lazy` 0, then run `pins` with
 the backend's graph. Report the closure's sum and package count, labelled `install cost, not bundle
-cost`. A serverless function that is bundled is
-measured like a front end.
+cost`. A serverless function that is bundled is measured like a front end.
+
+A `tooling` family is measured the same way, with the repo as its app: `root` the repo root's instance
+and `tooling` true (INVENTORY.md), so the development dependencies of every workspace are reached.
