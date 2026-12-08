@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.38.1 (2026-12-08)
+
+- **The manager hooks stop refusing when they can't count their refusals.** `takeBlock`, the per-turn cap every refusing hook shares, now grants a refusal only once it has saved the count. When the state folder (`SWF_HOOK_STATE_DIR`, or `swf-manager-hooks` under the temp folder) can't be written, the child-sweep, open-asks, timer-guard and work-budget hooks let the stop or call through instead of refusing it on every try. The end-of-turn report check already did this for itself; it now uses the shared guard (#136).
+
+By hand: nothing.
+
 ## 0.38.0 (2026-12-08)
 
 - **The nightly worktree prune no longer takes a worktree a live session moved into.** A session that entered a worktree mid-session (`EnterWorktree`, or a `cd`) can still report its first `cwd`, the main checkout, so after a quiet day its worktree looked orphaned. Condition 1 now also runs `node ~/.claude/swf/bin/swf-worktree-owners.mjs <wt>...`, which names each worktree's unarchived or running sessions from their app records (`cwd`, `worktreePath`, `originCwd`, `cwdMoves`) and, for a worktree no record claims, from the working folders their transcripts recorded, Git Bash `/c/...` paths included. A worktree it names an owner for is kept. When it can't tell (an unreadable or missing app record, no app records at all under `--app`, a transcript it can't read), it exits 1 and every candidate is kept; a session whose transcript Claude Code has deleted is judged by its record alone. The desktop app's session-record reader moved from the manager hooks into `bin/swf-sessions.mjs` so the installed script can use it (#119).

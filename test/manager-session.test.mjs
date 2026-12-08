@@ -1,6 +1,8 @@
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findAppDirs, isTool } from '../hooks/lib/manager-session.mjs';
@@ -43,4 +45,29 @@ test('isTool matches a bare tool name or one with an MCP server prefix, nothing 
   assert.ok(!isTool('mcp__x__list_events_old', 'list_events'));
   assert.ok(!isTool('relist_events', 'list_events'));
   assert.ok(!isTool(undefined, 'list_events'));
+});
+
+const lib = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'lib', 'manager-session.mjs')).href;
+
+// The state folder is fixed when the module loads, so each run imports it afresh in its own process.
+const takeBlocks = (stateDir, turns) => {
+  const script = `import { takeBlock } from ${JSON.stringify(lib)};
+console.log(JSON.stringify(${JSON.stringify(turns)}.map((t) => takeBlock('cap', 'cli-1', t))));`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+};
+
+test('takeBlock grants three blocks a turn, then refuses, and a new turn starts over', () => {
+  const stateDir = join(mkdtempSync(join(tmpdir(), 'msl-')), 'state');
+  assert.deepEqual(takeBlocks(stateDir, ['t1', 't1', 't1', 't1', 't2']), [true, true, true, false, true]);
+});
+
+test('takeBlock grants no block when the count cannot be saved, so a hook fails open', () => {
+  const root = mkdtempSync(join(tmpdir(), 'msl-'));
+  writeFileSync(join(root, 'state'), 'a file where the state folder should be');
+  assert.deepEqual(takeBlocks(join(root, 'state'), ['t1', 't1', 't1', 't1']), [false, false, false, false]);
+  const fileIsFolder = join(root, 'writable');
+  mkdirSync(join(fileIsFolder, 'cap-cli-1.json'), { recursive: true });
+  assert.deepEqual(takeBlocks(fileIsFolder, ['t1', 't1']), [false, false], 'the folder exists but the state file cannot be written');
 });

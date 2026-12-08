@@ -79,7 +79,7 @@ const setup = (children) => {
   return { root, sessionsDir, projectsDir, config };
 };
 
-const run = (env, { transcript = [MANAGER_START], lastMessage } = {}) => {
+const run = (env, { transcript = [MANAGER_START], lastMessage, stateDir = join(env.root, 'state') } = {}) => {
   const transcriptPath = join(env.root, `manager-${Math.random().toString(36).slice(2)}.jsonl`);
   writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join('\n') + '\n');
   const input = { session_id: MANAGER_CLI, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: false };
@@ -93,7 +93,7 @@ const run = (env, { transcript = [MANAGER_START], lastMessage } = {}) => {
       SWF_HOOK_APP_DIR: join(env.root, 'app'),
       SWF_HOOK_SKIP_PID_CHECK: '1',
       SWF_HOOK_PROJECTS_DIR: env.projectsDir,
-      SWF_HOOK_STATE_DIR: join(env.root, 'state'),
+      SWF_HOOK_STATE_DIR: stateDir,
     },
     encoding: 'utf8',
   });
@@ -311,6 +311,14 @@ test('after three blocks in one turn the stop is allowed', () => {
   const env = setup([{ transcript: fixture('wrapup-blocked') }]);
   for (let i = 0; i < 3; i++) assert.equal(run(env, { lastMessage: 'x' })?.decision, 'block');
   assert.equal(run(env, { lastMessage: 'x' }), null);
+});
+
+test('with no state folder to count blocks in, a stop that would be refused is allowed', () => {
+  const env = setup([{ transcript: fixture('wrapup-blocked') }]);
+  const stateDir = join(env.root, 'state-is-a-file');
+  writeFileSync(stateDir, 'a file where the state folder should be');
+  assert.equal(run(env, { lastMessage: 'x' })?.decision, 'block', 'the same stop is refused where the count can be saved');
+  for (let i = 0; i < 4; i++) assert.equal(run(env, { lastMessage: 'x', stateDir }), null);
 });
 
 test('a new turn gets a fresh block budget', () => {

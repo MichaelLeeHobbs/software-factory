@@ -47,18 +47,21 @@ export const hookState = (hook, sessionId) => {
       try {
         mkdirSync(stateDir, { recursive: true });
         writeFileSync(file, JSON.stringify(next));
-      } catch {}
+        return true;
+      } catch {
+        return false;
+      }
     },
   };
 };
 
-// Returns false once this turn has used its blocks; the caller then lets the stop through.
+// Returns false once this turn has used its blocks, or when the block can't be counted (an uncounted
+// refusal would repeat on every stop); the caller then lets the stop through.
 export const takeBlock = (hook, sessionId, turn, extra = {}, max = MAX_BLOCKS_PER_TURN) => {
   const { state, save } = hookState(hook, sessionId);
   const count = state.turn === turn ? state.count ?? 0 : 0;
   if (count >= max) return false;
-  save({ ...state, ...extra, turn, count: count + 1 });
-  return true;
+  return save({ ...state, ...extra, turn, count: count + 1 });
 };
 
 export const readJson = (file) => {
