@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { defaultOutDir, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
+import { defaultOutDir, PRICES, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-usage-scan.mjs');
 let work;
@@ -20,7 +20,7 @@ function transcript(rel, entries) {
   writeFileSync(path, `${entries.map((e) => (typeof e === 'string' ? e : JSON.stringify(e))).join('\n')}\n`);
 }
 
-const assistant = (id, usage, { model = 'model-a', content = [], at = ago(1), session = 's1' } = {}) => ({
+const assistant = (id, usage, { model = 'claude-opus-5-5', content = [], at = ago(1), session = 's1' } = {}) => ({
   type: 'assistant',
   timestamp: at,
   sessionId: session,
@@ -64,8 +64,8 @@ test('weights tokens, counts a streamed reply once, and skips lines outside the 
 test('subagent transcripts roll into their parent session', async () => {
   const usage = { input_tokens: 1000, output_tokens: 0 };
   transcript('work-a/s1.jsonl', [assistant('m1', usage)]);
-  transcript('work-a/s1/subagents/agent-1.jsonl', [assistant('a1', usage, { model: 'model-b', session: 's1' })]);
-  transcript('work-a/s1/subagents/agent-2.jsonl', [assistant('a2', usage, { model: 'model-b', session: 's1' })]);
+  transcript('work-a/s1/subagents/agent-1.jsonl', [assistant('a1', usage, { model: 'claude-sonnet-5-5', session: 's1' })]);
+  transcript('work-a/s1/subagents/agent-2.jsonl', [assistant('a2', usage, { model: 'claude-sonnet-5-5', session: 's1' })]);
   transcript('work-b/s2.jsonl', [assistant('m2', { input_tokens: 10 }, { session: 's2' })]);
 
   const result = await scanUsage({ projectsDir: projects, hours: 24 });
@@ -75,7 +75,85 @@ test('subagent transcripts roll into their parent session', async () => {
   assert.equal(top.subagentCount, 2);
   assert.equal(top.weighted, 3000);
   assert.equal(top.subagentWeighted, 2000);
-  assert.deepEqual(result.models['model-b'], { calls: 2, weighted: 2000, subagentWeighted: 2000 });
+  assert.equal(top.dollars, 0.008);
+  assert.equal(top.subagentDollars, 0.004);
+  assert.deepEqual(result.models['claude-sonnet-5-5'], { calls: 2, dollars: 0.004, subagentDollars: 0.004, weighted: 2000, subagentWeighted: 2000 });
+});
+
+// Every model priced at once: 1M each of input, output and cache read, and 1M each of 5-minute and 1-hour cache writes.
+// Hand-computed from the list price page, so a typo in PRICES fails here.
+const PINNED = {
+  'claude-fable-5-2': 74.2,
+  'claude-mythos-5-2': 74.2,
+  'claude-fable-5-1': 92.75,
+  'claude-mythos-5-1': 92.75,
+  'claude-fable-5': 93.5,
+  'claude-mythos-5': 93.5,
+  'claude-opus-5-5': 37.2,
+  'claude-opus-5': 46.75,
+  'claude-opus-4-8': 46.75,
+  'claude-opus-4-7': 46.75,
+  'claude-opus-4-6': 46.75,
+  'claude-sonnet-5-5': 18.6,
+  'claude-sonnet-5': 18.7,
+  'claude-sonnet-4-6': 28.05,
+  'claude-haiku-5-5': 4.675,
+  'claude-haiku-4-5': 9.35,
+};
+const M = 1_000_000;
+const everyKind = {
+  input_tokens: M,
+  output_tokens: M,
+  cache_read_input_tokens: M,
+  cache_creation_input_tokens: 2 * M,
+  cache_creation: { ephemeral_5m_input_tokens: M, ephemeral_1h_input_tokens: M },
+};
+const close = (actual, expected, label) => assert.ok(Math.abs(actual - expected) < 1e-9, `${label}: ${actual} != ${expected}`);
+
+test('each model has a pinned list price for one call', () => {
+  assert.deepEqual(Object.keys(PRICES).sort(), Object.keys(PINNED).sort());
+  for (const [model, dollars] of Object.entries(PINNED)) close(priceCall(model, everyKind), dollars, model);
+});
+
+test('cache writes bill by TTL: 1-hour at 2x input, 5-minute (and an unsplit record) at 1.25x', () => {
+  const write = (split) => ({ cache_creation_input_tokens: M, ...(split && { cache_creation: split }) });
+  close(priceCall('claude-opus-5-5', write({ ephemeral_1h_input_tokens: M, ephemeral_5m_input_tokens: 0 })), 8, '1h');
+  close(priceCall('claude-opus-5-5', write({ ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: M })), 5, '5m');
+  close(priceCall('claude-opus-5-5', write(null)), 5, 'no split');
+});
+
+test('Haiku 5.5 bills a prompt over 100K tokens at its long-prompt rates', () => {
+  close(priceCall('claude-haiku-5-5', { input_tokens: 100_000, output_tokens: 1000 }), 0.0105, 'at 100K');
+  close(priceCall('claude-haiku-5-5', { input_tokens: 60_000, cache_read_input_tokens: 40_001, output_tokens: 1000 }), 0.03450005, 'over 100K');
+});
+
+test('fast mode doubles the price, and date or context suffixes on a model id still price', () => {
+  close(priceCall('claude-opus-5-5', { output_tokens: M, speed: 'fast' }), 40, 'fast');
+  close(priceCall('claude-opus-5-5', { output_tokens: M, speed: 'standard' }), 20, 'standard');
+  close(priceCall('claude-haiku-4-5-20251001', { input_tokens: M }), 1, 'dated id');
+  close(priceCall('claude-opus-4-6[1m]', { input_tokens: M }), 5, '[1m] id');
+  assert.equal(priceCall('model-x', { input_tokens: M }), null);
+});
+
+test('sessions rank by dollars, so a cheap model\'s many tokens rank below an expensive model\'s few', async () => {
+  transcript('work-a/s1.jsonl', [assistant('m1', { input_tokens: 90_000 }, { model: 'claude-haiku-5-5' })]);
+  transcript('work-b/s2.jsonl', [assistant('m2', { input_tokens: 10_000 }, { session: 's2' })]);
+  const result = await scanUsage({ projectsDir: projects, hours: 24 });
+  assert.deepEqual(result.groups.map((g) => [g.key, g.weighted, g.dollars]), [['work-b/s2', 10_000, 0.04], ['work-a/s1', 90_000, 0.009]]);
+  assert.equal(result.dollars, 0.049);
+  assert.match(renderMarkdown(result), /\$0\.05 at list price \(100k weighted tokens\)/);
+});
+
+test('a model with no price is reported as unpriced, and a zero-token placeholder is not', async () => {
+  transcript('work-a/s1.jsonl', [
+    assistant('m1', { input_tokens: 1000 }, { model: 'claude-future-9' }),
+    assistant('m2', { input_tokens: 0, output_tokens: 0 }, { model: '<synthetic>' }),
+    assistant('m3', { input_tokens: M }),
+  ]);
+  const result = await scanUsage({ projectsDir: projects, hours: 24 });
+  assert.deepEqual(result.unpriced, { 'claude-future-9': 1 });
+  assert.equal(result.dollars, 4);
+  assert.match(renderMarkdown(result), /Not priced \(no row in PRICES in swf-usage-scan\.mjs\): claude-future-9 1 calls\./);
 });
 
 test('waste signals: big results, repeated reads and commands, tool errors', async () => {
@@ -106,7 +184,7 @@ test('a session title comes from custom-title.json, and the folder shows only th
   mkdirSync(join(projects, 'work-a', 's1'), { recursive: true });
   writeFileSync(join(projects, 'work-a', 's1', 'custom-title.json'), JSON.stringify({ title: 'APP-123 fix login' }));
   const md = renderMarkdown(await scanUsage({ projectsDir: projects, hours: 24 }));
-  assert.match(md, /\| 1 \| APP-123 fix login \| acme\/app \| 5k \| 100% \|/);
+  assert.match(md, /\| 1 \| APP-123 fix login \| acme\/app \| \$0\.02 \| 100% \|/);
 });
 
 test('a missing projects folder gives an empty scan, not a crash', async () => {
