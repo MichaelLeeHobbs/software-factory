@@ -1,33 +1,11 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findLedgers, isOpen, ledgerHome } from '../../bin/swf-manager-ledger.mjs';
-import { runningSessions } from '../../bin/swf-sessions.mjs';
+import { appRecord, findAppDirs, runningSessions } from '../../bin/swf-sessions.mjs';
 
-// Electron's appData folder, where the desktop app keeps its session records.
-const electronAppData = (env, platform, home) => {
-  if (platform === 'win32') return env.APPDATA || join(home, 'AppData', 'Roaming');
-  if (platform === 'darwin') return join(home, 'Library', 'Application Support');
-  return env.XDG_CONFIG_HOME || join(home, '.config');
-};
+export { appRecord, findAppDirs };
 
-const subdirs = (dir) => {
-  try {
-    return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(dir, d.name));
-  } catch {
-    return [];
-  }
-};
-
-// Older desktop builds keep session records in <appData>/Claude; newer Windows builds in
-// %LOCALAPPDATA%\Claude-Data\<profile>, one folder per signed-in profile.
-export const findAppDirs = ({ env = process.env, platform = process.platform, home = homedir() } = {}) => {
-  if (env.SWF_HOOK_APP_DIR) return [env.SWF_HOOK_APP_DIR];
-  const bases = [electronAppData(env, platform, home)];
-  if (platform === 'win32') bases.push(env.LOCALAPPDATA || join(home, 'AppData', 'Local'));
-  const dirs = bases.flatMap((base) => [join(base, 'Claude', 'claude-code-sessions'), ...subdirs(join(base, 'Claude-Data')).map((p) => join(p, 'claude-code-sessions'))]);
-  return [...new Set(dirs)].filter((d) => existsSync(d));
-};
 const stateDir = process.env.SWF_HOOK_STATE_DIR ?? join(tmpdir(), 'swf-manager-hooks');
 
 const MAX_BLOCKS_PER_TURN = 3;
@@ -185,22 +163,6 @@ export const loadsManager = (entry) => {
 export const liveSessions = () => runningSessions().filter((s) => s.hostSessionId);
 
 export const hostSessionId = (cliSessionId) => liveSessions().find((s) => s.sessionId === cliSessionId)?.hostSessionId ?? null;
-
-let appDirsCache;
-
-// App records live at <appDir>/<account>/<org>/local_<id>.json.
-export const appRecord = (localId) => {
-  appDirsCache ??= findAppDirs();
-  for (const appDir of appDirsCache) {
-    for (const accountDir of subdirs(appDir)) {
-      for (const orgDir of subdirs(accountDir)) {
-        const file = join(orgDir, `${localId}.json`);
-        if (existsSync(file)) return readJson(file);
-      }
-    }
-  }
-  return null;
-};
 
 const LINK = /\[([^\]]*)\]\(#(local_[0-9a-f-]{36})\)/g;
 const CARD_KEY = /^(?:[A-Za-z][A-Za-z0-9]*-\d+|(?:[\w.-]+\/[\w.-]+)?#\d+)$/;

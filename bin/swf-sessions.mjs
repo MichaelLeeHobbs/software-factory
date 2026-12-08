@@ -31,3 +31,53 @@ export const runningSessions = (env = process.env) => {
     .map((f) => readJson(join(dir, f)))
     .filter((s) => s?.sessionId && Number.isInteger(s.pid) && (env.SWF_HOOK_SKIP_PID_CHECK || isAlive(s.pid)));
 };
+
+// Electron's appData folder, where the desktop app keeps its session records.
+const electronAppData = (env, platform, home) => {
+  if (platform === 'win32') return env.APPDATA || join(home, 'AppData', 'Roaming');
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support');
+  return env.XDG_CONFIG_HOME || join(home, '.config');
+};
+
+const subdirs = (dir) => {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(dir, d.name));
+  } catch {
+    return [];
+  }
+};
+
+// Older desktop builds keep session records in <appData>/Claude; newer Windows builds in
+// %LOCALAPPDATA%\Claude-Data\<profile>, one folder per signed-in profile.
+export const findAppDirs = ({ env = process.env, platform = process.platform, home = homedir() } = {}) => {
+  if (env.SWF_HOOK_APP_DIR) return [env.SWF_HOOK_APP_DIR];
+  const bases = [electronAppData(env, platform, home)];
+  if (platform === 'win32') bases.push(env.LOCALAPPDATA || join(home, 'AppData', 'Local'));
+  const dirs = bases.flatMap((base) => [join(base, 'Claude', 'claude-code-sessions'), ...subdirs(join(base, 'Claude-Data')).map((p) => join(p, 'claude-code-sessions'))]);
+  return [...new Set(dirs)].filter((d) => existsSync(d));
+};
+
+const orgDirs = (appDirs) => appDirs.flatMap((appDir) => subdirs(appDir).flatMap(subdirs));
+
+let appDirsCache;
+
+// App records live at <appDir>/<account>/<org>/local_<id>.json.
+export const appRecord = (localId) => {
+  appDirsCache ??= findAppDirs();
+  for (const orgDir of orgDirs(appDirsCache)) {
+    const file = join(orgDir, `${localId}.json`);
+    if (existsSync(file)) return readJson(file);
+  }
+  return null;
+};
+
+export const appRecords = (opts) =>
+  orgDirs(findAppDirs(opts)).flatMap((orgDir) => {
+    let names;
+    try {
+      names = readdirSync(orgDir);
+    } catch {
+      return [];
+    }
+    return names.filter((f) => f.startsWith('local_') && f.endsWith('.json')).map((f) => readJson(join(orgDir, f))).filter((r) => r?.sessionId);
+  });
