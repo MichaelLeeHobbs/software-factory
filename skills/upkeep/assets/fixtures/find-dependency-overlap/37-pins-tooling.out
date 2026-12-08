@@ -5,4 +5,6 @@
 {"t":"drop","app":"tooling","names":["acorn"],"status":"pinned","pinned_by":["espree@10.0.0"],"closure":[],"initial":0,"lazy":0}
 {"t":"drop","app":"tooling","names":["acorn-walk"],"status":"absent","pinned_by":[],"closure":[],"initial":0,"lazy":0}
 {"t":"drop","app":"tooling","names":["kleur"],"status":"pinned","pinned_by":["cli@0.0.0"],"closure":[],"initial":0,"lazy":0}
-{"t":"summary","drops":7,"gross":3,"pinned":2,"absent":2}
+{"t":"drop","app":"tooling","names":["esbuild"],"status":"gross","pinned_by":[],"closure":["@esbuild/win32-x64","esbuild"],"initial":10150000,"lazy":0}
+{"t":"drop","app":"tooling","names":["fsevents"],"status":"pinned","pinned_by":["web@0.0.0"],"closure":[],"initial":0,"lazy":0}
+{"t":"summary","drops":9,"gross":4,"pinned":3,"absent":2}

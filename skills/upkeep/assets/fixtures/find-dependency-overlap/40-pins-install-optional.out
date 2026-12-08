@@ -1,0 +1,6 @@
+{"t":"drop","app":"api","names":["sharp"],"status":"gross","pinned_by":[],"closure":["@img/sharp-linux-x64","sharp"],"initial":7500000,"lazy":0}
+{"t":"drop","app":"api-bundled","names":["sharp"],"status":"gross","pinned_by":[],"closure":["sharp"],"initial":500000,"lazy":0}
+{"t":"drop","app":"api","names":["fsevents"],"status":"pinned","pinned_by":["chokidar@3.6.0"],"closure":[],"initial":0,"lazy":0}
+{"t":"drop","app":"api-bundled","names":["fsevents"],"status":"absent","pinned_by":[],"closure":[],"initial":0,"lazy":0}
+{"t":"drop","app":"api","names":["pg-native"],"status":"absent","pinned_by":[],"closure":[],"initial":0,"lazy":0}
+{"t":"summary","drops":5,"gross":2,"pinned":1,"absent":2}
