@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
@@ -80,6 +80,54 @@ export const weigh = (u) =>
   (u.cache_read_input_tokens ?? 0) * WEIGHTS.cacheRead +
   (u.output_tokens ?? 0) * WEIGHTS.output;
 
+// The first request's api-request-shape (system blocks, tool schemas) and api-request-blob (messages) records, both
+// undocumented, split by what put the text there. A system-role blob's sections start at these lines.
+const SECTIONS = [
+  [/^SessionStart hook additional context/, 'hook context'],
+  [/^The following deferred tools/, 'deferred tool names'],
+  [/^The following MCP servers (require|are configured|are still)/, 'MCP server notices'],
+  [/^Available agent types/, 'agent types'],
+  [/^# MCP Server Instructions/, 'MCP instructions'],
+  [/^The following skills are available/, 'skill listing'],
+  [/^(# |While auto mode is active)/, 'other harness text'],
+];
+const INSTRUCTION_FILES = /^<system-reminder>\s*Codebase and user instructions/;
+
+const textOf = (block) => (typeof block === 'string' ? block : block?.text ?? JSON.stringify(block ?? ''));
+
+function sectionChars(text, add) {
+  let label = 'other harness text';
+  for (const line of text.split('\n')) {
+    label = SECTIONS.find(([head]) => head.test(line))?.[1] ?? label;
+    add(label, line.length + 1);
+  }
+}
+
+// Sizes each source in characters and scales to the call's real token count: a proportional estimate (JSON schemas and
+// prose tokenize a little differently).
+export function floorSources(shape, blobs, tokens) {
+  const chars = {};
+  const add = (source, n) => (chars[source] = (chars[source] ?? 0) + n);
+  for (const b of shape?.system ?? []) add('system prompt', textOf(b).length);
+  for (const t of shape?.tools ?? []) {
+    const server = /^mcp__(.+?)__/.exec(t.name ?? '')?.[1];
+    add(server ? `tools: ${server}` : 'tools: built-in', JSON.stringify(t).length);
+  }
+  for (const m of blobs) {
+    const content = typeof m?.content === 'string' ? [m.content] : m?.content ?? [];
+    for (const c of content) {
+      const text = textOf(c);
+      if (m.role === 'system') sectionChars(text, add);
+      else add(INSTRUCTION_FILES.test(text) ? 'instruction files' : 'brief and session context', text.length);
+    }
+  }
+  const total = Object.values(chars).reduce((a, b) => a + b, 0);
+  if (!total) return null;
+  return Object.entries(chars)
+    .map(([source, n]) => ({ source, tokens: Math.round((tokens * n) / total) }))
+    .sort((a, b) => b.tokens - a.tokens || a.source.localeCompare(b.source));
+}
+
 async function scanTranscript(file, since) {
   const s = {
     file,
@@ -96,6 +144,7 @@ async function scanTranscript(file, since) {
     cacheRead: 0,
     output: 0,
     peakContext: 0,
+    floor: null,
     first: null,
     last: null,
     userMsgs: 0,
@@ -108,7 +157,28 @@ async function scanTranscript(file, since) {
   const bashCmds = {};
   const seen = new Set();
   const toolById = {};
+  const startup = { shape: null, blobs: [], done: false };
+  // The floor is the transcript's very first call, counted only in the window it fell in, so a long session isn't
+  // counted again each day. A forked transcript opens with another session's entries (requestSessionId names that
+  // session) and its own first call carries their history, so it has no floor.
+  const takeStartup = (e) => {
+    if (e.type === 'api-request-shape') startup.shape ??= e.shape;
+    else if (e.type === 'api-request-blob') startup.blobs.push(e.message);
+    else if (e.type === 'assistant' && e.message?.usage) {
+      if (e.requestSessionId && e.sessionId && e.requestSessionId !== e.sessionId) {
+        startup.done = true;
+        return;
+      }
+      const u = e.message.usage;
+      const tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+      if (tokens === 0) return;
+      startup.done = true;
+      if (!e.timestamp || Date.parse(e.timestamp) < since) return;
+      s.floor = { tokens, at: e.timestamp, model: e.message.model ?? null, sources: startup.shape ? floorSources(startup.shape, startup.blobs, tokens) : null };
+    }
+  };
   const add = (e) => {
+    if (!startup.done) takeStartup(e);
     if (e.timestamp) {
       if (Date.parse(e.timestamp) < since) return;
       s.first ??= e.timestamp;
@@ -240,13 +310,107 @@ export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), fil
   }
   const total = groups.reduce((n, g) => n + g.weighted, 0);
   const dollars = roundDollars(groups.reduce((n, g) => n + g.dollars, 0));
-  return { generated: new Date(now).toISOString(), hours, dollars, total, unpriced, transcriptCount: transcripts.length, skipped, badLines, models, groups };
+  const startupFloor = summariseFloors(groups);
+  return { generated: new Date(now).toISOString(), hours, dollars, total, unpriced, transcriptCount: transcripts.length, skipped, badLines, models, startupFloor, groups };
+}
+
+export const FLOOR_JUMP = 5000;
+const SOURCE_GREW = 500;
+
+const median = (nums) => {
+  if (nums.length === 0) return null;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+};
+
+// Main sessions only: a subagent's floor is a different, smaller prompt.
+function summariseFloors(groups) {
+  const floors = groups.filter((g) => g.main?.floor).map((g) => ({ key: g.key, title: g.title ?? g.sessionId, ...g.main.floor, day: localDate(new Date(g.main.floor.at)) }));
+  const days = [...new Set(floors.map((f) => f.day))].sort();
+  const withSources = floors.filter((f) => f.sources).sort((a, b) => a.tokens - b.tokens);
+  const mid = withSources[Math.floor((withSources.length - 1) / 2)];
+  return {
+    sessions: floors.length,
+    median: median(floors.map((f) => f.tokens)),
+    byDay: days.map((day) => {
+      const on = floors.filter((f) => f.day === day).map((f) => f.tokens);
+      return { day, sessions: on.length, median: median(on) };
+    }),
+    withSources: withSources.length,
+    medianSession: mid ? { key: mid.key, title: mid.title, model: mid.model, tokens: mid.tokens, sources: mid.sources } : null,
+  };
+}
+
+// Against the median of the previous days' medians; a source "grew" against its median across those days' median sessions.
+export function floorTrend(current, previous) {
+  const before = previous.map((p) => p?.startupFloor).filter((f) => Number.isFinite(f?.median));
+  if (!Number.isFinite(current?.median) || before.length === 0) return null;
+  const base = median(before.map((f) => f.median));
+  const delta = current.median - base;
+  const broken = before.filter((f) => f.medianSession?.sources).map((f) => f.medianSession.sources);
+  const sourceBase = (source) => median(broken.map((sources) => sources.find((x) => x.source === source)?.tokens ?? 0));
+  // Without an earlier breakdown every source would look new.
+  const grew =
+    broken.length === 0 || !current.medianSession?.sources
+      ? null
+      : current.medianSession.sources
+          .map(({ source, tokens }) => ({ source, tokens: tokens - sourceBase(source) }))
+          .filter((x) => x.tokens >= SOURCE_GREW)
+          .sort((a, b) => b.tokens - a.tokens)
+          .slice(0, 3);
+  return { base, days: before.length, delta, flagged: delta > FLOOR_JUMP, grew };
+}
+
+const SCAN_FILE = /^\d{4}-\d{2}-\d{2}\.json$/;
+
+// The saved scans dated in the `days` days before `today`, oldest first; one that can't be read is left out.
+export function previousScans(dir, today, days = 7) {
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const [y, m, d] = today.split('-').map(Number);
+  const from = localDate(new Date(y, m - 1, d - days));
+  return names
+    .filter((n) => SCAN_FILE.test(n) && n.slice(0, 10) < today && n.slice(0, 10) >= from)
+    .sort()
+    .flatMap((n) => {
+      try {
+        return [JSON.parse(readFileSync(join(dir, n), 'utf8'))];
+      } catch {
+        return [];
+      }
+    });
 }
 
 const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
 const usd = (n) => `$${n.toFixed(2)}`;
 const folder = (g) => (g.cwd ?? g.project).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
+
+const signed = (n) => `${n >= 0 ? '+' : '-'}${(Math.abs(n) / 1e3).toFixed(1)}k`;
+
+function renderFloor(floor) {
+  if (!floor?.sessions) return ['Startup floor: no session started in the window.'];
+  const days = floor.byDay.map((d) => `${d.day} ${k(d.median)} over ${d.sessions}`).join('; ');
+  const lines = [`Startup floor (first call's context, sessions started in the window): median ${k(floor.median)} over ${floor.sessions} sessions (${days}).`];
+  const mid = floor.medianSession;
+  if (mid) {
+    const top = mid.sources.slice(0, 8).map((x) => `${x.source} ${k(x.tokens)}`).join(', ');
+    lines.push(`Median session's sources (${mid.title}, ${k(mid.tokens)}): ${top}.`);
+  } else {
+    lines.push('No session in the window recorded its request shape, so there is no breakdown by source.');
+  }
+  const t = floor.trend;
+  if (t) {
+    const grew = !t.grew ? ' No earlier breakdown by source to compare.' : t.grew.length ? ` Grew: ${t.grew.map((x) => `${x.source} ${signed(x.tokens)}`).join(', ')}.` : '';
+    lines.push(`${t.flagged ? '**Floor up:** ' : ''}${signed(t.delta)} against the previous ${t.days} days' median (${k(t.base)}).${grew}`);
+  }
+  return lines;
+}
 
 export function renderMarkdown(result, { top = 20, outFile } = {}) {
   const { hours, dollars, total, unpriced, groups, transcriptCount, models, skipped = [], badLines = 0 } = result;
@@ -265,15 +429,15 @@ export function renderMarkdown(result, { top = 20, outFile } = {}) {
     );
   }
   out.push(
-    '| # | Session | Folder | Cost | Share | Calls | Peak ctx | Subagents (share) | Cache write | Errors |',
-    '|---|---|---|---|---|---|---|---|---|---|',
+    '| # | Session | Folder | Cost | Share | Calls | Start ctx | Peak ctx | Subagents (share) | Cache write | Errors |',
+    '|---|---|---|---|---|---|---|---|---|---|---|',
   );
   // An unpriced session's dollars undercount it, so it may rank far below its real cost.
   const shown = groups.filter((g, i) => i < top || g.unpricedCalls > 0);
   for (const g of shown) {
     const cost = `${usd(g.dollars)}${g.unpricedCalls ? ` + ${g.unpricedCalls} unpriced calls` : ''}`;
     out.push(
-      `| ${groups.indexOf(g) + 1} | ${g.title ?? g.sessionId} | ${folder(g)} | ${cost} | ${pct(g.dollars, dollars)}% | ${g.calls} | ${k(g.main?.peakContext ?? 0)} | ${g.subagentCount} (${pct(g.subagentDollars, g.dollars)}%) | ${k(g.cacheWrite)} | ${g.toolErrors} |`,
+      `| ${groups.indexOf(g) + 1} | ${g.title ?? g.sessionId} | ${folder(g)} | ${cost} | ${pct(g.dollars, dollars)}% | ${g.calls} | ${g.main?.floor ? k(g.main.floor.tokens) : '-'} | ${k(g.main?.peakContext ?? 0)} | ${g.subagentCount} (${pct(g.subagentDollars, g.dollars)}%) | ${k(g.cacheWrite)} | ${g.toolErrors} |`,
     );
   }
   const mix = Object.entries(models).sort((a, b) => b[1].dollars - a[1].dollars || b[1].weighted - a[1].weighted);
@@ -283,6 +447,7 @@ export function renderMarkdown(result, { top = 20, outFile } = {}) {
       `Model mix: ${mix.map(([m, v]) => `${m} ${v.calls} calls, ${usd(v.dollars)} (${usd(v.subagentDollars)} in subagents)`).join('; ')}`,
     );
   }
+  out.push('', ...renderFloor(result.startupFloor));
   out.push('', `## Waste signals (sessions in the table)`);
   for (const g of shown) {
     const all = [g.main, ...g.subagents].filter(Boolean);
@@ -336,6 +501,9 @@ Ranks Claude Code sessions active in the last --hours by list-price dollars, eac
 priced by its model and cache-write TTL, and prints waste signals. Subagent transcripts
 roll into their parent session. The JSON also keeps weighted tokens (input x1, cache
 write x1.25, cache read x0.1, output x5, any model) as "total" and "weighted".
+Also reports the startup floor: the first call's context of each session started in
+the window, its median, the median session's tokens by source, and the change against
+the scans saved in --out over the previous 7 days.
   --projects  transcript folder (default ~/.claude/projects)
   --out       folder for the full JSON, written as <local date>.json
               (default <maintenance.home>/efficiency/data; maintenance.home is set in
@@ -355,6 +523,7 @@ if (isMain(import.meta.url)) {
     try {
       const outDir = opts.outDir ?? defaultOutDir();
       const result = await scanUsage(opts);
+      result.startupFloor.trend = floorTrend(result.startupFloor, previousScans(outDir, localDate()));
       const outFile = join(outDir, `${localDate()}.json`);
       mkdirSync(outDir, { recursive: true });
       writeFileSync(outFile, JSON.stringify(result, null, 1));
