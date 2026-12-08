@@ -88,6 +88,13 @@ asks again.
   beside its `estimate`: the most that level can add once the plan's asks are answered, as if every
   member not already judged SAME or VARIANT came back DIFFERENT. A plan without a recorded tier prints
   `null`: it covers the tier choice only.
+- **Wrapper**: a member that calls another member of its group, directly or through the rows it calls
+  (ROWS.md `calls`). It does the job by delegating, so it is layering, not a copy. It is never named
+  as the anchor (a part's or the judge's). It is judged like any member, but a SAME or VARIANT verdict on
+  a pair it is in stays out of `verdicts.jsonl` and `units.jsonl`, so it never counts toward a job
+  implemented twice, and `runs` never plans such a pair. `judge` lists each one not judged DIFFERENT in
+  `wrappers.jsonl` (`job`, `wrapper`, `wraps`: the members it reaches, `verdict`); `finish` counts
+  them as `wrappers`.
 - **Parts of a split group**: when the cross-part group (the parts' anchors) finds VARIANT or SAME
   between two parts' anchors, `judge` judges the VARIANT and SAME members of each of those parts against
   the other part's anchor too, and the two parts count as one job.

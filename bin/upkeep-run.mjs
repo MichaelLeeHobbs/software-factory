@@ -24,7 +24,7 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
   group [--cap N] [--model opus]        group, merge and split (a model call only for a split no rule makes)
   judge [--cap N] [--calibration <file>]
                       calibrate each tier, choose the judge tier once per repo, judge every group
-                      per pair of functions; writes verdicts.jsonl and units.jsonl for tally
+                      per pair of functions; writes verdicts.jsonl and units.jsonl for tally, wrappers.jsonl
   runs [--record <file>]                plan the side-by-side runs (runs.plan.jsonl), leaving out stored results;
                       --record stores the session's results for planned pairs
   finish                                accepted and tally, the catalog files, canaries.result.jsonl, and tokens
@@ -1366,7 +1366,9 @@ function judgeUnits(records, fn, nojob) {
     for (const p of own) {
       const members = kept(g.id, p.members);
       if (members.length < 2) continue;
-      const anchor = members.includes(p.anchor) ? p.anchor : pickAnchor(members, rowById);
+      const wraps = wrappersIn(members, fn);
+      const pool = members.filter((m) => !wraps.has(m));
+      const anchor = members.includes(p.anchor) && !wraps.has(p.anchor) ? p.anchor : pickAnchor(pool.length ? pool : members, rowById);
       anchors.push(anchor);
       add({ id: p.id, kind: 'part', group: g.id, members, anchor }, g.key);
     }
@@ -1394,9 +1396,32 @@ function judgeLookups(find, fn, tier, exact = false) {
   return { verdictOf, pairOf, anchorFor, fn };
 }
 
+// Each member that calls another member of the set, directly or through the rows it calls, mapped to those members:
+// a wrapper does the job by delegating to its copy, so it is layering, never a second implementation (issue #76).
+export function wrappersIn(members, fn) {
+  const set = new Set(members);
+  const callsOf = (id) => fn(id)?.row?.calls ?? [];
+  const out = new Map();
+  for (const m of members) {
+    const seen = new Set([m]);
+    const queue = [...callsOf(m)];
+    const reached = [];
+    while (queue.length) {
+      const id = queue.shift();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (set.has(id)) reached.push(id);
+      queue.push(...callsOf(id));
+    }
+    if (reached.length) out.set(m, byteSort(reached));
+  }
+  return out;
+}
+
 // The anchor: the member stored verdicts already use for the most members, else the part's anchor, else the judge's
 // pick. Only members with no stored verdict against it are asked. Where canaries and real rows mix, only a real row
-// anchors, and it is named rather than left to the judge.
+// anchors, and where a member wraps another, only a member that wraps none; either is named rather than left to the
+// judge.
 function resolveJobs(units, look, full) {
   const asks = [];
   const jobs = [];
@@ -1405,8 +1430,12 @@ function resolveJobs(units, look, full) {
   const visit = (u) => {
     const real = u.members.filter((m) => !canary(m));
     const mixed = real.length > 0 && real.length < u.members.length;
-    const preset = u.anchor && !(mixed && canary(u.anchor)) ? u.anchor : null;
-    const anchor = u.fixed ?? look.anchorFor(u.members, mixed ? real : u.members) ?? preset ?? (mixed ? pickAnchor(real, rowById) : null);
+    const wraps = wrappersIn(u.members, look.fn);
+    const pool = real.filter((m) => !wraps.has(m));
+    const steer = mixed || (wraps.size > 0 && pool.length > 0);
+    const candidates = steer ? (pool.length ? pool : real) : u.members;
+    const preset = u.anchor && candidates.includes(u.anchor) ? u.anchor : null;
+    const anchor = u.fixed ?? look.anchorFor(u.members, candidates) ?? preset ?? (steer ? pickAnchor(candidates, rowById) : null);
     const job = { ...u, anchor, verdicts: new Map(), complete: false };
     jobs.push(job);
     if (!anchor) {
@@ -1729,20 +1758,35 @@ async function chooseTier(sp, ctx, sample) {
 }
 
 // The tally inputs count only pairs of real rows, and a unit is built from exactly those pairs, so verdicts.jsonl and
-// units.jsonl agree on which jobs are implemented twice. Pairs with a canary stay in judged.jsonl for the Check.
+// units.jsonl agree on which jobs are implemented twice. Pairs with a canary stay in judged.jsonl for the Check. A
+// pair with a wrapper in it (wrappersIn) is layering, not a copy: the wrapper is listed apart, and a SAME or VARIANT
+// verdict on its pair is never counted.
 function judgeOutputs(jobs, fn) {
   const tallied = jobs.filter((j) => TALLIED.has(j.kind));
   const jobOf = (j) => j.linked ?? j.id;
   const real = (id) => !fn(id).canary;
+  const wrapsOf = new Map(jobs.map((j) => [j, wrappersIn(j.members, fn)]));
   const pairs = [];
-  for (const j of tallied) for (const [m, v] of j.verdicts) pairs.push({ job: jobOf(j), anchor: j.anchor, member: m, verdict: v.verdict });
+  const add = (j, job, anchor, m, verdict) => {
+    const wraps = wrapsOf.get(j);
+    pairs.push({ job, anchor, member: m, verdict, wrap: wraps.has(anchor) || wraps.has(m) });
+  };
+  for (const j of tallied) for (const [m, v] of j.verdicts) add(j, jobOf(j), j.anchor, m, v.verdict);
   for (const c of jobs.filter((j) => j.kind === 'cross')) {
     for (const [m, v] of c.verdicts) {
       const part = tallied.find((t) => t.kind === 'part' && t.group === c.group && t.anchor === m && t.linked);
-      if (part) pairs.push({ job: part.linked, anchor: c.anchor, member: m, verdict: v.verdict });
+      if (part) add(c, part.linked, c.anchor, m, v.verdict);
     }
   }
-  const counted = pairs.filter((p) => real(p.anchor) && real(p.member));
+  const counted = pairs.filter((p) => real(p.anchor) && real(p.member) && !(p.wrap && p.verdict !== 'DIFFERENT'));
+  const wrappers = [];
+  for (const j of tallied) {
+    for (const [w, wraps] of wrapsOf.get(j)) {
+      const verdict = w === j.anchor ? null : (j.verdicts.get(w)?.verdict ?? null);
+      if (real(w) && verdict !== 'DIFFERENT') wrappers.push({ job: jobOf(j), wrapper: w, wraps, verdict });
+    }
+  }
+  wrappers.sort((a, b) => byteCompare(a.job, b.job) || byteCompare(a.wrapper, b.wrapper));
   const verdicts = counted.map(({ job, verdict, member }) => ({ t: 'verdict', job, verdict, member }));
   const members = new Map();
   for (const p of counted.filter((x) => x.verdict !== 'DIFFERENT')) for (const id of [p.anchor, p.member]) pushTo(members, p.job, id);
@@ -1757,11 +1801,13 @@ function judgeOutputs(jobs, fn) {
       anchor: j.anchor,
       verdicts: Object.fromEntries(byteSort(j.members.filter((m) => m !== j.anchor)).map((m) => [m, j.verdicts.get(m)?.verdict ?? null])),
       ...(TALLIED.has(j.kind) ? { counts_as: jobOf(j) } : {}),
+      ...(wrapsOf.get(j).size ? { wrappers: byteSort(wrapsOf.get(j).keys()) } : {}),
     }))
     .sort((a, b) => byteCompare(a.job, b.job));
   return {
     verdicts: verdicts.sort((a, b) => byteCompare(a.job, b.job) || byteCompare(a.member, b.member)),
     units,
+    wrappers,
     detail,
     failing: byteSort(failing),
   };
@@ -1847,6 +1893,7 @@ async function judge(opts, env) {
   const out = judgeOutputs(final.jobs, ctx.fn);
   writeJsonl(verdictsPath, out.verdicts);
   writeJsonl(join(run.work, 'units.jsonl'), out.units);
+  writeJsonl(join(run.work, 'wrappers.jsonl'), out.wrappers);
   writeJsonl(join(run.work, 'judged.jsonl'), out.detail);
   const count = (kind) => final.jobs.filter((j) => j.kind === kind).length;
   const canaryFailing = out.failing.filter((id) => ctx.fn(id).canary);
@@ -1868,6 +1915,7 @@ async function judge(opts, env) {
       judged: ctx.judged,
       verdicts: out.verdicts.length,
       unit_records: out.units.length,
+      wrappers: out.wrappers.length,
       ...spendFields(sp, tier ?? model),
       out: verdictsPath,
       stopped: sp.stopped,
@@ -1936,7 +1984,11 @@ function tallyJobs(ctx) {
   return [...jobs.values()].map((t) => ({ ...t, members: byteSort(t.members), prio: priority([...t.members], keyOf.get(t.group) ?? '', fn, ctx.nojob) })).sort(byPriority);
 }
 
-const judgedPairs = (t) => t.lines.filter((l) => l.anchor).flatMap((l) => Object.entries(l.verdicts).filter(([, v]) => v !== null).map(([m, v]) => ({ group: l.job, anchor: l.anchor, member: m, verdict: v })));
+// A pair with a wrapper in it shows layering, so it is never run as evidence of a copy.
+const judgedPairs = (t) =>
+  t.lines
+    .filter((l) => l.anchor && !(l.wrappers ?? []).includes(l.anchor))
+    .flatMap((l) => Object.entries(l.verdicts).filter(([m, v]) => v !== null && !(l.wrappers ?? []).includes(m)).map(([m, v]) => ({ group: l.job, anchor: l.anchor, member: m, verdict: v })));
 
 // RUN.md "Which groups": the top open counted jobs with a real pair judged SAME or VARIANT whose two functions can
 // both run, the canary pairs of every other job holding a canary, and each positive canary beside its source. A job
@@ -2185,6 +2237,7 @@ async function finish(opts) {
       verdicts,
       evidence: evidenceCounts,
       reinvented: jobs.reinvented,
+      wrappers: readJsonl(join(run.work, 'wrappers.jsonl')).length,
       closed: jobs.closed,
       ...(summary ? { accepted: summary.accepted, out_of_scope: summary.out_of_scope, reopened: summary.reopened, unmatched: summary.unmatched } : {}),
       canaries: canaries.length,
