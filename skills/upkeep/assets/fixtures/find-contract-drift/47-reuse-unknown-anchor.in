@@ -1,0 +1,3 @@
+reuse
+{"t":"old","group":"G0001","anchor":"c/a.ts:1:A","members":[{"id":"c/a.ts:1:A","hash":"h1","eff":"n=x"},{"id":"s/A.kt:1:A","hash":"h2","eff":"n=x"}]}
+{"t":"new","group":"G0001","anchor":"s/A.kt:2:A","members":[{"id":"c/a.ts:1:A","hash":"h1","eff":"n=x"},{"id":"s/A.kt:1:A","hash":"h2","eff":"n=x"}]}

@@ -2,6 +2,14 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.24.1 (2026-12-08)
+
+- **find-contract-drift reuses verdicts for shapes that only moved.** A re-run matched saved verdict groups and the team's accepts by shape ID, which includes the declaration line, so a shape that moved down a line was judged again, and an accept on it made `diff` stop with `unknown_shape`. Saved groups now match by place (path and name), content hash and which member is the anchor; an accept resolves to the shape with its exact ID, else the only shape at its place. A reused group's verdicts move to the shapes' new IDs, and `reuse` input records carry the gdiff's `anchor`.
+- **css-override-census counts a conditional `style` prop.** The coverage walk's marker was `style={{`, so `style={cond ? undefined : { width }}` was recorded by the parser but never counted, and the run failed coverage on a correct parse. The marker is now `style={`.
+- **guardrails' jscpd gate is proven and written so it can't misparse.** The baseline flags exist from jscpd 5.1.1 on (in `jscpd --help`, not the README), and the gate now writes `--fail-on-new-clones=0`: with a folder after the bare flag, jscpd reads the folder as the count and exits 2.
+
+By hand: nothing.
+
 ## 0.24.0 (2026-12-08)
 
 - **find-token-drift takes a declared scale.** When a repo's spec lists spacing, radius or font-size steps it keeps out of tokens on purpose, the run records each step with the line that declares it and passes it to `cluster` as a `scale` record. A literal on a step gets status `scale` and is not drift; any other plain size in that category is `off_scale`, anchored to its nearest step, unless a token admits it. Before, every on-step value counted as drift and the judge had to invent an intent to keep it. The run record's `comparable` gains `scale`, so a run with a declared scale is not compared with one without.

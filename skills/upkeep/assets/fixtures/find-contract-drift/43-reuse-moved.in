@@ -1,0 +1,13 @@
+reuse
+{"t":"old","group":"G0001","anchor":"s/U.kt:3:UserResponse","members":[{"id":"c/user.ts:4:UserDto","hash":"h1","eff":"n=x"},{"id":"s/U.kt:3:UserResponse","hash":"h2","eff":"n=x"}]}
+{"t":"old","group":"G0002","anchor":"s/A.kt:1:A","members":[{"id":"c/a.ts:1:A","hash":"h3","eff":"n=x"},{"id":"s/A.kt:1:A","hash":"h4","eff":"n=x"}]}
+{"t":"old","group":"G0003","anchor":"s/B.kt:1:B","members":[{"id":"c/b.ts:1:B","hash":"h5","eff":"n=x"},{"id":"s/B.kt:1:B","hash":"h6","eff":"n=x"}]}
+{"t":"old","group":"G0004","anchor":"c/d.ts:8:D","members":[{"id":"c/d.ts:2:D","hash":"h9","eff":"n=x"},{"id":"c/d.ts:8:D","hash":"h8","eff":"n=x"}]}
+{"t":"old","group":"G0005","anchor":"c/e.ts:10:X","members":[{"id":"c/e.ts:10:X","hash":"hx","eff":"n=x"},{"id":"c/e.ts:9:Y","hash":"hy","eff":"n=x"}]}
+{"t":"old","group":"G0006","anchor":"c/f.ts:2:F","members":[{"id":"c/f.ts:2:F","hash":"h10","eff":"n=x"},{"id":"c/f.ts:8:F","hash":"h11","eff":"n=x"}]}
+{"t":"new","group":"G0001","anchor":"s/U.kt:3:UserResponse","members":[{"id":"c/user.ts:9:UserDto","hash":"h1","eff":"n=x"},{"id":"s/U.kt:3:UserResponse","hash":"h2","eff":"n=x"}]}
+{"t":"new","group":"G0002","anchor":"s/A.kt:1:A","members":[{"id":"c/a.ts:2:A","hash":"h7","eff":"n=x"},{"id":"s/A.kt:1:A","hash":"h4","eff":"n=x"}]}
+{"t":"new","group":"G0003","anchor":"s/B.kt:1:B","members":[{"id":"c/moved/b.ts:1:B","hash":"h5","eff":"n=x"},{"id":"s/B.kt:1:B","hash":"h6","eff":"n=x"}]}
+{"t":"new","group":"G0004","anchor":"c/d.ts:1:D","members":[{"id":"c/d.ts:1:D","hash":"h8","eff":"n=x"},{"id":"c/d.ts:7:D","hash":"h9","eff":"n=x"}]}
+{"t":"new","group":"G0005","anchor":"c/e.ts:8:Y","members":[{"id":"c/e.ts:8:Y","hash":"hy","eff":"n=x"},{"id":"c/e.ts:9:X","hash":"hx","eff":"n=x"}]}
+{"t":"new","group":"G0006","anchor":"c/f.ts:1:F","members":[{"id":"c/f.ts:1:F","hash":"h11","eff":"n=x"},{"id":"c/f.ts:7:F","hash":"h10","eff":"n=x"}]}

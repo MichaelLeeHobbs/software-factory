@@ -64,6 +64,12 @@ Field types used below:
   `:`. Only fields listed as `id` are checked this way: group `members` arrays, `alone`, `keep`, `reuse`
   members and every record of `verify --check groups` are plain names.
 
+**Place.** A value's place is its path and name joined by `:`, without the line, when it has at least two
+`:`; otherwise the whole value. A shape's line moves whenever code above it changes, so records saved by
+an earlier run (`accept`, and `reuse`'s `old`) are matched to this run's shapes without the line. An
+accept's `anchor` or `member` **resolves** to the shape with exactly that id; failing that, to the only
+shape with that place; failing that (no shape, or two or more with that place), to none.
+
 ## Closed lists
 
 | Field | Values |
@@ -116,7 +122,7 @@ Field types used below:
 | `missing_field` | a required field is absent |
 | `bad_field` | a required field has the wrong type or a value outside its closed list |
 | `duplicate` | a value that must be unique repeats |
-| `unknown_shape` | a record names a shape no `shape` record declared |
+| `unknown_shape` | a record names a shape no `shape` record declared; for an `accept`, its `anchor` or `member` resolves to none |
 | `unknown_path` | an `adjust` names a path no `count` record declared |
 | `unknown_group` | a record names a group no `group` record declared |
 
@@ -171,7 +177,7 @@ Input:
   `note` must be one of `""`, `ambiguous`, `naming_unknown`; any other value is `bad_field`.
 - `{"t":"group","id":name,"keys":names,"members":names}` as `group` prints them.
 - `{"t":"accept","anchor":id,"member":id,"a_field":str,"m_field":str,"kind":word,"anchor_hash":name,"member_hash":name}`:
-  a difference the team marked intended.
+  a difference the team marked intended. Its `anchor` and `member` name shapes as **Place** resolves them.
 
 Output, per group in id order: one `gdiff` record, then its `cell` records (each followed by a
 `reopened` record when an accept no longer matches), then its `rename` records. Then `summary`.
@@ -249,8 +255,11 @@ or `bad_cite`.
 ### reuse
 
 Input:
-- `{"t":"old","group":name,"members":members}`: a saved verdict's group, from the catalog.
-- `{"t":"new","group":name,"members":members}`: this run's `gdiff` group.
+- `{"t":"old","group":name,"anchor":name,"members":members}`: a saved verdict's group, from the catalog.
+- `{"t":"new","group":name,"anchor":name,"members":members}`: this run's `gdiff` group.
+
+`anchor` is the gdiff's anchor and must be one of the record's member ids. Members are compared by
+place, hash and eff string, never by line; the anchor too, because saved cell verdicts are relative to it.
 
 Output: one record per new group in group order, then `summary`.
 ```
@@ -258,7 +267,7 @@ Output: one record per new group in group order, then `summary`.
 {"t":"judge","group":"G0001","reason":"hash"}
 {"t":"summary","old":5,"new":4,"reused":1,"judge":3}
 ```
-`reason` is `new`, `hash` or `config`.
+`reason` is `new`, `hash`, `anchor` or `config`.
 
 ### tally
 
