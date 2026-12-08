@@ -53,6 +53,7 @@ import. List `unused` and `undeclared` as side findings.
 
 Load the catalog's `jobs.jsonl` and `packages.jsonl` if they exist; otherwise start from
 [JOBS.md](find-dependency-overlap/JOBS.md). The catalog wins over the seed; new seed jobs only append.
+A catalog whose J30 is still "linting and formatting" is migrated first (JOBS.md).
 
 Map every package not already mapped in one pass, as JOBS.md describes: `map` records with job, role and
 extends, from installed metadata, never memory. A package that does several jobs (a utility belt, a
@@ -67,7 +68,7 @@ production build command and expected minutes; let the user pick which apps to b
 [MEASURE.md](find-dependency-overlap/MEASURE.md): build each approved app with source maps switched on by
 a flag or environment variable only, output in the work folder, run `bytes`, and run `pins` for each
 candidate drop set (the loser plus its attached packages). A saving exists only when `pins` says
-`gross`. Backends get install cost, labelled as such.
+`gross`. Backends and tooling families get install cost, labelled as such.
 
 ## 5. Judge
 

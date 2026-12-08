@@ -37,11 +37,18 @@ Add a job only when a package fits none; give it the next free ID and never renu
 | J27 | task queues and job scheduling | bull, bullmq, agenda, celery, rq, dramatiq |
 | J28 | test runner *tooling* | jest, vitest, mocha, ava, pytest, unittest helpers |
 | J29 | end-to-end browser testing *tooling* | playwright, cypress, puppeteer, selenium |
-| J30 | linting and formatting *tooling* | eslint, prettier, biome, ruff, black, flake8 |
+| J30 | linting: rule checks that report problems *tooling* | eslint, biome (linter), ruff (check), flake8, pylint |
 | J31 | bundler and build *tooling* | webpack, vite, rollup, esbuild, parcel, turbopack |
+| J32 | formatting: rewriting layout *tooling* | prettier, biome (formatter), ruff (format), black, autopep8 |
 
 Close pairs that are separate jobs, so they never form a false family: J04 and J05; J02 and J03; J04 and
-J06; J01 and J24; J09 and J10; J18 and J19. A package that genuinely does two jobs gets one `map` per job.
+J06; J01 and J24; J09 and J10; J18 and J19; J30 and J32 (`eslint-config-prettier` turning eslint's
+formatting rules off is the setup both document, not an overlap). A package that genuinely does two jobs
+gets one `map` per job: biome and ruff map to J30 and J32.
+
+A catalog written before J32 existed holds J30 as "linting and formatting". On its next run, rename J30
+to linting, append formatting with the catalog's next free ID (J32 unless taken), and map again every
+package mapped to J30.
 
 ## The mapping pass
 

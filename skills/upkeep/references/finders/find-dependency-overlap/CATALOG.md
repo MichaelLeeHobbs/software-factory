@@ -35,7 +35,7 @@ After appending, check that the file grew by exactly one line and that no earlie
 
 | File | Content | Sorted by |
 |---|---|---|
-| `jobs.jsonl` | the job list: `id`, `name`, `def`; append-only, IDs permanent | `id` |
+| `jobs.jsonl` | the job list: `id`, `name`, `def`; append-only, IDs permanent (one exception: JOBS.md's split of J30) | `id` |
 | `packages.jsonl` | one line per map: `package`, `job`, `role`, `extends`, `mapped_at` (commit) | `package`, `job` |
 | `verdicts.jsonl` | per family: verdict, keeper, losers, the coverage matrix and translation table, the run results, and the package versions they were judged at | family job, runtime |
 | `history.jsonl` | one line per run: date, commit, the set of apps measured, families, REAL families, and per loser its files, refs and gross units | date |
@@ -50,7 +50,9 @@ folder.
 1. Build and prove the tool (step 0), take a fresh inventory and run `sites` (steps 1 and 2) as on a
    first run.
 2. Load `jobs.jsonl` and `packages.jsonl` as the mapping. Map only packages with no line, plus any whose
-   major version changed since `mapped_at`. The catalog wins over the seed in JOBS.md.
+   major version changed since `mapped_at`. The catalog wins over the seed in JOBS.md, except that a
+   `jobs.jsonl` whose J30 is still "linting and formatting" is migrated first as JOBS.md says, and the
+   packages it mapped to J30 are mapped again.
 3. Run `families`. Reuse a saved verdict only when the family's primaries are the same and no primary
    changed major version; judge every other family again.
 4. Re-measure every approved app; sizes are never reused.

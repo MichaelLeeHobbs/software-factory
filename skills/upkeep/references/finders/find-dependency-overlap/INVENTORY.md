@@ -39,7 +39,9 @@ of `-`, `_` and `.` become one `-`. Use the same normalisation in `module` recor
 
 For `pins`, write one `dep` record per edge of the resolved graph for each app (`kind` from the listing:
 `prod`, `dev`, `peer`, `optional`, `peer_optional`), one `local` record per workspace instance, and one
-`app` record per shipped app with its root instance.
+`app` record per shipped app with its root instance and `tooling` false. A `tooling` family's app is the
+repo itself, named `tooling`: `root` is the repo root's instance and `tooling` is true, so `pins` starts
+from every workspace and follows their `dev` edges. Never rewrite an edge's kind.
 
 ## Setup records for `sites`
 

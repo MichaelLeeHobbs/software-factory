@@ -149,7 +149,9 @@ Input:
 - `{"t":"dep","from":name,"to":name,"kind":name}`: an edge of the resolved graph between instances
   written `name@version`. `kind` is closed: `prod`, `dev`, `peer`, `optional`, `peer_optional`.
 - `{"t":"local","id":name}`: an instance that is a workspace of this repo.
-- `{"t":"app","app":name,"root":name}`: a shipped app and its root instance.
+- `{"t":"app","app":name,"root":name,"tooling":bool}`: an app and its root instance. `tooling` is true
+  only for the repo's development tooling: then every `local` instance is also a root, the roots' `dev`
+  edges are followed, and a root's `prod` or `peer` edge to a dropped package pins it.
 - `{"t":"drop","app":name,"names":names}`: package names (no versions) to remove together: the loser
   plus its complements, adapters and types.
 - `{"t":"size","app":name,"package":name,"initial":int,"lazy":int}`: attributed size, as `bytes`

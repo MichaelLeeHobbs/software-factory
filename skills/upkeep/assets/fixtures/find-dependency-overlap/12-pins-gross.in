@@ -1,5 +1,5 @@
 pins
-{"t":"app","app":"web","root":"web@0.0.0"}
+{"t":"app","app":"web","root":"web@0.0.0","tooling":false}
 {"t":"local","id":"web@0.0.0"}
 {"t":"dep","from":"web@0.0.0","to":"moment@2.29.4","kind":"prod"}
 {"t":"dep","from":"web@0.0.0","to":"moment-timezone@0.5.45","kind":"prod"}
