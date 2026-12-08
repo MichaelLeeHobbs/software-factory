@@ -22,12 +22,16 @@ Spend: <tokens> of <run cap> model-weighted tokens (estimate <estimate>)
 Canaries: <ok> of <planted> behaved as planted   PASS | FAIL
 Executed: <executed> of <top> top groups, <not_runnable> with no pair that can run   Network off: yes | no
 Jobs implemented 2+ times: <n> (last run: <n> | first run); <a> accepted, <o> out of scope, reopened <r>
+Wrappers left out: <w>
 ```
 
 Since last run is `coverage`'s `describe` counts. Files described is `finish`'s `slices`, one per file
 with a describable row. Spend is `finish`'s `tokens` against the run cap the owner approved (plus any
 later approval); stored answers cost nothing, so a re-run's spend is what changed. `<n>` is `finish`'s `reinvented`,
-which leaves out closed groups. Without `accepted.jsonl`, end the line after the parenthesis.
+which leaves out closed groups and wrappers. Without `accepted.jsonl`, end the line after the parenthesis. `<w>` is `finish`'s
+`wrappers`: members that call another member of their group (JUDGE.md), listed in the appendix. Wherever
+the report counts copies or members (decision list, top groups, groups 11 to 30), leave wrappers out and
+add `(+<n> wrappers, not counted)`; a wrapper never carries an "if merged" line.
 
 If any line says FAIL, say first, above the header, that the run failed and which check.
 
@@ -102,10 +106,13 @@ Also drafted, for the user to apply:
   (the `table` lines in `judgments.jsonl`).
 - The union lines for `.gitattributes`, `init`'s `union_lines` when it said `union: missing`
   (CATALOG.md "What is committed").
+- Wrappers: each line of `wrappers.jsonl` in the work folder, as the group, the wrapper, the members
+  it calls (`wraps`), and its verdict. They are layering, not copies, and never count as a job.
 - Closed groups: each `closed` record with its line's reason.
 - Unmatched `accepted.jsonl` lines. With an empty `present`, every copy is gone and the user may delete
-  the line. Otherwise the group still exists but was not judged this run (cut by priority or the cap)
-  or is no longer counted; keep the line.
+  the line. When `present` is a wrapper and what it wraps (`wrappers.jsonl`), the group is no longer
+  counted for that reason and the user may delete the line. Otherwise the group still exists but was not
+  judged this run (cut by priority or the cap) or is no longer counted; keep the line.
 - Draft lines: one per `draft` record, as a ready-to-paste `accepted.jsonl` line with the group ID,
   `members`, `hashes`, and `bucket` and `reason` left for the user to fill.
 - Per-key unique hits: for each grouping key, how many confirmed groups only it found. A key that finds nothing unique over two runs is a candidate to drop.

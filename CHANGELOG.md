@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.29.0 (2026-12-08)
+
+- **find-reinvention stops counting a function and its own wrapper as a job implemented twice.** A member that calls another member of its group, directly or through the functions it calls (the inventory's `calls` field), is a wrapper: layering, not a copy. It is never the anchor. A SAME or VARIANT verdict on a pair holding it stays out of `verdicts.jsonl` and `units.jsonl`, so it no longer reaches `Jobs implemented 2+ times`, and `runs` never plans it as evidence. `judge` lists wrappers in `wrappers.jsonl`; `finish` counts them as `wrappers`, and the report lists them in its appendix. Expect `Jobs implemented 2+ times` to drop on the first run after upgrading: that is the wrappers leaving the count, not code getting cleaner.
+
+By hand: after the next find-reinvention run, delete each `accepted.jsonl` line you wrote for a wrapper (the report shows it as unmatched), and write again without the wrapper any line that listed one beside real copies (it shows as reopened).
+
 ## 0.28.0 (2026-12-08)
 
 - **upkeep skips packages with nothing to examine.** For a whole-repo request of a package-scope entry, `node ~/.claude/swf/bin/upkeep-probe.mjs <repo> --entry <entry>` probes each workspace package, read-only and with no model calls, and the run plans only the packages where the entry applies. The rendering entries (theme-parity, type-rhythm, find-dead-css) skip a package another workspace package uses, and read its styles through the packages that use it, so a library is checked once through its app. One approval covers the set and lists each skipped package with the probe's evidence. find-reinvention, find-component-reinvention and pattern-census default to one repo-wide run, and the scorecard then tracks them at scope `.`.
