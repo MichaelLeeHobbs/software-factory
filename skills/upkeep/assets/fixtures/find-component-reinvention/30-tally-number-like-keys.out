@@ -2,6 +2,7 @@
 {"t":"excluded","total":6,"by_reason":{"10":2,"9":1,"b":3}}
 {"t":"slices","done":0,"blocked":0}
 {"t":"verdicts","SAME":0,"VARIANT":0,"DIFFERENT":0}
+{"t":"residuals","formed":0,"judged":0,"left":0}
 {"t":"evidence","CONFIRMED":0,"REFUTED":0,"BLOCKED":0}
 {"t":"cells","ok":0,"unreachable":0,"unstable":0,"blank":0,"blocked":0,"by_reason":{}}
 {"t":"reinvented","groups":0}
