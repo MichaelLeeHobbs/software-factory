@@ -115,7 +115,7 @@ On "what came back?", "digest", "anything need me?", "check-in", right after an 
 - <card key> <card title>: <repo> PR <n> merged; archived [<session title>](#local_…).
 
 **Worth knowing**
-- <what happened>, in [<session title>](#local_…)
+- <what happened that changes what they'd do>, in [<session title>](#local_…)
 
 **Still running:** <count>: <card keys>
 **Queued:** <count>: <card keys>, because <the room check's reasons>
@@ -123,7 +123,7 @@ On "what came back?", "digest", "anything need me?", "check-in", right after an 
 **Where we stand**       <- only when the turn started, messaged, merged or archived
 ```
 
-Every reference stands on its own: a PR is `<repo> PR <n>: <title>` plus what it does, never a bare number; a session is a link with its title, on every line where the human acts in it (Needs you, and the Where we stand block's own lines too); a decision is its question and choices, never a ledger number; a card is its key plus its exact title the first time; an item with no card is named in plain words, never a quoted fragment or an ellipsis. Leave out empty groups. The open-asks Stop hook refuses a 🟠 or "You:" line that names a child of your ledger without its link, or quotes a cut-off fragment.
+Every reference stands on its own: a PR is `<repo> PR <n>: <title>` plus what it does, never a bare number; a session is a link with its title, on every line where the human acts in it (Needs you, and the Where we stand block's own lines too); a decision is its question and choices, never a ledger number; a card is its key plus its exact title the first time; an item with no card is named in plain words, never a quoted fragment or an ellipsis. Leave out empty groups. The digest keeps these groups, not the general labels; inside them `swf:where-we-stand`'s `references/end-of-turn.md` "Every line" applies: nothing the human can't use, a fact you can act on is acted on first, and a child's question meant for someone else goes to them. The open-asks Stop hook refuses a 🟠 or "You:" line that names a child of your ledger without its link, or quotes a cut-off fragment.
 
 ## 6. Help decide and relay
 

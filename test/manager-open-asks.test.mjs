@@ -123,6 +123,18 @@ test('open asks listed under Needs you pass', () => {
   assert.equal(run(env, { lastMessage: needsYou(localId(1), localId(2)) }), null);
 });
 
+test("an ask on the Needs you label's own line, or under Decide, counts as listed", () => {
+  const env = setup([{ transcript: fixture('wrapup-not-blocked') }, { transcript: fixture('wrapup-blocked') }]);
+  const msg = `**Needs you:** merge PR 12 in [child](#${localId(1)})? Green, diff read.\n**Decide:** deploy app-auth now or after the freeze, in [child](#${localId(2)})? Pick: after.\n**Done:** nothing new.`;
+  assert.equal(run(env, { lastMessage: msg }), null);
+});
+
+test('a session link under Done is not listed under Needs you or Decide', () => {
+  const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
+  const msg = `**Decide:** something else? Pick: yes.\n**Done:** [child](#${localId(1)}) is green`;
+  assert.equal(run(env, { lastMessage: msg })?.decision, 'block');
+});
+
 test('a session link outside the Needs you section does not count', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
   const msg = `**Needs you**\n1. something else\n\n**Worth knowing**\n- [child](#${localId(1)}) is green`;
@@ -158,6 +170,13 @@ test("a line the human acts from that names a child's card key without its link 
   assert.equal(out?.decision, 'block');
   assert.match(out.reason, /names a session without linking it/);
   assert.ok(out.reason.includes(`(#${localId(1)}) (APP-1)`));
+});
+
+test("a Decide line naming a child's card key without its link is blocked", () => {
+  const env = setup([{ transcript: null }]);
+  const out = run(env, { lastMessage: '**Decide:** APP-1: which amber, darken or swap? Pick: darken, the token fails contrast.' });
+  assert.equal(out?.decision, 'block');
+  assert.match(out.reason, /names a session without linking it/);
 });
 
 test("a line naming a child's session title without its link is blocked", () => {

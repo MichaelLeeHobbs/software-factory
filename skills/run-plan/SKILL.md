@@ -74,7 +74,7 @@ When another session started this one, follow [references/parent-session.md](ref
 
 ## Report
 
-**Done:** what was delivered in the epic's terms, including anything not delivered. **PRs:** each with its cards and their states, and a line per slice with its planned model and the one it ran on (with the reason for any change). **Heads up:** anything a deploy needs. **Next:** review, merge or deploy steps left for the human. Each PR description lists its slices' models.
+In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Needs you:** each review, merge or deploy yes left for the human. **Decide:** each product call the brief didn't settle. **Done:** what was delivered in the epic's terms, including anything not delivered, and each PR as a link with its cards and their states. **Heads up:** anything a deploy needs. How each slice was built, its proof and its review findings stay in the PR description, which also lists each slice's planned model and the one it ran on (with the reason for any change).
 
 ## Check
 
