@@ -14,7 +14,7 @@ Run, as its own Bash call:
 node ~/.claude/swf/bin/swf-usage-scan.mjs --hours 24 --out <home>/efficiency/data
 ```
 
-It prints a markdown table of every session active in the window, ranked by list-price dollars (each call priced by its model, with 1-hour and 5-minute cache writes priced apart), with subagent transcripts rolled into their parent, a model mix line, and waste signals per session (big tool results, files re-read 3+ times, commands repeated 3+ times, high cache writes). It saves full detail to `<home>/efficiency/data/<date>.json`: `dollars` at each level, and the older model-blind weighted tokens as `total` and `weighted`. `--projects <dir>` points it at another transcript folder. A "Not priced" line names models missing from the scan's price table: their dollars count as zero, so report it.
+It prints a markdown table of every session active in the window, ranked by list-price dollars (each call priced by its model, with 1-hour and 5-minute cache writes priced apart), with subagent transcripts rolled into their parent, a model mix line, and waste signals per session (big tool results, files re-read 3+ times, commands repeated 3+ times, high cache writes). It saves full detail to `<home>/efficiency/data/<date>.json`: `dollars` at each level, and the older model-blind weighted tokens as `total` and `weighted`. It also prints the startup floor: each session's first-call context when the session started in the window (the `Start ctx` column), the median per day, the median session's tokens by source (system prompt, tool schemas per MCP server, skill listing, deferred tool names, instruction files and the like), and the change against the previous 7 saved scans, marked `**Floor up:**` past 5k with the sources that grew. `--projects <dir>` points it at another transcript folder. A "Not priced" line names models missing from the scan's price table: their dollars count as zero, so report it.
 
 If yesterday's JSON is in that folder, compare the totals and the top sessions with it, in dollars; a JSON without `dollars` predates pricing, so compare it on `total` (weighted tokens) only. If the scan fails, report the error and stop; don't patch the installed script.
 
@@ -24,6 +24,7 @@ Pick the 3 to 5 sessions or patterns that matter most: the largest shares, the c
 
 Waste to look for:
 
+- **Startup floor:** every session and subagent pays it before its first useful call. When it rises, name the sources that grew: a new plugin, connector or MCP server usually, which the human can turn off for Code sessions.
 - **Context bloat:** huge tool outputs read into context (full test logs, whole lockfiles, big page dumps) where a redirect-to-file plus grep would do; peak context far above what the task needed; no compaction in very long sessions. Count and flag peaks over `maintenance.contextCeiling` (default 200000).
 - **Repetition:** the same file read many times, the same command rerun, the same research done in several sessions or repos, a check whose result was already known.
 - **Fan-out cost:** subagents given a big share of a session's tokens for work the parent could have done in a few calls, or several agents re-reading the same files.
@@ -39,7 +40,7 @@ Skip individual tool failures; a failure-tracking tool, if the human runs one, c
 Every change meant to make agents cheaper or better gets measured, so nobody has to remember to save a baseline. The log is `<home>/efficiency/changes.md`: one table row per change with its date, repo, commit or PR, a one-line summary, the metric it should move, and its status (`measuring`, then a final verdict). Create it with that header row if missing.
 
 1. **Find new changes** since the newest row's date (or the last 7 days on the first run). Read-only, one call each, for every repo in `maintenance.watchRepos`: `git -C <repo> log --since=<date> --first-parent --format="%h %cs %s" -- CLAUDE.md AGENTS.md .claude/skills skills rules`. For files outside git (`~/.claude/CLAUDE.md`, `~/.claude/swf/rules.md`), compare each file's SHA-256 with the one saved in `<home>/efficiency/data/hashes.json`, log a change when it differs, then save the new hash. Skip changes that can't affect agent behaviour or cost (typos, READMEs).
-2. **Pick each new change's metric** from what the scan JSON holds: a model's share of subagent dollars for model-choice changes, dollars and calls per subagent for slicing or brief changes, dollars per session for CLAUDE.md or rule changes. If no scan metric fits, log it as `not measurable by the scan`.
+2. **Pick each new change's metric** from what the scan JSON holds: a model's share of subagent dollars for model-choice changes, dollars and calls per subagent for slicing or brief changes, dollars per session for CLAUDE.md or rule changes, and the startup floor median (`startupFloor.median`) for changes to always-loaded files, plugins or connectors. If no scan metric fits, log it as `not measurable by the scan`.
 3. **Compare** each `measuring` row: up to 7 days of daily JSONs before the change against the days since, same metric. A row whose metric is in weighted tokens stays in weighted tokens, which every JSON still carries; so does a dollar row whose before side has JSONs without `dollars`, on both sides. Report the before and after numbers, the days on each side, and anything big in the same window that muddies it. After 7 days on the after side, write a final verdict in the row (`helped`, `no clear effect`, `hurt`) and stop reporting it.
 4. This is observational, not an A/B: say "moved" or "didn't move", never "caused".
 
@@ -58,12 +59,13 @@ Prefer a check or a script over a prose rule ("corrections become checks, not pr
 
 Write `<home>/efficiency/<date>.md`, at most about 40 lines, plain English:
 
-1. One headline line: the total, the change from yesterday, and the biggest single lever.
+1. One headline line: the total, the change from yesterday, and the biggest single lever (a `**Floor up:**` jump counts as one).
 2. The top 10 rows of the scan's table.
-3. The explanations from step 2, 2 to 4 lines each.
-4. **Before and after:** one line per change still measuring or newly settled: the change, its metric, before → after, days each side. Leave the section out when nothing is open.
-5. The recommendations.
-6. A short "Still open from earlier reports" list, if any.
+3. **Startup floor:** the median, its change against the previous week, and the median session's top 3 sources; with `**Floor up:**`, the sources that grew.
+4. The explanations from step 2, 2 to 4 lines each.
+5. **Before and after:** one line per change still measuring or newly settled: the change, its metric, before → after, days each side. Leave the section out when nothing is open.
+6. The recommendations.
+7. A short "Still open from earlier reports" list, if any.
 
 ## Interactive and unattended runs
 

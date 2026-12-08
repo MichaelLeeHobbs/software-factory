@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { defaultOutDir, PRICES, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
+import { defaultOutDir, FLOOR_JUMP, floorTrend, PRICES, previousScans, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-usage-scan.mjs');
 let work;
@@ -266,4 +266,146 @@ test('the default --out folder follows maintenance.home in the config', async ()
   const run = spawnSync(process.execPath, [SCRIPT, '--projects', projects], { encoding: 'utf8', env: { ...process.env, SWF_CONFIG: config } });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(existsSync(join(work, 'maint', 'efficiency', 'data', `${localDate()}.json`)), true);
+});
+
+const FIRST = { input_tokens: 2, cache_creation_input_tokens: 40_000, cache_read_input_tokens: 60_000, output_tokens: 50 };
+const STARTUP = [
+  {
+    type: 'api-request-shape',
+    shape: {
+      system: [{ type: 'text', text: 'S'.repeat(4000) }],
+      tools: [
+        { name: 'Bash', description: 'B'.repeat(3000) },
+        { name: 'mcp__docs__read', description: 'D'.repeat(1000) },
+      ],
+    },
+  },
+  {
+    type: 'api-request-blob',
+    message: {
+      role: 'user',
+      content: [
+        { type: 'text', text: `<system-reminder>\nCodebase and user instructions are shown below.${'I'.repeat(2000)}` },
+        { type: 'text', text: `Fix the bug.${'b'.repeat(500)}` },
+      ],
+    },
+  },
+  {
+    type: 'api-request-blob',
+    message: {
+      role: 'system',
+      content: [
+        {
+          type: 'text',
+          text: [
+            'SessionStart hook additional context: update notice',
+            '# Environment',
+            'Platform: linux',
+            'The following deferred tools are now available via ToolSearch.',
+            'ToolA',
+            'The following skills are available for use with the Skill tool:',
+            `- a: ${'k'.repeat(3000)}`,
+          ].join('\n'),
+        },
+      ],
+    },
+  },
+];
+const bySource = (sources) => Object.fromEntries(sources.map((x) => [x.source, x.tokens]));
+
+test("the startup floor is the first call's context, broken down by what put the text there", async () => {
+  transcript('work-a/s1.jsonl', [...STARTUP, assistant('m1', FIRST), assistant('m2', { input_tokens: 150_000 })]);
+  const { startupFloor, groups } = await scanUsage({ projectsDir: projects, hours: 24 });
+  assert.equal(groups[0].main.floor.tokens, 100_002);
+  assert.equal(startupFloor.sessions, 1);
+  assert.equal(startupFloor.median, 100_002);
+  const got = bySource(startupFloor.medianSession.sources);
+  assert.deepEqual(Object.keys(got).sort(), [
+    'brief and session context',
+    'deferred tool names',
+    'hook context',
+    'instruction files',
+    'other harness text',
+    'skill listing',
+    'system prompt',
+    'tools: built-in',
+    'tools: docs',
+  ]);
+  const sum = Object.values(got).reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(sum - 100_002) <= 9, `sources sum to ${sum}`);
+  // Proportional: 4000 characters of system prompt against the 2000-character instruction block plus its header.
+  const instructions = '<system-reminder>\nCodebase and user instructions are shown below.'.length + 2000;
+  assert.ok(Math.abs(got['system prompt'] / got['instruction files'] - 4000 / instructions) < 0.01);
+  assert.ok(got['skill listing'] > got['deferred tool names']);
+  assert.equal(startupFloor.medianSession.sources[0].source, 'system prompt');
+});
+
+test("a session that started before the window has no floor in it, and a subagent's floor stays out", async () => {
+  transcript('work-a/old.jsonl', [...STARTUP, assistant('o1', FIRST, { at: ago(30), session: 'old' }), assistant('o2', FIRST, { session: 'old' })]);
+  transcript('work-a/s1.jsonl', [assistant('m1', { input_tokens: 80_000 })]);
+  transcript('work-a/s1/subagents/agent-1.jsonl', [...STARTUP, assistant('a1', { input_tokens: 9000 }, { session: 's1' })]);
+  const { startupFloor, groups } = await scanUsage({ projectsDir: projects, hours: 24 });
+  assert.equal(groups.find((g) => g.sessionId === 'old').main.floor, null);
+  assert.equal(startupFloor.sessions, 1);
+  assert.equal(startupFloor.median, 80_000);
+  // s1 recorded no request shape: counted in the median, left out of the breakdown.
+  assert.equal(startupFloor.withSources, 0);
+  assert.equal(startupFloor.medianSession, null);
+  assert.match(renderMarkdown({ ...(await scanUsage({ projectsDir: projects, hours: 24 })) }), /no breakdown by source/);
+});
+
+test('the floor median is per day as well as overall, and the breakdown is the median session with records', async () => {
+  transcript('work-a/s1.jsonl', [...STARTUP, assistant('m1', FIRST, { session: 's1' })]);
+  transcript('work-a/s2.jsonl', [assistant('m2', { input_tokens: 80_000 }, { session: 's2' })]);
+  const result = await scanUsage({ projectsDir: projects, hours: 24 });
+  assert.equal(result.startupFloor.median, 90_001);
+  assert.deepEqual(result.startupFloor.byDay, [{ day: localDate(new Date(ago(1))), sessions: 2, median: 90_001 }]);
+  assert.equal(result.startupFloor.medianSession.key, 'work-a/s1');
+  const md = renderMarkdown(result);
+  assert.match(md, /Startup floor \(first call's context, sessions started in the window\): median 90k over 2 sessions/);
+  assert.match(md, /Median session's sources \(s1, 100k\): system prompt \d+k, /);
+  assert.match(md, /\| Calls \| Start ctx \| Peak ctx \|/);
+});
+
+const floorOf = (median, sources) => ({ startupFloor: { median, medianSession: sources && { sources: Object.entries(sources).map(([source, tokens]) => ({ source, tokens })) } } });
+
+test('the floor is flagged only more than 5k above the previous days, naming the sources that grew', () => {
+  const previous = [floorOf(90_000, { 'skill listing': 10_000, 'system prompt': 12_000 }), floorOf(91_000, { 'skill listing': 10_400, 'system prompt': 12_000 }), floorOf(89_000)];
+  const now = floorOf(97_000, { 'skill listing': 15_200, 'system prompt': 12_300, 'tools: newserver': 1_500 }).startupFloor;
+  const trend = floorTrend(now, previous);
+  assert.deepEqual(trend, {
+    base: 90_000,
+    days: 3,
+    delta: 7_000,
+    flagged: true,
+    grew: [
+      { source: 'skill listing', tokens: 5_000 },
+      { source: 'tools: newserver', tokens: 1_500 },
+    ],
+  });
+  assert.equal(floorTrend({ ...now, median: 90_000 + FLOOR_JUMP }, previous).flagged, false);
+  assert.equal(floorTrend(now, [{}, { startupFloor: { sessions: 0, median: null } }]), null);
+});
+
+test('previous scans are the last 7 dated files before today, unreadable ones left out', () => {
+  const dir = join(work, 'data');
+  mkdirSync(dir);
+  for (let d = 1; d <= 9; d++) writeFileSync(join(dir, `2026-12-0${d}.json`), JSON.stringify({ day: d }));
+  writeFileSync(join(dir, '2026-12-03.json'), '{torn');
+  writeFileSync(join(dir, 'hashes.json'), '{}');
+  assert.deepEqual(previousScans(dir, '2026-12-09').map((s) => s.day), [2, 4, 5, 6, 7, 8]);
+  assert.deepEqual(previousScans(join(work, 'none'), '2026-12-09'), []);
+});
+
+test('the CLI compares the floor with the saved scans in --out and flags a jump', () => {
+  transcript('work-a/s1.jsonl', [...STARTUP, assistant('m1', FIRST)]);
+  const out = join(work, 'out');
+  mkdirSync(out);
+  const yesterday = localDate(new Date(Date.now() - 86_400_000 * 2));
+  writeFileSync(join(out, `${yesterday}.json`), JSON.stringify(floorOf(90_000, { 'system prompt': 10_000 })));
+  const run = spawnSync(process.execPath, [SCRIPT, '--projects', projects, '--out', out], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /\*\*Floor up:\*\* \+10\.0k against the previous 1 days' median \(90k\)\. Grew: skill listing \+\d+\.\dk, tools: built-in \+\d+\.\dk, system prompt \+\d+\.\dk\./);
+  const saved = JSON.parse(readFileSync(join(out, `${localDate(new Date())}.json`), 'utf8'));
+  assert.equal(saved.startupFloor.trend.flagged, true);
 });
