@@ -33,7 +33,8 @@ record covers each file not excluded whole: parser is its named callables before
 exclusion. importers counts the in-scope files that import a row, directly, through a
 re-export, by a namespace import or by a top-level require, resolving relative
 specifiers only; a .js or .jsx specifier finds a .ts or .tsx file first, as TypeScript
-does. A named function assigned to module.exports is its file's default export. calls
+does. module.exports = f (or a named function) is the default export; module.exports =
+{ a, b: c } and exports.x = f are named exports. calls
 lists the other rows a row's body calls or renders as a JSX tag, each name resolved
 from where it stands: a function in scope there, an import or require binding, a
 namespace's member, a class's static member, or this.method() in its own class;
@@ -225,6 +226,17 @@ function localExports(ts, sf) {
     if (ts.isExportDeclaration(st) && !st.moduleSpecifier && st.exportClause && ts.isNamedExports(st.exportClause))
       for (const el of st.exportClause.elements) names.set(el.name.text, (el.propertyName ?? el.name).text);
     if (ts.isExportAssignment(st) && !st.isExportEquals && ts.isIdentifier(st.expression)) names.set('default', st.expression.text);
+    const set = ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken ? st.expression : null;
+    if (!set) continue;
+    const target = set.left.getText(sf);
+    if (target === 'module.exports' && ts.isIdentifier(set.right)) names.set('default', set.right.text);
+    if (target === 'module.exports' && ts.isObjectLiteralExpression(set.right))
+      for (const p of set.right.properties) {
+        if (ts.isShorthandPropertyAssignment(p)) names.set(p.name.text, p.name.text);
+        else if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.initializer) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) names.set(p.name.text, p.initializer.text);
+      }
+    if (ts.isPropertyAccessExpression(set.left) && ['exports', 'module.exports'].includes(set.left.expression.getText(sf)) && ts.isIdentifier(set.right))
+      names.set(set.left.name.text, set.right.text);
   }
   return names;
 }
@@ -307,7 +319,9 @@ function bindAll(ts, parsed) {
     fileExists: (name) => byName.has(name),
     readFile: () => undefined,
   };
-  const options = { noResolve: true, noLib: true, allowJs: true, jsx: ts.JsxEmit.Preserve, types: [] };
+  // Without resolvePackageJsonImports: false, TypeScript 6.0 throws in getSymbolAtLocation on a CommonJS module that a
+  // destructuring require or an import reads (#112).
+  const options = { noResolve: true, noLib: true, allowJs: true, jsx: ts.JsxEmit.Preserve, types: [], resolvePackageJsonImports: false };
   return ts.createProgram({ rootNames: [...byName.keys()], options, host }).getTypeChecker();
 }
 
@@ -417,7 +431,6 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
     exportsOf.set(path, { own, classes, named, stars });
   }
 
-  // `field` picks what to find: 'own' a row, 'classes' a class declaration whose static members are rows.
   const resolveExport = (path, name, field = 'own', depth = 0) => {
     const ex = exportsOf.get(path);
     if (!ex || depth > 20) return null;
@@ -524,27 +537,34 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
     for (const d of checker.getSymbolAtLocation(id)?.declarations ?? []) if (map.has(d)) return map.get(d);
     return null;
   };
+  const isStatic = (node) => hasModifier(ts, node, ts.SyntaxKind.StaticKeyword);
   const methods = new Map();
   for (const { fileRows } of parsed.values())
-    for (const { row, callable } of fileRows)
-      if (callable.kind === 'method' && callable.cls) methods.set(callable.cls, (methods.get(callable.cls) ?? new Map()).set(row.name, row));
-  const ownClass = (node) => {
+    for (const { row, callable } of fileRows) {
+      if (callable.kind !== 'method' || !callable.cls) continue;
+      if (!methods.has(callable.cls)) methods.set(callable.cls, { static: new Map(), instance: new Map() });
+      methods.get(callable.cls)[isStatic(callable.decl) ? 'static' : 'instance'].set(row.name, row);
+    }
+  // `this` reads the class's static members inside a static member, its instance members anywhere else.
+  const thisMembers = (node) => {
     for (let p = node.parent; p; p = p.parent) {
-      if (ts.isPropertyDeclaration(p) || (ts.isFunctionLike(p) && !ts.isArrowFunction(p))) return ts.isClassLike(p.parent) ? p.parent : null;
+      if (ts.isPropertyDeclaration(p) || (ts.isFunctionLike(p) && !ts.isArrowFunction(p)))
+        return ts.isClassLike(p.parent) ? methods.get(p.parent)?.[isStatic(p) ? 'static' : 'instance'] : null;
     }
     return null;
   };
-  for (const { fileRows, bound, namespaces, classes } of parsed.values()) {
+  for (const { sf, fileRows, bound, namespaces, classes } of parsed.values()) {
     const byDecl = new Map(bound);
     for (const { row, callable } of fileRows) byDecl.set(callable.decl, row);
+    const ownClasses = new Map([...methods.keys()].filter((cls) => cls.getSourceFile() === sf).map((cls) => [cls, cls]));
     const member = (expr) => {
       const on = expr.expression;
       const name = expr.name.text;
-      if (on.kind === ts.SyntaxKind.ThisKeyword) return methods.get(ownClass(on))?.get(name);
+      if (on.kind === ts.SyntaxKind.ThisKeyword) return thisMembers(on)?.get(name);
       if (!ts.isIdentifier(on)) return null;
       const target = declared(on, namespaces);
       if (target) return resolveExport(target, name);
-      return (declared(on, methods) ?? methods.get(declared(on, classes)))?.get(name);
+      return methods.get(declared(on, ownClasses) ?? declared(on, classes))?.static.get(name);
     };
     const callee = (expr) => {
       if (ts.isIdentifier(expr)) return declared(expr, byDecl);
