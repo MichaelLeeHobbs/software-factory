@@ -232,7 +232,8 @@ canaries during calibration. After the run, confirm no canary is left in the rea
 **R8. Budget and one approval.** Estimate cost in list-price dollars from the real counts (tokens per
 step times the provider's published price, plus build, render or query time where the entry has them).
 Show it, get one approval and a cap (default 1.25 times the estimate). An entry's own tool may cap in
-its own unit (find-reinvention's `--cap`, in weighted tokens): show the dollar figure beside it.
+its own unit (find-reinvention's `--cap`, in weighted tokens): show the dollar figure beside it (its plan
+prints `estimate_usd`).
 
 Before the first spend, note in the work folder the start time in UTC (with `Z`) and the session id
 (`$CLAUDE_CODE_SESSION_ID`). Spend is measured, never estimated after the fact:

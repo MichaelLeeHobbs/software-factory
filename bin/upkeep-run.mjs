@@ -10,7 +10,8 @@ import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { configPath } from './swf-config.mjs';
 import { ModelError, check, run } from './swf-model.mjs';
-import { WEIGHTS } from './swf-usage-scan.mjs';
+import { PRICES, WEIGHTS } from './swf-usage-scan.mjs';
+import { modelName } from './upkeep-spend.mjs';
 import { inventory, loadTypescript, scopeFiles } from './upkeep-inventory.mjs';
 import { CatalogHomeError, byteCompare, byteSort, catalogHome, entryFolder } from './upkeep-lib.mjs';
 
@@ -33,7 +34,8 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
                       catalog's files.jsonl (no --work)
 
 A model stage without --cap spends nothing: it prints its plan (calls, bytes, an estimate in
-weighted tokens). With --cap N it calls swf-model.mjs and stops before any call it cannot afford
+weighted tokens corrected by what earlier calls of the stage really cost, the uncalibrated figure,
+the cost_ratio and estimate_usd). With --cap N it calls swf-model.mjs and stops before any call it cannot afford
 (the largest call it has seen, or an estimate from the prompt's size), so it ends under N unless
 a call is larger than any before it.
 Every stage prints one JSON summary line; detail goes to files in the work folder.
@@ -273,7 +275,8 @@ async function ask(sp, jobs, { model, expect }) {
   // run() lets its first call through whatever cap it is given, and a stage calls it several times, so each ask must
   // first be able to afford its next call: the largest seen so far, or the largest pending job's estimate.
   for (const j of pending) if (!Number.isFinite(j.out)) throw new Error(`job ${j.id} has no output estimate`);
-  const next = Math.max(sp.largest, ...pending.map((j) => estimate(Buffer.byteLength(j.prompt), j.out)));
+  const { ratio } = costRatio(sp.env, sp.stage, model);
+  const next = Math.max(sp.largest, ...pending.map((j) => Math.round(estimate(Buffer.byteLength(j.prompt), j.out) * ratio)));
   if (sp.spent + next > sp.cap) {
     sp.stopped = 'cap';
     sp.exit = EXIT.cap;
@@ -297,6 +300,7 @@ async function ask(sp, jobs, { model, expect }) {
     sp.line = e.message;
   }
   const after = answersOf(outPath);
+  recordCost(sp, model, pending, before, after);
   for (const [id, a] of after) if (!before.has(id) && Number.isInteger(a.weighted)) sp.largest = Math.max(sp.largest, a.weighted);
   return after;
 }
@@ -311,6 +315,46 @@ const spendFields = (sp, model) => ({ calls: sp.calls, weighted: sp.spent, cap: 
 // A rough figure for the R8 approval and the cap's pre-check: four bytes to a token in, the job's `out` tokens out.
 const estimate = (bytes, outTokens) => Math.round(Math.ceil(bytes / 4) * WEIGHTS.input + outTokens * WEIGHTS.output);
 const planEstimate = (jobs) => jobs.reduce((n, j) => n + estimate(Buffer.byteLength(j.prompt), j.out), 0);
+
+// The estimate leaves out the instructions the model wraps around each job, and live runs spent about twice it (#61).
+// Every call's real cost against its estimate is kept beside the swf config, per stage and model, so a new run's first
+// plan and cap check are already corrected.
+export const costLogPath = (env) => join(dirname(configPath(env)), 'upkeep', 'calibration.jsonl');
+const COST_LINES = 20;
+export function costRatio(env, stage, model) {
+  const lines = readJsonl(costLogPath(env)).filter((l) => l?.model === model && Number.isInteger(l.estimated) && l.estimated > 0 && Number.isInteger(l.actual) && l.actual >= 0);
+  const own = lines.filter((l) => l.stage === stage);
+  const used = (own.length ? own : lines).slice(-COST_LINES);
+  if (!used.length) return { ratio: 1, calls: 0 };
+  const sum = (key) => used.reduce((n, l) => n + l[key], 0);
+  return { ratio: sum('actual') / sum('estimated'), calls: sum('calls') };
+}
+
+function recordCost(sp, model, jobs, before, after) {
+  let estimated = 0;
+  let actual = 0;
+  let calls = 0;
+  for (const j of jobs) {
+    const a = after.get(j.id);
+    if (before.has(j.id) || !Number.isInteger(a?.weighted)) continue;
+    estimated += estimate(Buffer.byteLength(j.prompt), j.out);
+    actual += a.weighted;
+    calls++;
+  }
+  if (!calls) return;
+  const path = costLogPath(sp.env);
+  mkdirSync(dirname(path), { recursive: true });
+  appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), stage: sp.stage, model, calls, estimated, actual })}\n`);
+}
+
+// A plan's estimate, corrected by costRatio, with the uncorrected figure and the ratio beside it. Weighted tokens are
+// input-token equivalents, so the model's input price turns them into dollars for the R8 approval.
+function planCost(env, stage, model, raw) {
+  const { ratio, calls } = costRatio(env, stage, model);
+  const corrected = Math.round(raw * ratio);
+  const price = PRICES[modelName(model)];
+  return { estimate: corrected, uncalibrated: raw, cost_ratio: calls ? ratio.toFixed(2) : null, estimate_usd: price ? ((corrected * price.input) / 1e6).toFixed(2) : null };
+}
 // Output tokens per item a call answers. The judge's are fitted to live runs: one call over 11 groups put out about
 // 15,000 tokens, and a 4-pair calibration call 3,100 to 4,900.
 const OUT = { describeRow: 120, mapValue: 15, derive: 4000, judgeGroup: 700, judgeMember: 200, splitPerByte: 1 / 8 };
@@ -660,7 +704,7 @@ async function describe(opts, env) {
     const bytes = pending.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0);
     writeRows(run, all, slots);
     return {
-      summary: { ...base, plan: true, calls: pending.length, bytes, estimate: planEstimate(pending), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: badLines(s) },
+      summary: { ...base, plan: true, calls: pending.length, bytes, ...planCost(env, 'describe', model, planEstimate(pending)), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: badLines(s) },
       exit: EXIT.ok,
     };
   }
@@ -822,7 +866,7 @@ async function mapStage(opts, env) {
     writeJsonl(jobsPath, jobs.map(({ id, prompt }) => ({ id, prompt })));
     const bytes = jobs.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0) + (derive.length ? unmapped.reduce((n, v) => n + Buffer.byteLength(v) + 8, 0) : 0);
     return {
-      summary: { ...base, plan: true, derive: derive.length === 1, calls: derive.length + batches, bytes, estimate: estimate(bytes, unmapped.length * OUT.mapValue + (derive.length ? OUT.derive : 0)), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [] },
+      summary: { ...base, plan: true, derive: derive.length === 1, calls: derive.length + batches, bytes, ...planCost(env, 'map', model, estimate(bytes, unmapped.length * OUT.mapValue + (derive.length ? OUT.derive : 0))), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [] },
       exit: EXIT.ok,
     };
   }
@@ -1155,7 +1199,7 @@ async function group(opts, env) {
       writeJsonl(jobsPath, pending.map(({ id, prompt }) => ({ id, prompt })));
       const bytes = pending.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0);
       return {
-        summary: { ...base, plan: true, calls: pending.length, bytes, estimate: planEstimate(pending), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [] },
+        summary: { ...base, plan: true, calls: pending.length, bytes, ...planCost(env, 'group', model, planEstimate(pending)), weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [] },
         exit: EXIT.ok,
       };
     }
@@ -1774,7 +1818,7 @@ async function judge(opts, env) {
     const runs = 2 * uncalibrated.length;
     const bytes = jobs.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0) * copies + calibration.reduce((n, c) => n + Buffer.byteLength(c.prompt), 0) * runs;
     return {
-      summary: { ...base, plan: true, calibrate: uncalibrated, calls: jobs.length * copies + runs, bytes, estimate: planEstimate(jobs) * copies + planEstimate(calibration) * runs, residual_bound: known ? residualBound(first.jobs, ctx.fn) : null, weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: ctx.bad },
+      summary: { ...base, plan: true, calibrate: uncalibrated, calls: jobs.length * copies + runs, bytes, ...planCost(env, 'judge', model, planEstimate(jobs) * copies + planEstimate(calibration) * runs), residual_bound: known ? Math.round(residualBound(first.jobs, ctx.fn) * costRatio(env, 'judge', model).ratio) : null, weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: ctx.bad },
       exit: EXIT.ok,
     };
   }

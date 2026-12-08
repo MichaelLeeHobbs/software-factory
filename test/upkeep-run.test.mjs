@@ -308,6 +308,35 @@ describe('upkeep-run describe', () => {
     assert.ok(!('verb' in jsonl(join(work, 'rows.jsonl')).find((row) => row.name === 'humanSize')));
   });
 
+  it('a plan with no cost history shows its estimate uncorrected, with its dollars at the model\'s input price', () => {
+    const { work } = initAndAnswer();
+    const r = stage(['describe', '--work', work]);
+    assert.deepEqual([r.summary.estimate, r.summary.cost_ratio], [r.summary.uncalibrated, null]);
+    assert.equal(r.summary.estimate_usd, ((r.summary.estimate * 2) / 1e6).toFixed(2), 'Sonnet 5.5 input is $2 per million');
+  });
+
+  // #61: each call cost 40,000 weighted tokens against a far smaller estimate, so later plans and cap checks scale by
+  // real cost over estimate, in this run and in the next one, which shares only the swf config.
+  it('corrects later plans and cap checks by what earlier calls of the stage really cost, across runs', () => {
+    const { root, work } = initAndAnswer({ usage: { input_tokens: 40000 } });
+    assert.equal(stage(['describe', '--work', work, '--cap', '1000000']).status, 0);
+    const log = jsonl(join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'calibration.jsonl'));
+    assert.deepEqual(log.map((l) => [l.stage, l.model]), [['describe', 'sonnet'], ['describe', 'sonnet']], 'one line per call to swf-model: the first ask and the retry');
+    assert.deepEqual(log.map((l) => l.actual), [40000, 40000]);
+    const ratio = (40000 * 2) / (log[0].estimated + log[1].estimated);
+    assert.ok(ratio > 1);
+
+    const next = join(temp, 'work-next');
+    assert.equal(stage(['init', '--root', root, '--work', next]).status, 0);
+    answer(next, { usage: { input_tokens: 40000 } });
+    const plan = stage(['describe', '--work', next]);
+    assert.deepEqual([plan.summary.estimate, plan.summary.cost_ratio], [Math.round(plan.summary.uncalibrated * ratio), ratio.toFixed(2)]);
+
+    const before = ctx.calls().length;
+    const capped = stage(['describe', '--work', next, '--cap', String(plan.summary.uncalibrated + 1)]);
+    assert.deepEqual([capped.status, capped.summary.stopped, callsSince(before)], [4, 'cap', []], 'a cap that covers only the uncorrected estimate asks nothing');
+  });
+
   it('stops before a first call whose estimated output it cannot afford, though its prompt alone fits', () => {
     const { work } = initAndAnswer();
     const plan = stage(['describe', '--work', work]);
@@ -1308,7 +1337,11 @@ describe('upkeep-run finish', () => {
 
   it('marks a file partial in files.jsonl when the cap left a pair of its rows unjudged', () => {
     // At 100,000 a call, more than any call's estimate, 300,000 pays for calibration's two calls and exactly one judge call.
+    // A long cost history at estimate pins the correction near 1, so these flat-priced calls don't inflate it.
     const { root, work, cal } = grouped({ tier: 'opus' });
+    const costLog = join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'calibration.jsonl');
+    mkdirSync(join(costLog, '..'), { recursive: true });
+    writeFileSync(costLog, `${JSON.stringify({ stage: 'judge', model: 'opus', calls: 1000, estimated: 1e9, actual: 1e9 })}\n`);
     judgeAnswers(work, RULES, { input_tokens: 100000 });
     const capped = judgeRun(work, cal, '300000');
     assert.deepEqual([capped.status, capped.summary.weighted], [4, 300000]);
