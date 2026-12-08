@@ -217,7 +217,10 @@ describe('swf-model run', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(answers(out).map((a) => [a.id, a.answer]).sort(), [['a', 'answer:p-a'], ['b', 'answer:p-b'], ['c', 'answer:p-c']]);
     assert.deepEqual(summary(r), { t: 'summary', jobs: 3, skipped: 0, answered: 3, bad_reply: 0, left: 0, weighted: 750, stopped: null });
-    assert.equal(usageLog().trim().split('\n').length, 3);
+    const logged = usageLog().trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(logged.length, 3);
+    // upkeep-spend.mjs --work counts a lean call by the answers file it wrote to.
+    for (const entry of logged) assert.equal(entry.out, out);
     for (const call of ctx.calls()) assert.deepEqual(call.args, callArgs('haiku'));
     assertNoAccount(r);
   });

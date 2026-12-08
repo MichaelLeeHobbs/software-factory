@@ -68,3 +68,12 @@ export async function forEachEntry(file, fn) {
   }
   return badLines;
 }
+
+// A streamed reply is logged once per content block with the same message id and usage: this returns the message the
+// first time its id is seen, and null for a repeat or anything that is not a billed assistant call.
+export function newCall(entry, seen) {
+  const m = entry?.message;
+  if (entry?.type !== 'assistant' || !m?.usage || !m.id || seen.has(m.id)) return null;
+  seen.add(m.id);
+  return m;
+}
