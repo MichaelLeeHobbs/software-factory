@@ -27,10 +27,14 @@ reported as rows, and every one shows up in the report header as a count.
 **Re-exports** (`export { formatBytes } from './format'`) are not rows. Record them as `alias_of` the
 row they re-export, and count them as importers of it.
 
+A named function expression bound to no name (`module.exports = function parse() {}`) is a row under its
+own name: `exported` when assigned to `module.exports`, otherwise `private` or `inner`.
+
 For every row record: `id` (`path:line:name`), `path`, `line`, `end` (last line), `name`, `kind`,
 `visibility`, `signature` (the parameter list and return type as written, whitespace collapsed; step 4
-splits oversize groups by it), `hash` (the content hash below), `importers` (count) and
-`imported_by` (files).
+splits oversize groups by it), `hash` (the content hash below), `importers` (count),
+`imported_by` (files) and `calls` (the ids of the other rows its body calls or renders as a JSX tag,
+sorted; `judge` reads a pair where one row calls the other as a wrapper, never a copy).
 
 ## Content hash
 

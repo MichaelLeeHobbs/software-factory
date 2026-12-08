@@ -163,7 +163,8 @@ Input:
   record's `line` is its position among accept records, so it equals its line in the file.
 - `{"t":"new","id":name,"hash":name}`: a row from this run's inventory, as given to `reuse`.
 - `{"t":"unit","job":name,"members":names}`: one job this run counts as implemented 2+ times: the
-  anchor and every member judged SAME or VARIANT against it. `job` is the value given to `tally`.
+  anchor and every member judged SAME or VARIANT against it, leaving out wrappers (JUDGE.md). `job` is
+  the value given to `tally`.
 
 A `bucket` outside its list is `bad_field`.
 

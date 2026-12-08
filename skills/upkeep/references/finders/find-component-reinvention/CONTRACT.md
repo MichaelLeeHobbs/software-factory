@@ -252,6 +252,8 @@ Input (every type optional, any order). A value outside its closed list is `bad_
 - `{"t":"excluded","reason":name,"count":int}`
 - `{"t":"slice","status":str}`
 - `{"t":"verdict","group":name,"verdict":str}`
+- `{"t":"residual","group":name}`: a residual group the judge formed (`<id>.R`, JUDGE.md). A second with
+  the same `group` is `duplicate`.
 - `{"t":"evidence","result":str}`
 - `{"t":"outcome","outcome":str}`, plus `reason` (name, from the blocked reason list) when `outcome` is
   `blocked`. The `outcome` records `diff` prints are valid input.
@@ -259,13 +261,14 @@ Input (every type optional, any order). A value outside its closed list is `bad_
 - `{"t":"spend","phase":name,"usd_cents":int}`
 - `{"t":"cap","usd_cents":int}`: at most one; a second is `duplicate`.
 
-Output, in this order: `rows`, `excluded`, `slices`, `verdicts`, `evidence`, `cells`, one `family` per
-group, `reinvented`, `spend`.
+Output, in this order: `rows`, `excluded`, `slices`, `verdicts`, `residuals`, `evidence`, `cells`, one
+`family` per group, `reinvented`, `spend`.
 ```
 {"t":"rows","total":3,"eligible":2,"by_widget":{"badge":2,"page":1},"by_relation":{"hand-rolled":2,"wrapper":1}}
 {"t":"excluded","total":54,"by_reason":{"story":12,"test":42}}
 {"t":"slices","done":2,"blocked":1}
 {"t":"verdicts","SAME":2,"VARIANT":1,"DIFFERENT":1}
+{"t":"residuals","formed":2,"judged":1,"left":0}
 {"t":"evidence","CONFIRMED":1,"REFUTED":0,"BLOCKED":1}
 {"t":"cells","ok":20,"unreachable":1,"unstable":0,"blank":1,"blocked":2,"by_reason":{"render_threw":2}}
 {"t":"family","group":"G0001","copies":3,"wrappers":1,"sites":17}

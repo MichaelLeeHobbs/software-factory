@@ -3,4 +3,4 @@
 {"t":"cell","group":"G0001","anchor":"s/U.kt:3:UserResponse","member":"c/user.ts:1:UserDto","a_field":"createdAt","m_field":"createdAt","kind":"WIRE_NAME","dir":"BREAKING","cause":""}
 {"t":"cell","group":"G0001","anchor":"s/U.kt:3:UserResponse","member":"c/user.ts:1:UserDto","a_field":"lastName","m_field":"","kind":"EXTRA","dir":"LOOSE","cause":""}
 {"t":"cell","group":"G0001","anchor":"s/U.kt:3:UserResponse","member":"c/user.ts:1:UserDto","a_field":"userID","m_field":"userId","kind":"WIRE_NAME","dir":"UNRESOLVED","cause":"local"}
-{"t":"summary","groups":1,"cells":4,"BREAKING":1,"LATENT":0,"LOOSE":1,"DISAGREE":0,"UNRESOLVED":2,"renames":0,"accepted":0,"reopened":0,"judge":1}
+{"t":"summary","groups":1,"cells":4,"BREAKING":1,"LATENT":0,"LOOSE":1,"DISAGREE":0,"UNRESOLVED":2,"renames":0,"accepted":0,"reopened":0,"stale":0,"judge":1}

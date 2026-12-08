@@ -4,7 +4,7 @@
 
 `node ~/.claude/swf/bin/upkeep-run.mjs runs --work <dir>` picks them and writes `runs.plan.jsonl` in the
 work folder: the top 10 real groups in judging priority order that have a pair of real functions judged
-SAME or VARIANT that you can both run, and that `accepted` did not close (a split group's linked parts are one group), the
+SAME or VARIANT, neither a wrapper (JUDGE.md), that you can both run, and that `accepted` did not close (a split group's linked parts are one group), the
 canary's pairs in every other group holding a canary, and each positive canary beside its source
 (`beside:<canary id>`). Only the top groups' results count as evidence in `tally`. An open group with
 no such pair (its only company an inner closure, say) is counted as `not_runnable`, never as a group

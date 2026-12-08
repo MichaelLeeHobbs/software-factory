@@ -2,4 +2,4 @@
 {"t":"cell","group":"G0001","anchor":"s/U.kt:5:UserResponse","member":"c/user.ts:2:UserDto","a_field":"email","m_field":"email","kind":"NULLABILITY","dir":"BREAKING","cause":""}
 {"t":"reopened","group":"G0001","member":"c/user.ts:2:UserDto","a_field":"email","m_field":"email","kind":"NULLABILITY"}
 {"t":"cell","group":"G0001","anchor":"s/U.kt:5:UserResponse","member":"c/user.ts:2:UserDto","a_field":"note","m_field":"note","kind":"NULLABILITY","dir":"BREAKING","cause":""}
-{"t":"summary","groups":1,"cells":2,"BREAKING":2,"LATENT":0,"LOOSE":0,"DISAGREE":0,"UNRESOLVED":0,"renames":0,"accepted":1,"reopened":1,"judge":1}
+{"t":"summary","groups":1,"cells":2,"BREAKING":2,"LATENT":0,"LOOSE":0,"DISAGREE":0,"UNRESOLVED":0,"renames":0,"accepted":1,"reopened":1,"stale":0,"judge":1}

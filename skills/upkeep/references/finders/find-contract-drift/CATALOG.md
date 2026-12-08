@@ -34,7 +34,7 @@ After appending, check that the file grew by exactly one line and that no earlie
 | File | Content | Sorted by | Written by |
 |---|---|---|---|
 | `verdicts.jsonl` | per judged group: the `gdiff` record (members with hash and eff string), member verdicts, cell verdicts and evidence | group | the skill |
-| `accepted.jsonl` | `accept` records (CONTRACT.md, `diff`): differences the team marked intended | anchor, member, field | the user, by copying a cell line from the report |
+| `accepted.jsonl` | `accept` records (CONTRACT.md, `diff`): differences the team marked intended | anchor, member, field | the user, by pasting an accept line from the report's appendix; to accept a reopened cell again, its new line replaces the old one (two lines for one cell are `duplicate` and stop the run) |
 | `configs.jsonl` | the `config` rows of this run | scope, setting | the skill |
 | `report.md` | the last report | | the skill |
 | `history.jsonl` | one line per run: date, commit, shapes, groups, BREAKING cells, CONFIRMED cells | date | the skill |
@@ -50,7 +50,9 @@ against the fixtures on every run.
 
 1. Build and prove the tool (step 0). Inventory and check coverage as on a first run.
 2. Run `keys`, `group` and `diff` as usual, with `accepted.jsonl` as `accept` input. An accept whose
-   hashes no longer match is reported as reopened, and the cell comes back.
+   hashes no longer match is reported as reopened, and the cell comes back. A `stale` accept (its shape
+   is gone, or it no longer matches a cell) changes nothing; the report counts it and its appendix
+   lists it as a line the user can delete.
 3. Run `reuse` with the saved `verdicts.jsonl` groups as `old` records and this run's `gdiff` records as
    `new`, each with its gdiff's `anchor`. A `reuse` group keeps its saved verdicts and evidence, moved to
    this run's ids: the anchor to this run's anchor, each other member to the member with the same place

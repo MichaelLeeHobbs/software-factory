@@ -43,10 +43,15 @@ rows as ROWS.md describes. If this entry's catalog exists, run `reuse` as CATALO
 
 Write the canaries (Check) into one file in the work folder and enumerate it the same way (R7).
 
-R8, counting describe, judge, adapters and render. Show the estimate with the three facts
+R8, counting describe, judge, adapters and render; judge sends each grouped component's source about
+once, and once more if it lands in a residual (JUDGE.md). Show the estimate with the three facts
 [RENDER.md](find-component-reinvention/RENDER.md) "Before anything is built" names, and split the cap
-into one share per phase. Re-estimate after step 3 and ask again only if it passes the cap. A phase that
-reaches its share marks its remaining units BLOCKED `cap_reached`.
+into one share per phase. Re-estimate after step 3, showing `residual_bound` beside the judge estimate:
+the most the one residual level can add, the judge cost of sending again every member but the anchor of
+each group (or, for a split class, of each part instead of the class), as if all came back DIFFERENT.
+Before an anchor is picked, leave out the member with the smallest source; count a group only where two
+or more members are left. Ask again only if the estimate plus `residual_bound` passes the cap. A phase that reaches its
+share marks its remaining units BLOCKED `cap_reached`.
 
 ## 2. Describe
 
@@ -65,7 +70,7 @@ describes; it must pass.
 
 Calibrate, then judge every group from source as JUDGE.md describes: SAME, VARIANT or DIFFERENT against an
 anchor, a look label per member per state from [STATES.md](find-component-reinvention/STATES.md),
-residual regrouping, wrappers, the canonical copy. Judge groups with members in several folders first,
+one level of residual regrouping, wrappers, the canonical copy. Judge groups with members in several folders first,
 then by import sites.
 
 ## 5. Render

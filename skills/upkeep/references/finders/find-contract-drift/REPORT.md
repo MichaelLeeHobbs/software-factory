@@ -3,7 +3,7 @@
 Keep it under 150 lines and save it in the catalog folder as `report.md`. Everything else goes in the
 appendix. Take every number from tool output, never from memory or a worker's summary: coverage from the
 `verify --check coverage` summary; shapes, exclusions, groups, cells, causes, evidence and spend from
-`tally`; reuse from `reuse`. Canary rows never enter `tally`, groups or decisions.
+`tally`; reuse from `reuse`; reopened and stale accepts from the `diff` summary. Canary rows never enter `tally`, groups or decisions.
 
 ## Header
 
@@ -20,7 +20,7 @@ Evidence: <CONFIRMED> confirmed, <REFUTED> refuted, <BLOCKED> blocked (sample <n
 Spend: $<total> of $<cap> cap (measured | estimated from tokens)
 Canaries: <n> of 7 as expected   PASS | FAIL
 Network off during proof: yes | no
-Since last run: <reused> verdicts reused, <reopened> accepts reopened | first run
+Since last run: <reused> verdicts reused, <reopened> accepts reopened, <stale> accepts stale (appendix) | first run
 ```
 
 If any line says FAIL, or a check in [find-contract-drift.md](../find-contract-drift.md) failed, say first, above the header, that the run failed
@@ -89,5 +89,11 @@ Also drafted, for the user to apply:
 
 - Every group's `gdiff`, cells, renames and verdicts (`verdicts.jsonl`).
 - LATENT and LOOSE counts per group.
-- Reopened accepts, with the hash that changed.
+- Accept lines: for each printed cell, the `accept` record that marks it intended, ready to paste into
+  `accepted.jsonl` (the cell's `anchor`, `member`, `a_field`, `m_field` and `kind`, with both shapes'
+  current hashes from the `gdiff` members). A cell record itself is not an accept.
+- Reopened accepts, with the hash that changed and the line number of the old accept, which its new
+  accept line replaces: a second line for the same cell is `duplicate` and stops the next run.
+- Stale accepts (the `stale` records): each `accepted.jsonl` line to delete, with its reason (`no_shape`:
+  no single shape has that id or place; `no_cell`: it no longer matches a cell).
 - The config rows used (`configs.jsonl`).
