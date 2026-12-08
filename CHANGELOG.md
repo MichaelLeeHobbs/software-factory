@@ -2,6 +2,14 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.30.0 (2026-12-08)
+
+- **Mechanical slices run on `sonnet` however many files they touch.** The run brief's model rule gave `opus` to any slice touching many files, so every lint wave ran on it. Lint fixes, codemods, renames and type tightening by pattern now go to `sonnet`; `opus` keeps complex logic, security, data integrity, database work and CI/CD. The builder brief's fallback for a batch card without a run brief follows the same rule, and a stuck `sonnet` builder still escalates to `opus` (#116).
+- **The builder brief carries the lint-fix order to mechanical slices:** autofix first, one codemod run over the whole slice rather than one per file, then hand-edit only what's left. Its items are renumbered without the gap at 8, and slow-CI mode's reference to the tests item points at it again.
+- **write-tests: a gate or state machine gets a table test of every state × input,** asserting the exact outcome, refusals included, with the expected table written from the spec (#105, part 2).
+
+By hand: nothing.
+
 ## 0.29.4 (2026-12-08)
 
 - **find-component-reinvention judges one residual level, like find-reinvention.** Members judged DIFFERENT from a residual's anchor no longer form another group; they stay unjudged by design. The judge gives `tally` a `residual` record for each residual it forms with two or more real members, and `tally` prints `residuals` (`formed`, `judged`, `left`), which the report's Groups line now shows as `residuals judged <residuals judged> of <formed>, <left> left unjudged (one level)`. The re-estimate after grouping shows `residual_bound`, the most that level can add, and asks again when the estimate plus the bound passes the cap (#101).
