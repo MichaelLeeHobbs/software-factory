@@ -12,10 +12,14 @@ regular expression.
 | Stylesheets: `.css`, `.scss`, `.sass`, `.less`, `.styl`, `.pcss` | every rule |
 | Style blocks in `.vue`, `.svelte`, `.astro`, `.html` | every rule in each `<style>` block |
 | CSS-in-JS template literals (`styled.x`, `styled(X)`, `css`, `createGlobalStyle`; not `keyframes`) | every rule in the literal |
-| Object styles (`sx`, `style`, `makeStyles`, `createStyles`, `styled` with an object, `withStyles`); a `style` or `sx` prop whose value is any `{…}` expression (an object, a ternary, a variable, a call) puts its file in scope | selector keys, `zIndex`, and string values ending in `!important`, in every object literal the value holds |
+| Object styles (`sx` prop or key, `style` JSX prop, `makeStyles`, `createStyles`, `styled` with an object, `withStyles`); a `style` or `sx` prop whose value is any `{…}` expression (an object, a ternary, a variable, a call) puts its file in scope | selector keys, `zIndex`, and string values ending in `!important`, in every object literal the value holds |
 
 Out of scope, and counted by reason in the report: vendored and build output, `node_modules` and its
 equivalents, generated files, test fixtures and stories, and minified files.
+
+A `style` key in a plain object (`createElement`, `h()`, a render function) is not read either: no text
+search tells it from other `style` keys, such as `Intl.NumberFormat`'s `{ style: 'currency' }`, so the
+coverage walk could not count those files and the two stages would disagree.
 
 ## Flattening
 

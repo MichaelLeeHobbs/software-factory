@@ -20,7 +20,7 @@ Evidence: <CONFIRMED> confirmed, <REFUTED> refuted, <BLOCKED> blocked (sample <n
 Spend: $<total> of $<cap> cap (measured | estimated from tokens)
 Canaries: <n> of 7 as expected   PASS | FAIL
 Network off during proof: yes | no
-Since last run: <reused> verdicts reused, <reopened> accepts reopened | first run
+Since last run: <reused> verdicts reused, <reopened> accepts reopened, <stale> accepts stale | first run
 ```
 
 If any line says FAIL, or a check in [find-contract-drift.md](../find-contract-drift.md) failed, say first, above the header, that the run failed
@@ -90,4 +90,6 @@ Also drafted, for the user to apply:
 - Every group's `gdiff`, cells, renames and verdicts (`verdicts.jsonl`).
 - LATENT and LOOSE counts per group.
 - Reopened accepts, with the hash that changed.
+- Stale accepts: each `accepted.jsonl` line to delete, with its reason (`no_shape`: renamed, deleted or
+  moved to another file; `no_cell`: the difference is gone).
 - The config rows used (`configs.jsonl`).

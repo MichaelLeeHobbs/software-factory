@@ -28,3 +28,10 @@ test('the coverage walk counts a style prop whose value is an expression, as the
 test('the coverage walk does not count a script with no style prop or CSS-in-JS call', () => {
   assert.equal(counted('export const add = (a, b) => a + b;'), false);
 });
+
+test('a style key in a plain object is out of scope for both stages, since text search cannot tell it from Intl options (#92)', () => {
+  for (const source of ["h('div', { style: { zIndex: 3 } });", "new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' });"]) {
+    assert.equal(counted(source), false, `walk counts: ${source}`);
+  }
+  assert.match(inventory, /A `style` key in a plain object \(`createElement`, `h\(\)`, a render function\) is not read/);
+});
