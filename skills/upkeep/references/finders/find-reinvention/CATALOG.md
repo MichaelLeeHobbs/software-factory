@@ -169,8 +169,10 @@ the user left it, and `judgments.jsonl`, which keeps every line it had. Add a li
 `finish` writes `files.jsonl`: per in-scope file, one line per model check,
 `{"path","check","hash","method","result"}`. `hash` is the sha256 of the file's text, line endings
 normalised to LF, as `init` read it. `describe` is `described`, `blocked`, or `none` (no describable
-row); `judge` is `judged`, `partial` (a grouped row of the file left unjudged) or `ungrouped`. Canary
-files are never in it.
+row); `judge` is `judged`, `partial` (a grouped row of the file left unjudged) or `ungrouped`. A row
+counts as grouped only where `judge` puts it in a unit with another real row: one grouped only with
+canaries, alone in a part of a split group, or judged in another group of a `keep` pair is not
+grouped there. Canary files are never in it.
 
 `node ~/.claude/swf/bin/upkeep-run.mjs coverage --root <repo> [--package <dir>] [--file <path>]`
 compares it with the files in scope now, at any time and free: per check `current` (a line with the

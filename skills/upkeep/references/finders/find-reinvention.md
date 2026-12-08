@@ -45,13 +45,14 @@ goes to files in the work folder.
 nothing: it prints its plan (`calls`, `bytes`, `estimate` in model-weighted tokens) for what is not
 stored yet. After `init` and before spending on `describe`, estimate the whole run once: `describe` from its plan; `map` from the eligible
 rows, one short string each, in batches of 500; `judge` from the source bytes of the in-scope files
-(`file` records in `inventory.jsonl`), since each grouped function's source goes out about once. When no
+(`file` records in `inventory.jsonl`), since each grouped function's source goes out about once, and once
+more if it lands in a residual (JUDGE.md). When no
 `judge-tier.jsonl` exists, show the tier choice and calibration as a separate, one-time line: the set
 twice on each of `opus` and `sonnet`, and about 60 member verdicts on both. Get one approval and one run
 cap (default 1.25 times the estimate; a `--cap` above `model.maxCap` is refused). Then run each model stage with `--cap <run cap minus spend so
 far>`, spend so far being the sum of `weighted` in the work folder's `spend.jsonl`. A stage's plan is
 for checking before spending, not a new approval: ask the owner again only when a plan needs more than
-is left. A stage stops before a call it cannot afford (the largest call it has seen, or the call's
+is left, `judge`'s plan counting its `estimate` plus its `residual_bound`. A stage stops before a call it cannot afford (the largest call it has seen, or the call's
 estimate: its prompt plus the output its plan counts), so it ends under its cap unless a call is larger
 than that.
 
@@ -124,8 +125,9 @@ Exit 1 names unmatched strings or `verify` problems: run `map` again once; if th
 ## 4. Group
 
 `group [--cap N] [--model opus]`. The tool's `group` groups eligible rows that share a job (canonical
-domain plus `domain_out`) or a name stem, logs stems too common to group, and drops duplicate and subset
-groups. The stage merges two groups sharing two or more members when the union fits 25 members and 150 KB
+domain plus `domain_out`), a shape (`verb`, `domain_out` and the normalised parameter types, so a copy
+whose input describe worded otherwise still meets its source) or a name stem, logs stems and shapes too
+common to group, and drops duplicate and subset groups. The stage merges two groups sharing two or more members when the union fits 25 members and 150 KB
 of source, once per group, never chaining; overlaps it cannot merge get a `keep` pair. A group over the
 cap splits by normalised signature (nullability and parameter-object wrapping ignored), then by verb,
 then, for a part still over it, by one model call whose answer is stored. Each part's anchor is picked
@@ -141,7 +143,7 @@ cap.
 
 `judge [--cap N] [--calibration <file>]`, as JUDGE.md describes: calibration on each tier it uses, the
 tier chosen once per repo, then every group in priority order, judged per pair of functions from source,
-with residual groups, cross-part checks and conflicts settled in the same invocation. Write the
+with one level of residual groups, cross-part checks and conflicts settled in the same invocation. Write the
 calibration set from real functions you read and pass it on a first run; later runs reuse the catalog's.
 Exit 1 with `calibration: failed` stops the run. Exit 1 otherwise names members with no valid verdict
 (`failing` lists real rows, `canary_failing` counts canaries): run `judge` again, and only they are
@@ -183,5 +185,6 @@ R9, **the run fails** when (`finish` checks each):
 - a positive canary is not grouped with its source, not judged VARIANT, or its planted difference does
   not show when it is run beside its source;
 - the negative canary is judged SAME or VARIANT, or left unjudged, against any function;
-- none of the top 10 groups ran although at least one had a runnable member;
+- none of the top 10 groups ran a SAME or VARIANT pair, a top group being one with such a pair whose two
+  functions can run (`finish` counts the rest as `not_runnable`);
 - `tally`'s `closed` differs from the `accepted` summary's `accepted` plus `out_of_scope`.

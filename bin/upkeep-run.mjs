@@ -989,6 +989,20 @@ export function normalSignature(signature) {
   return stripNullable(`(${types.join(', ')})${s.slice(close + 1)}`);
 }
 
+// A grouping key that no wording reaches: a copy whose input describe words differently still shares its source's
+// verb, output and parameter types (issue #74). The return annotation is left out: one copy may infer what another
+// writes, and domain_out already says what comes back.
+function shapeOf(r) {
+  if (typeof r.signature !== 'string' || !r.signature.trim() || typeof r.verb !== 'string') return '';
+  const s = normalSignature(r.signature);
+  let depth = 0;
+  for (let i = 0; i < s.length && s.startsWith('('); i++) {
+    if (s[i] === '(') depth++;
+    else if (s[i] === ')' && --depth === 0) return `${r.verb}>${r.domain_out} ${s.slice(0, i + 1)}`;
+  }
+  return `${r.verb}>${r.domain_out} ${s}`;
+}
+
 function partition(members, keyOf) {
   const m = new Map();
   for (const id of members) pushTo(m, keyOf(id), id);
@@ -1077,12 +1091,13 @@ async function group(opts, env) {
   const rowById = new Map(mapped.map((r) => [r.id, r]));
   const values = byteSort(new Set(mapped.map((r) => trimSlot(r.domain_in))));
   const grouped = toolChecked(['group'], [
-    ...mapped.map((r) => ({ t: 'row', id: r.id, name: r.name, kind: r.kind, domain_in: r.domain_in, domain_out: r.domain_out })),
+    ...mapped.map((r) => ({ t: 'row', id: r.id, name: r.name, kind: r.kind, domain_in: r.domain_in, domain_out: r.domain_out, shape: shapeOf(r) })),
     ...values.map((value) => ({ t: 'map', value, domain: mapping.get(value) })),
     ...nojob.map((n) => ({ t: 'nojob', domain: n.domain })),
   ]).records;
   const toolGroups = grouped.filter((r) => r.t === 'group');
   const stopstems = grouped.filter((r) => r.t === 'stopstem');
+  const stopshapes = grouped.filter((r) => r.t === 'stopshape');
 
   const read = fileReader(run);
   const bytesOf = new Map(
@@ -1195,6 +1210,7 @@ async function group(opts, env) {
   const records = [...allGroups, ...parts, ...keeps];
   writeJsonl(groupsPath, records);
   writeJsonl(join(run.work, 'stopstems.jsonl'), stopstems);
+  writeJsonl(join(run.work, 'stopshapes.jsonl'), stopshapes);
   // An overlap only a canary makes is left alone on purpose: verify is told so, and judge never sees it as a keep.
   const kept = new Set(keeps.map((k) => `${k.a}\n${k.b}`));
   const canaryKeeps = keepPairs(allGroups).filter((k) => !kept.has(`${k.a}\n${k.b}`));
@@ -1214,6 +1230,7 @@ async function group(opts, env) {
       cross: cross.size,
       keeps: keeps.length,
       stopstems: stopstems.length,
+      stopshapes: stopshapes.length,
       ...spendFields(sp, model),
       out: groupsPath,
       stopped: sp.stopped,
@@ -1257,13 +1274,16 @@ function judgeFn(row, read) {
 }
 
 const keyDomains = (key) => key.split('+').filter((k) => k.startsWith('job:')).map((k) => k.slice(4).split('>')[0]);
+// A group only a shape key proposed is the broadest kind, so a member it shares with a job or stem group under a keep
+// pair is judged in that group, against functions that share its meaning or name.
+const shapeOnly = (key) => key !== '' && key.split('+').every((k) => k.startsWith('shape:'));
 
 function priority(members, key, fn, nojob) {
   const rows = members.map(fn);
   const files = new Set(rows.map((r) => r.path)).size;
   const general = rows.filter((r) => r.kind === 'utility' || r.kind === 'method').length;
   return {
-    last: keyDomains(key).some((d) => nojob.has(d)) ? 1 : 0,
+    last: keyDomains(key).some((d) => nojob.has(d)) || shapeOnly(key) ? 1 : 0,
     primary: files >= 2 && general * 2 > rows.length ? 0 : 1,
     importers: rows.reduce((n, r) => n + r.importers, 0),
   };
@@ -1360,10 +1380,11 @@ function resolveJobs(units, look, full) {
     return job;
   };
   const sameAs = (job) => [...job.verdicts].filter(([, v]) => v.verdict !== 'DIFFERENT').map(([m]) => m);
+  // One residual level only: on a live run deeper levels judged nearly every member DIFFERENT again (issue #60).
   const queue = [...units];
   while (queue.length) {
     const job = visit(queue.shift());
-    if (!full || !job.complete || !TALLIED.has(job.kind)) continue;
+    if (!full || !job.complete || !TALLIED.has(job.kind) || job.kind === 'residual') continue;
     const different = [...job.verdicts].filter(([, v]) => v.verdict === 'DIFFERENT').map(([m]) => m);
     if (different.length >= 2) queue.push({ id: `${job.id}.R`, kind: 'residual', group: job.group, members: byteSort(different) });
   }
@@ -1393,6 +1414,19 @@ function resolveJobs(units, look, full) {
     }
   }
   return { asks, jobs };
+}
+
+// The most the residual level can add once the plan's asks are answered: every member not already judged SAME or
+// VARIANT comes back DIFFERENT and goes out again, less the anchor the judge would pick (the smallest, at worst).
+function residualBound(jobs, fn) {
+  const asks = [];
+  const size = (id) => Buffer.byteLength(fn(id).source);
+  for (const j of jobs.filter((x) => (x.kind === 'group' || x.kind === 'part') && !x.complete)) {
+    const open = j.members.filter((m) => m !== j.anchor && (j.verdicts.get(m)?.verdict ?? 'DIFFERENT') === 'DIFFERENT');
+    const members = j.anchor ? open : [...open].sort((a, b) => size(b) - size(a) || byteCompare(a, b)).slice(0, -1);
+    if (members.length >= 2) asks.push({ label: `${j.id}.R`, kind: 'residual', anchor: null, members: byteSort(members) });
+  }
+  return planEstimate(judgeJobs(asks, fn, 'judge-bound'));
 }
 
 function judgePrompt(asks, fn) {
@@ -1740,7 +1774,7 @@ async function judge(opts, env) {
     const runs = 2 * uncalibrated.length;
     const bytes = jobs.reduce((n, j) => n + Buffer.byteLength(j.prompt), 0) * copies + calibration.reduce((n, c) => n + Buffer.byteLength(c.prompt), 0) * runs;
     return {
-      summary: { ...base, plan: true, calibrate: uncalibrated, calls: jobs.length * copies + runs, bytes, estimate: planEstimate(jobs) * copies + planEstimate(calibration) * runs, weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: ctx.bad },
+      summary: { ...base, plan: true, calibrate: uncalibrated, calls: jobs.length * copies + runs, bytes, estimate: planEstimate(jobs) * copies + planEstimate(calibration) * runs, residual_bound: known ? residualBound(first.jobs, ctx.fn) : null, weighted: 0, cap: null, model, out: jobsPath, stopped: null, failing: [], bad_lines: ctx.bad },
       exit: EXIT.ok,
     };
   }
@@ -1772,12 +1806,18 @@ async function judge(opts, env) {
   writeJsonl(join(run.work, 'judged.jsonl'), out.detail);
   const count = (kind) => final.jobs.filter((j) => j.kind === kind).length;
   const canaryFailing = out.failing.filter((id) => ctx.fn(id).canary);
+  const residualLeft = final.jobs
+    .filter((j) => j.kind === 'residual' && j.complete)
+    .map((j) => [...j.verdicts].filter(([m, v]) => v.verdict === 'DIFFERENT' && !ctx.fn(m).canary).length)
+    .filter((n) => n >= 2)
+    .reduce((a, b) => a + b, 0);
   return {
     summary: {
       ...base,
       tier: tier ?? null,
       ...(choice ? { compared: choice.compared, differ: choice.differ } : {}),
       residuals: realUnits(final.jobs.filter((j) => j.kind === 'residual')),
+      residual_left: residualLeft,
       checks: count('check'),
       conflicts: ctx.conflicts,
       asked: ctx.sent,
@@ -1852,16 +1892,21 @@ function tallyJobs(ctx) {
   return [...jobs.values()].map((t) => ({ ...t, members: byteSort(t.members), prio: priority([...t.members], keyOf.get(t.group) ?? '', fn, ctx.nojob) })).sort(byPriority);
 }
 
-const judgedPairs = (t) => t.lines.filter((l) => l.anchor).flatMap((l) => Object.entries(l.verdicts).filter(([, v]) => v !== null).map(([m]) => ({ group: l.job, anchor: l.anchor, member: m })));
+const judgedPairs = (t) => t.lines.filter((l) => l.anchor).flatMap((l) => Object.entries(l.verdicts).filter(([, v]) => v !== null).map(([m, v]) => ({ group: l.job, anchor: l.anchor, member: m, verdict: v })));
 
-// RUN.md "Which groups": the top open counted jobs with a runnable real member, the canary pairs of every other job
-// holding a canary, and each positive canary beside its source. A pair whose result is stored for these hashes is
-// marked, never asked again.
+// RUN.md "Which groups": the top open counted jobs with a real pair judged SAME or VARIANT whose two functions can
+// both run, the canary pairs of every other job holding a canary, and each positive canary beside its source. A job
+// with no such pair (its copy an inner closure, a framework-bound one) is counted as not runnable, never as one that
+// did not run. A pair whose result is stored for these hashes is marked, never asked again.
 function runPlan(run, ctx, closed) {
   const units = new Set(readJsonl(join(run.work, 'units.jsonl')).map((u) => u.job));
   const canary = (id) => ctx.rows.get(id)?.canary === true;
+  const canRun = (id) => !canary(id) && runnable(ctx.rows.get(id));
   const jobs = tallyJobs(ctx);
-  const top = jobs.filter((t) => units.has(t.id) && !closed.has(t.id) && t.members.some((m) => !canary(m) && runnable(ctx.rows.get(m)))).slice(0, TOP_RUNS);
+  const open = jobs.filter((t) => units.has(t.id) && !closed.has(t.id));
+  const hasRunnablePair = (t) => judgedPairs(t).some((p) => p.verdict !== 'DIFFERENT' && canRun(p.anchor) && canRun(p.member));
+  const top = open.filter(hasRunnablePair).slice(0, TOP_RUNS);
+  const notRunnable = open.filter((t) => !hasRunnablePair(t)).length;
   const topIds = new Set(top.map((t) => t.id));
   const held = jobs.filter((t) => !topIds.has(t.id) && t.members.some(canary));
   const pairs = [
@@ -1875,7 +1920,7 @@ function runPlan(run, ctx, closed) {
   }
   const hash = (id) => ctx.rows.get(id)?.hash ?? '';
   for (const p of pairs) p.stored = ctx.find('run', [hash(p.anchor), hash(p.member)], METHODS.run, 'haiku');
-  return { top, held, pairs };
+  return { top, held, pairs, notRunnable };
 }
 
 function writePlan(run, ctx, plan) {
@@ -1946,6 +1991,7 @@ async function runs(opts) {
       ...base,
       ...(recorded ? { recorded } : {}),
       top: plan.top.length,
+      not_runnable: plan.notRunnable,
       canary_jobs: plan.held.length,
       beside: plan.pairs.filter((p) => p.why === 'beside').length,
       pairs: left.length,
@@ -2005,14 +2051,20 @@ function canaryResults(run, ctx) {
 }
 
 // files.jsonl: per in-scope file, whether its describable rows were described, and whether its grouped rows were
-// judged in full.
+// judged in full. A row counts as grouped only where judge puts it in a unit beside another real row: not a group of
+// a row and its canaries (the Check's), a part left alone by its split, or a member a keep pair judges elsewhere.
 function coverageLines(run, ctx) {
   const scope = join(run.work, 'scope.jsonl');
   if (!existsSync(scope)) throw usage(`no scope.jsonl in ${run.work}: run init again`);
   const byPath = new Map();
   for (const r of ctx.rows.values()) if (!r.canary && ELIGIBLE.has(r.kind)) pushTo(byPath, r.path, r);
-  const grouped = new Set(ctx.groups.filter((g) => g.t === 'group' && !g.cross).flatMap((g) => g.members));
-  for (const p of ctx.groups.filter((g) => g.t === 'part')) for (const m of p.members) grouped.add(m);
+  const real = (id) => ctx.rows.get(id)?.canary === false;
+  const unitFn = (id) => ({ path: '', kind: '', ...ctx.rows.get(id), importers: ctx.rows.get(id)?.importers ?? 0, row: ctx.rows.get(id) ?? {} });
+  const grouped = new Set();
+  for (const u of judgeUnits(ctx.groups, unitFn, ctx.nojob).filter((x) => x.kind !== 'cross')) {
+    const mine = u.members.filter(real);
+    if (mine.length >= 2) for (const m of mine) grouped.add(m);
+  }
   const judgedRan = existsSync(join(run.work, 'judged.jsonl'));
   const unjudged = new Set(ctx.judged.flatMap((l) => Object.entries(l.verdicts ?? {}).filter(([, v]) => !l.anchor || v === null).map(([m]) => m)));
   const lines = [];
@@ -2068,7 +2120,7 @@ async function finish(opts) {
 
   const canaries = canaryResults(run, ctx);
   writeJsonl(join(run.work, 'canaries.result.jsonl'), canaries);
-  const ran = (t) => plan.pairs.some((p) => p.counts_as === t.id && p.stored && p.stored.answer?.result !== 'BLOCKED');
+  const ran = (t) => plan.pairs.some((p) => p.counts_as === t.id && p.verdict !== 'DIFFERENT' && p.stored && p.stored.answer?.result !== 'BLOCKED');
   const executed = plan.top.filter(ran).length;
   const summary = accepted.records.find((r) => r.t === 'summary');
   const jobs = of('jobs');
@@ -2095,6 +2147,7 @@ async function finish(opts) {
       canaries_ok: canaries.filter((c) => c.ok).length,
       executed,
       top: plan.top.length,
+      not_runnable: plan.notRunnable,
       tokens,
       weighted: 0,
       cap: null,

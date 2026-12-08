@@ -62,7 +62,8 @@ run cap.
 ## Order and reuse
 
 Groups are judged in priority order: groups whose members span several files and are mostly `utility`
-or `method`, then by importers, with groups whose job's domain is in `nojob` last. Groups under 8,000
+or `method`, then by importers, with groups whose job's domain is in `nojob`, and groups only a shape key
+proposed, last. Groups under 8,000
 bytes of source go up to ten to a call.
 
 **Per pair.** A verdict is stored per pair of functions, `[anchor hash, member hash]`, and reused while
@@ -79,9 +80,14 @@ asks again.
   members share, preferring the most defensive one on bad input. For a part of a split group, step 4
   picks it from the rows before judging. For any other group the judge picks it after reading the
   source, and names it in every verdict line; later runs keep it (Order and reuse).
-- **Residual**: once a group has every verdict, its members judged DIFFERENT from the anchor, two or
-  more, form a new group (`<id>.R`), judged the same way in the same invocation, or by the rerun after a
-  new approval when the run cap stopped it.
+- **Residual**: once a group or part has every verdict, its members judged DIFFERENT from the anchor,
+  two or more, form a new group (`<id>.R`), judged the same way in the same invocation, or by the rerun
+  after a new approval when the run cap stopped it. There is one residual level: members DIFFERENT from
+  a residual's anchor form no further group, and the summary counts them as `residual_left` (real rows,
+  where two or more are left). A plan (`judge` without `--cap`, the tier known) prints `residual_bound`
+  beside its `estimate`: the most that level can add once the plan's asks are answered, as if every
+  member not already judged SAME or VARIANT came back DIFFERENT. A plan without a recorded tier prints
+  `null`: it covers the tier choice only.
 - **Parts of a split group**: when the cross-part group (the parts' anchors) finds VARIANT or SAME
   between two parts' anchors, `judge` judges the VARIANT and SAME members of each of those parts against
   the other part's anchor too, and the two parts count as one job.

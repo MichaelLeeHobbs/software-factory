@@ -2,6 +2,15 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.27.0 (2026-12-08)
+
+- **find-reinvention groups a copy whose input is worded differently.** `group` adds a shape key: the row's verb, output and normalised parameter types, which no wording of `domain_in` changes. A copy that describe and map put in another domain than its source now meets it, so the positive canary groups with its source. A shape shared by more rows than `--max-stem` is logged in `stopshapes.jsonl`, like a stop stem, and not grouped. A group only a shape proposed is judged last, so a member it shares with a job or stem group is judged there.
+- **Residual judging stops after one level.** Members judged DIFFERENT from a residual's anchor no longer form another group; `judge` counts them as `residual_left`. Its plan prints `residual_bound`, the most the residual level can add, and R8 now checks a judge plan's `estimate` plus that bound against what is left of the cap.
+- **`files.jsonl` no longer marks a file judged when only its canary group was judged.** A row counts as grouped only where judge puts it in a unit beside another real row, which also leaves out a part its split left alone and a member a keep pair judges in another group.
+- **The Executed check no longer fails on a group nobody can run.** A top group now needs a pair judged SAME or VARIANT whose two functions can both run, and only such a pair's run counts as executed; an open group with none (its only company an inner closure, say) is counted in `runs` and `finish` as `not_runnable`.
+
+By hand: nothing.
+
 ## 0.26.0 (2026-12-08)
 
 - **find-reinvention rows a named function expression.** `map((d) => function WithDefaults() { ... })`, the usual way to give a returned component its display name, was excluded as an anonymous callback while the coverage pattern counted it, so a small package could never pass `init`'s coverage check. It is now a row under its own name (exported when assigned to `module.exports`), and a handler inside it still counts as its component's handler.

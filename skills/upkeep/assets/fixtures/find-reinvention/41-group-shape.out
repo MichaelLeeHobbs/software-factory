@@ -1,0 +1,3 @@
+{"t":"group","id":"G0001","key":"job:D0001>text","members":["c.ts:1:formatDate","d.ts:1:formatWhen"]}
+{"t":"group","id":"G0002","key":"shape:normalize>text (string)","members":["a.ts:1:slugify","b.ts:1:urlSafe"]}
+{"t":"summary","rows":4,"eligible":4,"groups":2,"stopstems":0,"stopshapes":0}

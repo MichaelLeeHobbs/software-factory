@@ -40,7 +40,7 @@ const TYPES = {
   slice: { file: { fields: [['path', 'name'], ['bytes', 'int']] }, row: { fields: [['id', 'name'], ['path', 'name']] } },
   strings: { row: { fields: [['id', 'name'], ['domain_in', 'str']] } },
   group: {
-    row: { fields: [['id', 'name'], ['name', 'name'], ['kind', 'str'], ['domain_in', 'str'], ['domain_out', 'str']] },
+    row: { fields: [['id', 'name'], ['name', 'name'], ['kind', 'str'], ['domain_in', 'str'], ['domain_out', 'str'], ['shape', 'str']] },
     map: { fields: [['value', 'name'], ['domain', 'name']] },
     nojob: { fields: [['domain', 'name']] },
   },
@@ -197,16 +197,19 @@ function group(records, { 'max-stem': maxStem }) {
   for (const row of eligible) {
     const domain = mapping.get(trim(row.domain_in));
     if (!nojob.has(domain)) pushTo(keys, `job:${domain}>${row.domain_out}`, row.id);
+    if (!nojob.has(domain) && trim(row.shape)) pushTo(keys, `shape:${trim(row.shape)}`, row.id);
     const parts = tokens(row.name);
     if (parts.length >= 2 && STEM_PREFIXES.has(parts[0])) parts.shift();
     if (parts.length) pushTo(keys, `stem:${parts.join('')}`, row.id);
   }
   const stopstems = [];
+  const stopshapes = [];
   const candidates = [];
   for (const key of byteSort(keys.keys())) {
     const members = keys.get(key);
     if (members.length < 2) continue;
     if (key.startsWith('stem:') && members.length > maxStem) stopstems.push({ stem: key.slice(5), rows: members.length });
+    else if (key.startsWith('shape:') && members.length > maxStem) stopshapes.push({ shape: key.slice(6), rows: members.length });
     else candidates.push({ key, members: byteSort(members) });
   }
   const seen = new Set();
@@ -224,7 +227,8 @@ function group(records, { 'max-stem': maxStem }) {
   const out = survivors.map((c, i) => ({ t: 'group', id: numbered('G', i + 1), key: c.key, members: c.members }));
   stopstems.sort((a, b) => byteCompare(a.stem, b.stem));
   for (const s of stopstems) out.push({ t: 'stopstem', stem: s.stem, rows: s.rows });
-  out.push({ t: 'summary', rows: rows.length, eligible: eligible.length, groups: survivors.length, stopstems: stopstems.length });
+  for (const s of stopshapes) out.push({ t: 'stopshape', shape: s.shape, rows: s.rows });
+  out.push({ t: 'summary', rows: rows.length, eligible: eligible.length, groups: survivors.length, stopstems: stopstems.length, stopshapes: stopshapes.length });
   return { records: out, exit: 0 };
 }
 

@@ -120,17 +120,19 @@ records are valid input for `verify --check map`.
 ### group
 
 Input:
-- `{"t":"row","id":name,"name":name,"kind":str,"domain_in":str,"domain_out":str}`
+- `{"t":"row","id":name,"name":name,"kind":str,"domain_in":str,"domain_out":str,"shape":str}`: `shape`
+  is a key no wording reaches (the caller's verb, output and parameter types), or empty for none.
 - `{"t":"map","value":name,"domain":name}`: the saved domain mapping.
-- `{"t":"nojob","domain":name}`: a domain ID whose rows get no job key (domains meaning "no input",
-  whose members share nothing but an empty parameter list). Optional, repeatable.
+- `{"t":"nojob","domain":name}`: a domain ID whose rows get no job or shape key (domains meaning "no
+  input", whose members share nothing but an empty parameter list). Optional, repeatable.
 
-Output: `group` records, then `stopstem` records, then `summary`. The `group` records are valid input for
-`verify --check groups`.
+Output: `group` records, then `stopstem` records, then `stopshape` records, then `summary`. The `group`
+records are valid input for `verify --check groups`.
 ```
 {"t":"group","id":"G0001","key":"job:D0001>text","members":["a.ts:1:formatDate","c.ts:2:formatDay"]}
 {"t":"stopstem","stem":"date","rows":3}
-{"t":"summary","rows":9,"eligible":8,"groups":2,"stopstems":1}
+{"t":"stopshape","shape":"format>text (string)","rows":3}
+{"t":"summary","rows":9,"eligible":8,"groups":2,"stopstems":1,"stopshapes":1}
 ```
 
 ### reuse
