@@ -1,0 +1,219 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadCases } from '../evals/end-of-turn/run.mjs';
+import { shapeProblems } from '../hooks/lib/report-shape.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const hook = join(root, 'hooks', 'end-of-turn-shape.mjs');
+const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
+const checks = (message) => shapeProblems(message)?.map((p) => p.check) ?? null;
+const crlf = (text) => text.replace(/\r?\n/g, '\r\n');
+
+const GOLD = read('evals', 'end-of-turn', 'reference.md');
+const report = ({ top = '**Done:** PR 12 is open.', state = 'Waiting on CI for PR 12.', leftOpen = 'Nothing', after = '' }) =>
+  `${top}\n\n**Where we stand**\n- **State:** ${state}\n- **Left open:** ${leftOpen}\n${after}`;
+
+test("the rules' failing example trips all three checks and its passing rewrite trips none", () => {
+  const failing = loadCases(['open-card-lint-rule'])[0].notes;
+  assert.deepEqual(checks(failing), ['undated', 'no-ask-label', 'numbered-sections']);
+  assert.deepEqual(checks(GOLD), []);
+});
+
+test('a message with no Where we stand block of its own is not checked', () => {
+  assert.equal(checks('**1. PR 25**\nopened.\n\n**2. Cards**\nfiled. You: merge it.'), null);
+  assert.equal(checks('The hook reads the **Where we stand** block and its `You:` entries.'), null);
+  assert.equal(checks(''), null);
+});
+
+test('the real reports in the eval set: each is flagged only for what it breaks', () => {
+  const got = Object.fromEntries(loadCases().map((c) => [c.id, checks(c.notes)]));
+  assert.deepEqual(got, {
+    'full-send-two-prs': ['no-ask-label'],
+    'manager-digest': [],
+    'open-card-lint-rule': ['undated', 'no-ask-label', 'numbered-sections'],
+    'run-plan-dropped-asks': ['no-ask-label'],
+    'run-plan-finished': [],
+    'run-plan-merge-ask': ['no-ask-label'],
+    'shape-plan-filed': ['no-ask-label'],
+    'upkeep-marathon': [],
+  });
+});
+
+test("a manager's digest from the template, with numbered Needs you items, trips nothing", () => {
+  const runs = read('skills', 'manager', 'references', 'runs.md');
+  const template = /### Reply template[^\n]*\n\s*```\r?\n([\s\S]*?)\r?\n```/.exec(runs)?.[1];
+  assert.ok(template?.includes('**Needs you**'), 'runs.md section 5 still holds the reply template');
+  const digest = template
+    .replace(/ +<- .*$/gm, '')
+    .replace('**Where we stand**', '**Where we stand**\n- **State:** Waiting on you: the build order for APP-12.\n- **Left open:** You: APP-12 build order, in [APP-12 Order desk](#local_1) (asked 12-06).');
+  assert.deepEqual(checks(digest), []);
+  assert.ok(digest.includes('\n1. <question'));
+  assert.deepEqual(checks(digest.replace('\n1. <question', '\n**1.** <question')), []);
+  assert.deepEqual(checks(digest.replace('**Needs you**', '**Worth knowing**')), ['no-ask-label'], 'the block the digest gained is read');
+});
+
+test('line endings do not change the result', () => {
+  for (const c of loadCases()) assert.deepEqual(checks(crlf(c.notes)), checks(c.notes), c.id);
+  assert.deepEqual(checks(crlf(GOLD)), []);
+  assert.deepEqual(checks(GOLD.replace(/\r?\n/g, '\r')), []);
+  const dateless = report({ top: '**Needs you:** merge PR 12?', state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge.' });
+  assert.deepEqual(checks(crlf(dateless)), ['undated']);
+});
+
+test("a report quoted in a code fence or a blockquote is not judged; the message's own block is", () => {
+  const failing = loadCases(['open-card-lint-rule'])[0].notes;
+  const quoted = failing.split('\n').map((l) => `> ${l}`).join('\n');
+  assert.equal(checks(`Here is the failing example:\n\n${quoted}`), null);
+  assert.equal(checks(`Here it is:\n\n\`\`\`\n${failing}\n\`\`\`\n`), null);
+  assert.equal(checks(`Here it is:\n\n~~~md\n${failing}\n~~~\n`), null);
+  assert.deepEqual(checks(`The old shape:\n\n\`\`\`\n${failing}\n\`\`\`\n\n${GOLD}`), []);
+  assert.deepEqual(checks(`${quoted}\n\n${report({ state: 'Waiting on you: the merge.' })}`), ['no-ask-label']);
+});
+
+test('undated: a You: entry needs a date, in any common form, and each entry is read on its own', () => {
+  const withEntries = (leftOpen) => report({ top: '**Needs you:** merge PR 12?', state: 'Waiting on you.', leftOpen });
+  for (const dated of [
+    'You: PR 12 merge (asked 12-08).',
+    'You: PR 12 merge (first asked on 12/08).',
+    'You: PR 12 merge, asked 2026-12-08.',
+    'You: PR 12 merge (since Dec 8).',
+    'You: PR 12 merge (asked 8 December).',
+    '**You:** PR 12 merge (asked 12-08).',
+    '🟠 You: PR 12 merge (asked 12-08). 🟠 You: lint message (asked 12-06).',
+    '\n  - You: PR 12 merge (asked 12-08).\n  - You: lint message: keep or replace (pick: keep) (asked 12-06).',
+    'You: three choices on APP-12:\n  - amber (asked 12-06)\n  - spacing (asked 12-06)',
+  ]) assert.deepEqual(checks(withEntries(dated)), [], dated);
+  for (const dateless of ['You: PR 12 merge.', '**You:** PR 12 merge.', 'You: issue #12-14 triage.', '\n  - You: PR 12 merge (asked 12-08).\n  - You: lint message.']) {
+    assert.deepEqual(checks(withEntries(dateless)), ['undated'], dateless);
+  }
+  const [problem] = shapeProblems(withEntries('You: PR 12 merge (asked 12-08). You: the lint message. This session: retarget PR 13.'), { today: '12-09' });
+  assert.match(problem.fix, /a `You:` entry with no date: "You: the lint message\. This session: retarget PR 13\."/);
+  assert.match(problem.fix, /\(asked 12-09\)/);
+});
+
+test('undated: only Left open is read, up to the next field or the closing question', () => {
+  const message = `**Needs you:** merge PR 12?\n\n**Where we stand**\n- **State:** Waiting on you: the merge.\n- **Left open:** You: PR 12 merge (asked 12-08).\n- **New cards:** APP-9 Tidy the fixtures: You: nothing to do here.\n\nYou: merge PR 12? CI is green.`;
+  assert.deepEqual(checks(message), []);
+  assert.deepEqual(checks('**Needs you:** merge PR 12?\n\n**Where we stand**\n**State:** Waiting on you.\n**Left open:** You: PR 12 merge (asked 12-08).\n\nYou: merge PR 12?'), []);
+});
+
+test('no-ask-label: something waiting on the human needs a Needs you or Decide line above the block', () => {
+  const waiting = (top, state = 'Waiting on you: the merge.') => checks(report({ top, state, leftOpen: 'You: PR 12 merge (asked 12-08).' }));
+  for (const top of ['**Needs you:** merge PR 12?', '**Needs you**\n1. Merge PR 12?', '**Decide:** keep or replace? Pick: keep.', '🟠 **Needs you:** merge PR 12?', '**🟠 Needs you:** merge PR 12?', '## Needs you\n- merge PR 12?', '__Decide:__ keep or replace?']) {
+    assert.deepEqual(waiting(top), [], top);
+  }
+  for (const top of ['**Done:** PR 12 is open.', '**Decided for you**\n- APP-1: kept the token.', 'PR 12 needs you to merge it.', '**Next**\n- merge PR 12']) {
+    assert.deepEqual(waiting(top), ['no-ask-label'], top);
+  }
+  assert.deepEqual(checks(report({ state: 'Waiting on your yes to merge PR 12.' })), ['no-ask-label']);
+  assert.deepEqual(checks(report({ state: '**Waiting on you** for the merge of PR 12.' })), ['no-ask-label']);
+  assert.deepEqual(checks(report({ state: '🟠 Waiting for you: the merge.' })), ['no-ask-label']);
+  assert.deepEqual(checks(`**Done:** x.\n\n**Where we stand**\n- **Left open:** Nothing\n- **State:** Waiting on you: the merge.`), ['no-ask-label']);
+});
+
+test('no-ask-label: a state that is not waiting on the human, and a label below the block, do not count', () => {
+  for (const state of ['Done, safe to archive.', 'Waiting on CI for PR 12.', 'Nothing is waiting on you; PR 12 is merged.', 'In progress: the batch review.', 'Waiting on [APP-12 build](#local_1) to finish.']) {
+    assert.deepEqual(checks(report({ state })), [], state);
+  }
+  assert.deepEqual(checks(report({ state: 'Waiting on you: the merge.', after: '\n**Needs you:** merge PR 12?' })), ['no-ask-label']);
+});
+
+test('numbered-sections: two or more numbered titles and none of the labels', () => {
+  const body = (top) => checks(report({ top, state: 'Done, safe to archive.' }));
+  assert.deepEqual(body('**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.'), ['numbered-sections']);
+  assert.deepEqual(body('## 1. PR 25\nopened.\n\n## 2. Cards\nfiled.'), ['numbered-sections']);
+  assert.deepEqual(body('### **1) PR 25**\nopened.\n\n### **2) Cards**\nfiled.'), ['numbered-sections']);
+  for (const fine of [
+    '**1. PR 25**\n- opened.',
+    '1. PR 25 opened.\n2. Cards filed.',
+    '**1.** PR 25 opened.\n**2.** Cards filed.',
+    '**Nothing needs you.** Here is how the cache works:\n\n**1. Read path**\nx\n\n**2. Write path**\ny',
+    '**1. Read path**\nx\n\n**2. Write path**\ny\n\n**Done:** PR 12 is open.',
+    '**3.5x faster** on the large fixture.\n**10x fewer** calls.',
+    '**12-08** PR 25 opened.\n**12-09** cards filed.',
+  ]) assert.deepEqual(body(fine), [], fine);
+});
+
+const TURN = (uuid) => ({ type: 'user', uuid, timestamp: '2026-12-08T15:00:00.000Z', origin: { kind: 'human' }, message: { role: 'user', content: 'status?' } });
+const SAID = (text) => ({ type: 'assistant', timestamp: '2026-12-08T15:01:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+const BAD = report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge.' });
+
+// transcript: entries, or null for a path that does not exist; eol and slashes vary what another OS would write.
+const run = (dir, { transcript = [TURN('u-1')], lastMessage, eol = '\n', slashes = false, raw, session = 'cli-1', cwd } = {}) => {
+  let transcriptPath = join(dir, 'transcript.jsonl');
+  if (transcript) writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join(eol) + eol);
+  else transcriptPath = join(dir, 'missing.jsonl');
+  if (slashes) transcriptPath = transcriptPath.replace(/\\/g, '/');
+  const input = { session_id: session, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: false };
+  if (lastMessage !== undefined) input.last_assistant_message = lastMessage;
+  const result = spawnSync(process.execPath, [hook], { input: raw ?? JSON.stringify(input), cwd, env: { ...process.env, SWF_HOOK_STATE_DIR: join(dir, 'state') }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  return result.stdout ? JSON.parse(result.stdout) : null;
+};
+const scratch = (name = 'eots-') => mkdtempSync(join(tmpdir(), name));
+
+test('the hook refuses a bad report once, names each fix, and lets the same turn end the second time', () => {
+  const dir = scratch();
+  const out = run(dir, { lastMessage: BAD });
+  assert.equal(out?.decision, 'block');
+  assert.match(out.reason, /`You:` entry with no date: "You: PR 12 merge\."/);
+  assert.match(out.reason, /\(asked \d\d-\d\d\)/);
+  assert.match(out.reason, /no \*\*Needs you:\*\* or \*\*Decide:\*\* line comes before the block/);
+  assert.match(out.reason, /end-of-turn\.md/);
+  assert.equal(run(dir, { lastMessage: BAD }), null, 'one refusal a turn');
+  assert.match(readFileSync(join(dir, 'state', 'end-of-turn-shape.log'), 'utf8'), /allowed stop after the per-turn block cap/);
+  assert.equal(run(dir, { lastMessage: BAD, transcript: [TURN('u-1'), SAID(BAD), TURN('u-2')] })?.decision, 'block', 'a new turn is checked again');
+  assert.equal(run(dir, { lastMessage: BAD, session: 'cli-2' })?.decision, 'block', 'another session has its own count');
+});
+
+test('the hook says nothing for a good report, a message with no block, or a turn with no message', () => {
+  const dir = scratch();
+  assert.equal(run(dir, { lastMessage: GOLD }), null);
+  assert.equal(run(dir, { lastMessage: 'Renamed the helper and ran the tests: 12 pass.' }), null);
+  assert.equal(run(dir, { lastMessage: '' }), null);
+  assert.equal(run(dir, {}), null);
+  assert.deepEqual(readdirSync(dir).filter((f) => f === 'state'), [], 'nothing was written for them');
+});
+
+test('with no last message in the input, the hook reads the final text from the transcript', () => {
+  const dir = scratch();
+  assert.equal(run(dir, { transcript: [TURN('u-1'), SAID(GOLD)] }), null);
+  assert.equal(run(dir, { transcript: [TURN('u-1'), SAID(GOLD), TURN('u-2'), SAID(BAD)] })?.decision, 'block');
+});
+
+test('a transcript another OS wrote reads the same: CRLF lines, forward slashes, a folder with a space, any working directory', () => {
+  const dir = join(scratch('eots with space-'), 'né sted');
+  mkdirSync(dir, { recursive: true });
+  assert.equal(run(dir, { transcript: [TURN('u-1'), SAID(crlf(BAD))], eol: '\r\n', slashes: true, cwd: tmpdir() })?.decision, 'block');
+  assert.equal(run(dir, { transcript: [TURN('u-1'), SAID(crlf(BAD))], eol: '\r\n', slashes: true, cwd: tmpdir() }), null, 'the same turn, found again through CRLF lines');
+  assert.equal(run(dir, { transcript: [TURN('u-1'), SAID(BAD), TURN('u-2'), SAID(crlf(GOLD))], eol: '\r\n' }), null);
+  assert.equal(run(dir, { lastMessage: crlf(BAD), transcript: [TURN('u-3')], eol: '\r\n' })?.decision, 'block');
+});
+
+test('the hook fails open: bad input, a missing transcript and an unwritable state folder never stop a turn from ending', () => {
+  const dir = scratch();
+  assert.equal(run(dir, { raw: 'not json' }), null);
+  assert.equal(run(dir, { raw: '' }), null);
+  assert.equal(run(dir, { raw: JSON.stringify({ hook_event_name: 'Stop' }) }), null);
+  assert.equal(run(dir, { raw: JSON.stringify({ last_assistant_message: 12, transcript_path: 12 }) }), null);
+  assert.equal(run(dir, { lastMessage: BAD, transcript: null })?.decision, 'block', 'a missing transcript still gets its one refusal');
+  assert.equal(run(dir, { lastMessage: BAD, transcript: null }), null);
+  const blocked = scratch();
+  writeFileSync(join(blocked, 'state'), 'a file where the state folder should be');
+  assert.equal(run(blocked, { lastMessage: BAD }), null, 'with no way to count refusals, it refuses nothing');
+});
+
+test('hooks.json runs the check on Stop, in every session, through the plugin root', () => {
+  const { hooks } = JSON.parse(read('hooks', 'hooks.json'));
+  const mine = hooks.Stop.filter((m) => m.hooks.some((h) => h.command.includes('end-of-turn-shape')));
+  assert.deepEqual(mine, [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/end-of-turn-shape.mjs"', timeout: 10 }] }]);
+  for (const [event, matchers] of Object.entries(hooks)) {
+    if (event !== 'Stop') assert.ok(!JSON.stringify(matchers).includes('end-of-turn-shape'), event);
+  }
+});

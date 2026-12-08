@@ -44,6 +44,8 @@ The same script has two commands. `node ~/.claude/swf/bin/swf-guard.mjs add --na
 
 The **on-demand rules hook** (`hooks/swf-on-demand.mjs`, triggers in `bin/swf-rule-triggers.mjs`) adds a rule from `rules/on-demand/` to the context when a tool call reaches its moment: before a write to a UI file (`ui`); before a dependency command or a manifest edit (`deps`); before an edit to a repo's `.claude/settings*.json`, `.gitignore` or `.mcp.json`, or a plugin install (`repo-config`); before a GitHub issue close, a PR merge or a card filed, and after a Jira transition twg reports as a finish status (`leftovers`). Claude Code shows the text with that call's result. Each rule comes once per session and once per subagent, and again after a compaction. Any error lets the call through and is logged to `swf-on-demand.log` in `swf-manager-hooks/` under the OS temp folder.
 
+The **end-of-turn report check** (Stop, in every session; `hooks/end-of-turn-shape.mjs`, logic in `hooks/lib/report-shape.mjs`) reads a session's final message only when it holds a **Where we stand** block, and refuses the turn once when the message breaks a part of the report's shape a script can check: a `You:` entry under Left open with no date; a State that waits on the human, or a `You:` entry, with no **Needs you** or **Decide** line above the block; or two or more numbered section titles (`**1. shared-config PR 25**`) in a message with none of the labels. The refusal names each fix. It is written to miss a doubtful case, never to flag one: a report quoted in a code fence or a blockquote is skipped, any date in a `You:` entry counts, and a numbered answer in a message that also has the labels passes. It refuses at most once a turn, and not at all when it can't record that it did; that, and any error, is logged to `end-of-turn-shape.log` in the same folder. The rest of the rules are scored by hand with the [end-of-turn eval](evals/end-of-turn/README.md).
+
 ## Status
 
 Built in waves, each tracked as a GitHub issue in this repo:
@@ -176,7 +178,7 @@ skills/            the swf:<name> skills
 rules/             rules.md, windows.md and on-demand/, installed to ~/.claude/swf/
 docs/              the profile spec
 bin/               helper scripts, installed to ~/.claude/swf/bin/ (top-level files only)
-hooks/             hooks.json, the manager guard hooks, the write guard, the on-demand rules hook and the session-start update notice, run from the plugin itself
+hooks/             hooks.json, the manager guard hooks, the write guard, the on-demand rules hook, the end-of-turn report check and the session-start update notice, run from the plugin itself
 CHANGELOG.md       one section per release, each with a By hand: line
 scheduled-tasks/   scheduled-task prompts and schedules.json
 scripts/           install.mjs
