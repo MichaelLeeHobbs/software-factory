@@ -45,12 +45,9 @@ When the human corrects code, or a review finding repeats, enforce it with a too
 - **Waiting on CI:** the profile's `ci wait` command, alone, as a background command (no `cd`, redirect, `echo $?` or polling). Its exit notification is the result.
 - **Before opening or handing back a PR:** a fresh-context subagent reviews the branch's diff once, adversarially, after the last change, given the diff, the card's goal and the repo's CLAUDE.md, not your reasoning. Green CI doesn't replace it. Fix findings (regression test where one fits), rerun the pre-PR checks, push. No second pass unless the human asks. One review per batch; skip only for docs, comments or lockfile-only changes, and say so in the PR. The profile's `review:` line wins.
 
-## Read first, when it comes up
+## On-demand rules
 
-- Moving a card to its finish state, or naming a follow-up: `~/.claude/swf/on-demand/leftovers.md`.
-- Adding, removing or bumping a dependency: `~/.claude/swf/on-demand/deps.md`.
-- Writing any HTML, CSS or client-side JS, or building or reworking a screen: `~/.claude/swf/on-demand/ui.md`.
-- Changing a repo's `.claude/` config or its `.gitignore`, installing a plugin, or noticing shared `.claude/` files ignored: `~/.claude/swf/on-demand/repo-config.md`.
+A hook adds each rule in `~/.claude/swf/on-demand/` to your context when a tool call needs it. Read one yourself when its moment has no tool call: `leftovers.md` before naming a follow-up, `ui.md` before planning a screen, `repo-config.md` on noticing shared `.claude/` files ignored.
 
 ## Ending a turn
 

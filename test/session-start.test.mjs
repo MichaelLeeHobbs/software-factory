@@ -289,9 +289,10 @@ test('a subagent says nothing', () => {
 
 test('hooks.json runs the session-start notice on a new conversation (startup or /clear), through the plugin root', () => {
   const { hooks } = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks', 'hooks.json'), 'utf8'));
-  assert.deepEqual(hooks.SessionStart, [
-    { matcher: 'startup|clear', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs"', timeout: 10 }] },
-  ]);
+  assert.deepEqual(
+    hooks.SessionStart.filter((h) => h.hooks.some((x) => x.command.includes('session-start.mjs'))),
+    [{ matcher: 'startup|clear', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs"', timeout: 10 }] }],
+  );
 });
 
 test('the changelog leads with plugin.json\'s version, and every release has exactly one By hand line', () => {
