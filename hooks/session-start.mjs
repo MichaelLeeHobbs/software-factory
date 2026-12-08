@@ -67,7 +67,9 @@ function notices() {
     // Only after this hook's last write: the fetch merges its result into the saved state, and a write
     // from here after it finished would drop the version it found (#99).
     if (fetchDue) {
-      spawn(process.execPath, [join(here, 'update-fetch.mjs'), dataDir, repo], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      spawn(process.execPath, [join(here, 'update-fetch.mjs'), dataDir, repo], { detached: true, stdio: 'ignore', windowsHide: true })
+        .on('error', (err) => log(HOOK, `update check not started: ${err?.message ?? err}`))
+        .unref();
     }
   }
 

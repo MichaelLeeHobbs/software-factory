@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { byHandSince, compareVersions, mayTell, pluginRepo } from '../hooks/lib/update-check.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,8 +48,8 @@ function env(extra = {}) {
 }
 
 // The text the person sees, or null when the hook printed nothing.
-function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' })) {
-  const r = spawnSync(process.execPath, [HOOK], { input: stdin, encoding: 'utf8', env: env(extra) });
+function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), nodeArgs = []) {
+  const r = spawnSync(process.execPath, [...nodeArgs, HOOK], { input: stdin, encoding: 'utf8', env: env(extra) });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout) return null;
   const out = JSON.parse(r.stdout);
@@ -58,11 +58,11 @@ function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart
   return out.systemMessage;
 }
 
-// The fake records its parent, the fetch, so a test can wait for that process to end. `before` runs first.
-function fakeGh(body, status = 0, before = '') {
+// The fake records its parent, the fetch, so a test can wait for that process to end.
+function fakeGh(body, status = 0) {
   writeFileSync(
     join(work, 'fake-gh.mjs'),
-    `import { copyFileSync, writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(work, 'fetch.pid'))}, String(process.ppid));\n${before}\nprocess.stdout.write(${JSON.stringify(body)}); process.stderr.write('gh: bad'); process.exit(${status});\n`,
+    `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(work, 'fetch.pid'))}, String(process.ppid));\nprocess.stdout.write(${JSON.stringify(body)}); process.stderr.write('gh: bad'); process.exit(${status});\n`,
   );
 }
 
@@ -220,13 +220,18 @@ test('a due check runs gh in the background once, and the next session start tel
 test('the background check starts only once the session start has saved, so it never loses what either wrote (#99)', FETCH_WAIT, async (t) => {
   stamp('1.0.0');
   setState({ latest: '2.0.0', checkedAt: '2000-01-01T00:00:00Z' });
+  // Copies the state file at the instant the hook spawns the fetch, so the order is checked, not the timing.
   const seen = join(work, 'seen.json');
-  fakeGh(JSON.stringify({ version: '9.9.9' }), 0, `copyFileSync(${JSON.stringify(join(dataDir, 'update-check.json'))}, ${JSON.stringify(seen)});`);
-  assert.match(run(), /^swf 2\.0\.0 is out/);
+  const preload = join(work, 'snapshot-at-spawn.mjs');
+  writeFileSync(
+    preload,
+    `import cp from 'node:child_process';\nimport { copyFileSync } from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst spawn = cp.spawn;\ncp.spawn = (...args) => {\n  copyFileSync(${JSON.stringify(join(dataDir, 'update-check.json'))}, ${JSON.stringify(seen)});\n  return spawn(...args);\n};\nsyncBuiltinESMExports();\n`,
+  );
+  assert.match(run({}, undefined, ['--import', pathToFileURL(preload).href]), /^swf 2\.0\.0 is out/);
   const s = await fetchResult(t.signal);
   const before = JSON.parse(readFileSync(seen, 'utf8'));
-  assert.notEqual(before.checkedAt, '2000-01-01T00:00:00Z', 'the fetch ran before the claim was saved');
-  assert.deepEqual([before.toldVersion, before.toldCount], ['2.0.0', 1], 'the fetch ran before the notice count was saved');
+  assert.notEqual(before.checkedAt, '2000-01-01T00:00:00Z', 'the fetch started before the claim was saved');
+  assert.deepEqual([before.toldVersion, before.toldCount], ['2.0.0', 1], 'the fetch started before the notice count was saved');
   assert.deepEqual([s.latest, s.error, s.toldVersion, s.toldCount], ['9.9.9', null, '2.0.0', 1]);
 });
 

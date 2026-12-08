@@ -17,6 +17,7 @@ pins
 {"t":"dep","from":"web@0.0.0","to":"react@18.2.0","kind":"prod"}
 {"t":"dep","from":"web@0.0.0","to":"vitest@1.0.0","kind":"dev"}
 {"t":"dep","from":"vitest@1.0.0","to":"chalk@4.1.2","kind":"prod"}
+{"t":"dep","from":"web@0.0.0","to":"fsevents@2.3.3","kind":"optional"}
 {"t":"size","app":"tooling","package":"eslint","initial":3000000,"lazy":0}
 {"t":"size","app":"tooling","package":"espree","initial":100000,"lazy":0}
 {"t":"size","app":"tooling","package":"acorn","initial":500000,"lazy":0}
@@ -33,3 +34,4 @@ pins
 {"t":"drop","app":"tooling","names":["acorn-walk"]}
 {"t":"drop","app":"tooling","names":["kleur"]}
 {"t":"drop","app":"tooling","names":["esbuild"]}
+{"t":"drop","app":"tooling","names":["fsevents"]}

@@ -38,7 +38,8 @@ alias (`"x": "npm:y@1"`), `name` is `x` and `real` is `y`. Python names are norm
 of `-`, `_` and `.` become one `-`. Use the same normalisation in `module` records.
 
 For `pins`, write one `dep` record per edge of the resolved graph for each app (`kind` from the listing:
-`prod`, `dev`, `peer`, `optional`, `peer_optional`), one `local` record per workspace instance, and one
+`prod`, `dev`, `peer`, `optional`, `peer_optional`; an `optional` edge only when its target's folder is
+installed, since a lockfile or a `why` listing also names other platforms' binaries), one `local` record per workspace instance, and one
 `app` record per shipped app with its root instance and `kind`: `bundle` for a built front end (or a
 bundled serverless function), `install` for anything not bundled. A `tooling` family's app is the repo
 itself, named `tooling`: `root` is the repo root's instance and `kind` is `tooling`, so `pins` starts

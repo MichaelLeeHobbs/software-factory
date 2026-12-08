@@ -133,8 +133,8 @@ Semantic checks, per record in input order:
 - A `drop` or `size` whose `app` has no `app` record: `unknown_app`.
 
 An app's roots are its `root`, plus every `local` instance when its `kind` is `tooling`. `dep` edges of
-kind `prod` or `peer` are followed. When `kind` is `install` or `tooling`, so are `optional` edges (the
-resolved graph lists only those that were installed); `peer_optional` edges never are. When `kind` is
+kind `prod` or `peer` are followed. When `kind` is `install` or `tooling`, so are `optional` edges (the input
+holds only those whose target is installed); `peer_optional` edges never are. When `kind` is
 `tooling`, so are `dev` edges that leave a root. An instance is dropped when its name is one of the
 drop's `names`. A root is never treated as dropped.
 
