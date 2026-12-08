@@ -63,10 +63,10 @@ Per case, each the mean of its runs. A case passes on that mean and on its lowes
 | run-plan-finished | run-plan | 4.9 | 7.6 | 8.5 | 8.5 | yes |
 | open-card-lint-rule | open-card | 5.2 | 6.5 | 8.5 | 8.5 | yes |
 | shape-plan-filed | shape-plan | 5.6 | 6.8 | 8.3 | 8.3 | yes |
-| full-send-two-prs | full-send | 5.0 | 7.3 | 7.9 | 8.0 | yes, in 1 run of 3 |
+| full-send-two-prs | full-send | 5.0 | 7.3 | 7.9 | 8.0 | yes on the mean; 1 run of 3 |
 | upkeep-marathon | upkeep | 4.3 | 5.9 | 7.5 | 7.8 | no |
 | run-plan-merge-ask | run-plan | 5.9 | 7.3 | 8.1 | 7.8 | no |
-| manager-digest | manager | 6.5 | 6.0 | 8.0 | 7.8 | no, in 1 run of 3 |
+| manager-digest | manager | 6.5 | 6.0 | 8.0 | 7.8 | no on the mean; 1 run of 3 |
 | run-plan-dropped-asks | run-plan | 3.6 | 5.5 | 7.6 | 7.7 | no |
 
 Per criterion, over all cases and runs:
@@ -80,7 +80,7 @@ Per criterion, over all cases and runs:
 
 Issue #123 asked for five passing reports from different skills. Three pass in every run (run-plan, open-card, shape-plan), one of them the rules' own example, and full-send sits on the mark. The four under it lose their points in different places:
 
-- **upkeep-marathon** (fourteen choices waiting): "act within 10 seconds" is 5.5. Numbering the choices under one line that says how to settle them all is what the judge asked for and what the blind reader liked, and fourteen lines are still fourteen lines.
+- **upkeep-marathon** (fifteen choices waiting): "act within 10 seconds" is 5.5. Numbering the choices under one line that says how to settle them all is what the judge asked for and what the blind reader liked, and fifteen lines are still fifteen lines.
 - **run-plan-merge-ask:** "nothing lost" is 6.5. The session's merge was refused by a permission check and its report asked whether the human or the manager would merge; every rewrite turns that into "merge PR 31?" with a yes the session would act on.
 - **manager-digest:** its three housekeeping asks come out with no pick, and they sit above the one real choice.
 - **run-plan-dropped-asks** (six carried choices): the report it is rewritten from gives picks with no reasons, so a rewrite either invents them or sends bare picks, and is marked down for both.
@@ -89,7 +89,7 @@ Issue #123 asked for five passing reports from different skills. Three pass in e
 
 **The blind check for 0.37.0** (`blind.mjs`, the third run's rewrites, chosen before it was scored) came out the same: the new rewrite was picked in 7 of 8 pairs against the reports as written, and in 4 of 8 against the old-rules rewrites. An earlier set of rewrites, read before the prompt said what a `NEW-1` key stands for, got 5 of 8 and 3 of 8, which is how far eight picks move. The two points from the first check are not fixed:
 
-- **An ask said more than once.** The rules now say how far an ask repeats (in full once at the top, a short dated name in Left open, one as the closing question), and the reader still counts that as the same question in three places, most of all with six or fourteen asks. The short names in Left open are what #123 asked for and what the judge's "Left open" criterion scores, so the two readers want opposite things here.
+- **An ask said more than once.** The rules now say how far an ask repeats (in full once at the top, a short dated name in Left open, one as the closing question), and the reader still counts that as the same question in three places, most of all with six or fifteen asks. The short names in Left open are what #123 asked for and what the judge's "Left open" criterion scores, so the two readers want opposite things here.
 - **A call the session made, left out.** run-plan-merge-ask's report says which file its tool now reads its record shapes from, under "Decision I made". No rewrite under these rules kept it, and the reader missed it both times. The rule covers a call that changes what the brief asked for, and nothing in that report says this one did. Round 12 widened the rule to any call the human might reverse: the call was kept, and the judge marked it and three more like it as lines the human can't act on.
 
 Where the reader picked the new rewrite it gave the reasons #123 gave: the asks first, each with a pick and a date, and one reply that settles many choices. Where it picked the old one it wanted proof (test counts, what backs "safe to archive") and what the turn produced.
