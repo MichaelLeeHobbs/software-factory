@@ -6,11 +6,65 @@ import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, expandHome, readConfig } from './swf-config.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
-// Relative weights from the API's pricing shape (cache read 0.1x, cache write 1.25x input, output 5x input).
-// They rank sessions; they are not a dollar figure.
+// One weight set for every model: swf-model.mjs and upkeep-run.mjs budget their calls in these units.
+// The scan ranks by PRICES instead, since cache-read discounts and model prices differ by model.
 export const WEIGHTS = { input: 1, cacheWrite: 1.25, cacheRead: 0.1, output: 5 };
 const BIG_RESULT_CHARS = 15000;
 const IMAGE_CHARS = 6000;
+
+const rates = (input, output, cacheRead) => ({ input, output, cacheRead, write5m: input * 1.25, write1h: input * 2 });
+const FABLE_5_2 = rates(8, 40, 0.2);
+const FABLE_5_1 = rates(10, 50, 0.25);
+const FABLE_5 = rates(10, 50, 1);
+const OPUS_5 = rates(5, 25, 0.5);
+
+// List prices, dollars per million tokens: Anthropic first-party API pricing as of 2026-11-03.
+// Cache writes bill 1.25x input for the 5-minute TTL and 2x for the 1-hour TTL.
+// `long` is the rate card for a call whose prompt (input + cache read + cache write) is over `above` tokens.
+export const PRICES = {
+  'claude-fable-5-2': FABLE_5_2,
+  'claude-mythos-5-2': FABLE_5_2,
+  'claude-fable-5-1': FABLE_5_1,
+  'claude-mythos-5-1': FABLE_5_1,
+  'claude-fable-5': FABLE_5,
+  'claude-mythos-5': FABLE_5,
+  'claude-opus-5-5': rates(4, 20, 0.2),
+  'claude-opus-5': OPUS_5,
+  'claude-opus-4-8': OPUS_5,
+  'claude-opus-4-7': OPUS_5,
+  'claude-opus-4-6': OPUS_5,
+  'claude-sonnet-5-5': rates(2, 10, 0.1),
+  'claude-sonnet-5': rates(2, 10, 0.2),
+  'claude-sonnet-4-6': rates(3, 15, 0.3),
+  'claude-haiku-5-5': { ...rates(0.1, 0.5, 0.01), long: { above: 100_000, ...rates(0.5, 2.5, 0.05) } },
+  'claude-haiku-4-5': rates(1, 5, 0.1),
+};
+// Fast mode bills every token at twice the model's standard price.
+const FAST_MULTIPLIER = 2;
+
+const priceKey = (model) => String(model).replace(/\[.*\]$/, '').replace(/-\d{8}$/, '');
+
+// A call's list price in dollars, or null when its model has no row in PRICES.
+export function priceCall(model, u) {
+  let card = PRICES[priceKey(model)];
+  if (!card) return null;
+  const input = u.input_tokens ?? 0;
+  const read = u.cache_read_input_tokens ?? 0;
+  const write = u.cache_creation_input_tokens ?? 0;
+  const write1h = Math.min(u.cache_creation?.ephemeral_1h_input_tokens ?? 0, write);
+  if (card.long && input + read + write > card.long.above) card = card.long;
+  const dollars =
+    input * card.input +
+    (u.output_tokens ?? 0) * card.output +
+    read * card.cacheRead +
+    (write - write1h) * card.write5m +
+    write1h * card.write1h;
+  return (dollars / 1e6) * (u.speed === 'fast' ? FAST_MULTIPLIER : 1);
+}
+
+const tokenCount = (u) =>
+  (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0);
+const roundDollars = (n) => Math.round(n * 1e4) / 1e4;
 
 function resultSize(content) {
   if (typeof content === 'string') return content.length;
@@ -35,6 +89,8 @@ async function scanTranscript(file, since) {
     models: {},
     byModel: {},
     calls: 0,
+    dollars: 0,
+    unpriced: {},
     input: 0,
     cacheWrite: 0,
     cacheRead: 0,
@@ -68,9 +124,16 @@ async function scanTranscript(file, since) {
       const u = m.usage;
       s.calls++;
       s.models[m.model] = (s.models[m.model] ?? 0) + 1;
-      const bm = (s.byModel[m.model] ??= { calls: 0, weighted: 0 });
+      const bm = (s.byModel[m.model] ??= { calls: 0, weighted: 0, dollars: 0 });
       bm.calls++;
       bm.weighted += weigh(u);
+      const dollars = priceCall(m.model, u);
+      if (dollars !== null) {
+        bm.dollars += dollars;
+        s.dollars += dollars;
+      } else if (tokenCount(u) > 0) {
+        s.unpriced[m.model] = (s.unpriced[m.model] ?? 0) + 1;
+      }
       s.input += u.input_tokens ?? 0;
       s.cacheWrite += u.cache_creation_input_tokens ?? 0;
       s.cacheRead += u.cache_read_input_tokens ?? 0;
@@ -107,7 +170,11 @@ async function scanTranscript(file, since) {
   s.weighted = Math.round(
     s.input * WEIGHTS.input + s.cacheWrite * WEIGHTS.cacheWrite + s.cacheRead * WEIGHTS.cacheRead + s.output * WEIGHTS.output,
   );
-  for (const bm of Object.values(s.byModel)) bm.weighted = Math.round(bm.weighted);
+  s.dollars = roundDollars(s.dollars);
+  for (const bm of Object.values(s.byModel)) {
+    bm.weighted = Math.round(bm.weighted);
+    bm.dollars = roundDollars(bm.dollars);
+  }
   s.repeatedReads = Object.entries(reads).filter(([, n]) => n >= 3).map(([f, n]) => ({ file: f, n }));
   s.repeatedBash = Object.entries(bashCmds).filter(([, n]) => n >= 3).map(([cmd, n]) => ({ cmd, n }));
   s.bigResults.sort((a, b) => b.chars - a.chars).splice(10);
@@ -143,59 +210,83 @@ export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), fil
         ...g,
         title: readTitle(projectsDir, g.project, g.sessionId),
         cwd: g.main?.cwd ?? g.subagents[0]?.cwd ?? null,
+        dollars: roundDollars(sum('dollars')),
         weighted: sum('weighted'),
         calls: sum('calls'),
         output: sum('output'),
         cacheWrite: sum('cacheWrite'),
         cacheRead: sum('cacheRead'),
         toolErrors: sum('toolErrors'),
+        unpricedCalls: all.reduce((n, s) => n + Object.values(s.unpriced).reduce((a, b) => a + b, 0), 0),
         subagentCount: g.subagents.length,
+        subagentDollars: roundDollars(g.subagents.reduce((n, s) => n + s.dollars, 0)),
         subagentWeighted: g.subagents.reduce((n, s) => n + s.weighted, 0),
       };
     })
-    .sort((a, b) => b.weighted - a.weighted);
+    .sort((a, b) => b.dollars - a.dollars || b.weighted - a.weighted);
 
   const models = {};
+  const unpriced = {};
   for (const s of transcripts) {
-    for (const [model, { calls, weighted }] of Object.entries(s.byModel)) {
-      const m = (models[model] ??= { calls: 0, weighted: 0, subagentWeighted: 0 });
+    for (const [model, { calls, weighted, dollars }] of Object.entries(s.byModel)) {
+      const m = (models[model] ??= { calls: 0, dollars: 0, subagentDollars: 0, weighted: 0, subagentWeighted: 0 });
       m.calls += calls;
+      m.dollars = roundDollars(m.dollars + dollars);
       m.weighted += weighted;
-      if (s.isSubagent) m.subagentWeighted += weighted;
+      if (s.isSubagent) {
+        m.subagentDollars = roundDollars(m.subagentDollars + dollars);
+        m.subagentWeighted += weighted;
+      }
     }
+    for (const [model, calls] of Object.entries(s.unpriced)) unpriced[model] = (unpriced[model] ?? 0) + calls;
   }
   const total = groups.reduce((n, g) => n + g.weighted, 0);
-  return { generated: new Date(now).toISOString(), hours, total, transcriptCount: transcripts.length, skipped, badLines, models, groups };
+  const dollars = roundDollars(groups.reduce((n, g) => n + g.dollars, 0));
+  return { generated: new Date(now).toISOString(), hours, dollars, total, unpriced, transcriptCount: transcripts.length, skipped, badLines, models, groups };
 }
 
 const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
+const usd = (n) => `$${n.toFixed(2)}`;
 const folder = (g) => (g.cwd ?? g.project).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 
 export function renderMarkdown(result, { top = 20, outFile } = {}) {
-  const { hours, total, groups, transcriptCount, models, skipped = [], badLines = 0 } = result;
-  const out = [`# Token scan, last ${hours}h: ${groups.length} sessions, ${transcriptCount} transcripts, ${k(total)} weighted tokens`, ''];
+  const { hours, dollars, total, unpriced, groups, transcriptCount, models, skipped = [], badLines = 0 } = result;
+  const out = [
+    `# Token scan, last ${hours}h: ${groups.length} sessions, ${transcriptCount} transcripts, ${usd(dollars)} at list price (${k(total)} weighted tokens)`,
+    '',
+  ];
   if (skipped.length || badLines) {
     out.push(`Not counted: ${skipped.length} transcript(s) that couldn't be read, ${badLines} malformed line(s).`, '');
   }
+  const unknown = Object.entries(unpriced);
+  if (unknown.length) {
+    out.push(
+      `Not priced (no row in PRICES in swf-usage-scan.mjs): ${unknown.map(([m, n]) => `${m} ${n} calls`).join(', ')}. Their dollars are missing from every figure below; the sessions with them are listed whatever their rank.`,
+      '',
+    );
+  }
   out.push(
-    '| # | Session | Folder | Weighted | Share | Calls | Peak ctx | Subagents (share) | Cache write | Errors |',
+    '| # | Session | Folder | Cost | Share | Calls | Peak ctx | Subagents (share) | Cache write | Errors |',
     '|---|---|---|---|---|---|---|---|---|---|',
   );
-  groups.slice(0, top).forEach((g, i) => {
+  // An unpriced session's dollars undercount it, so it may rank far below its real cost.
+  const shown = groups.filter((g, i) => i < top || g.unpricedCalls > 0);
+  for (const g of shown) {
+    const cost = `${usd(g.dollars)}${g.unpricedCalls ? ` + ${g.unpricedCalls} unpriced calls` : ''}`;
     out.push(
-      `| ${i + 1} | ${g.title ?? g.sessionId} | ${folder(g)} | ${k(g.weighted)} | ${pct(g.weighted, total)}% | ${g.calls} | ${k(g.main?.peakContext ?? 0)} | ${g.subagentCount} (${pct(g.subagentWeighted, g.weighted)}%) | ${k(g.cacheWrite)} | ${g.toolErrors} |`,
+      `| ${groups.indexOf(g) + 1} | ${g.title ?? g.sessionId} | ${folder(g)} | ${cost} | ${pct(g.dollars, dollars)}% | ${g.calls} | ${k(g.main?.peakContext ?? 0)} | ${g.subagentCount} (${pct(g.subagentDollars, g.dollars)}%) | ${k(g.cacheWrite)} | ${g.toolErrors} |`,
     );
-  });
-  const mix = Object.entries(models).sort((a, b) => b[1].weighted - a[1].weighted);
+  }
+  const mix = Object.entries(models).sort((a, b) => b[1].dollars - a[1].dollars || b[1].weighted - a[1].weighted);
   if (mix.length) {
     out.push(
       '',
-      `Model mix: ${mix.map(([m, v]) => `${m} ${v.calls} calls, ${k(v.weighted)} (${k(v.subagentWeighted)} in subagents)`).join('; ')}`,
+      `Model mix: ${mix.map(([m, v]) => `${m} ${v.calls} calls, ${usd(v.dollars)} (${usd(v.subagentDollars)} in subagents)`).join('; ')}`,
     );
   }
-  out.push('', `## Waste signals (top ${top} sessions)`);
-  for (const g of groups.slice(0, top)) {
+  out.push('', `## Waste signals (sessions in the table)`);
+  for (const g of shown) {
     const all = [g.main, ...g.subagents].filter(Boolean);
     const big = all.flatMap((s) => s.bigResults).sort((a, b) => b.chars - a.chars).slice(0, 3);
     const rr = all.flatMap((s) => s.repeatedReads).sort((a, b) => b.n - a.n).slice(0, 3);
@@ -243,9 +334,10 @@ export function defaultOutDir(env = process.env) {
 
 const USAGE = `Usage: node swf-usage-scan.mjs [--hours 24] [--projects <dir>] [--out <dir>]
 
-Ranks Claude Code sessions active in the last --hours by weighted tokens (input x1,
-cache write x1.25, cache read x0.1, output x5) and prints waste signals. Subagent
-transcripts roll into their parent session.
+Ranks Claude Code sessions active in the last --hours by list-price dollars, each call
+priced by its model and cache-write TTL, and prints waste signals. Subagent transcripts
+roll into their parent session. The JSON also keeps weighted tokens (input x1, cache
+write x1.25, cache read x0.1, output x5, any model) as "total" and "weighted".
   --projects  transcript folder (default ~/.claude/projects)
   --out       folder for the full JSON, written as <local date>.json
               (default <maintenance.home>/efficiency/data; maintenance.home is set in

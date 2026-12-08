@@ -14,9 +14,9 @@ Run, as its own Bash call:
 node ~/.claude/swf/bin/swf-usage-scan.mjs --hours 24 --out <home>/efficiency/data
 ```
 
-It prints a markdown table of every session active in the window, ranked by weighted tokens (input x1, cache write x1.25, cache read x0.1, output x5: relative cost weights, not dollars), with subagent transcripts rolled into their parent, a model mix line, and waste signals per session (big tool results, files re-read 3+ times, commands repeated 3+ times, high cache writes). It saves full detail to `<home>/efficiency/data/<date>.json`. `--projects <dir>` points it at another transcript folder.
+It prints a markdown table of every session active in the window, ranked by list-price dollars (each call priced by its model, with 1-hour and 5-minute cache writes priced apart), with subagent transcripts rolled into their parent, a model mix line, and waste signals per session (big tool results, files re-read 3+ times, commands repeated 3+ times, high cache writes). It saves full detail to `<home>/efficiency/data/<date>.json`: `dollars` at each level, and the older model-blind weighted tokens as `total` and `weighted`. `--projects <dir>` points it at another transcript folder. A "Not priced" line names models missing from the scan's price table: their dollars count as zero, so report it.
 
-If yesterday's JSON is in that folder, compare the totals and the top sessions with it. If the scan fails, report the error and stop; don't patch the installed script.
+If yesterday's JSON is in that folder, compare the totals and the top sessions with it, in dollars; a JSON without `dollars` predates pricing, so compare it on `total` (weighted tokens) only. If the scan fails, report the error and stop; don't patch the installed script.
 
 ## 2. Explain the top consumers
 
@@ -39,13 +39,13 @@ Skip individual tool failures; a failure-tracking tool, if the human runs one, c
 Every change meant to make agents cheaper or better gets measured, so nobody has to remember to save a baseline. The log is `<home>/efficiency/changes.md`: one table row per change with its date, repo, commit or PR, a one-line summary, the metric it should move, and its status (`measuring`, then a final verdict). Create it with that header row if missing.
 
 1. **Find new changes** since the newest row's date (or the last 7 days on the first run). Read-only, one call each, for every repo in `maintenance.watchRepos`: `git -C <repo> log --since=<date> --first-parent --format="%h %cs %s" -- CLAUDE.md AGENTS.md .claude/skills skills rules`. For files outside git (`~/.claude/CLAUDE.md`, `~/.claude/swf/rules.md`), compare each file's SHA-256 with the one saved in `<home>/efficiency/data/hashes.json`, log a change when it differs, then save the new hash. Skip changes that can't affect agent behaviour or cost (typos, READMEs).
-2. **Pick each new change's metric** from what the scan JSON holds: a model's share of subagent tokens for model-choice changes, tokens and calls per subagent for slicing or brief changes, weighted tokens per session for CLAUDE.md or rule changes. If no scan metric fits, log it as `not measurable by the scan`.
-3. **Compare** each `measuring` row: up to 7 days of daily JSONs before the change against the days since, same metric. Report the before and after numbers, the days on each side, and anything big in the same window that muddies it. After 7 days on the after side, write a final verdict in the row (`helped`, `no clear effect`, `hurt`) and stop reporting it.
+2. **Pick each new change's metric** from what the scan JSON holds: a model's share of subagent dollars for model-choice changes, dollars and calls per subagent for slicing or brief changes, dollars per session for CLAUDE.md or rule changes. If no scan metric fits, log it as `not measurable by the scan`.
+3. **Compare** each `measuring` row: up to 7 days of daily JSONs before the change against the days since, same metric. A row whose metric is in weighted tokens stays in weighted tokens, which every JSON still carries; so does a dollar row whose before side has JSONs without `dollars`, on both sides. Report the before and after numbers, the days on each side, and anything big in the same window that muddies it. After 7 days on the after side, write a final verdict in the row (`helped`, `no clear effect`, `hurt`) and stop reporting it.
 4. This is observational, not an A/B: say "moved" or "didn't move", never "caused".
 
 ## 4. Recommend
 
-At most 5 recommendations, ranked by tokens saved. Each names:
+At most 5 recommendations, ranked by dollars saved. Each names:
 
 - one concrete change: a specific skill file, CLAUDE.md line, script, hook, model choice or habit;
 - the evidence: session titles and numbers;

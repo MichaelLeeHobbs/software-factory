@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.24.2 (2026-12-08)
+
+- **The nightly token scan ranks sessions by list-price dollars.** `swf-usage-scan.mjs` weighed every model the same, cache reads at 0.1x input and every cache write at 1.25x, so a long-context Opus session counted about twice its real cost against an output-heavy one, and a session that handed work to Haiku or Sonnet got no credit. It now prices each call by its model from a price table beside the scanner: cache reads at each model's own rate, 1-hour cache writes at 2x input and 5-minute ones at 1.25x from the usage record's split, Haiku 5.5's long-prompt rates over 100K tokens, and fast mode at 2x. The table, the model mix and the headline show dollars; the JSON adds `dollars` at every level and keeps the old weighted tokens as `total` and `weighted`, so earlier reports still compare. Calls from a model the table lacks are named on a "Not priced" line, and every session with such calls stays in the table, marked, whatever its rank.
+
+By hand: nothing.
+
 ## 0.24.1 (2026-12-08)
 
 - **find-contract-drift reuses verdicts for shapes that only moved.** A re-run matched saved verdict groups and the team's accepts by shape ID, which includes the declaration line, so a shape that moved down a line was judged again, and an accept on it made `diff` stop with `unknown_shape`. Saved groups now match by place (path and name), content hash and which member is the anchor; an accept resolves to the shape with its exact ID, else the only shape at its place. A reused group's verdicts move to the shapes' new IDs, and `reuse` input records carry the gdiff's `anchor`.
