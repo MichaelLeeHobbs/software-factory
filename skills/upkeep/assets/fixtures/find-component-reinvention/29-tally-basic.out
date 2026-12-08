@@ -2,6 +2,7 @@
 {"t":"excluded","total":54,"by_reason":{"story":12,"test":42}}
 {"t":"slices","done":2,"blocked":1}
 {"t":"verdicts","SAME":2,"VARIANT":1,"DIFFERENT":1}
+{"t":"residuals","formed":0,"judged":0,"left":0}
 {"t":"evidence","CONFIRMED":1,"REFUTED":0,"BLOCKED":1}
 {"t":"cells","ok":2,"unreachable":1,"unstable":0,"blank":1,"blocked":2,"by_reason":{"cap_reached":1,"render_threw":1}}
 {"t":"family","group":"G0001","copies":1,"wrappers":0,"sites":0}

@@ -2,7 +2,7 @@
 
 Keep it under 150 lines and save it in the catalog folder as `report.md`. Everything else goes in the
 appendix. Take every number from tool output, never from memory or a worker's summary: coverage from
-`verify --check coverage`; rows, exclusions, slices, verdicts, evidence, cells, families, spend and the
+`verify --check coverage`; rows, exclusions, slices, verdicts, residuals (`formed`, `judged`, `left`), evidence, cells, families, spend and the
 families metric from `tally`; the since-last-run line from `reuse`; pairs, looks and boxes from `diff`.
 Canary rows never enter `tally`, groups or decisions.
 
@@ -14,7 +14,7 @@ Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <reused> reused, <changed> changed, <added> added, <removed> removed | first run
 Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS | FAIL
 Rows: <total> (<eligible> eligible; <by widget, top 8>)   Excluded: <total> (<by reason>)
-Groups: <judged> judged of <groups>; <oversize> classes split; residuals judged <n> of <m>
+Groups: <judged> judged of <groups>; <oversize> classes split; residuals judged <residuals judged> of <formed>, <left> left unjudged (one level)
 Visual proof: rendered | FAIL (not run: <trigger>)   Locale <x>, zone <y>, fonts <loaded | fallback>
 Rendered: <ok> of <cells> cells (<unreachable> unreachable, <blocked> blocked by reason, <cut> cut)
 Evidence: <confirmed> CONFIRMED, <refuted> REFUTED, <unproven> BLOCKED

@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.29.4 (2026-12-08)
+
+- **find-component-reinvention judges one residual level, like find-reinvention.** Members judged DIFFERENT from a residual's anchor no longer form another group; they stay unjudged by design. The judge gives `tally` a `residual` record for each residual it forms with two or more real members, and `tally` prints `residuals` (`formed`, `judged`, `left`), which the report's Groups line now shows as `residuals judged <residuals judged> of <formed>, <left> left unjudged (one level)`. The re-estimate after grouping shows `residual_bound`, the most that level can add, and asks again when the estimate plus the bound passes the cap (#101).
+
+By hand: nothing.
+
 ## 0.29.3 (2026-12-08)
 
 - **find-dependency-overlap counts installed optional dependencies in install cost.** A backend's platform binaries (`@esbuild/<platform>`, `@img/sharp-<platform>`) hang off `optional` edges, which `pins` never followed, so dropping esbuild or sharp understated the saving. The `app` record's `tooling` flag is replaced by a required `kind`: `bundle` for a built front end (optional edges still not followed), `install` for a backend (installed optional dependencies count) and `tooling` for the repo's development tooling (measured as `install`). `peer_optional` edges are never followed. The tool is rebuilt from ALGORITHM.md on each run, so nothing to migrate (#89).

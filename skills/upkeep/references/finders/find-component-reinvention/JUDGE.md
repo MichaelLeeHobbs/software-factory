@@ -49,8 +49,13 @@ anchors, judge the SAME and VARIANT members of each of those parts against the o
 - **Anchor**: the most typical member, preferring the most complete one (it can show every state),
   unless calibration step 5 picks it.
   Members are judged against it, and it is named in every verdict line.
-- **Residual**: members judged DIFFERENT form a new group and are judged again the same way, in the next
-  batch.
+- **Residual**: once a group or part (not the cross-part group) has every verdict, its members judged
+  DIFFERENT from the anchor, two or more, form a new group (`<id>.R`), judged the same way in the next
+  batch; give `tally` a `residual` record for each one holding two or more real members. There is one
+  residual level: members DIFFERENT from a residual's anchor form no further group and stay unjudged by
+  design. `tally` counts them as `left` (real rows, where two or more are left in one residual). A
+  residual counts as judged once it has a real verdict; one the cap cut short has its other members
+  BLOCKED `cap_reached`.
 - **Wrapper**: a member whose `relation` is `wrapper` and whose `wraps` is another member, or the library
   component, is reuse. Judge it, but count it as a consumer of what it wraps, never as a copy. Several
   wrappers of one third-party component are "N configurations of one library component".
