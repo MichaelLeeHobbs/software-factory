@@ -2,6 +2,14 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.26.0 (2026-12-08)
+
+- **find-reinvention rows a named function expression.** `map((d) => function WithDefaults() { ... })`, the usual way to give a returned component its display name, was excluded as an anonymous callback while the coverage pattern counted it, so a small package could never pass `init`'s coverage check. It is now a row under its own name (exported when assigned to `module.exports`), and a handler inside it still counts as its component's handler.
+- **Importers resolve through `.js` and `.jsx` specifiers to `.tsx` files.** A `.tsx` module imported as `./Note.js` read 0 importers, so the canonical copy could be picked wrong in any React package using ESM specifiers. The inventory now tries `.ts`, `.tsx`, `.js`, then `.jsx` for a `.js` specifier, and `.tsx`, `.ts`, `.jsx`, then `.js` for `.jsx`, the way TypeScript does.
+- **Each inventory row lists the rows it calls.** The new `calls` field holds the ids of the other rows its body calls or renders as a JSX tag, each name resolved from where it stands by TypeScript's own scope rules (a parameter or inner function shadows a top-level one): functions in scope, imports, namespace members and `this.method()` in its own class. It is the input that lets a function and its own wrapper be told apart from a job implemented twice (#76).
+
+By hand: nothing.
+
 ## 0.25.0 (2026-12-08)
 
 - **A manager hands research to a child instead of doing it.** A new PreToolUse hook gives a manager five work calls (reads, searches, scripts, subagents, transcript searches) in a turn the human started; the sixth is refused until it starts a child, so it stays free for the human's next instruction. Report checks don't count (the ledger, the installed skill pages, `gh`, `twg` and `git` other than their search and code-reading subcommands, and the factory's adapter scripts), and check-in turns, subagents, the CLI and the global manager are exempt. The manager skill now says any request that isn't a status question or a report check goes to a child in the same turn, unasked, and caps triage at three reads (#82).

@@ -21,7 +21,7 @@ endings normalised to LF.
   {"t":"parser","name":"typescript","version":"6.0.3"}
   {"t":"file","path":"src/a.ts","bytes":120}
   {"t":"row","id":"src/a.ts:3:fmt","path":"src/a.ts","line":3,"end":5,"name":"fmt","kind":"utility",
-   "visibility":"exported","signature":"(n: number): string","hash":"<sha256>","importers":1,"imported_by":["src/b.ts"]}
+   "visibility":"exported","signature":"(n: number): string","hash":"<sha256>","importers":1,"imported_by":["src/b.ts"],"calls":["src/a.ts:1:clamp"]}
   {"t":"alias","id":"src/index.ts:1:fmt","alias_of":"src/a.ts:3:fmt"}
   {"t":"count","path":"src/a.ts","parser":2,"pattern":2}
   {"t":"excluded","reason":"callback","count":4}
@@ -31,7 +31,12 @@ Excluded reasons: callback and object-property, per function; test, story, gener
 declaration, vendored and build, per whole file, counting its named callables. A count
 record covers each file not excluded whole: parser is its named callables before any
 exclusion. importers counts the in-scope files that import a row, directly, through a
-re-export or by a namespace import, resolving relative specifiers only.
+re-export or by a namespace import, resolving relative specifiers only; a .js or .jsx
+specifier finds a .ts or .tsx file first, as TypeScript does. calls lists the other rows
+a row's own body calls or renders as a JSX tag: a function declared in it or in a
+function around it, a top-level function of its file, an import, a namespace import's
+member, or this.method() in its own class. Calls inside an
+anonymous callback count for the row around it; a nested row's calls are its own.
 
 The parser is the typescript package resolved from the package folder, or when that is
 missing or outside ${TS_RANGE} (the classic compiler API; 7.x ships without it),
@@ -151,6 +156,8 @@ function expressionName(ts, sf, fn) {
     const target = p.left.expression.getText(sf);
     if (target === 'exports' || target === 'module.exports') return { name: p.left.name.text, nameNode: p.left.name, kind: 'function', decl: p, exported: true };
   }
+  // Its name binds only inside its own body, so nothing else in the file can reach it by that name.
+  if (ts.isFunctionExpression(fn) && fn.name) return { name: fn.name.text, nameNode: fn.name, kind: 'function', decl: fn, selfNamed: true };
   return { excluded: 'callback' };
 }
 
@@ -267,12 +274,14 @@ function listFiles(root, pkg) {
   return [...new Set(r.stdout.split('\0').filter(Boolean))];
 }
 
+// TypeScript's own order for a JavaScript specifier under bundler, node16 and nodenext resolution.
+const TS_FOR_JS = { js: ['ts', 'tsx'], jsx: ['tsx', 'ts'], mjs: ['mts'], cjs: ['cts'] };
+
 function resolveSpecifier(from, spec, files) {
   if (!spec.startsWith('./') && !spec.startsWith('../') && spec !== '.' && spec !== '..') return null;
   const base = posix.normalize(posix.join(posix.dirname(from), spec));
-  const stems = [base];
   const js = base.match(/^(.*)\.(js|jsx|mjs|cjs)$/);
-  if (js) stems.push(`${js[1]}.${{ js: 'ts', jsx: 'tsx', mjs: 'mts', cjs: 'cts' }[js[2]]}`);
+  const stems = js ? [...TS_FOR_JS[js[2]].map((e) => `${js[1]}.${e}`), base] : [base];
   const candidates = [...stems, ...RESOLVE_EXTS.map((e) => base + e), ...RESOLVE_EXTS.map((e) => `${base}/index${e}`)];
   return candidates.find((c) => files.has(c)) ?? null;
 }
@@ -336,6 +345,7 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
         hash: contentHash(ts, sf, c.node),
         importers: 0,
         imported_by: [],
+        calls: [],
       };
       row.id = `${path}:${row.line}:${row.name}`;
       byCallable.set(c, row);
@@ -348,10 +358,13 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
 
   const files = new Set(parsed.keys());
   const exportsOf = new Map();
-  for (const [path, { sf, fileRows }] of parsed) {
+  for (const [path, entry] of parsed) {
+    const { sf, fileRows } = entry;
     const own = new Map();
     const topRows = new Map();
-    for (const { row, callable } of fileRows) if (!callable.fnParent && callable.kind !== 'method' && !topRows.has(row.name)) topRows.set(row.name, row);
+    for (const { row, callable } of fileRows)
+      if (!callable.fnParent && callable.kind !== 'method' && !callable.selfNamed && !topRows.has(row.name)) topRows.set(row.name, row);
+    entry.topRows = topRows;
     for (const { row, callable } of fileRows) {
       if (row.visibility !== 'exported' || callable.kind === 'method') continue;
       const isDefault = ts.isExportAssignment(callable.decl) || hasModifier(ts, callable.decl, ts.SyntaxKind.DefaultKeyword);
@@ -405,7 +418,10 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
     importers.get(row).add(from);
   };
   const aliases = [];
-  for (const [path, { sf }] of parsed) {
+  for (const [path, entry] of parsed) {
+    const { sf } = entry;
+    entry.bound = new Map();
+    entry.namespaces = new Map();
     for (const st of sf.statements) {
       if (ts.isImportDeclaration(st) && st.importClause && ts.isStringLiteral(st.moduleSpecifier)) {
         const target = resolveSpecifier(path, st.moduleSpecifier.text, files);
@@ -413,14 +429,22 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
         const clause = st.importClause;
         if (clause.name) {
           const row = resolveExport(target, 'default');
-          if (row) imports(row, path);
+          if (row) {
+            imports(row, path);
+            entry.bound.set(clause.name.text, row);
+          }
         }
         const b = clause.namedBindings;
-        if (b && ts.isNamespaceImport(b)) for (const row of allExports(target, true)) imports(row, path);
+        if (b && ts.isNamespaceImport(b)) {
+          for (const row of allExports(target, true)) imports(row, path);
+          entry.namespaces.set(b.name.text, target);
+        }
         if (b && ts.isNamedImports(b))
           for (const el of b.elements) {
             const row = resolveExport(target, (el.propertyName ?? el.name).text);
-            if (row) imports(row, path);
+            if (!row) continue;
+            imports(row, path);
+            entry.bound.set(el.name.text, row);
           }
       }
       if (ts.isExportDeclaration(st) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
@@ -440,6 +464,44 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
   for (const [row, from] of importers) {
     row.imported_by = byteSort(from);
     row.importers = row.imported_by.length;
+  }
+
+  // Lexical shadowing is not checked: a parameter named like a top-level function still reads as a call to it.
+  for (const { fileRows, topRows, bound, namespaces } of parsed.values()) {
+    const rowNodes = new Set(fileRows.map((r) => r.callable.node));
+    const methods = new Map();
+    const inner = new Map();
+    for (const { row, callable } of fileRows) {
+      if (callable.kind === 'method' && callable.cls) methods.set(callable.cls, (methods.get(callable.cls) ?? new Map()).set(row.name, row));
+      else if (callable.fnParent && !callable.selfNamed && !inner.get(callable.fnParent)?.has(row.name))
+        inner.set(callable.fnParent, (inner.get(callable.fnParent) ?? new Map()).set(row.name, row));
+    }
+    const enclosing = (c, name) => {
+      for (let scope = c; scope; scope = scope.fnParent) if (inner.get(scope)?.has(name)) return inner.get(scope).get(name);
+      return null;
+    };
+    const callee = (expr, c) => {
+      if (ts.isIdentifier(expr)) return enclosing(c, expr.text) ?? bound.get(expr.text) ?? topRows.get(expr.text);
+      if (!ts.isPropertyAccessExpression(expr)) return null;
+      const on = expr.expression;
+      if (ts.isIdentifier(on) && namespaces.has(on.text)) return resolveExport(namespaces.get(on.text), expr.name.text);
+      if (on.kind === ts.SyntaxKind.ThisKeyword && c.kind === 'method') return methods.get(c.cls)?.get(expr.name.text);
+      return null;
+    };
+    for (const { row, callable } of fileRows) {
+      const calls = new Set();
+      const visit = (n) => {
+        if (n !== callable.node && rowNodes.has(n)) return;
+        let hit = null;
+        if (ts.isCallExpression(n)) hit = callee(n.expression, callable);
+        else if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && !(ts.isIdentifier(n.tagName) && !/^[A-Z]/.test(n.tagName.text)))
+          hit = callee(n.tagName, callable);
+        if (hit && hit !== row) calls.add(hit.id);
+        ts.forEachChild(n, visit);
+      };
+      visit(callable.node);
+      row.calls = byteSort(calls);
+    }
   }
 
   rows.sort((a, b) => byteCompare(a.path, b.path) || a.line - b.line || byteCompare(a.name, b.name));
