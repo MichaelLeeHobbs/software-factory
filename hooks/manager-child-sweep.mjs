@@ -4,7 +4,7 @@
 // given there is otherwise missed (issue 83).
 // Any error or missing data lets the turn end: this hook must never trap a session.
 import { existsSync, readFileSync } from 'node:fs';
-import { appRecord, blocks, hostSessionId, isTool, ledgerChildren, liveSessions, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { appRecord, blocks, hookState, hostSessionId, isTool, ledgerChildren, liveSessions, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
 
 const HOOK = 'child-sweep';
 
@@ -15,24 +15,48 @@ const GRACE_MS = 30_000;
 // "Linked sessions now" reminder names every child each turn too, so a bare id is not a look.
 const NOTE = /you started \((local_[0-9a-f-]{36})\)/g;
 
-// When this manager last saw each child's latest turn: a list_events on it, its note, or its peer message.
-const lastLooks = (entries) => {
-  const looks = new Map();
-  const see = (id, at) => {
-    if (Number.isFinite(at) && at > (looks.get(id) ?? -Infinity)) looks.set(id, at);
-  };
+// Per child: the last list_events on it, the last note or peer message from it, and the notes' times.
+const sightings = (entries) => {
+  const byId = new Map();
+  const of = (id) => byId.get(id) ?? byId.set(id, { listed: -Infinity, seen: -Infinity, notes: [] }).get(id);
   for (const entry of entries) {
     const at = Date.parse(entry.timestamp ?? '');
+    if (!Number.isFinite(at)) continue;
     if (entry.type === 'assistant') {
       for (const u of blocks(entry, 'tool_use')) {
-        if (isTool(u.name, 'list_events') && u.input?.session_id) see(String(u.input.session_id), at);
+        if (!isTool(u.name, 'list_events') || !u.input?.session_id) continue;
+        const s = of(String(u.input.session_id));
+        s.listed = Math.max(s.listed, at);
+        s.seen = Math.max(s.seen, at);
       }
     } else if (entry.type === 'user') {
-      if (entry.origin?.kind === 'peer' && entry.origin.from) see(String(entry.origin.from), at);
-      for (const text of userTexts(entry)) for (const [, id] of text.matchAll(NOTE)) see(id, at);
+      if (entry.origin?.kind === 'peer' && entry.origin.from) of(String(entry.origin.from)).seen = Math.max(of(String(entry.origin.from)).seen, at);
+      for (const text of userTexts(entry)) {
+        for (const [, id] of text.matchAll(NOTE)) {
+          const s = of(id);
+          s.notes.push(at);
+          s.seen = Math.max(s.seen, at);
+        }
+      }
     }
   }
-  return looks;
+  return byId;
+};
+
+// A held note arrives after turns it doesn't describe, so its time can't prove the child was read: count turns.
+// Every finished turn of a child brings one note; more completed turns than notes since the last list_events
+// (or since the child started, for one started in this session) means a turn went unread.
+const unreadTurns = (record, seen, managerStart, baselines) => {
+  const turns = Number(record.completedTurns);
+  if (!Number.isFinite(turns)) return false;
+  if (seen.listed === -Infinity) {
+    const created = Number(record.createdAt);
+    return Number.isFinite(created) && created >= managerStart && turns > seen.notes.length;
+  }
+  const notesSince = seen.notes.filter((t) => t > seen.listed).length;
+  let base = baselines[record.sessionId];
+  if (!base || base.listed !== seen.listed) base = baselines[record.sessionId] = { listed: seen.listed, turns: turns - notesSince };
+  return turns > base.turns + notesSince;
 };
 
 const decide = (input) => {
@@ -46,24 +70,28 @@ const decide = (input) => {
 
   const live = liveSessions();
   const busy = new Set(live.filter((s) => s.status === 'busy').map((s) => s.hostSessionId));
-  const children = new Map([...ledgerChildren(myId)].map(([id, { label }]) => [id, label]));
-  for (const s of live) {
-    if (s.hostSessionId !== myId && !children.has(s.hostSessionId) && appRecord(s.hostSessionId)?.spawnedFrom?.sessionId === myId) {
-      children.set(s.hostSessionId, s.name ?? '');
-    }
-  }
-  children.delete(myId);
+  // A ledger row's Session link, or any session this manager started; a link in Notes may name a session that isn't a child.
+  const candidates = new Map();
+  for (const [id, { label, inSession }] of ledgerChildren(myId)) candidates.set(id, { label, inSession });
+  for (const s of live) if (!candidates.has(s.hostSessionId)) candidates.set(s.hostSessionId, { label: s.name ?? '', inSession: false });
+  candidates.delete(myId);
 
-  const looks = lastLooks(entries);
+  const seen = sightings(entries);
+  const managerStart = Date.parse(entries.find(loadsManager)?.timestamp ?? '') || Infinity;
+  const { state, save } = hookState(`${HOOK}-turns`, input.session_id ?? 'unknown');
+  const baselines = { ...(state.baselines ?? {}) };
   const moved = [];
-  for (const [id, label] of children) {
+  for (const [id, { label, inSession }] of candidates) {
     if (busy.has(id)) continue;
     const record = appRecord(id);
     if (!record || record.isArchived) continue;
+    if (!inSession && record.spawnedFrom?.sessionId !== myId) continue;
+    const s = seen.get(id) ?? { listed: -Infinity, seen: -Infinity, notes: [] };
     const activity = Number(record.lastActivityAt);
-    if (!Number.isFinite(activity)) continue;
-    if (activity > (looks.get(id) ?? -Infinity) + GRACE_MS) moved.push({ id, title: record.title || label || id });
+    const lateActivity = Number.isFinite(activity) && activity > s.seen + GRACE_MS;
+    if (unreadTurns({ ...record, sessionId: id }, s, managerStart, baselines) || lateActivity) moved.push({ id, title: record.title || label || id });
   }
+  save({ ...state, baselines });
   if (moved.length === 0) return null;
   const reason =
     'Manager child sweep: these children had a turn you haven\'t read. The app holds a note while another child works, ' +
