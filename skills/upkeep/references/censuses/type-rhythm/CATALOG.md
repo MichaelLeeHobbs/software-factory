@@ -19,7 +19,7 @@ delete the legacy folder. Never read the legacy folder again, and never delete i
 
 | File | Content | Sorted by |
 |---|---|---|
-| `plan.jsonl` | `screen` (route patterns only), `viewport`, `variant`, `exclude`, `routes` records | type, then identifying field |
+| `plan.jsonl` | `screen` (route patterns only), `viewport`, `variant`, `exclude`, `routes`, `no_signin` records | type, then identifying field |
 | `scale.jsonl` | `scale` records | kind, viewport, value |
 | `sources.md` | where each scale step, marker and role-map seed came from (file and line) | |
 | `rolemap.jsonl` | `rolemap` records | `site` |

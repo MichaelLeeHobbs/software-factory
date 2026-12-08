@@ -29,7 +29,8 @@ How to build the screen list, prepare a safe environment, run the capture loop a
   store or ask for credentials.
 - **No sign-in.** When source has no sign-in (no login route, session or auth guard) and the user
   confirms it, write a `no_signin` record with the reason. The `auth` marker is then a selector on every
-  page of the app (its root element), and `login` one that matches nothing in it.
+  page of the app (its root element), and `login` is `input[type=password]`, so a sign-in form the source
+  read missed still rejects the capture.
 - Navigate by URL only. Never click, type, submit, save, delete or confirm. Refuse downloads.
 - Read only the collector's output. If your browser control returns page snapshots or screenshots to you
   on each step, tell the user before capturing, and offer test data or the static tier instead.

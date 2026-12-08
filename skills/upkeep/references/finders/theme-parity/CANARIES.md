@@ -25,7 +25,10 @@ theme it is closest to by root luminance).
   <p data-tp="hidden" style="position:absolute;width:1px;height:1px;overflow:hidden;
      clip:rect(0 0 0 0);color:#eeeeee">canary hidden</p>
   <p data-tp="large" style="color:#949494;background:#ffffff;font-size:18.6667px;font-weight:700">canary large</p>
-  <div inert><p data-tp="inert" style="color:#eeeeee;background:#ffffff;font-size:16px">canary inert</p></div>
+  <div inert style="position:relative">
+    <p data-tp="inert" style="color:#eeeeee;background:#ffffff;font-size:16px">canary inert</p>
+    <div style="position:absolute;inset:0;background:rgba(0,0,0,0.5)"></div>
+  </div>
   <p data-tp="scale" style="color:#949494;background:#ffffff;font-size:32px;transform:scale(0.5);
      transform-origin:0 0">canary scale</p>
 </div>

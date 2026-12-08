@@ -24,11 +24,14 @@ Set `skip` (the node is counted but not measured) to:
 - `hidden`: `display: none`, `visibility: hidden`, `content-visibility: hidden`, zero size, or the
   visually-hidden clip pattern (1px box with overflow hidden or a clip rectangle);
 - `offscreen`: entirely outside the document;
-- `inert`: the element or an ancestor has the `inert` attribute, or a modal is open and the node is
-  outside it. A modal is open when an element matches `:modal` (a `<dialog>` opened with `showModal()`)
-  or a rendered element has `aria-modal="true"`. The user cannot reach that text while the modal is open,
-  and the screen without the modal measures it. A dialog that sets neither leaves the text behind it
-  `overlap`.
+- `inert`: the node gets the `overlap` flag (below), and either the element or an ancestor has the
+  `inert` attribute, or a modal is open and the node is outside it. A modal is open when an element that
+  matches `:modal` (a `<dialog>` opened with `showModal()`) or has `aria-modal="true"` passes
+  `checkVisibility({ opacityProperty: true, visibilityProperty: true })` and has a non-zero box; a
+  dialog kept mounted while closed is not open. The text is covered and unreachable while the modal is
+  open, and the screen without the modal measures it. Hit testing passes over inert elements, so inert
+  text always gets `overlap`; the condition keeps text that is not inert but drawn above an
+  `aria-modal` dialog (a toast) measured. A dialog that sets neither leaves the text behind it `overlap`.
 
 Set `exempt` to:
 - `disabled`: the element or an ancestor is `:disabled` or has `aria-disabled="true"` (WCAG 1.4.3 exempts
@@ -62,11 +65,16 @@ elements-at-point query, is neither the text's element nor one of its descendant
 `iframe` (text in a cross-origin frame you cannot read), `shadow-root` (a closed shadow root).
 
 **Rendered scale.** Multiply, from the text's element out to the root, each element's computed
-`transform`, `scale` and `rotate` into one `DOMMatrix` (`scale: 0.75` is `scale(0.75)`; translation does
-not matter). When the result is 2D with `a` = `d` and `b` = −`c` (each within 0.001), the scale is
-uniform: it is `√(a² + b²)`, and `size` is the font size times it. A floating label shrunk with
-`transform: scale(0.75)` is measured at three quarters of its font size, not flagged. A skew, an unequal
-scale or a 3D transform is `transform`. With no transform the scale is 1.
+`transform`, `scale` and `rotate` into one `DOMMatrix`. Convert the individual properties first:
+`scale: x` is `scale(x)`, `scale: x y` is `scale(x, y)`, `scale: x y z` is `scale3d(x, y, z)`,
+`rotate: <angle>` is `rotate(<angle>)`, `rotate: <axis> <angle>` is `rotate3d(<axis>, <angle>)` with the
+axis as three numbers (`z` is `0, 0, 1`). Translation does not matter. Read the 2D part `a`, `b`, `c`,
+`d` (`m11`, `m12`, `m21`, `m22`); the matrix is flat when `m13`, `m14`, `m23`, `m24`, `m31`, `m32` and
+`m34` are 0 (a `translateZ` or a z scale keeps it flat). When it is flat with `a` = `d` and `b` = −`c`
+(each within 0.001), the scale is uniform: `√(a² + b²)` rounded to 3 decimal places, because the browser
+prints matrices to about 6 digits. A scale of 1.000 is 1. Otherwise `size` is the font size times it: a
+floating label shrunk with `transform: scale(0.75)` is measured at three quarters of its font size, not
+flagged. A skew, an unequal scale or a matrix that is not flat is `transform`.
 
 **Colour strings.** Write computed colours as the browser gives them when they are `rgb()`, `rgba()` or
 hex. When the browser gives another syntax (`oklch()`, `lab()`, `color()`, `color-mix()`), normalise it:
