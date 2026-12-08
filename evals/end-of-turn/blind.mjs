@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isMain } from '../../bin/swf-cli.mjs';
-import { EXIT, fill, loadCases, splitActions } from './run.mjs';
+import { claimFolder, EXIT, fill, loadCases, splitActions } from './run.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -23,7 +23,7 @@ cases, so the reader can't learn a side. One call per case on --model (default o
 Prints one line per case (which side was picked, and the reader's reasons) and the count.
 Exit codes: 0 done; 2 usage; 3 the model run stopped or an answer could not be read.`;
 
-// Half the cases show the new message first, by a hash of the case id, so the same pair is always shown the same way.
+// Which side the new message is on comes from a hash of the case id, so the same pair is always shown the same way.
 export const newIsFirst = (id) => createHash('sha256').update(id).digest()[0] % 2 === 0;
 
 export const blindPrompt = (template, id, fresh, other) => {
@@ -31,11 +31,14 @@ export const blindPrompt = (template, id, fresh, other) => {
   return fill(template, { A, B });
 };
 
+// Reads "PICK: A" through the markdown a model may wrap it in ("**PICK:** <A>", "> PICK: Message B").
+// An answer that names both sides is no pick.
 export function parsePick(answer, id) {
-  const pick = /^PICK:\s*\**\s*([AB])\b/im.exec(answer)?.[1].toUpperCase();
-  if (!pick) return null;
-  const line = (name) => new RegExp(`^${name}:\\s*(.*)$`, 'im').exec(answer)?.[1].trim() ?? '';
-  return { new: (pick === 'A') === newIsFirst(id), why: line('WHY'), missing: line('MISSING') };
+  const line = (name) => new RegExp(`^[\\s>*_]*${name}[\\s*_]*:[\\s*_]*(.*)$`, 'im').exec(answer)?.[1].trim() ?? '';
+  const pick = line('PICK');
+  const named = new Set(pick.match(/(?<![\p{L}\p{N}])[AB](?![\p{L}\p{N}])/gu) ?? (/^\W*[ab]\W*$/.test(pick) ? [pick.replace(/\W/g, '').toUpperCase()] : []));
+  if (named.size !== 1) return null;
+  return { new: named.has('A') === newIsFirst(id), why: line('WHY'), missing: line('MISSING') };
 }
 
 const messages = (dir) => {
@@ -68,10 +71,17 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
     return EXIT.usage;
   }
   const template = readFileSync(join(HERE, 'blind.md'), 'utf8');
-  mkdirSync(values.out, { recursive: true });
+  const lines = ids.map((id) => JSON.stringify({ id, prompt: blindPrompt(template, id, fresh.get(id), other.get(id)) }) + '\n').join('');
+  // swf-model keeps every answer already in --out, so a folder is one pairing on one model.
+  try {
+    claimFolder(values.out, JSON.stringify({ blind: true, model: values.model, hash: createHash('sha256').update(lines).digest('hex') }));
+  } catch (e) {
+    io.err(`${e.message}\n`);
+    return EXIT.usage;
+  }
   const jobs = join(values.out, 'blind-jobs.jsonl');
   const answers = join(values.out, 'blind-answers.jsonl');
-  writeFileSync(jobs, ids.map((id) => JSON.stringify({ id, prompt: blindPrompt(template, id, fresh.get(id), other.get(id)) }) + '\n').join(''));
+  writeFileSync(jobs, lines);
   const r = spawnSync(process.execPath, [join(ROOT, 'bin', 'swf-model.mjs'), 'run', '--in', jobs, '--out', answers, '--cap', values.cap, '--model', values.model, '--label', 'eval-end-of-turn-blind'], { encoding: 'utf8' });
   if (r.status !== 0) {
     io.err(`bin/swf-model.mjs ${r.error ? `could not start (${r.error.message})` : `exited ${r.status}`}\n${r.stdout ?? ''}${r.stderr ?? ''}`);

@@ -146,6 +146,11 @@ export const blocks = (entry, type) => {
   return Array.isArray(content) ? content.filter((b) => b.type === type) : [];
 };
 
+export const clip = (s, n = 140) => {
+  const flat = s.replace(/\s+/g, ' ').trim();
+  return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat;
+};
+
 export const lastAssistantText = (entries) => {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];

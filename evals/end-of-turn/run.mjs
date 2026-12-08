@@ -137,10 +137,10 @@ function model(jobsFile, outFile, { cap, name, label }) {
 }
 
 // A reused --out folder keeps its answers, so it must hold the same run: bin/swf-model.mjs skips every id already answered.
-function claimFolder(dir, stamp) {
+export function claimFolder(dir, stamp) {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, 'stamp.json');
-  if (existsSync(file) && readFileSync(file, 'utf8') !== stamp) throw new UsageError(`${dir} holds the answers of a run with other rules, cases, mode or models: use a new --out folder`);
+  if (existsSync(file) && readFileSync(file, 'utf8') !== stamp) throw new UsageError(`${dir} holds the answers of another run (other rules, cases, mode, messages or models): use a new --out folder`);
   writeFileSync(file, stamp);
 }
 

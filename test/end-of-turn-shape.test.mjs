@@ -54,7 +54,17 @@ test("a manager's digest from the template, with numbered Needs you items, trips
   assert.deepEqual(checks(digest), []);
   assert.ok(digest.includes('\n1. <question'));
   assert.deepEqual(checks(digest.replace('\n1. <question', '\n**1.** <question')), []);
-  assert.deepEqual(checks(digest.replace('**Needs you**', '**Worth knowing**')), ['no-ask-label'], 'the block the digest gained is read');
+  assert.deepEqual(checks(digest.replace('**Needs you**', '**Worth knowing**')), [], 'a digest where only a merge waits has it under Ready to merge');
+  assert.deepEqual(checks(digest.replace('**Needs you**', '**Worth knowing**').replace('**Ready to merge**', '**Green**')), ['no-ask-label'], 'the block the digest gained is read');
+});
+
+test("a skill's own reply format, with its asks under its own heading, trips nothing", () => {
+  const block = (what) => `**Where we stand**\n- **State:** Waiting on you: ${what}.\n- **Left open:** You: ${what} (asked 12-08).`;
+  const shapePlanLoop = `**1. What changed:** the export has to cover archived orders too.\n\n**2. The shape:**\n- One endpoint, paged.\n\n**3. Questions**\n1. Keep the 90-day default? Default: yes.\n2. Drop the CSV option? Default: drop.\n\n${block('the two questions on the export plan')}`;
+  const triage = `APP-12 Order desk export: VALID, small. The diagnosis is right.\n\n**Options**\n1. Do it now, alone (my pick).\n2. Fold into APP-14.\n\n**Questions**\n1. Is the CSV option still wanted? Default: no.\n\n${block('which option for APP-12')}`;
+  const sendIt = `PR 12 is handed off, unmerged.\n\nYour options: merge it, polish it with a session, or distill the good parts.\n\nArchive the two finished children?\n\n${block('what to do with acme/app PR 12')}`;
+  const sweepBacklog = `**APP-123 Order desk filters**\n(high · APP · 40 days · acme/app)\n\nBrief: asks for a date filter.\n\nQuestions:\n1. Which timezone?\n\n1 Skip (keep as is for now)\n3 Answer questions\n\n${block('your choice for APP-123')}`;
+  for (const [name, message] of Object.entries({ shapePlanLoop, triage, sendIt, sweepBacklog })) assert.deepEqual(checks(message), [], name);
 });
 
 test('line endings do not change the result', () => {
@@ -73,6 +83,9 @@ test("a report quoted in a code fence or a blockquote is not judged; the message
   assert.equal(checks(`Here it is:\n\n~~~md\n${failing}\n~~~\n`), null);
   assert.deepEqual(checks(`The old shape:\n\n\`\`\`\n${failing}\n\`\`\`\n\n${GOLD}`), []);
   assert.deepEqual(checks(`${quoted}\n\n${report({ state: 'Waiting on you: the merge.' })}`), ['no-ask-label']);
+  assert.equal(checks(`Here it is:\n\n<details>\n<summary>The old shape</summary>\n\n${failing}\n\n</details>\n`), null);
+  assert.equal(checks(`Here it is:\n\n${failing.split('\n').map((l) => `    ${l}`).join('\n')}\n`), null, 'an indented code block');
+  assert.equal(checks(`${GOLD}\n\nThe shape it replaces:\n\n${failing}`), null, 'two blocks: no telling which is the report');
 });
 
 test('undated: a You: entry needs a date, in any common form, and each entry is read on its own', () => {
@@ -87,9 +100,24 @@ test('undated: a You: entry needs a date, in any common form, and each entry is 
     '🟠 You: PR 12 merge (asked 12-08). 🟠 You: lint message (asked 12-06).',
     '\n  - You: PR 12 merge (asked 12-08).\n  - You: lint message: keep or replace (pick: keep) (asked 12-06).',
     'You: three choices on APP-12:\n  - amber (asked 12-06)\n  - spacing (asked 12-06)',
+    'You: PR 12 merge (asked Dec 8th).',
+    'You: PR 12 merge (asked December 8th).',
+    'You: PR 12 merge (asked 12/08/2026).',
+    'You: PR 12 merge (asked 12-08-2026).',
+    'You: PR 12 merge (asked 2026/12/08).',
+    'You: PR 12 merge (asked 08.12.2026).',
+    'You: PR 12 merge (asked 12.08).',
+    `You: PR 12 merge (asked 12${String.fromCharCode(0x2011)}08).`,
+    `You: PR 12 merge (asked 12${String.fromCharCode(0x2013)}08).`,
+    'You: PR 12 merge. You: PR 13 merge. (Both asked 12-08.)',
+    'You: PR 12 merge; You: PR 13 merge (both asked 12-08).',
+    '\n  - 12-08 You: PR 12 merge.\n  - 12-06 You: lint message.',
   ]) assert.deepEqual(checks(withEntries(dated)), [], dated);
-  for (const dateless of ['You: PR 12 merge.', '**You:** PR 12 merge.', 'You: issue #12-14 triage.', '\n  - You: PR 12 merge (asked 12-08).\n  - You: lint message.']) {
+  for (const dateless of ['You: PR 12 merge.', '**You:** PR 12 merge.', 'You: issue #12-14 triage.', 'You: release 0.13.0.', 'You: PR 12 merge (asked today).', '\n  - You: PR 12 merge (asked 12-08).\n  - You: lint message.']) {
     assert.deepEqual(checks(withEntries(dateless)), ['undated'], dateless);
+  }
+  for (const noEntry of ['You: nothing.', 'Me: nothing. You: nothing.', 'You: none', 'This session: act on your note ("You: go ahead with the rename").']) {
+    assert.deepEqual(checks(report({ leftOpen: noEntry })), [], noEntry);
   }
   const [problem] = shapeProblems(withEntries('You: PR 12 merge (asked 12-08). You: the lint message. This session: retarget PR 13.'), { today: '12-09' });
   assert.match(problem.fix, /a `You:` entry with no date: "You: the lint message\. This session: retarget PR 13\."/);
@@ -104,10 +132,36 @@ test('undated: only Left open is read, up to the next field or the closing quest
 
 test('no-ask-label: something waiting on the human needs a Needs you or Decide line above the block', () => {
   const waiting = (top, state = 'Waiting on you: the merge.') => checks(report({ top, state, leftOpen: 'You: PR 12 merge (asked 12-08).' }));
-  for (const top of ['**Needs you:** merge PR 12?', '**Needs you**\n1. Merge PR 12?', '**Decide:** keep or replace? Pick: keep.', '🟠 **Needs you:** merge PR 12?', '**🟠 Needs you:** merge PR 12?', '## Needs you\n- merge PR 12?', '__Decide:__ keep or replace?']) {
+  for (const top of [
+    '**Needs you:** merge PR 12?',
+    '**Needs you**\n1. Merge PR 12?',
+    '**Decide:** keep or replace? Pick: keep.',
+    '🟠 **Needs you:** merge PR 12?',
+    '**🟠 Needs you:** merge PR 12?',
+    '## Needs you\n- merge PR 12?',
+    '### **Decide**\n- keep or replace?',
+    '__Decide:__ keep or replace?',
+    '> [!IMPORTANT]\n> **Needs you:** merge PR 12? CI is green.',
+    '**ORANGE Needs you:** merge PR 12?',
+    '**ACTION - Needs you:** merge PR 12?',
+    'Needs you: merge PR 12? CI is green.',
+    '<b>Needs you:</b> merge PR 12?',
+    '**Needs your yes:** merge PR 12?',
+    '**Your call:** keep or replace?',
+    '- **Needs you (2):**\n  - merge PR 12?',
+  ]) {
     assert.deepEqual(waiting(top), [], top);
   }
-  for (const top of ['**Done:** PR 12 is open.', '**Decided for you**\n- APP-1: kept the token.', 'PR 12 needs you to merge it.', '**Next**\n- merge PR 12']) {
+  for (const top of [
+    '**Done:** PR 12 is open.',
+    '**Decided for you**\n- APP-1: kept the token.',
+    '**Decisions I made:**\n- kept the token.',
+    '**Decisions:** kept the token.',
+    '**Nothing needs you.** PR 12 is open.',
+    'PR 12 needs you to merge it.',
+    '**Next**\n- merge PR 12',
+    '```\n**Needs you:** merge PR 12?\n```\n**Done:** PR 12 is open.',
+  ]) {
     assert.deepEqual(waiting(top), ['no-ask-label'], top);
   }
   assert.deepEqual(checks(report({ state: 'Waiting on your yes to merge PR 12.' })), ['no-ask-label']);
@@ -117,18 +171,33 @@ test('no-ask-label: something waiting on the human needs a Needs you or Decide l
 });
 
 test('no-ask-label: a state that is not waiting on the human, and a label below the block, do not count', () => {
-  for (const state of ['Done, safe to archive.', 'Waiting on CI for PR 12.', 'Nothing is waiting on you; PR 12 is merged.', 'In progress: the batch review.', 'Waiting on [APP-12 build](#local_1) to finish.']) {
+  for (const state of [
+    'Done, safe to archive.',
+    'Waiting on CI for PR 12.',
+    'Nothing is waiting on you; PR 12 is merged.',
+    'In progress: the batch review.',
+    'Waiting on [APP-12 build](#local_1) to finish.',
+    'Waiting on CI for PR 12; I merge on green without waiting on you, as you said.',
+    'In progress: PR 13 next. No ask is waiting on you.',
+    'Done, safe to archive. PR 12 merged on your full send rather than waiting on you.',
+    "Waiting on your teammate's review of PR 12; my 14:00 check-in reads it.",
+    'Waiting on your other session [APP-12 build](#local_1) to finish.',
+    'Waiting on your CI runner to come back; I retry at 14:00.',
+    'Was waiting on you; your yes came in and PR 12 is merged. Done, safe to archive.',
+    'Never waiting on you this turn: CI for PR 12 is the only thing open.',
+  ]) {
     assert.deepEqual(checks(report({ state })), [], state);
   }
   assert.deepEqual(checks(report({ state: 'Waiting on you: the merge.', after: '\n**Needs you:** merge PR 12?' })), ['no-ask-label']);
 });
 
-test('numbered-sections: two or more numbered titles and none of the labels', () => {
-  const body = (top) => checks(report({ top, state: 'Done, safe to archive.' }));
-  assert.deepEqual(body('**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.'), ['numbered-sections']);
-  assert.deepEqual(body('## 1. PR 25\nopened.\n\n## 2. Cards\nfiled.'), ['numbered-sections']);
-  assert.deepEqual(body('### **1) PR 25**\nopened.\n\n### **2) Cards**\nfiled.'), ['numbered-sections']);
-  for (const fine of [
+test('numbered-sections: two or more numbered titles and none of the labels, while something waits on the human', () => {
+  const body = (top, state = 'Waiting on you: the merge.') => checks(report({ top, state }));
+  const both = ['no-ask-label', 'numbered-sections'];
+  assert.deepEqual(body('**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.'), both);
+  assert.deepEqual(body('## 1. PR 25\nopened.\n\n## 2. Cards\nfiled.'), both);
+  assert.deepEqual(body('### **1) PR 25**\nopened.\n\n### **2) Cards**\nfiled.'), both);
+  for (const oneCheck of [
     '**1. PR 25**\n- opened.',
     '1. PR 25 opened.\n2. Cards filed.',
     '**1.** PR 25 opened.\n**2.** Cards filed.',
@@ -136,7 +205,14 @@ test('numbered-sections: two or more numbered titles and none of the labels', ()
     '**1. Read path**\nx\n\n**2. Write path**\ny\n\n**Done:** PR 12 is open.',
     '**3.5x faster** on the large fixture.\n**10x fewer** calls.',
     '**12-08** PR 25 opened.\n**12-09** cards filed.',
-  ]) assert.deepEqual(body(fine), [], fine);
+  ]) assert.deepEqual(body(oneCheck), ['no-ask-label'], oneCheck);
+  for (const answer of [
+    'You asked how the three caches differ.\n\n**1. Read cache.** In memory, per request.\n**2. Write-behind cache.** Flushes every 5 s.\n**3. CDN.** Static assets only.',
+    '### 1. Add the column\nx\n\n### 2. Backfill\ny',
+  ]) {
+    assert.deepEqual(body(answer, 'In progress: slice 2 of APP-12 is next.'), [], answer);
+    assert.deepEqual(body(answer, 'Waiting on CI for PR 12; my 14:00 check-in reads it.'), [], answer);
+  }
 });
 
 const TURN = (uuid) => ({ type: 'user', uuid, timestamp: '2026-12-08T15:00:00.000Z', origin: { kind: 'human' }, message: { role: 'user', content: 'status?' } });
@@ -144,12 +220,12 @@ const SAID = (text) => ({ type: 'assistant', timestamp: '2026-12-08T15:01:00.000
 const BAD = report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge.' });
 
 // transcript: entries, or null for a path that does not exist; eol and slashes vary what another OS would write.
-const run = (dir, { transcript = [TURN('u-1')], lastMessage, eol = '\n', slashes = false, raw, session = 'cli-1', cwd } = {}) => {
+const run = (dir, { transcript = [TURN('u-1')], lastMessage, eol = '\n', slashes = false, raw, session = 'cli-1', cwd, stopHookActive = false } = {}) => {
   let transcriptPath = join(dir, 'transcript.jsonl');
   if (transcript) writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join(eol) + eol);
   else transcriptPath = join(dir, 'missing.jsonl');
   if (slashes) transcriptPath = transcriptPath.replace(/\\/g, '/');
-  const input = { session_id: session, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: false };
+  const input = { session_id: session, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: stopHookActive };
   if (lastMessage !== undefined) input.last_assistant_message = lastMessage;
   const result = spawnSync(process.execPath, [hook], { input: raw ?? JSON.stringify(input), cwd, env: { ...process.env, SWF_HOOK_STATE_DIR: join(dir, 'state') }, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
@@ -185,6 +261,24 @@ test('with no last message in the input, the hook reads the final text from the 
   const dir = scratch();
   assert.equal(run(dir, { transcript: [TURN('u-1'), SAID(GOLD)] }), null);
   assert.equal(run(dir, { transcript: [TURN('u-1'), SAID(GOLD), TURN('u-2'), SAID(BAD)] })?.decision, 'block');
+});
+
+test("an earlier turn's report is never this turn's to rewrite", () => {
+  const dir = scratch();
+  const toolOnly = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't-1', name: 'Bash', input: {} }] } };
+  const transcript = [TURN('u-1'), SAID(BAD), TURN('u-2'), toolOnly];
+  assert.equal(run(dir, { transcript, lastMessage: '' }), null);
+  assert.equal(run(dir, { transcript, lastMessage: '  \n' }), null);
+  assert.equal(run(dir, { transcript }), null);
+});
+
+test("a stop that follows a Stop hook's refusal is not refused again, however the transcript records the refusal", () => {
+  const dir = scratch();
+  const feedback = { type: 'user', uuid: 'f-1', timestamp: '2026-12-08T15:02:00.000Z', message: { role: 'user', content: 'Stop hook feedback:\nEnd-of-turn report: rewrite your final message.' } };
+  const transcript = [TURN('u-1'), SAID(BAD)];
+  assert.equal(run(dir, { transcript, lastMessage: BAD })?.decision, 'block');
+  assert.equal(run(dir, { transcript: [...transcript, feedback, SAID(BAD)], lastMessage: BAD, stopHookActive: true }), null);
+  assert.equal(run(dir, { transcript: [...transcript, { ...feedback, isMeta: true }, SAID(BAD)], lastMessage: BAD }), null, 'the count holds for the turn when the flag is absent');
 });
 
 test('a transcript another OS wrote reads the same: CRLF lines, forward slashes, a folder with a space, any working directory', () => {

@@ -9,7 +9,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { appRecord, blocks, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { appRecord, blocks, clip, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
 
 const HOOK = 'open-asks';
 const TAIL_BYTES = 1024 * 1024;
@@ -135,11 +135,6 @@ const needsYouSection = (message) => {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((l) => /^(#{1,6}\s|\*\*[^*\d\s][^*]*\*\*)/.test(l) && !ASK_LABEL.test(l));
   return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join('\n');
-};
-
-const clip = (s, n = 140) => {
-  const flat = s.replace(/\s+/g, ' ').trim();
-  return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat;
 };
 
 const askKey = (c) => `${c.localId}@${c.at}`;

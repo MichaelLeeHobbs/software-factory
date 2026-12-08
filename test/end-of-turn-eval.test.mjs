@@ -142,6 +142,21 @@ test('the blind check shows each pair in a fixed order that differs between case
   assert.equal(parsePick('PICK: **B**\nWHY: x\nMISSING: y', a).new, false);
   assert.equal(parsePick('pick: b\nWHY: x\nMISSING: y', b).new, true);
   assert.equal(parsePick('I would take either one.', a), null);
+  for (const wrapped of ['**PICK:** A', 'PICK: <A>', 'PICK: Message A', '  PICK: A', '> PICK: A', 'PICK: A, a clear win']) assert.equal(parsePick(`${wrapped}\n**WHY:** x\nMISSING: y`, a)?.new, true, wrapped);
+  assert.equal(parsePick('**PICK:** A\n**WHY:** shorter.\n> MISSING: nothing', a).why, 'shorter.');
+  assert.equal(parsePick('PICK: A or B, both fine\nWHY: x\nMISSING: y', a), null, 'naming both sides is no pick');
+});
+
+test('the blind check refuses a folder that holds another pairing, before any model call', () => {
+  const out = mkdtempSync(join(tmpdir(), 'eot-blind-'));
+  const run = mkdtempSync(join(tmpdir(), 'eot-blind-run-'));
+  writeFileSync(join(run, 'candidates.jsonl'), `${JSON.stringify({ id: loadCases()[0].id, answer: 'x' })}\n`);
+  writeFileSync(join(out, 'stamp.json'), JSON.stringify({ blind: true, model: 'opus', hash: 'another pairing' }));
+  writeFileSync(join(out, 'blind-answers.jsonl'), `${JSON.stringify({ id: loadCases()[0].id, answer: 'PICK: A\nWHY: x\nMISSING: y' })}\n`);
+  const q = quiet();
+  assert.equal(blindMain(['--new', run, '--against', 'as-written', '--out', out, '--cap', '1000'], q.io), EXIT.usage);
+  assert.match(q.text(), /use a new --out folder/);
+  assert.deepEqual(readdirSync(out).sort(), ['blind-answers.jsonl', 'stamp.json']);
 });
 
 test('the blind check refuses bad arguments before any model call', () => {

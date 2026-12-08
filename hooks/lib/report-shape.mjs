@@ -1,13 +1,18 @@
 // The parts of an end-of-turn report's shape a script can check reliably. The rules are in
 // skills/where-we-stand/references/end-of-turn.md. A wrong refusal costs the session a whole turn, so each
 // check is written to miss a doubtful case, never to flag one.
+import { localDate } from '../../bin/swf-cli.mjs';
+import { clip } from './manager-session.mjs';
 
 const FENCE = /^\s*(```|~~~)/;
 const BOLD = '(?:\\*\\*|__)';
 
-// A report quoted as an example (in a code fence or a blockquote) is not this turn's report.
-const ownLines = (message) => {
+// 'own' lines are this turn's report. A report shown as an example (in a code fence, a <details> fold or a
+// blockquote) is not: 'code' lines are never read, 'quote' lines only when looking for an ask label, where
+// reading more can only stop a refusal (a callout is a blockquote too).
+const readLines = (message) => {
   let fence = null;
+  let folds = 0;
   return String(message)
     .split(/\r\n|\r|\n/)
     .map((text) => {
@@ -15,14 +20,20 @@ const ownLines = (message) => {
       if (mark) {
         if (!fence) fence = mark;
         else if (fence === mark) fence = null;
-        return null;
+        return { text, kind: 'code' };
       }
-      return fence || /^\s*>/.test(text) ? null : text;
+      if (fence) return { text, kind: 'code' };
+      if (/<details\b/i.test(text)) folds += 1;
+      const folded = folds > 0;
+      if (/<\/details>/i.test(text)) folds = Math.max(0, folds - 1);
+      if (folded) return { text, kind: 'code' };
+      return { text, kind: /^\s*>/.test(text) ? 'quote' : 'own' };
     });
 };
 
+// Four or more spaces of indent is an indented code block, not the report's header.
 const isBlockHeader = (text) =>
-  new RegExp(`^\\s*(?:#{1,6}\\s|.*${BOLD})`).test(text) && text.replace(/[^\p{L}]+/gu, ' ').trim().toLowerCase() === 'where we stand';
+  new RegExp(`^ {0,3}(?=\\S)(?:#{1,6}\\s|.*${BOLD})`).test(text) && text.replace(/[^\p{L}]+/gu, ' ').trim().toLowerCase() === 'where we stand';
 
 // "- **State:** text", "**Left open**: text", with a personal style's emoji or prefix before the label.
 const FIELD = new RegExp(`^(\\s*)(?:[-*+]\\s+)?(?:[^\\p{L}\\p{N}\\s*_]{1,8}\\s*)?${BOLD}\\s*([^*_\\n]{1,40}?)\\s*:?\\s*${BOLD}\\s*:?\\s*(.*)$`, 'u');
@@ -53,68 +64,111 @@ const fieldText = (lines, name) => {
   return out.join('\n');
 };
 
-const YOU = new RegExp(`(?<![\\p{L}\\p{N}])You(?:${BOLD})?:`, 'gu');
+// `You:` opens an entry. In quotes or brackets it is the human's own words being cited.
+const YOU = new RegExp(`(?<![\\p{L}\\p{N}"'“‘(\\[])You(?:${BOLD})?:`, 'gu');
+const NOTHING = /^[^\p{L}\p{N}]*(?:(?:nothing|none|n\/a)\b.*)?$/isu;
 const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
-// Any date in the entry counts, whatever the wording around it: "(asked 12-06)", "since Dec 6", "2026-12-06".
-const DATE = new RegExp(`(?<![\\d-])\\d{4}-\\d{1,2}-\\d{1,2}(?!\\d)|(?<![\\d#/-])\\d{1,2}[-/]\\d{1,2}(?![\\d/-])|\\b${MONTH}\\s+\\d{1,2}\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}`, 'i');
+const DASH = '[-/\\u2010-\\u2015]';
+// Any date counts, whatever the wording around it: "(asked 12-06)", "since Dec 6th", "2026-12-06", "12/06/2026".
+// "#12-14" is two issue numbers. A dotted date needs its year ("08.12.2026"): "0.13.0" is a version.
+const DATE = new RegExp(
+  [
+    `(?<![\\d#])\\d{1,4}${DASH}\\d{1,2}(?:${DASH}\\d{1,4})?(?!\\d)`,
+    '(?<![\\d.])(?:\\d{1,2}\\.\\d{1,2}\\.\\d{4}|\\d{4}\\.\\d{1,2}\\.\\d{1,2})(?![\\d.])',
+    `\\b${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`,
+    `\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}`,
+    '\\b(?:asked|since)\\s+(?:on\\s+)?\\d',
+  ].join('|'),
+  'i',
+);
+// "(both asked 12-08)" after the last entry dates every entry.
+const SHARED_DATE = new RegExp(`\\b(?:both|all|each)\\b[^\\n]{0,30}?(?:${DATE.source})`, 'i');
 
+// Each entry: `shown` from its `You:` to the next one, `text` also holding what comes before it on its line
+// ("12-08 You: PR 12 merge").
 const youEntries = (leftOpen) => {
   const starts = [...leftOpen.matchAll(YOU)].map((m) => m.index);
-  return starts.map((from, i) => leftOpen.slice(from, starts[i + 1] ?? leftOpen.length).trim());
+  return starts
+    .map((from, i) => {
+      const lineStart = leftOpen.lastIndexOf('\n', from) + 1;
+      const firstOnLine = i === 0 || starts[i - 1] < lineStart;
+      const end = starts[i + 1] ?? leftOpen.length;
+      return { shown: leftOpen.slice(from, end).trim(), text: leftOpen.slice(firstOnLine ? lineStart : from, end) };
+    })
+    .filter((e) => !NOTHING.test(e.shown.replace(YOU, '')));
 };
 
-const WAITING_ON_YOU = /\bwaiting (?:on|for) you(?:r)?\b/i;
-const NOT_WAITING = /\b(?:nothing|no one|nobody|not|no longer|isn't|aren't)\b[^.\n]{0,40}waiting (?:on|for) you/i;
-const ASK_LABEL = new RegExp(`(?:${BOLD}|^\\s*#{1,6}\\s)[^\\p{L}\\n]{0,8}(?:needs you|decide)(?![\\p{L}])`, 'iu');
-const SHAPE_LABEL = new RegExp(`(?:${BOLD}|^\\s*#{1,6}\\s)[^\\p{L}\\n]{0,8}(?:needs you|decide|done|heads up|nothing needs you)(?![\\p{L}])`, 'iu');
+// The State waits on the human when it opens with it: "Waiting on you: the merge", "Waiting on your yes".
+// "Waiting on your teammate's review" and "merged without waiting on you" wait on someone else or on nothing.
+const WAITING_ON_YOU = /^[^\p{L}]*waiting (?:on|for) (?:you\b|your (?:yes|answer|call|decision|go-ahead|reply|pick|choice|ok|okay|approval|merge|review|sign-off|input)\b)/iu;
+
+// The label a line opens with: its first bold run, its heading, or "Label:" at its start.
+const LEAD = /^\s*(?:>\s*)*(?:[-*+]\s+|\d{1,2}[.)]\s+)?/;
+const labelOf = (text) => {
+  const rest = text.replace(LEAD, '');
+  const heading = /^#{1,6}\s+(.*)$/.exec(rest);
+  const bold = /^[^\p{L}\p{N}]{0,8}(?:\*\*|__|<(?:b|strong)>)\s*([^*<\n]{1,60}?)\s*(?:\*\*|__|<\/(?:b|strong)>)/u.exec(heading ? heading[1] : rest);
+  if (bold) return bold[1];
+  if (heading) return heading[1];
+  return /^[^\p{L}\p{N}]{0,8}(\p{L}[^:.?!\n]{0,40}):(?:\s|$)/u.exec(rest)?.[1] ?? null;
+};
+// Where a report puts its asks: the two labels of end-of-turn.md, and the headings the factory's skills use
+// for the same thing (a plan's Questions, a triage's Options, a digest's Ready to merge). The label ends with
+// the words, so a personal style's prefix passes. "Decisions" is not one: real reports head the calls they
+// made with it.
+const ASK_WORDS = /(?:^|[^\p{L}])(?:needs? you(?:r \p{L}+)?|decide|questions?(?: for you)?|options?|choices?|your (?:call|picks?)|ready to merge)$/iu;
+const SHAPE_WORDS = new RegExp(`${ASK_WORDS.source}|(?:^|[^\\p{L}])(?:done|heads up)$`, 'iu');
+const hasLabel = (lines, words) =>
+  lines.some((l) => {
+    const label = (labelOf(l) ?? '').replace(/[\s:.!?]+$/, '').replace(/\s*\(\d+\)$/, '');
+    return words.test(label) && (words === SHAPE_WORDS || !/nothing needs? you$/i.test(label));
+  });
 // "**1. shared-config PR #25**" or "## 2. Cards": a title inside the bold. "**1.** Merge PR 12?" is a numbered ask.
 const NUMBERED_SECTION = new RegExp(`^\\s{0,3}(?:#{1,6}\\s+(?:${BOLD})?|${BOLD})\\s*\\d{1,2}[.)]\\s+[^*_\\s]`);
 
-const clip = (s, n = 100) => {
-  const flat = s.replace(/\s+/g, ' ').trim();
-  return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat;
-};
-
-// Returns null when the message has no Where we stand block of its own, else the problems found:
+// Returns null when the message has no single Where we stand block of its own, else the problems found:
 // [{ check: 'undated' | 'no-ask-label' | 'numbered-sections', fix }].
-export const shapeProblems = (message, { today = '12-06' } = {}) => {
-  const lines = ownLines(message);
-  const header = lines.findLastIndex((l) => l !== null && isBlockHeader(l));
-  if (header < 0) return null;
-  const above = lines.slice(0, header).filter((l) => l !== null);
-  const block = lines.slice(header + 1).filter((l) => l !== null);
+export const shapeProblems = (message, { today = localDate().slice(5) } = {}) => {
+  const lines = readLines(message);
+  const headers = lines.flatMap((l, i) => (l.kind === 'own' && isBlockHeader(l.text) ? [i] : []));
+  if (headers.length !== 1) return null;
+  const [header] = headers;
+  const above = lines.slice(0, header).filter((l) => l.kind !== 'code').map((l) => l.text);
+  const ownAbove = lines.slice(0, header).filter((l) => l.kind === 'own').map((l) => l.text);
+  const block = lines.slice(header + 1).filter((l) => l.kind === 'own').map((l) => l.text);
   const state = fieldText(block, 'state') ?? '';
-  const entries = youEntries(fieldText(block, 'left open') ?? '');
+  const leftOpen = fieldText(block, 'left open') ?? '';
+  const entries = youEntries(leftOpen);
   const problems = [];
 
-  const undated = entries.filter((e) => !DATE.test(e));
+  const undated = SHARED_DATE.test(leftOpen) ? [] : entries.filter((e) => !DATE.test(e.text));
   if (undated.length) {
     problems.push({
       check: 'undated',
       fix:
-        `Left open has ${undated.length === 1 ? 'a `You:` entry' : `${undated.length} \`You:\` entries`} with no date: ${undated.map((e) => `"${clip(e)}"`).join(', ')}. ` +
+        `Left open has ${undated.length === 1 ? 'a `You:` entry' : `${undated.length} \`You:\` entries`} with no date: ${undated.map((e) => `"${clip(e.shown, 100)}"`).join(', ')}. ` +
         `End each with the date it was first asked, \`(asked ${today})\`, and keep that first date every turn until the human answers.`,
     });
   }
 
-  const waits = entries.length > 0 || (WAITING_ON_YOU.test(state) && !NOT_WAITING.test(state));
-  if (waits && !above.some((l) => ASK_LABEL.test(l))) {
+  const waits = entries.length > 0 || WAITING_ON_YOU.test(state);
+  if (waits && !hasLabel(above, ASK_WORDS)) {
     problems.push({
       check: 'no-ask-label',
       fix:
         `${entries.length ? 'Left open has `You:` entries' : 'The State says it is waiting on the human'}, but no **Needs you:** or **Decide:** line comes before the block. ` +
         'Put every open ask at the top: a yes/no under **Needs you:** with the fact that makes yes safe, a choice under **Decide:** with its choices, your pick and the why.',
     });
-  }
-
-  const sections = above.filter((l) => NUMBERED_SECTION.test(l));
-  if (sections.length >= 2 && !above.some((l) => SHAPE_LABEL.test(l))) {
-    problems.push({
-      check: 'numbered-sections',
-      fix:
-        `The message is organised by numbered sections (${sections.slice(0, 2).map((l) => `"${clip(l, 50)}"`).join(', ')}) and has none of the labels. ` +
-        'Organise it by what the human must do: **Needs you:**, **Decide:**, **Done:**, **Heads up:**, then the block. How it was built goes in the change description or the card.',
-    });
+    // Only with something waiting: a numbered answer to the human's own question has the same form.
+    const sections = ownAbove.filter((l) => NUMBERED_SECTION.test(l));
+    if (sections.length >= 2 && !hasLabel(above, SHAPE_WORDS)) {
+      problems.push({
+        check: 'numbered-sections',
+        fix:
+          `The message is organised by numbered sections (${sections.slice(0, 2).map((l) => `"${clip(l, 50)}"`).join(', ')}) and has none of the labels. ` +
+          'Organise it by what the human must do: **Needs you:**, **Decide:**, **Done:**, **Heads up:**, then the block. How it was built goes in the change description or the card.',
+      });
+    }
   }
   return problems;
 };
