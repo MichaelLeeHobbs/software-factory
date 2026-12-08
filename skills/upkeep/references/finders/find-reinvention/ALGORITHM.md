@@ -77,16 +77,20 @@ trimmed `domain_in` equals no trimmed `map` `value` is `unmapped`.
    `get`, `format`, `to`, `is`, `use`, `handle`, `on`, drop the first. Join the rest with nothing
    between them. The key is `stem:` + that string. (`formatDatetime` and `formatDateTime` both give
    `stem:datetime`; `total` stays `stem:total`.) A name with no tokens gets no stem key.
+   **Shape key**: `shape:` + the trimmed `shape`, when that is not empty. A row whose mapped domain ID
+   appears in a `nojob` record gets no shape key.
 4. Collect each key's members. Drop keys with one member. Drop stem keys with more than `--max-stem`
-   members and record each as a stop stem.
+   members and record each as a stop stem; drop shape keys with more than `--max-stem` members and
+   record each as a stop shape.
 5. Sort the remaining keys. Each key's members, sorted, form a candidate. Walking candidates in key
    order, drop any whose member list equals an earlier one. Then drop any candidate whose members are a
    strict subset of another candidate's members.
 6. Number the survivors in key order from `G0001`, padded as for slices. Print each as `group` with `id`,
    `key`, `members`.
 7. Print each stop stem as `stopstem` with `stem` (without the `stem:` prefix) and `rows` (its member
-   count), sorted by stem.
-8. Print `summary`: `rows` (all row records), `eligible`, `groups`, `stopstems`.
+   count), sorted by stem. Then each stop shape as `stopshape` with `shape` (without the `shape:`
+   prefix) and `rows`, sorted by shape.
+8. Print `summary`: `rows` (all row records), `eligible`, `groups`, `stopstems`, `stopshapes`.
 
 ## reuse
 

@@ -17,10 +17,10 @@ Since last run: <current> files unchanged, <changed> changed, <never> new | firs
 Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS | FAIL
 Rows: <total> (<by kind>; <private> private)   Excluded: <total> (<by reason>)
 Files described: <done> done, <blocked> blocked
-Groups: <units> judged on <tier>, <residuals> residual; unjudged: none | <judge's failing ids>
+Groups: <units> judged on <tier>, <residuals> residual, <residual_left> left after the residual level; unjudged: none | <judge's failing ids>
 Spend: <tokens> of <run cap> model-weighted tokens (estimate <estimate>)
 Canaries: <ok> of <planted> behaved as planted   PASS | FAIL
-Executed: <executed> of <top> top groups   Network off: yes | no
+Executed: <executed> of <top> top groups, <not_runnable> with no pair that can run   Network off: yes | no
 Jobs implemented 2+ times: <n> (last run: <n> | first run); <a> accepted, <o> out of scope, reopened <r>
 ```
 

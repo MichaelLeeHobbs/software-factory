@@ -57,7 +57,7 @@ test('strings are escaped as JSON.stringify writes them, non-ASCII as itself', (
 });
 
 test('a one-token name keeps a prefix word as its stem', () => {
-  const row = (id, domain) => ({ t: 'row', id, name: id.split(':')[2], kind: 'utility', domain_in: domain, domain_out: 'text' });
+  const row = (id, domain) => ({ t: 'row', id, name: id.split(':')[2], kind: 'utility', domain_in: domain, domain_out: 'text', shape: '' });
   const res = run(['group'], [
     { t: 'map', value: 'timestamp', domain: 'D0001' },
     { t: 'map', value: 'byte count', domain: 'D0002' },
@@ -66,7 +66,7 @@ test('a one-token name keeps a prefix word as its stem', () => {
   ]);
   assert.deepEqual(res.lines, [
     '{"t":"group","id":"G0001","key":"stem:format","members":["a.ts:1:format","b.ts:1:format"]}',
-    '{"t":"summary","rows":2,"eligible":2,"groups":1,"stopstems":0}',
+    '{"t":"summary","rows":2,"eligible":2,"groups":1,"stopstems":0,"stopshapes":0}',
   ]);
 });
 

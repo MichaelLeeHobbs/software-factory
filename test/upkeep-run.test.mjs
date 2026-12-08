@@ -68,8 +68,8 @@ const SLOTS = {
   toBytes: ['format', 'byte count', 'text', 'returns an empty string for null', 'returns "NaN B"', 'bytes, no rounding', 'pure'],
   humanSize: ['format', 'byte count', 'text', 'returns "0 B"', 'returns "NaN KB"', 'binary units, whole KB', 'pure'],
   getBytes: ['extract', 'file handle', 'number', 'throws TypeError', 'returns undefined', 'none', 'pure'],
-  formatDate: ['format', 'timestamp', 'text', "returns '-'", "returns 'Invalid Date'", 'local zone, date-only', 'locale'],
-  toDateLabel: ['format', 'timestamp', 'text', 'throws RangeError', 'throws RangeError', 'UTC, date-only', 'pure'],
+  formatDate: ['convert', 'timestamp', 'text', "returns '-'", "returns 'Invalid Date'", 'local zone, date-only', 'locale'],
+  toDateLabel: ['convert', 'timestamp', 'text', 'throws RangeError', 'throws RangeError', 'UTC, date-only', 'pure'],
   formatTrimText: ['build', 'list of words', 'text', 'returns an empty string', 'joins them anyway', 'none', 'pure'],
   total: ['compute', 'list of numbers', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
   sumAll: ['compute', 'list of numbers', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
@@ -78,6 +78,10 @@ const SLOTS = {
   getTotal: ['compute', 'bounded number', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
   formatHumanSize: ['format', 'byte count', 'text', 'returns "0 KB"', 'returns "NaN KB"', 'binary units, whole KB', 'pure'],
   toHumanSize: ['count', 'list of numbers', 'number', 'returns 0', 'returns NaN', 'none', 'pure'],
+  sizeLabel: ['format', 'storage amount', 'text', 'returns "0 B"', 'returns "NaN kB"', 'binary units, whole kB', 'pure'],
+  contextWith: ['count', 'list of words', 'number', 'returns 0', 'counts it anyway', 'none', 'pure'],
+  write: ['count', 'list of words', 'number', 'returns the depth', 'counts it anyway', 'none', 'pure'],
+  wordCount: ['count', 'list of words', 'number', 'returns 0', 'counts it anyway', 'none', 'pure'],
 };
 const KEYS = ['verb', 'domain_in', 'domain_out', 'empty', 'invalid', 'zone_or_units', 'effects'];
 
@@ -786,6 +790,28 @@ describe('upkeep-run judge', () => {
     assert.deepEqual(jsonl(join(work, 'units.jsonl')).find((u) => u.job === 'G0001.R').members, [rowId(work, 'getBytes'), rowId(work, 'humanSize')]);
   });
 
+  it('judges one residual level only: members DIFFERENT from the residual\'s anchor are counted as left, never regrouped', () => {
+    const different = { 'toBytes>humanSize': 'DIFFERENT', 'toBytes>formatBytes': 'DIFFERENT', 'getBytes>humanSize': 'DIFFERENT', 'getBytes>formatBytes': 'DIFFERENT' };
+    const { work, cal } = grouped({ tier: 'opus', rules: { ...RULES, verdicts: { ...RULES.verdicts, ...different } } });
+    const before = ctx.calls().length;
+    const r = judgeRun(work, cal);
+    assert.deepEqual([r.status, r.summary.residuals, r.summary.residual_left, r.summary.failing], [0, 1, 2, []]);
+    const residual = jsonl(join(work, 'judged.jsonl')).find((j) => j.job === 'G0001.R');
+    assert.deepEqual([residual.anchor, residual.verdicts], [rowId(work, 'getBytes'), { [rowId(work, 'formatBytes')]: 'DIFFERENT', [rowId(work, 'humanSize')]: 'DIFFERENT' }]);
+    assert.deepEqual(jsonl(join(work, 'judged.jsonl')).filter((j) => j.job.endsWith('.R.R')), []);
+    assert.ok(!callsSince(before).some((c) => c.prompt.includes('\n## Group G0001.R.R\n')), 'a second residual level was asked');
+  });
+
+  it('the judge plan bounds what the residual level can add, and the bound is 0 once every group is judged', () => {
+    const { work, cal } = grouped({ tier: 'opus' });
+    const plan = judgeRun(work, cal, null);
+    assert.equal(plan.status, 0, plan.stderr);
+    assert.ok(Number.isInteger(plan.summary.residual_bound) && plan.summary.residual_bound > 0, JSON.stringify(plan.summary));
+    assert.equal(judgeRun(work, cal).status, 0);
+    const after = judgeRun(work, null, null);
+    assert.deepEqual([after.status, after.summary.calls, after.summary.residual_bound], [0, 0, 0]);
+  });
+
   it('a cap stop exits 4 and the rerun asks only the rest', () => {
     // Each call costs 50,000: calibration's two calls fit under 125,000, and the first judge call would not.
     const { work, cal } = grouped({ tier: 'opus' });
@@ -897,6 +923,30 @@ describe('upkeep-run canaries', () => {
     assert.equal(group.status, 0, JSON.stringify(group.summary));
     const stem = jsonl(join(paths.work, 'groups.jsonl')).find((g) => g.t === 'group' && g.members.includes('src/lib/getTotal.ts:1:getTotal'));
     assert.deepEqual(stem?.members, ['src/lib/getTotal.ts:1:getTotal', 'src/store.ts:2:total']);
+  });
+
+  it('groups a copy with its source when describe words its input otherwise and map gives it another domain', () => {
+    // humanSize's input is a "byte count" (D0001); its copy's is a "storage amount", which the review maps to a domain of its own.
+    const sizeLabel = {
+      path: 'src/lib/sizeLabel.ts',
+      text: 'export function sizeLabel(total: number): string {\n  return total < 1024 ? `${total} B` : `${Math.round(total / 1024)} kB`;\n}\n',
+      source: 'src/size.ts:1:humanSize',
+      expect: 'VARIANT',
+    };
+    const paths = setup();
+    const file = join(temp, 'canaries.jsonl');
+    writeFileSync(file, `${JSON.stringify(sizeLabel)}\n`);
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work, '--canaries', file]).status, 0);
+    const strings = [...REAL_STRINGS.slice(0, 4), 'storage amount', ...REAL_STRINGS.slice(4)];
+    answer(paths.work, { strings, review: [{ name: 'storage amount', def: 'How much room something takes.' }, INSTANT] });
+    for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+    const copy = 'src/lib/sizeLabel.ts:1:sizeLabel';
+    const rows = new Map(rowsOf(paths.work).map((r) => [r.id, r]));
+    const mapping = new Map([...jsonl(join(paths.work, 'mapping.jsonl')), ...jsonl(join(JSON.parse(text(join(paths.work, 'run.json'))).canaries, 'mapping.jsonl'))].map((m) => [m.value, m.domain]));
+    assert.notEqual(mapping.get('storage amount'), mapping.get('byte count'), 'the copy\'s input maps to its source\'s domain, so this proves nothing');
+    assert.ok(rows.has(copy));
+    const groups = jsonl(join(paths.work, 'groups.jsonl')).filter((g) => g.t === 'group' && !g.cross);
+    assert.ok(groups.some((g) => g.members.includes(copy) && g.members.includes(sizeLabel.source)), 'the copy is not grouped with its source');
   });
 
   it('judges canaries like any row, but keeps their answers in the cache and out of calibration and the tally inputs', () => {
@@ -1019,9 +1069,11 @@ describe('normalised signatures', () => {
 
 const CANARY_RULES = { ...RULES, verdicts: { ...RULES.verdicts, humanReadableSize: 'VARIANT', bitCount: 'DIFFERENT' } };
 
-// init with the canaries, then every model stage through judge.
-function judgedRun({ rules = CANARY_RULES, canaries = CANARIES } = {}) {
+// init with the canaries, then every model stage through judge. `files` adds source files to the fixture package.
+function judgedRun({ rules = CANARY_RULES, canaries = CANARIES, files = {} } = {}) {
   const paths = setup();
+  for (const [path, body] of Object.entries(files)) writeFileSync(join(paths.root, path), body);
+  git(paths.root, 'add', '-A');
   const file = join(temp, 'canaries.jsonl');
   writeFileSync(file, canaries.map((c) => JSON.stringify(c)).join('\n'));
   const init = stage(['init', '--root', paths.root, '--work', paths.work, ...(canaries.length ? ['--canaries', file] : [])]);
@@ -1273,6 +1325,56 @@ describe('upkeep-run finish', () => {
     ]);
     const pads = stage(['coverage', '--root', root, '--file', 'src/pads.ts']);
     assert.deepEqual([pads.summary.describe, pads.summary.describe_result, pads.summary.judge, pads.summary.judge_result], ['current', 'described', 'current', 'partial']);
+  });
+
+  it('leaves a file ungrouped in files.jsonl when its only group is the one it shares with a canary', () => {
+    const sumAll = { path: 'src/lib/sumAll.ts', text: 'export function sumAll(values: number[]): number {\n  return values.reduce((n, v) => n + v, 0);\n}\n', source: 'src/store.ts:2:total', expect: 'VARIANT' };
+    const rules = { ...CANARY_RULES, verdicts: { ...CANARY_RULES.verdicts, sumAll: 'VARIANT' } };
+    const { work, entry, finish } = finishedRun({ rules, canaries: [...CANARIES, sumAll] });
+    assert.equal(finish.status, 0, JSON.stringify(finish.summary));
+    const shared = jsonl(join(work, 'judged.jsonl')).find((j) => j.anchor === 'src/store.ts:2:total');
+    assert.deepEqual(shared?.verdicts, { [sumAll.path + ':1:sumAll']: 'VARIANT' }, 'total was not judged beside its canary');
+    const store = jsonl(join(entry, 'files.jsonl')).find((l) => l.path === 'src/store.ts' && l.check === 'judge');
+    assert.equal(store.result, 'ungrouped');
+  });
+
+  it('leaves a file ungrouped in files.jsonl when its split left each of its rows alone in a part', () => {
+    const { work, entry } = finishedRun();
+    const groupsPath = join(work, 'groups.jsonl');
+    const [date, label] = ['src/dates.ts:1:formatDate', 'src/dates.ts:3:toDateLabel'];
+    const parts = [date, label].map((id, i) => JSON.stringify({ t: 'part', group: 'G0003', id: `G0003.0${i + 1}`, members: [id], anchor: id }));
+    writeFileSync(groupsPath, `${text(groupsPath)}${parts.join('\n')}\n`);
+    stage(['finish', '--work', work]);
+    const dates = jsonl(join(entry, 'files.jsonl')).find((l) => l.path === 'src/dates.ts' && l.check === 'judge');
+    assert.equal(dates.result, 'ungrouped');
+  });
+
+  it('counts a top group whose only other member is an inner closure as not runnable, not as one that did not run', () => {
+    // contextWith's only copy is its own inner recursion step, which RUN.md never runs; wordCount can run but is judged
+    // DIFFERENT, so running it beside contextWith shows no duplicate. Every other group is closed.
+    const ctxFile = 'export function contextWith(path: string[]): number {\n  function write(current: string[], depth: number): number {\n    return depth >= current.length ? depth : write(current, depth + 1);\n  }\n  return write(path, 0);\n}\n\nexport function wordCount(words: string[]): number {\n  return words.length;\n}\n';
+    const rules = { ...CANARY_RULES, verdicts: { ...CANARY_RULES.verdicts, wordCount: 'DIFFERENT' } };
+    const { work, entry } = judgedRun({ rules, files: { 'src/ctx.ts': ctxFile } });
+    const shared = jsonl(join(work, 'judged.jsonl')).find((j) => j.anchor === 'src/ctx.ts:1:contextWith');
+    assert.deepEqual(shared?.verdicts, { 'src/ctx.ts:2:write': 'SAME', 'src/ctx.ts:8:wordCount': 'DIFFERENT' });
+    const units = jsonl(join(work, 'units.jsonl'));
+    const closure = units.find((u) => u.members.includes('src/ctx.ts:1:contextWith'));
+    assert.deepEqual(closure?.members, ['src/ctx.ts:1:contextWith', 'src/ctx.ts:2:write']);
+    assert.equal(rowsOf(work).find((r) => r.id === 'src/ctx.ts:2:write').visibility, 'inner');
+    const hashOf = (id) => eligibleRows(work).find((r) => r.id === id).hash;
+    const accept = units.filter((u) => u !== closure).map((u) => JSON.stringify({ group: u.job, bucket: 'accepted', members: u.members, hashes: u.members.map(hashOf) }));
+    mkdirSync(entry, { recursive: true });
+    writeFileSync(join(entry, 'accepted.jsonl'), `${accept.join('\n')}\n`);
+
+    const planned = stage(['runs', '--work', work]);
+    assert.deepEqual([planned.status, planned.summary.top, planned.summary.not_runnable], [0, 0, 1], JSON.stringify(planned.summary));
+    const runnable = new Set(rowsOf(work).filter((r) => r.kind === 'utility' && r.visibility !== 'inner').map((r) => r.id));
+    const results = planPairs(work).map((p) => ({ ...p, result: runnable.has(p.anchor) && runnable.has(p.member) ? 'CONFIRMED' : 'BLOCKED', reason: '', cells: {} }));
+    const path = join(temp, 'closure-runs.jsonl');
+    writeFileSync(path, results.map((l) => `${JSON.stringify(l)}\n`).join(''));
+    assert.equal(stage(['runs', '--work', work, '--record', path]).status, 0);
+    const finish = stage(['finish', '--work', work]);
+    assert.deepEqual([finish.status, finish.summary.executed, finish.summary.top, finish.summary.not_runnable, finish.summary.failing], [0, 0, 0, 1, []], JSON.stringify(finish.summary));
   });
 
   it('fails the run when the negative canary is judged VARIANT', () => {

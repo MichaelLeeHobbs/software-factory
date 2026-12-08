@@ -1,0 +1,8 @@
+group --max-stem 1
+{"t":"map","value":"document name","domain":"D0010"}
+{"t":"map","value":"title","domain":"D0003"}
+{"t":"map","value":"timestamp","domain":"D0001"}
+{"t":"row","id":"a.ts:1:slugify","name":"slugify","kind":"utility","domain_in":"document name","domain_out":"text","shape":"normalize>text (string)"}
+{"t":"row","id":"b.ts:1:urlSafe","name":"urlSafe","kind":"utility","domain_in":"title","domain_out":"text","shape":" normalize>text (string) "}
+{"t":"row","id":"c.ts:1:formatDate","name":"formatDate","kind":"utility","domain_in":"timestamp","domain_out":"text","shape":""}
+{"t":"row","id":"d.ts:1:formatWhen","name":"formatWhen","kind":"utility","domain_in":"timestamp","domain_out":"text","shape":""}
