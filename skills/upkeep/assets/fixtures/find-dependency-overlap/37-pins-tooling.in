@@ -1,6 +1,6 @@
 pins
-{"t":"app","app":"repo","root":"repo@0.0.0","tooling":false}
-{"t":"app","app":"tooling","root":"repo@0.0.0","tooling":true}
+{"t":"app","app":"repo","root":"repo@0.0.0","kind":"install"}
+{"t":"app","app":"tooling","root":"repo@0.0.0","kind":"tooling"}
 {"t":"local","id":"repo@0.0.0"}
 {"t":"local","id":"web@0.0.0"}
 {"t":"local","id":"cli@0.0.0"}
@@ -8,6 +8,8 @@ pins
 {"t":"dep","from":"cli@0.0.0","to":"kleur@4.1.5","kind":"prod"}
 {"t":"dep","from":"repo@0.0.0","to":"eslint@9.0.0","kind":"dev"}
 {"t":"dep","from":"repo@0.0.0","to":"prettier@3.0.0","kind":"dev"}
+{"t":"dep","from":"repo@0.0.0","to":"esbuild@0.20.0","kind":"dev"}
+{"t":"dep","from":"esbuild@0.20.0","to":"@esbuild/win32-x64@0.20.0","kind":"optional"}
 {"t":"dep","from":"eslint@9.0.0","to":"espree@10.0.0","kind":"prod"}
 {"t":"dep","from":"eslint@9.0.0","to":"chalk@4.1.2","kind":"prod"}
 {"t":"dep","from":"espree@10.0.0","to":"acorn@8.11.0","kind":"prod"}
@@ -21,6 +23,8 @@ pins
 {"t":"size","app":"tooling","package":"chalk","initial":40000,"lazy":0}
 {"t":"size","app":"tooling","package":"prettier","initial":8000000,"lazy":0}
 {"t":"size","app":"tooling","package":"vitest","initial":1500000,"lazy":0}
+{"t":"size","app":"tooling","package":"esbuild","initial":150000,"lazy":0}
+{"t":"size","app":"tooling","package":"@esbuild/win32-x64","initial":10000000,"lazy":0}
 {"t":"drop","app":"repo","names":["eslint"]}
 {"t":"drop","app":"tooling","names":["eslint"]}
 {"t":"drop","app":"tooling","names":["prettier"]}
@@ -28,3 +32,4 @@ pins
 {"t":"drop","app":"tooling","names":["acorn"]}
 {"t":"drop","app":"tooling","names":["acorn-walk"]}
 {"t":"drop","app":"tooling","names":["kleur"]}
+{"t":"drop","app":"tooling","names":["esbuild"]}
