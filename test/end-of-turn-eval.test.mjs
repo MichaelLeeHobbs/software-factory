@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { blindPrompt, main as blindMain, newIsFirst, parsePick } from '../evals/end-of-turn/blind.mjs';
 import { EXIT, fill, judgePrompt, loadCases, main, parseCase, parseScores, PASS_FLOOR, PASS_MEAN, splitActions, verdict, writerPrompt } from '../evals/end-of-turn/run.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -38,7 +39,7 @@ test('every case is a real report with its block, and the cases the rules do not
 });
 
 test('no eval file names a real account, machine path or session', () => {
-  const files = [...readdirSync(join(ROOT, 'evals', 'end-of-turn', 'cases')).map((f) => join('cases', f)), 'reference.md', 'judge.md', 'writer.md', 'README.md'];
+  const files = [...readdirSync(join(ROOT, 'evals', 'end-of-turn', 'cases')).map((f) => join('cases', f)), 'reference.md', 'judge.md', 'writer.md', 'blind.md', 'README.md'];
   for (const f of files) {
     const text = evalFile(f);
     assert.doesNotMatch(text, /[A-Za-z]:\\Users\\|\/Users\/|\/home\/\w/, `${f} holds a user path`);
@@ -126,6 +127,48 @@ test("the runner refuses a folder that holds another run's answers", () => {
   assert.equal(main(['--out', out, '--cap', '1000', '--as-written'], q.io), EXIT.usage);
   assert.match(q.text(), /use a new --out folder/);
   assert.deepEqual(readdirSync(out), ['stamp.json']);
+});
+
+test('the blind check shows each pair in a fixed order that differs between cases, and reads the pick back to the right side', () => {
+  const ids = loadCases().map((c) => c.id);
+  const first = ids.filter(newIsFirst);
+  assert.ok(first.length > 0 && first.length < ids.length, `the new message is first in ${first.length} of ${ids.length} cases`);
+  const [a, b] = [first[0], ids.find((id) => !newIsFirst(id))];
+  const template = evalFile('blind.md');
+  assert.match(blindPrompt(template, a, 'NEW-MESSAGE', 'OTHER-MESSAGE'), /<message-a>\nNEW-MESSAGE\n<\/message-a>[\s\S]*<message-b>\nOTHER-MESSAGE\n<\/message-b>/);
+  assert.match(blindPrompt(template, b, 'NEW-MESSAGE', 'OTHER-MESSAGE'), /<message-a>\nOTHER-MESSAGE\n<\/message-a>[\s\S]*<message-b>\nNEW-MESSAGE\n<\/message-b>/);
+  assert.doesNotMatch(blindPrompt(template, a, 'x', 'y'), /\{\{|rubric|Needs you/);
+  assert.deepEqual(parsePick('PICK: A\r\nWHY: shorter.\r\nMISSING: nothing', a), { new: true, why: 'shorter.', missing: 'nothing' });
+  assert.equal(parsePick('PICK: **B**\nWHY: x\nMISSING: y', a).new, false);
+  assert.equal(parsePick('pick: b\nWHY: x\nMISSING: y', b).new, true);
+  assert.equal(parsePick('I would take either one.', a), null);
+  for (const wrapped of ['**PICK:** A', 'PICK: <A>', 'PICK: Message A', '  PICK: A', '> PICK: A', 'PICK: A, a clear win']) assert.equal(parsePick(`${wrapped}\n**WHY:** x\nMISSING: y`, a)?.new, true, wrapped);
+  assert.equal(parsePick('**PICK:** A\n**WHY:** shorter.\n> MISSING: nothing', a).why, 'shorter.');
+  assert.equal(parsePick('PICK: A or B, both fine\nWHY: x\nMISSING: y', a), null, 'naming both sides is no pick');
+});
+
+test('the blind check refuses a folder that holds another pairing, before any model call', () => {
+  const out = mkdtempSync(join(tmpdir(), 'eot-blind-'));
+  const run = mkdtempSync(join(tmpdir(), 'eot-blind-run-'));
+  writeFileSync(join(run, 'candidates.jsonl'), `${JSON.stringify({ id: loadCases()[0].id, answer: 'x' })}\n`);
+  writeFileSync(join(out, 'stamp.json'), JSON.stringify({ blind: true, model: 'opus', hash: 'another pairing' }));
+  writeFileSync(join(out, 'blind-answers.jsonl'), `${JSON.stringify({ id: loadCases()[0].id, answer: 'PICK: A\nWHY: x\nMISSING: y' })}\n`);
+  const q = quiet();
+  assert.equal(blindMain(['--new', run, '--against', 'as-written', '--out', out, '--cap', '1000'], q.io), EXIT.usage);
+  assert.match(q.text(), /use a new --out folder/);
+  assert.deepEqual(readdirSync(out).sort(), ['blind-answers.jsonl', 'stamp.json']);
+});
+
+test('the blind check refuses bad arguments before any model call', () => {
+  const out = mkdtempSync(join(tmpdir(), 'eot-blind-'));
+  const run = mkdtempSync(join(tmpdir(), 'eot-blind-run-'));
+  writeFileSync(join(run, 'candidates.jsonl'), `${JSON.stringify({ id: 'no-such-case', answer: 'x' })}\n`);
+  for (const argv of [[], ['--new', run, '--against', 'as-written', '--out', join(out, 'a')], ['--new', join(out, 'missing'), '--against', 'as-written', '--out', join(out, 'a'), '--cap', '1000'], ['--new', run, '--against', 'as-written', '--out', join(out, 'a'), '--cap', '1000']]) {
+    const q = quiet();
+    assert.equal(blindMain(argv, q.io), EXIT.usage, argv.join(' '));
+    assert.match(q.text(), /Usage:/);
+  }
+  assert.deepEqual(readdirSync(out), [], 'a refused run writes nothing');
 });
 
 test('the always-loaded rules, the reference file and the gold example name the labels in the same order', () => {

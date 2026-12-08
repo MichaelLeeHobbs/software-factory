@@ -9,7 +9,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { appRecord, blocks, hasOwnText, hookState, hostSessionId, humanStarted, isTool, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { appRecord, blocks, clip, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
 
 const HOOK = 'open-asks';
 const TAIL_BYTES = 1024 * 1024;
@@ -124,16 +124,6 @@ const findAsk = (entries, parentId) => {
   return ask;
 };
 
-const lastAssistantText = (entries) => {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i];
-    if (e.type !== 'assistant' || e.isSidechain) continue;
-    const text = blocks(e, 'text').map((b) => b.text).join('\n').trim();
-    if (text) return text;
-  }
-  return '';
-};
-
 // end-of-turn.md puts an ask on its label's own line ("**Needs you:** merge PR 12?") and choices under **Decide:**,
 // so either label opens the section and its line is part of it. The section ends at the next heading or other
 // column-0 bold label (**Ready to merge**), not at **1.** or an indented **a.**.
@@ -145,11 +135,6 @@ const needsYouSection = (message) => {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((l) => /^(#{1,6}\s|\*\*[^*\d\s][^*]*\*\*)/.test(l) && !ASK_LABEL.test(l));
   return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join('\n');
-};
-
-const clip = (s, n = 140) => {
-  const flat = s.replace(/\s+/g, ' ').trim();
-  return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat;
 };
 
 const askKey = (c) => `${c.localId}@${c.at}`;

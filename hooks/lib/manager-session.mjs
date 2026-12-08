@@ -75,10 +75,10 @@ export const hookState = (hook, sessionId) => {
 };
 
 // Returns false once this turn has used its blocks; the caller then lets the stop through.
-export const takeBlock = (hook, sessionId, turn, extra = {}) => {
+export const takeBlock = (hook, sessionId, turn, extra = {}, max = MAX_BLOCKS_PER_TURN) => {
   const { state, save } = hookState(hook, sessionId);
   const count = state.turn === turn ? state.count ?? 0 : 0;
-  if (count >= MAX_BLOCKS_PER_TURN) return false;
+  if (count >= max) return false;
   save({ ...state, ...extra, turn, count: count + 1 });
   return true;
 };
@@ -144,6 +144,21 @@ export const humanStarted = (start) => {
 export const blocks = (entry, type) => {
   const content = entry.message?.content;
   return Array.isArray(content) ? content.filter((b) => b.type === type) : [];
+};
+
+export const clip = (s, n = 140) => {
+  const flat = s.replace(/\s+/g, ' ').trim();
+  return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat;
+};
+
+export const lastAssistantText = (entries) => {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e.type !== 'assistant' || e.isSidechain) continue;
+    const text = blocks(e, 'text').map((b) => b.text).join('\n').trim();
+    if (text) return text;
+  }
+  return '';
 };
 
 export const resultText = (block) =>
