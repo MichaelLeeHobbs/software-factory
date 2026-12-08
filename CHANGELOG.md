@@ -4,7 +4,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.23.2 (2026-12-08)
 
-- **theme-parity no longer fails Decided on modal dialogs and scaled labels.** Text outside an open modal (an `inert` subtree, a `<dialog>` opened with `showModal()`, or an `aria-modal="true"` element) is now skipped with reason `inert` instead of counted undecided as `overlap`; the screen without the modal measures it. A uniform scale transform, such as a floating label shrunk with `scale(0.75)`, is now measured at its rendered size instead of flagged `transform`. Two new canaries, `inert` and `scale`, prove both on every run (#65).
+- **theme-parity no longer fails Decided on modal dialogs and scaled labels.** Covered text outside an open, visible modal (an `inert` subtree, a `<dialog>` opened with `showModal()`, or an `aria-modal="true"` element) is now skipped with reason `inert` instead of counted undecided as `overlap`; the screen without the modal measures it. A uniform scale transform, such as a floating label shrunk with `scale(0.75)`, is now measured at its rendered size instead of flagged `transform`. Two new canaries, `inert` and `scale`, prove both on every run (#65).
 - **type-rhythm runs on apps with no sign-in.** A `no_signin` plan record, written when source has no sign-in and the user confirms it, makes the `logged-out` canary `not_applicable` instead of a failure that could never pass (#66).
 
 By hand: nothing.
