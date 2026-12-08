@@ -19,7 +19,9 @@ by assuming the stack.
   `theme.spacing(2)`, `theme.palette.text.secondary`, Tailwind scale classes like `p-4` or `bg-gray-500`.
 - **JS unitless numbers** take the property's unit: px for lengths, none for `z-index`. `value` is
   `"16px"`; `raw` stays `16`, and the span covers the number, so `sweep`'s number hit on a spacing,
-  radius, font-size or z-index key (`sx` shorthands such as `mt: -1.5` included) lands on it.
+  radius, font-size or z-index key (`sx` shorthands such as `mt: -1.5` included) lands on it. `sweep`
+  does not see a number given as a JSX prop (`<Box mt={2}>`, `<Stack spacing={2}>`) or under a quoted key
+  (`'margin-top': 8`): coverage does not prove those sites, so name such patterns in the report header.
 - **A value the tool cannot parse** (`darken($c, 10%)`, `color-mix()`, `calc()`, an interpolation) is still
   an occurrence with its text as `value`. It shows in the report as unparsed rather than vanishing.
 - **Dynamic text** (`bg-${tone}-500`, a colour built by concatenation) cannot be resolved: emit nothing and

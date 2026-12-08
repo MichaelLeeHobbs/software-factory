@@ -65,7 +65,7 @@ when den is 0. Objects with computed keys (`by_status`) list keys in byte order.
 `not_object`, `unknown_type` (`t` missing, not a string, or not accepted by this invocation),
 `missing_field`, `bad_field`, `duplicate`, `unknown_path` (an `occ` or `token` path with no `src` record),
 `unknown_token` (a ref chain or a `surface` names a token that does not exist), `cycle` (a ref chain
-revisits a token), `bad_scale` (a `scale` step that is not a positive px size above 0).
+revisits a token), `bad_scale` (a `scale` step that is negative or not of class `normal` or `hairline`).
 
 ## Record types
 
@@ -123,7 +123,7 @@ Input: `src`. Output: one `hit` per literal, sorted by path (byte order) then st
 
 ```
 {"t":"hit","path":"a.css","start":11,"len":4,"line":1,"kind":"colour","raw":"#fff"}
-{"t":"summary","files":1,"hits":15,"colour":6,"length":8,"number":1}
+{"t":"summary","files":1,"hits":15,"colour":6,"length":9,"number":0}
 ```
 
 `kind` is `colour`, `length` (a number with `px`, `rem` or `em`) or `number` (a unitless number set on a
@@ -143,8 +143,9 @@ problem exists or there are no `occ` and no `token` records.
 
 ### verify --check coverage
 
-Input: `{"t":"hit","path":name,"start":int,"len":int,"line":int,"kind":"colour"|"length"|"number","raw":name}` (as
-`sweep` prints it), `occ`, `token`, `ignore`. Output: one `gap` per unaccounted hit,
+Input:
+`{"t":"hit","path":name,"start":int,"len":int,"line":int,"kind":"colour"|"length"|"number","raw":name}`
+(as `sweep` prints it), `occ`, `token`, `ignore`. Output: one `gap` per unaccounted hit,
 then a summary. Exit 1 unless `pass`.
 
 ```
@@ -154,7 +155,8 @@ then a summary. Exit 1 unless `pass`.
 
 ### cluster
 
-Input: `occ`, `token`, `surface`, `scope`, `scale`. Output, in this order: `badtoken`, `tokenvalue`, `value`,
+Input: `occ`, `token`, `surface`, `scope`, `scale`. Output, in this order: `badtoken`, `tokenvalue`,
+`value`,
 `tokenuse`, `unresolved`, `unparsed`, `scope`, `summary` records.
 
 ```

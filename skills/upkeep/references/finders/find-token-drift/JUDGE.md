@@ -7,8 +7,9 @@ its output comes from tool records.
 
 ## What it judges
 
-Per category, the 15 clusters with the most uses (a cluster is a leader and its members, or a token
-anchor and the values anchored to it), plus the canary cluster in the canary run. Before judging, apply
+Per category, the 15 clusters with the most uses (a cluster is a leader and its members, a token anchor
+and the values anchored to it, or a declared step and the `off_scale` values anchored to it), plus the
+canary cluster in the canary run. Before judging, apply
 the catalog's `decisions.jsonl`: a row whose value matches and whose scope prefix covers the value's sites
 becomes the plan row without judging. A KEEP row is judged again when `diff` reports its anchor changed.
 
@@ -46,4 +47,6 @@ None beyond the canary: the palette canary (Check item 9) is judged with the rea
 back KEEP `palette`. If it does not, the run fails; do not re-prompt the judge with the answer. Judge it
 blind: the brief and records are the same whether the real batch is large, small or empty, never say a
 canary is present, and give its cluster no position of its own (sort it in among the real ones by uses).
+Merge the canary run's token values into the token values the judge gets, and let it read source from
+the work-folder copy, where the canary file sits among the real files at the recorded commit.
 If the judge's output says it spotted a canary or test cluster, item 9 fails.

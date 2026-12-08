@@ -63,14 +63,15 @@ occurrence removed. It must fail; if it passes, the check is broken and the run 
 ## 4b. Canaries
 
 Write the canary file (Check) in the work folder in the target's main token syntax, extract it with the
-same extractors, and run steps 4, 5 and 7 on it in their own tool calls. Never mix its records into the
-real run's input; they appear only on the Canaries line.
+same extractors, and run steps 4, 5 and 7 on it in their own tool calls, with no `scale` records (the
+canary's expected statuses assume none). Never mix its records into the real run's input; they appear
+only on the Canaries line.
 
 ## 5. Cluster
 
 Run `cluster` with the tokens, occurrences, surfaces, scopes and one `scale` record per declared step. An
-on-step literal is `scale` (not drift); any other plain size in that category is `off_scale` unless it
-matches a token. When a category has fewer than 3 token values and no declared scale, the report leads
+on-step literal is `scale` (not drift); any other plain size in that category is `off_scale` unless a
+token admits it. When a category has fewer than 3 token values and no declared scale, the report leads
 with a proposed scale from the largest clusters.
 
 ## 6. Judge

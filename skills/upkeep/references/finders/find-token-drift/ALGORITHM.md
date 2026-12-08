@@ -42,16 +42,19 @@ at 0). At each position try, in order:
 2. **Functional colour.** prev is none or not IDENT, and for the first of `rgba`, `rgb`, `hsla`, `hsl`,
    `oklab`, `oklch` that matches here ignoring ASCII case and is followed by `(`: find the first `(` or `)`
    after that `(`. If it is `)`, emit a colour hit through it and continue after it. Otherwise no hit.
-3. **Unitless number of a style key.** The byte is an ASCII letter and prev is none or not IDENT, `.` or
-   `$`. Take the run of IDENT bytes from here. If it is a style key (below), skip spaces and tabs; the next
-   byte must be `:`; skip spaces and tabs again, then one optional `-`. A number must start here: digits,
-   optionally a `.` followed by at least one digit and any more digits, or a `.` followed by digits; call
-   its end `j`. If the byte at `j` is absent or not IDENT, `.` or `%`, emit a number hit over the number
-   (the sign left out) and continue at `j`. Otherwise go on to the next step at this same position, so
-   `gap: 8px` still gives its length hit later. **Style keys**: every spacing, radius, font-size and
-   z-index property in CONTRACT.md's property table, both as written (`margin-top`) and in camelCase
-   (`marginTop`), and MUI's spacing shorthands `m`, `mt`, `mr`, `mb`, `ml`, `mx`, `my`, `p`, `pt`, `pr`,
-   `pb`, `pl`, `px`, `py`, `marginX`, `marginY`, `paddingX`, `paddingY`.
+3. **Unitless number of a style key.** The byte is an ASCII letter, and the last byte before it that is
+   not ASCII whitespace is none, `{`, `,` or `;` (the key starts an object entry or a declaration, so
+   `open ? p : 0` gives nothing). The run of IDENT bytes from here must be a style key (below); then
+   skip spaces and tabs, the next byte must be `:`, skip spaces and tabs again, then one optional `-`. A
+   number must start here: digits, optionally a `.` followed by at least one digit and any more digits,
+   or a `.` followed by digits; call its end `j`. The byte at `j` must be absent or not IDENT, `.` or
+   `%`. If all of that holds, emit a number hit over the number (the sign left out) and continue at `j`.
+   If any part fails, go on to the next step at this same position, so `gap: 8px` still gives its length
+   hit later. **Style keys**: every spacing, radius, font-size and z-index property in CONTRACT.md's
+   property table, both as written (`margin-top`) and in camelCase (`marginTop`); MUI's spacing shorthands `m`, `mt`, `mr`, `mb`, `ml`, `mx`, `my`, `p`, `pt`, `pr`,
+   `pb`, `pl`, `px`, `py`, `marginX`, `marginY`, `paddingX`, `paddingY`; and React Native's
+   `marginHorizontal`, `marginVertical`, `marginStart`, `marginEnd`, `paddingHorizontal`,
+   `paddingVertical`, `paddingStart`, `paddingEnd`.
 4. **Length.** The byte is a digit, or a `.` followed by a digit, and prev is none or not an ASCII letter,
    digit, `_`, `.` or `#`. Read digits, then optionally a `.` followed by at least one digit and any more
    digits; call the end `j`. If `px`, `rem` or `em` (lowercase, checked in that order) starts at `j` and the
@@ -139,8 +142,8 @@ For each literal value of a category except z-index:
 3. A size of class `zero`, `hairline`, `relative` or `full`: that class as the status.
 4. Otherwise go through the token values in value order and keep the first with the smallest admitted
    distance. Found: anchor its label, distance d, status `snap` for a colour with `d <= 20`, else `near`.
-5. Otherwise, a size whose category has at least one step: `off_scale`, anchor the step with the
-   smallest `|v.mag - step mag|` (the smaller step on a tie) and anchor its key, distance that difference.
+5. Otherwise, a size whose category has at least one step: take the step with the smallest
+   `|v.mag - step mag|` (the smaller step on a tie). `off_scale`, anchor its key, distance that difference.
 
 Then the **leaders**: take the values still without a status, sorted by uses (most first), then value
 order. For each, among the existing leaders admitting it, take the one with the smallest distance (the
@@ -168,8 +171,8 @@ colours, false otherwise.
 7. One summary per category in category order, then one whose `cat` is `neutral`.
 
 **Drift** is any status except `exact`, `scale`, `zero`, `hairline`, `relative`, `full` and `local`.
-**Matched** is `exact`, `snap` or `scale`. A summary over a set of literal values: `values` (count), `uses` (their uses),
-`token_values`, `ref_uses` (refs of that category that counted as token uses), `unparsed_uses`,
+**Matched** is `exact`, `snap` or `scale`. A summary over a set of literal values: `values` (count), `uses`
+(their uses), `token_values`, `ref_uses` (refs of that category that counted as token uses), `unparsed_uses`,
 `drift_values`, `drift_uses`, `matched_values`, `matched_uses`, `literal_share` (`uses` over
 `uses + ref_uses`), `by_status` (count of values per status present). The `neutral` summary takes the
 neutral colour literal values, the neutral colour token values, colour refs whose token name has at least

@@ -21,7 +21,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 `clean-code/ledger.jsonl`, pass or fail:
 
 ```
-{"skill":"find-token-drift","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"drifted_values","value":<n>,"comparable":"mode=full;root=<n>;syntaxes=<list>","report":"<path to report.md>"}
+{"skill":"find-token-drift","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"drifted_values","value":<n>,"comparable":"mode=full;root=<n>;scale=<list>;syntaxes=<list>","report":"<path to report.md>"}
 ```
 
 | Field | Value |
@@ -34,7 +34,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `degraded` | `false`, or the one missing thing: `browser`, `runtime-evidence`, `ci-history`, `build`, `parser`. Record `parser` when the header names any syntax as lexed (no parser) |
 | `metric` | `drifted_values` |
 | `value` | the integer on the report's `Drifted values` line, or `null` when the run failed before `cluster` printed its summaries |
-| `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `root` (the `--root-px` value), `syntaxes` (every parsed and lexed syntax, sorted, joined with `,`) |
+| `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `root` (the `--root-px` value), `scale` (every declared step as `<cat>:<key>`, sorted, joined with `,`; `none` without one), `syntaxes` (every parsed and lexed syntax, sorted, joined with `,`) |
 | `report` | repo-relative path of this run's `report.md` |
 
 After appending, check that the file grew by exactly one line and that no earlier line changed. Order in

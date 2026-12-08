@@ -9,7 +9,8 @@
 {"t":"hit","path":"src/Row.tsx","start":185,"len":1,"line":3,"kind":"number","raw":"0"}
 {"t":"hit","path":"src/Row.tsx","start":245,"len":1,"line":3,"kind":"number","raw":"3"}
 {"t":"hit","path":"src/Row.tsx","start":311,"len":1,"line":6,"kind":"number","raw":"6"}
+{"t":"hit","path":"src/Row.tsx","start":391,"len":2,"line":8,"kind":"number","raw":"12"}
 {"t":"hit","path":"src/row.css","start":14,"len":2,"line":1,"kind":"number","raw":"10"}
 {"t":"hit","path":"src/row.css","start":30,"len":1,"line":1,"kind":"number","raw":"0"}
 {"t":"hit","path":"src/row.css","start":45,"len":2,"line":1,"kind":"number","raw":"12"}
-{"t":"summary","files":2,"hits":14,"colour":0,"length":2,"number":12}
+{"t":"summary","files":2,"hits":15,"colour":0,"length":2,"number":13}
