@@ -159,15 +159,21 @@ async function scanTranscript(file, since) {
   const toolById = {};
   const startup = { shape: null, blobs: [], done: false };
   // The floor is the transcript's very first call, counted only in the window it fell in, so a long session isn't
-  // counted again each day.
+  // counted again each day. A forked transcript opens with another session's entries (requestSessionId names that
+  // session) and its own first call carries their history, so it has no floor.
   const takeStartup = (e) => {
     if (e.type === 'api-request-shape') startup.shape ??= e.shape;
     else if (e.type === 'api-request-blob') startup.blobs.push(e.message);
     else if (e.type === 'assistant' && e.message?.usage) {
-      startup.done = true;
-      if (!e.timestamp || Date.parse(e.timestamp) < since) return;
+      if (e.requestSessionId && e.sessionId && e.requestSessionId !== e.sessionId) {
+        startup.done = true;
+        return;
+      }
       const u = e.message.usage;
       const tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+      if (tokens === 0) return;
+      startup.done = true;
+      if (!e.timestamp || Date.parse(e.timestamp) < since) return;
       s.floor = { tokens, at: e.timestamp, model: e.message.model ?? null, sources: startup.shape ? floorSources(startup.shape, startup.blobs, tokens) : null };
     }
   };
@@ -342,18 +348,23 @@ export function floorTrend(current, previous) {
   if (!Number.isFinite(current?.median) || before.length === 0) return null;
   const base = median(before.map((f) => f.median));
   const delta = current.median - base;
-  const sourceBase = (source) => median(before.filter((f) => f.medianSession?.sources).map((f) => f.medianSession.sources.find((x) => x.source === source)?.tokens ?? 0)) ?? 0;
-  const grew = (current.medianSession?.sources ?? [])
-    .map(({ source, tokens }) => ({ source, tokens: tokens - sourceBase(source) }))
-    .filter((x) => x.tokens >= SOURCE_GREW)
-    .sort((a, b) => b.tokens - a.tokens)
-    .slice(0, 3);
+  const broken = before.filter((f) => f.medianSession?.sources).map((f) => f.medianSession.sources);
+  const sourceBase = (source) => median(broken.map((sources) => sources.find((x) => x.source === source)?.tokens ?? 0));
+  // Without an earlier breakdown every source would look new.
+  const grew =
+    broken.length === 0 || !current.medianSession?.sources
+      ? null
+      : current.medianSession.sources
+          .map(({ source, tokens }) => ({ source, tokens: tokens - sourceBase(source) }))
+          .filter((x) => x.tokens >= SOURCE_GREW)
+          .sort((a, b) => b.tokens - a.tokens)
+          .slice(0, 3);
   return { base, days: before.length, delta, flagged: delta > FLOOR_JUMP, grew };
 }
 
 const SCAN_FILE = /^\d{4}-\d{2}-\d{2}\.json$/;
 
-// The saved scans of up to `days` dates before `today`, oldest first; one that can't be read is left out.
+// The saved scans dated in the `days` days before `today`, oldest first; one that can't be read is left out.
 export function previousScans(dir, today, days = 7) {
   let names;
   try {
@@ -361,10 +372,11 @@ export function previousScans(dir, today, days = 7) {
   } catch {
     return [];
   }
+  const [y, m, d] = today.split('-').map(Number);
+  const from = localDate(new Date(y, m - 1, d - days));
   return names
-    .filter((n) => SCAN_FILE.test(n) && n.slice(0, 10) < today)
+    .filter((n) => SCAN_FILE.test(n) && n.slice(0, 10) < today && n.slice(0, 10) >= from)
     .sort()
-    .slice(-days)
     .flatMap((n) => {
       try {
         return [JSON.parse(readFileSync(join(dir, n), 'utf8'))];
@@ -394,7 +406,7 @@ function renderFloor(floor) {
   }
   const t = floor.trend;
   if (t) {
-    const grew = t.grew.length ? ` Grew: ${t.grew.map((x) => `${x.source} ${signed(x.tokens)}`).join(', ')}.` : '';
+    const grew = !t.grew ? ' No earlier breakdown by source to compare.' : t.grew.length ? ` Grew: ${t.grew.map((x) => `${x.source} ${signed(x.tokens)}`).join(', ')}.` : '';
     lines.push(`${t.flagged ? '**Floor up:** ' : ''}${signed(t.delta)} against the previous ${t.days} days' median (${k(t.base)}).${grew}`);
   }
   return lines;

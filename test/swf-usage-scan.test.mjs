@@ -354,6 +354,17 @@ test("a session that started before the window has no floor in it, and a subagen
   assert.match(renderMarkdown({ ...(await scanUsage({ projectsDir: projects, hours: 24 })) }), /no breakdown by source/);
 });
 
+test("a forked transcript, which opens with another session's call, has no floor; a zero-context entry is passed over", async () => {
+  const carried = { ...assistant('f0', { input_tokens: 0 }, { session: 'fork' }), requestSessionId: 'parent' };
+  transcript('work-a/fork.jsonl', [...STARTUP, carried, assistant('f1', { input_tokens: 108_000 }, { session: 'fork' })]);
+  const empty = assistant('z0', { input_tokens: 0, output_tokens: 0 }, { session: 'zero' });
+  transcript('work-a/zero.jsonl', [...STARTUP, empty, assistant('z1', FIRST, { session: 'zero' })]);
+  const { groups, startupFloor } = await scanUsage({ projectsDir: projects, hours: 24 });
+  assert.equal(groups.find((g) => g.sessionId === 'fork').main.floor, null);
+  assert.equal(groups.find((g) => g.sessionId === 'zero').main.floor.tokens, 100_002);
+  assert.equal(startupFloor.sessions, 1);
+});
+
 test('the floor median is per day as well as overall, and the breakdown is the median session with records', async () => {
   transcript('work-a/s1.jsonl', [...STARTUP, assistant('m1', FIRST, { session: 's1' })]);
   transcript('work-a/s2.jsonl', [assistant('m2', { input_tokens: 80_000 }, { session: 's2' })]);
@@ -387,13 +398,24 @@ test('the floor is flagged only more than 5k above the previous days, naming the
   assert.equal(floorTrend(now, [{}, { startupFloor: { sessions: 0, median: null } }]), null);
 });
 
-test('previous scans are the last 7 dated files before today, unreadable ones left out', () => {
+test('with no earlier breakdown by source, the trend names no source as grown', () => {
+  const now = floorOf(97_000, { 'system prompt': 12_000, 'tools: built-in': 30_000 }).startupFloor;
+  const trend = floorTrend(now, [floorOf(90_000)]);
+  assert.equal(trend.flagged, true);
+  assert.equal(trend.grew, null);
+  const md = renderMarkdown({ hours: 24, dollars: 0, total: 0, unpriced: {}, groups: [], transcriptCount: 0, models: {}, startupFloor: { ...now, sessions: 1, byDay: [], trend } });
+  assert.match(md, /\*\*Floor up:\*\* \+7\.0k against the previous 1 days' median \(90k\)\. No earlier breakdown by source to compare\./);
+});
+
+test('previous scans are the dated files from the 7 days before today, unreadable ones left out', () => {
   const dir = join(work, 'data');
   mkdirSync(dir);
   for (let d = 1; d <= 9; d++) writeFileSync(join(dir, `2026-12-0${d}.json`), JSON.stringify({ day: d }));
   writeFileSync(join(dir, '2026-12-03.json'), '{torn');
   writeFileSync(join(dir, 'hashes.json'), '{}');
   assert.deepEqual(previousScans(dir, '2026-12-09').map((s) => s.day), [2, 4, 5, 6, 7, 8]);
+  assert.deepEqual(previousScans(dir, '2027-01-03').map((s) => s.day), [], 'after missed nights, a scan older than a week is no baseline');
+  assert.deepEqual(previousScans(dir, '2026-12-12').map((s) => s.day), [5, 6, 7, 8, 9], 'the window crosses a month end by date, not by name');
   assert.deepEqual(previousScans(join(work, 'none'), '2026-12-09'), []);
 });
 

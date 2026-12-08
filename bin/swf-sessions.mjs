@@ -71,13 +71,22 @@ export const appRecord = (localId) => {
   return null;
 };
 
-export const appRecords = (opts) =>
+// onUnreadable(file) hears of each record or folder that couldn't be read, such as one caught mid-write.
+export const appRecords = ({ onUnreadable = () => {}, ...opts } = {}) =>
   orgDirs(findAppDirs(opts)).flatMap((orgDir) => {
     let names;
     try {
       names = readdirSync(orgDir);
     } catch {
+      onUnreadable(orgDir);
       return [];
     }
-    return names.filter((f) => f.startsWith('local_') && f.endsWith('.json')).map((f) => readJson(join(orgDir, f))).filter((r) => r?.sessionId);
+    return names
+      .filter((f) => f.startsWith('local_') && f.endsWith('.json'))
+      .flatMap((f) => {
+        const record = readJson(join(orgDir, f));
+        if (record?.sessionId) return [record];
+        onUnreadable(join(orgDir, f));
+        return [];
+      });
   });

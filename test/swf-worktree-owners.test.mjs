@@ -111,6 +111,49 @@ test("a Git Bash cwd (/c/...) in a transcript matches the app's drive-letter pat
   assert.equal(ownersOf(out, winWt)[0].via, 'transcript');
 });
 
+test('a transcript id in two project folders is read in both', () => {
+  appRecord('local_two', { cliSessionId: 'cli-two', cwd: repo });
+  transcript('cli-two', [wt], { project: 'a-first' });
+  transcript('cli-two', [repo], { project: 'z-last' });
+  assert.equal(run(wt).status, 2);
+});
+
+const runWith = (env, ...args) => {
+  const r = spawnSync(process.execPath, [CLI, '--projects', join(root, 'projects'), ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, SWF_HOOK_SESSIONS_DIR: join(root, 'sessions'), SWF_HOOK_SKIP_PID_CHECK: '1', ...env },
+  });
+  return { status: r.status, stderr: r.stderr, out: r.stdout ? JSON.parse(r.stdout) : null };
+};
+
+test("it exits 1, never 0, when it can't tell: --app with no app records found", () => {
+  const r = runWith({ SWF_HOOK_APP_DIR: join(root, 'moved') }, '--app', wt);
+  assert.equal(r.status, 1);
+  assert.match(r.out.unknown[0], /no desktop app session records found/);
+  assert.equal(runWith({ SWF_HOOK_APP_DIR: join(root, 'moved') }, wt).status, 0, 'without --app a machine with no desktop app is fine');
+});
+
+test("it exits 1 when an app record can't be read, or a running app session has no record", () => {
+  appRecord('local_ok', { cwd: repo });
+  writeFileSync(join(root, 'app', 'account', 'org', 'local_torn.json'), '{"sessionId":"local_to');
+  const torn = run(wt);
+  assert.equal(torn.status, 1);
+  assert.match(torn.out.unknown.join(), /unreadable app record .*local_torn\.json/);
+
+  rmSync(join(root, 'app', 'account', 'org', 'local_torn.json'));
+  liveProcess(77, { sessionId: 'cli-x', hostSessionId: 'local_missing', cwd: repo });
+  const missing = run(wt);
+  assert.equal(missing.status, 1);
+  assert.match(missing.out.unknown.join(), /no app record for running session local_missing/);
+});
+
+test('a session whose transcript is gone is judged by its record and listed, without failing the check', () => {
+  appRecord('local_old', { cliSessionId: 'cli-deleted', cwd: repo });
+  const { status, out } = run(wt);
+  assert.equal(status, 0);
+  assert.deepEqual(out.noTranscript, ['local_old']);
+});
+
 test('no worktree argument is a usage error (exit 1)', () => {
   const r = spawnSync(process.execPath, [CLI], { encoding: 'utf8' });
   assert.equal(r.status, 1);
