@@ -107,9 +107,10 @@ The whole reply fits on one screen, about 15 lines, in this order:
 
 1. **One verdict line.** "All done and deployed; safe to archive." or "Not done: change 651 is merged but
    not deployed, and one thing needs you." When the human's claim was wrong, say so plainly here.
-2. **Done:** one or two lines, in the card's terms.
-3. **Needs you:** one line each, the action and exactly where or how (a command that runs pasted as is in
-   the human's shell, a settings path, a link). Leave the heading out if there is nothing.
+2. **Needs you:** one line each: the yes you need, or a step only the human can do (step 3) with exactly
+   where or how (a command that runs pasted as is in the human's shell, a settings path, a link). Leave
+   the heading out if there is nothing.
+3. **Done:** one or two lines, in the card's terms.
 4. **Couldn't verify:** one line each, with why. Leave it out if there is nothing.
 5. **Tidied:** one line listing the cards moved and sessions wound down.
 6. The **Where we stand** block from [references/end-of-turn.md](references/end-of-turn.md).

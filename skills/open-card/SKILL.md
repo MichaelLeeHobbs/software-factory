@@ -132,14 +132,14 @@ in this session, in that repo.
 
 ## Report
 
-Short:
+Short, in the order `swf:where-we-stand`'s `references/end-of-turn.md` gives:
 
-- **Filed:** the key and title, board, state, assignee and the link to the originating card. Or why
-  nothing was filed (a duplicate, the size gate).
-- **Grounded on:** one line: the revision and the decisive evidence.
+- **Needs you:** the start-the-build question from step 7, when it is still open.
+- **Done:** the card as a link with its key and title, its state and assignee, and the link to the
+  originating card. Or why nothing was filed (a duplicate, the size gate).
 
-Leave out how it was researched. End with the Where we stand block (`swf:where-we-stand`,
-`references/end-of-turn.md`).
+Leave out how it was researched and what it was grounded on: the card holds both. End with the Where
+we stand block.
 
 ## Check
 

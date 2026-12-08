@@ -92,7 +92,7 @@ When the plan is an explore (step 3), file **one card** and no children. Its des
 
 ## Report
 
-The plan in three to five lines; the cards, epic first, then children in build order, each with key and title; where the decisions are recorded. Leave out how the plan was researched.
+Under **Done** (`swf:where-we-stand`'s `references/end-of-turn.md`; an ask the build waits on goes above it, under **Needs you**): the plan in two or three lines; the epic as a link with its key and title, and how many children it lists in build order; where the decisions are recorded. A single card is its own link. Leave out the children's titles, how the plan was researched and how it was filed.
 
 ## Check
 

@@ -272,7 +272,8 @@ tokens"). Keep after it the cap and any costs the tool cannot see (queries, byte
 time). Then append the run record, one line in the ledger in the format
 [ledger/LEDGER.md](references/ledger/LEDGER.md) "The record" gives, with the entry's own metric and
 `comparable` fields and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
-header and the decision list.
+header and the decision list, each decision as a **Decide** line with its choices, your pick and the why
+(`swf:where-we-stand`'s `references/end-of-turn.md`).
 
 **R11. Without parallel work.** Run the same steps in order, one unit (slice, group, query, screen) at a
 time. The work folder is the progress record: a unit is done when its output passes its check, so a

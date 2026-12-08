@@ -131,7 +131,7 @@ the most valuable thing a triage does. [references/example.md](references/exampl
 
 Use [the answer shape](references/templates.md#answer-shape). Sensitive-data exposure (PII, health
 records, secrets reaching the wrong audience) goes first. Options put your pick first; questions are
-numbered, each with a default, so the human can answer "1 yes, 2 drop".
+numbered, each with a default and its why in a clause, so the human can answer "1 yes, 2 drop".
 
 ## 8. Record it on the card
 

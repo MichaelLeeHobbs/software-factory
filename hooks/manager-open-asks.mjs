@@ -134,14 +134,17 @@ const lastAssistantText = (entries) => {
   return '';
 };
 
-// Ends at the next heading or column-0 bold label (**Ready to merge**), not at **1.** or an indented **a.**.
+// end-of-turn.md puts an ask on its label's own line ("**Needs you:** merge PR 12?") and choices under **Decide:**,
+// so either label opens the section and its line is part of it. The section ends at the next heading or other
+// column-0 bold label (**Ready to merge**), not at **1.** or an indented **a.**.
+const ASK_LABEL = /^\s*(#{1,6}\s*|\*\*)\s*(needs you|decide)\b/i;
 const needsYouSection = (message) => {
   const lines = message.split('\n');
-  const start = lines.findIndex((l) => /^\s*(#{1,6}\s*|\*\*)\s*needs you/i.test(l));
+  const start = lines.findIndex((l) => ASK_LABEL.test(l));
   if (start === -1) return '';
   const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => /^(#{1,6}\s|\*\*[^*\d\s][^*]*\*\*)/.test(l));
-  return (end === -1 ? rest : rest.slice(0, end)).join('\n');
+  const end = rest.findIndex((l) => /^(#{1,6}\s|\*\*[^*\d\s][^*]*\*\*)/.test(l) && !ASK_LABEL.test(l));
+  return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join('\n');
 };
 
 const clip = (s, n = 140) => {
@@ -215,7 +218,7 @@ const decide = (input) => {
   const missing = open.filter((c) => !listed(c) && (fullList || !shown.has(askKey(c))));
   const orangeLines = message.split('\n').filter((l) => l.includes('🟠'));
   const stale = answered.filter((c) => orangeLines.some((l) => l.includes(`(#${c.localId})`)));
-  const humanLines = [...message.split('\n').filter(isHumanLine), ...section.split('\n').filter(isNeedsYouItem)];
+  const humanLines = [...message.split('\n').filter((l) => isHumanLine(l) || ASK_LABEL.test(l)), ...section.split('\n').filter(isNeedsYouItem)];
   const unlinked = known.filter((c) => humanLines.some((l) => namesChild(l, c) && !l.includes(`(#${c.localId})`)));
   const cutOff = humanLines.filter((l) => CUT_OFF_QUOTE.test(l));
   const archiveAsks = known.filter(

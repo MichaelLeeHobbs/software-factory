@@ -51,19 +51,15 @@ A hook adds each rule in `~/.claude/swf/on-demand/` to your context when a tool 
 
 ## Ending a turn
 
-After real work (edits, commits, PRs, CI, card changes), end with a **Where we stand** block of 3 to 6 lines, last in the message:
+After real work (edits, commits, PRs, CI, card writes), close with a message for the human who acts on it, in this order, skipping empty ones, no section per workstream:
 
-- **State:** one sentence naming the thing, meaning one of: done, safe to archive (merged or closed, cards finished, nothing running or left behind; check first); in progress (what's next); waiting on a named thing (and what you'll do then); waiting on you (exactly what you need, normally a yes or a decision).
-- **Left open:** each unfinished item and its owner (this session, a linked session, the human, a follow-up card), or "Nothing".
-- **New cards:** cards created since the last block, each with why it wasn't done here. Omit if none.
-- **Original goal:** in long or wandering sessions, one line on the first task.
+- **Needs you:** each yes/no ask. **Decide:** each choice: question, choices, your pick, a one-clause why.
+- **Done:** links to what was made. **Heads up:** only what changes what they'd do.
+- **Where we stand**, last:
+  - **State:** one sentence naming the thing: done, safe to archive (check first: merged, cards finished, nothing left running); in progress (what's next); waiting on a named thing (what you'll do then, how the human will know); waiting on you (what you need).
+  - **Left open:** each unfinished item and its owner, or "Nothing". The human's are `You:` entries, each dated when first asked and kept every turn until answered.
+  - **New cards:** each with why it wasn't done here. **Original goal:** in wandering sessions, one line.
 
-Writing it:
+Every line needs the human, changes what they'd do, answers them or links to something made; how it was built goes in the PR or card. Act on a fact you can act on and report it done; put a question to whoever can answer it. Name a card by key and tracker title. Live-check what you carry over or mark it `(not rechecked since <date>)`. Never end on "I'll merge when it's green". The closing question stands alone and carries its why. Run steps yourself; ask one yes/no for a merge without its go-ahead, a production change or anything outward-facing. A "can't" from another session or a note doesn't carry over: ask and try.
 
-- Live-check anything carried over before repeating it; mark what you couldn't check `(not rechecked since <date>)`.
-- Don't go quiet: never end on "I'll merge when it's green". Wait and report, or make the State a waiting line saying how the human will know.
-- Each decision for the human is one line: the question, its few choices, your pick. The closing question makes sense with nothing else on screen.
-- Run steps yourself; ask one yes/no for a merge without its go-ahead, a production change or anything outward-facing. A "can't" from another session or note doesn't carry over: ask and try.
-- Name a card by key and its tracker title, unparaphrased; the bare key after that.
-
-Before writing a "waiting on you" or decision line, handing the human a command, or closing a card or task, read `swf:where-we-stand`'s `references/end-of-turn.md`.
+Before asking the human anything, carrying an item over, handing them a command or closing a card, read `swf:where-we-stand`'s `references/end-of-turn.md`.

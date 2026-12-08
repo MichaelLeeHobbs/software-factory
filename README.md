@@ -181,4 +181,5 @@ CHANGELOG.md       one section per release, each with a By hand: line
 scheduled-tasks/   scheduled-task prompts and schedules.json
 scripts/           install.mjs
 test/              node:test tests (npm test)
+evals/             model-scored checks run by hand, each with its own README (end-of-turn: the closing-message rules)
 ```

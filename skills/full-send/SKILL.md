@@ -37,7 +37,7 @@ Ask only for the reasons in [Asking](references/merge-gate.md#asking).
 
 ## Report
 
-The change link and merge commit, the proof, and every decision you made for the human, each with a one-line reason (a manager collects them for its digest). Then what the merge set off, from the profile's `main deploys`:
+In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Done:** the change link and merge commit; the proof stays in the change description. **Heads up:** every call you made that the human would have made had they been watching, each with a one-line reason (a manager collects them for its digest), then what the merge set off, from the profile's `main deploys`:
 
 - `prod` or `staging`: deployed, and how you verified it.
 - `none`: **"Merged, not deployed: the next deploy ships it"**, naming the repo's release step if it documents one, so whoever deploys next isn't surprised.
