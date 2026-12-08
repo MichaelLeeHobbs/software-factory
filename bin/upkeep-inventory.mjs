@@ -33,10 +33,10 @@ record covers each file not excluded whole: parser is its named callables before
 exclusion. importers counts the in-scope files that import a row, directly, through a
 re-export or by a namespace import, resolving relative specifiers only; a .js or .jsx
 specifier finds a .ts or .tsx file first, as TypeScript does. calls lists the other rows
-a row's own body calls or renders as a JSX tag: a function declared in it or in a
-function around it, a top-level function of its file, an import, a namespace import's
-member, or this.method() in its own class. Calls inside an
-anonymous callback count for the row around it; a nested row's calls are its own.
+a row's body calls or renders as a JSX tag, each name resolved from where it stands: a
+function in scope there, an import, a namespace import's member, or this.method() in
+its own class. Calls inside a callback count for the row around it, a named callback's
+for itself too; a nested row's calls are its own.
 
 The parser is the typescript package resolved from the package folder, or when that is
 missing or outside ${TS_RANGE} (the classic compiler API; 7.x ships without it),
@@ -157,7 +157,10 @@ function expressionName(ts, sf, fn) {
     if (target === 'exports' || target === 'module.exports') return { name: p.left.name.text, nameNode: p.left.name, kind: 'function', decl: p, exported: true };
   }
   // Its name binds only inside its own body, so nothing else in the file can reach it by that name.
-  if (ts.isFunctionExpression(fn) && fn.name) return { name: fn.name.text, nameNode: fn.name, kind: 'function', decl: fn, selfNamed: true };
+  if (ts.isFunctionExpression(fn) && fn.name) {
+    const exported = ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.right === child && p.left.getText(sf) === 'module.exports';
+    return { name: fn.name.text, nameNode: fn.name, kind: 'function', decl: fn, selfNamed: true, exported };
+  }
   return { excluded: 'callback' };
 }
 
@@ -275,15 +278,35 @@ function listFiles(root, pkg) {
 }
 
 // TypeScript's own order for a JavaScript specifier under bundler, node16 and nodenext resolution.
-const TS_FOR_JS = { js: ['ts', 'tsx'], jsx: ['tsx', 'ts'], mjs: ['mts'], cjs: ['cts'] };
+const TS_FOR_JS = { js: [['ts', 'tsx'], ['jsx']], jsx: [['tsx', 'ts'], ['js']], mjs: [['mts'], []], cjs: [['cts'], []] };
 
 function resolveSpecifier(from, spec, files) {
   if (!spec.startsWith('./') && !spec.startsWith('../') && spec !== '.' && spec !== '..') return null;
   const base = posix.normalize(posix.join(posix.dirname(from), spec));
   const js = base.match(/^(.*)\.(js|jsx|mjs|cjs)$/);
-  const stems = js ? [...TS_FOR_JS[js[2]].map((e) => `${js[1]}.${e}`), base] : [base];
+  const [before, after] = js ? TS_FOR_JS[js[2]] : [[], []];
+  const stems = [...before.map((e) => `${js[1]}.${e}`), base, ...after.map((e) => `${js[1]}.${e}`)];
   const candidates = [...stems, ...RESOLVE_EXTS.map((e) => base + e), ...RESOLVE_EXTS.map((e) => `${base}/index${e}`)];
   return candidates.find((c) => files.has(c)) ?? null;
+}
+
+// Binds the files already parsed, so the checker answers which declaration a name means from where it stands. Nothing
+// is read from disk and no module is resolved: imports stay aliases, mapped to rows by the import declarations.
+function bindAll(ts, parsed) {
+  const byName = new Map([...parsed].map(([path, { sf }]) => [path, sf]));
+  const host = {
+    getSourceFile: (name) => byName.get(name),
+    getDefaultLibFileName: () => 'lib.d.ts',
+    writeFile: () => {},
+    getCurrentDirectory: () => '',
+    getCanonicalFileName: (name) => name,
+    useCaseSensitiveFileNames: () => true,
+    getNewLine: () => '\n',
+    fileExists: (name) => byName.has(name),
+    readFile: () => undefined,
+  };
+  const options = { noResolve: true, noLib: true, allowJs: true, jsx: ts.JsxEmit.Preserve, types: [] };
+  return ts.createProgram({ rootNames: [...byName.keys()], options, host }).getTypeChecker();
 }
 
 // The files the inventory reads, in its order: each git-tracked source file under the package that can be read, its
@@ -331,7 +354,7 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
         continue;
       }
       let parent = c.fnParent;
-      while (parent?.anonymous) parent = parent.fnParent;
+      while (parent?.anonymous || parent?.selfNamed) parent = parent.fnParent;
       const row = {
         t: 'row',
         id: '',
@@ -358,13 +381,11 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
 
   const files = new Set(parsed.keys());
   const exportsOf = new Map();
-  for (const [path, entry] of parsed) {
-    const { sf, fileRows } = entry;
+  for (const [path, { sf, fileRows }] of parsed) {
     const own = new Map();
     const topRows = new Map();
     for (const { row, callable } of fileRows)
       if (!callable.fnParent && callable.kind !== 'method' && !callable.selfNamed && !topRows.has(row.name)) topRows.set(row.name, row);
-    entry.topRows = topRows;
     for (const { row, callable } of fileRows) {
       if (row.visibility !== 'exported' || callable.kind === 'method') continue;
       const isDefault = ts.isExportAssignment(callable.decl) || hasModifier(ts, callable.decl, ts.SyntaxKind.DefaultKeyword);
@@ -431,20 +452,20 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
           const row = resolveExport(target, 'default');
           if (row) {
             imports(row, path);
-            entry.bound.set(clause.name.text, row);
+            entry.bound.set(clause, row);
           }
         }
         const b = clause.namedBindings;
         if (b && ts.isNamespaceImport(b)) {
           for (const row of allExports(target, true)) imports(row, path);
-          entry.namespaces.set(b.name.text, target);
+          entry.namespaces.set(b, target);
         }
         if (b && ts.isNamedImports(b))
           for (const el of b.elements) {
             const row = resolveExport(target, (el.propertyName ?? el.name).text);
             if (!row) continue;
             imports(row, path);
-            entry.bound.set(el.name.text, row);
+            entry.bound.set(el, row);
           }
       }
       if (ts.isExportDeclaration(st) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
@@ -466,40 +487,50 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
     row.importers = row.imported_by.length;
   }
 
-  // Lexical shadowing is not checked: a parameter named like a top-level function still reads as a call to it.
-  for (const { fileRows, topRows, bound, namespaces } of parsed.values()) {
-    const rowNodes = new Set(fileRows.map((r) => r.callable.node));
+  const checker = bindAll(ts, parsed);
+  const declared = (id, map) => {
+    for (const d of checker.getSymbolAtLocation(id)?.declarations ?? []) if (map.has(d)) return map.get(d);
+    return null;
+  };
+  for (const { fileRows, bound, namespaces } of parsed.values()) {
+    const byDecl = new Map(bound);
     const methods = new Map();
-    const inner = new Map();
     for (const { row, callable } of fileRows) {
+      byDecl.set(callable.decl, row);
       if (callable.kind === 'method' && callable.cls) methods.set(callable.cls, (methods.get(callable.cls) ?? new Map()).set(row.name, row));
-      else if (callable.fnParent && !callable.selfNamed && !inner.get(callable.fnParent)?.has(row.name))
-        inner.set(callable.fnParent, (inner.get(callable.fnParent) ?? new Map()).set(row.name, row));
     }
-    const enclosing = (c, name) => {
-      for (let scope = c; scope; scope = scope.fnParent) if (inner.get(scope)?.has(name)) return inner.get(scope).get(name);
+    const ownClass = (node) => {
+      for (let p = node.parent; p; p = p.parent) {
+        if (ts.isPropertyDeclaration(p) || (ts.isFunctionLike(p) && !ts.isArrowFunction(p))) return ts.isClassLike(p.parent) ? p.parent : null;
+      }
       return null;
     };
-    const callee = (expr, c) => {
-      if (ts.isIdentifier(expr)) return enclosing(c, expr.text) ?? bound.get(expr.text) ?? topRows.get(expr.text);
+    const callee = (expr) => {
+      if (ts.isIdentifier(expr)) return declared(expr, byDecl);
       if (!ts.isPropertyAccessExpression(expr)) return null;
       const on = expr.expression;
-      if (ts.isIdentifier(on) && namespaces.has(on.text)) return resolveExport(namespaces.get(on.text), expr.name.text);
-      if (on.kind === ts.SyntaxKind.ThisKeyword && c.kind === 'method') return methods.get(c.cls)?.get(expr.name.text);
-      return null;
+      if (ts.isIdentifier(on)) {
+        const target = declared(on, namespaces);
+        return target ? resolveExport(target, expr.name.text) : null;
+      }
+      return on.kind === ts.SyntaxKind.ThisKeyword ? methods.get(ownClass(on))?.get(expr.name.text) : null;
     };
+    // A named callback is a row of its own, and its calls are also its enclosing row's.
+    const stops = new Set(fileRows.filter((r) => !r.callable.selfNamed).map((r) => r.callable.node));
+    const selfNamed = new Map(fileRows.filter((r) => r.callable.selfNamed).map((r) => [r.callable.node, r.row]));
     for (const { row, callable } of fileRows) {
       const calls = new Set();
-      const visit = (n) => {
-        if (n !== callable.node && rowNodes.has(n)) return;
+      const visit = (n, within) => {
+        if (n !== callable.node && stops.has(n)) return;
+        if (selfNamed.has(n)) within = new Set(within).add(selfNamed.get(n));
         let hit = null;
-        if (ts.isCallExpression(n)) hit = callee(n.expression, callable);
+        if (ts.isCallExpression(n)) hit = callee(n.expression);
         else if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && !(ts.isIdentifier(n.tagName) && !/^[A-Z]/.test(n.tagName.text)))
-          hit = callee(n.tagName, callable);
-        if (hit && hit !== row) calls.add(hit.id);
-        ts.forEachChild(n, visit);
+          hit = callee(n.tagName);
+        if (hit && hit !== row && !within.has(hit)) calls.add(hit.id);
+        ts.forEachChild(n, (c) => visit(c, within));
       };
-      visit(callable.node);
+      visit(callable.node, new Set());
       row.calls = byteSort(calls);
     }
   }

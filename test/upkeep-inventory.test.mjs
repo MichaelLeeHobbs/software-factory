@@ -238,6 +238,88 @@ describe('inventory regressions', () => {
       countdown: [],
     });
   });
+
+  it('resolves each call from where it stands: a parameter, an inner function and a named callback shadow the top-level name (#76)', () => {
+    const recs = repoWith({
+      'src/d.ts': [
+        'function format(x: string) {',
+        '  return x;',
+        '}',
+        'function walk(n: number): number {',
+        '  return n;',
+        '}',
+        'export function formatDate(d: string, format: (s: string) => string) {',
+        '  return format(d);',
+        '}',
+        'export function each(xs: number[]) {',
+        '  return xs.map((x) => {',
+        '    function format() {',
+        '      return 2;',
+        '    }',
+        '    return format() + x;',
+        '  });',
+        '}',
+        'export function fmtAll(xs: string[]) {',
+        '  return xs.map(function step(x): string {',
+        '    return x ? format(x) : step(x);',
+        '  });',
+        '}',
+        'export const descend = [1].map(function walk(n: number): number {',
+        '  return walk(n - 1);',
+        '});',
+        'export class Checker {',
+        '  check(u: string) {',
+        '    const run = () => this.trim(u);',
+        '    return run();',
+        '  }',
+        '  trim(u: string) {',
+        '    return walk(u.length) ? u.trim() : u;',
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    });
+    const calls = Object.fromEntries(recs.filter((r) => r.t === 'row').map((r) => [r.id, r.calls]));
+    assert.deepEqual(calls, {
+      'src/d.ts:1:format': [],
+      'src/d.ts:4:walk': [],
+      'src/d.ts:7:formatDate': [],
+      'src/d.ts:10:each': ['src/d.ts:12:format'],
+      'src/d.ts:12:format': [],
+      'src/d.ts:18:fmtAll': ['src/d.ts:1:format'],
+      'src/d.ts:19:step': ['src/d.ts:1:format'],
+      'src/d.ts:23:walk': [],
+      'src/d.ts:27:check': ['src/d.ts:28:run'],
+      'src/d.ts:28:run': ['src/d.ts:31:trim'],
+      'src/d.ts:31:trim': ['src/d.ts:4:walk'],
+    });
+  });
+
+  it('keeps a handler inside a named callback a handler, and a named module.exports function exported (#71)', () => {
+    const recs = repoWith({
+      'src/Page.tsx': [
+        'export function Page({ items }: { items: string[] }) {',
+        '  return items.map(function renderItem(x) {',
+        '    const handleClick = () => x;',
+        '    return <li onClick={handleClick} />;',
+        '  });',
+        '}',
+        '',
+      ].join('\n'),
+      'src/pad.cjs': "module.exports = function pad(s) {\n  return ` ${s}`;\n};\n",
+    });
+    assert.equal(rowNamed(recs, 'handleClick').kind, 'handler');
+    assert.equal(rowNamed(recs, 'pad').visibility, 'exported');
+  });
+
+  it('falls back from a .js specifier to a .jsx file, as TypeScript does (#75)', () => {
+    const recs = repoWith({
+      'src/C.jsx': 'export function C() {\n  return <b />;\n}\n',
+      'src/use.js': "import { C } from './C.js';\n\nexport const D = () => <C />;\n",
+    });
+    assert.deepEqual(rowNamed(recs, 'C').imported_by, ['src/use.js']);
+    assert.deepEqual(rowNamed(recs, 'D').calls, ['src/C.jsx:1:C']);
+  });
 });
 
 describe('coverage count pattern', () => {
