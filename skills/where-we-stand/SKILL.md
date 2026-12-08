@@ -3,7 +3,8 @@ name: where-we-stand
 description: >-
   Check in on a session's work and report what is really true, verified against live state. Use for
   "/where-we-stand", "status?", "where are we?", "are we done?", "can we archive this?". Owns the
-  end-of-turn Where we stand block. Never merges or deploys.
+  end-of-turn Where we stand block. Never merges or deploys. NOT for another session
+  (swf:sweep-sessions).
 ---
 
 # Where we stand

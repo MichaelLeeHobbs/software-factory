@@ -137,13 +137,13 @@ test('parseDescription reads folded, plain, quoted and missing descriptions', ()
 
 test('every skill has a description short enough that Claude Code\'s capped skill listing keeps it (#128)', () => {
   const CAP = 300;
-  // upkeep is on hold, its SKILL.md included; its description is the part of #128 left for then.
+  // upkeep's description is the part of #128 left until the upkeep hold lifts.
   const held = new Set(['upkeep']);
   const problems = [];
-  for (const name of skillNames().filter((n) => !held.has(n))) {
+  for (const name of skillNames()) {
     const { text } = description(name);
     if (!text) problems.push(`${name}: no description`);
-    else if (text.length > CAP) problems.push(`${name}: ${text.length} chars, over ${CAP}`);
+    else if (text.length > CAP && !held.has(name)) problems.push(`${name}: ${text.length} chars, over ${CAP}`);
   }
   assert.deepEqual(problems, [], 'keep each description to its trigger phrases and NOT line; the detail belongs in the body');
 });

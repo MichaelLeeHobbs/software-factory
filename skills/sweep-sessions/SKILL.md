@@ -1,9 +1,9 @@
 ---
 name: sweep-sessions
 description: >-
-  Check whether a Claude Code session is finished, save what's worth keeping and archive it on the
-  human's yes. Use for "is this done?", "what did it defer?", "can X go?", "archive X", "sweep
-  sessions". NOT for a status check of a working session (swf:where-we-stand).
+  Check whether another Claude Code session is finished, save what's worth keeping and archive it on
+  the human's yes. Use when the human names a session: "is X done?", "what did it defer?", "can X
+  go?", "archive X", "sweep sessions". NOT for this session's status (swf:where-we-stand).
 ---
 
 # Sweep sessions

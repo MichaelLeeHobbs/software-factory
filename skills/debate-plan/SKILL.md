@@ -1,9 +1,10 @@
 ---
 name: debate-plan
 description: >-
-  Turn a vague card, screen or idea into buildable work: agent panels design, rebut and review it, and
-  return a design, slices in build order and decisions. Use for "debate this", "get a panel on this
-  card", "plan this screen properly". NOT for one either/or (swf:thinking).
+  Turn a vague card, screen or idea into buildable work: agent panels design, rebut and review it,
+  returning a design, slices and decisions. Use for "debate this", "get a panel on this card", "plan
+  this screen properly". NOT for one either/or (swf:thinking) or planning with the human
+  (swf:shape-plan).
 ---
 
 # Debate plan

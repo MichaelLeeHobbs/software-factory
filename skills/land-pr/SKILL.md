@@ -1,9 +1,9 @@
 ---
 name: land-pr
 description: >-
-  Land someone else's open PR: review it adversarially, check its diagnosis, fix minor findings,
-  update it, get CI green, merge, deploy where the profile says, close out. Use for "review PR <url>",
-  "land this PR", "review <name>'s PRs". NOT for the human's own PRs.
+  Land someone else's open PR: review it, check its diagnosis, fix minor findings, update it, get CI
+  green, merge, deploy where the profile says. Use for "review PR <url>", "land this PR", "review
+  <name>'s PRs", or a brief to land a PR. NOT for the human's own PRs or a review-only audit.
 ---
 
 # Land a PR
