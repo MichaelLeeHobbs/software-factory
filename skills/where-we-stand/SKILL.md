@@ -35,7 +35,7 @@ Do Step 0 in `swf:verbs` for each repo the session touched. From the profile you
   verified counts as finished; nobody moves it further, and it is never "waiting on" anyone.
 - `main deploys`: what a merge to the main branch sets off. `prod` or `staging` means "merged" is a
   deploy you must verify; `none` means merged is the end of the road.
-- `ci wait`: how to wait on a change's checks.
+- `ci wait`: how to wait on a change's checks. `none` means the host runs none.
 - `verify`: how to see the change working (step 2).
 
 ## 1. Rebuild what this session owns
@@ -56,7 +56,7 @@ Use primary sources, never memory. Use the project's own tools where it has them
 | Item | Check |
 | --- | --- |
 | Change | `read-change`: state (open, merged, declined), and whether its merge commit is on the base branch (`git fetch`, then `git merge-base --is-ancestor <merge commit> origin/<base>`) |
-| CI | `read-change` shows the checks for the head or merge commit passed. Still running: wait with the profile's `ci wait` as a background command, never a polling loop |
+| CI | `read-change` shows the checks for the head or merge commit passed. Still running: wait with the profile's `ci wait` as a background command, never a polling loop. With `ci wait: none` the host has no checks to read: a full local run of the repo's checks on the change's exact head SHA counts as CI ([the gate](../full-send/references/merge-gate.md#the-gate), item 2). Look for one on record for that SHA (the change, the card, this session's own run); with none, run it now, or the change goes under **Couldn't verify** |
 | Deploy | Only when `main deploys` is not `none`. It reached the environment: the release run, the running version, a health probe. "Merged" is not "deployed" |
 | Works | Run the profile's `verify` step against the change (or the deployed environment). `verify: none` says there is nothing to run; say so and rely on the tests and probes. Not declared: ask how to see it working and offer to add the `verify:` line; never guess a command |
 | Card | `read` it. Its state matches reality (merged work is not left in progress, open work is not closed, finished work sits in the profile's `finish` state), and this session's claim is released |
