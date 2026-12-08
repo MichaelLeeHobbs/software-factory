@@ -42,15 +42,25 @@ at 0). At each position try, in order:
 2. **Functional colour.** prev is none or not IDENT, and for the first of `rgba`, `rgb`, `hsla`, `hsl`,
    `oklab`, `oklch` that matches here ignoring ASCII case and is followed by `(`: find the first `(` or `)`
    after that `(`. If it is `)`, emit a colour hit through it and continue after it. Otherwise no hit.
-3. **Length.** The byte is a digit, or a `.` followed by a digit, and prev is none or not an ASCII letter,
+3. **Unitless number of a style key.** The byte is an ASCII letter and prev is none or not IDENT, `.` or
+   `$`. Take the run of IDENT bytes from here. If it is a style key (below), skip spaces and tabs; the next
+   byte must be `:`; skip spaces and tabs again, then one optional `-`. A number must start here: digits,
+   optionally a `.` followed by at least one digit and any more digits, or a `.` followed by digits; call
+   its end `j`. If the byte at `j` is absent or not IDENT, `.` or `%`, emit a number hit over the number
+   (the sign left out) and continue at `j`. Otherwise go on to the next step at this same position, so
+   `gap: 8px` still gives its length hit later. **Style keys**: every spacing, radius, font-size and
+   z-index property in CONTRACT.md's property table, both as written (`margin-top`) and in camelCase
+   (`marginTop`), and MUI's spacing shorthands `m`, `mt`, `mr`, `mb`, `ml`, `mx`, `my`, `p`, `pt`, `pr`,
+   `pb`, `pl`, `px`, `py`, `marginX`, `marginY`, `paddingX`, `paddingY`.
+4. **Length.** The byte is a digit, or a `.` followed by a digit, and prev is none or not an ASCII letter,
    digit, `_`, `.` or `#`. Read digits, then optionally a `.` followed by at least one digit and any more
    digits; call the end `j`. If `px`, `rem` or `em` (lowercase, checked in that order) starts at `j` and the
    byte after it is absent or not IDENT, emit a length hit and continue after the unit. Otherwise continue
    at `j` (so the number's own digits never start another length).
-4. Otherwise move one byte on.
+5. Otherwise move one byte on.
 
 Each hit records the path, start, length, line, kind and the hit bytes as `raw`. Print hits, then the
-summary: files, hits, colour hits, length hits.
+summary: files, hits, colour hits, length hits, number hits.
 
 ## verify --check occ
 
@@ -87,6 +97,9 @@ Build the token map from the first record of each (name, mode). Then for each re
   exists, `unknown_token`; if the key found is already in this chain (the start included), `cycle`.
 - `surface`: `unknown_token` if no token has that name in any mode.
 - `scope`: `duplicate` if an earlier scope had the same name.
+- `scale`: parse `value` under `cat` (COLOUR.md "Sizes", with `--root-px`). `bad_scale` unless it parses
+  with a positive sign and class `normal` or `hairline`; `duplicate` if an earlier scale had the same cat
+  and key. Its key is a **step** of that category.
 
 ### Token values
 
@@ -121,9 +134,13 @@ key bytes; z-index by integer then key bytes; colours and shadows by key bytes.
 
 For each literal value of a category except z-index:
 1. Key equal to a token value's key: `exact`, anchor that token value's label, distance 0.
-2. A size of class `zero`, `hairline`, `relative` or `full`: that class as the status.
-3. Otherwise go through the token values in value order and keep the first with the smallest admitted
+2. A size of class `normal` or `hairline` whose key, without a leading `-`, is a step of its category:
+   `scale`, anchor that step's key, distance 0.
+3. A size of class `zero`, `hairline`, `relative` or `full`: that class as the status.
+4. Otherwise go through the token values in value order and keep the first with the smallest admitted
    distance. Found: anchor its label, distance d, status `snap` for a colour with `d <= 20`, else `near`.
+5. Otherwise, a size whose category has at least one step: `off_scale`, anchor the step with the
+   smallest `|v.mag - step mag|` (the smaller step on a tie) and anchor its key, distance that difference.
 
 Then the **leaders**: take the values still without a status, sorted by uses (most first), then value
 order. For each, among the existing leaders admitting it, take the one with the smallest distance (the
@@ -150,8 +167,8 @@ colours, false otherwise.
    `ref_uses` (refs that counted as token uses).
 7. One summary per category in category order, then one whose `cat` is `neutral`.
 
-**Drift** is any status except `exact`, `zero`, `hairline`, `relative`, `full` and `local`. **Matched** is
-`exact` or `snap`. A summary over a set of literal values: `values` (count), `uses` (their uses),
+**Drift** is any status except `exact`, `scale`, `zero`, `hairline`, `relative`, `full` and `local`.
+**Matched** is `exact`, `snap` or `scale`. A summary over a set of literal values: `values` (count), `uses` (their uses),
 `token_values`, `ref_uses` (refs of that category that counted as token uses), `unparsed_uses`,
 `drift_values`, `drift_uses`, `matched_values`, `matched_uses`, `literal_share` (`uses` over
 `uses + ref_uses`), `by_status` (count of values per status present). The `neutral` summary takes the

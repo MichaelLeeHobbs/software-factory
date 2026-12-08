@@ -32,9 +32,11 @@ satisfy [CONTRACT.md](find-token-drift/CONTRACT.md).
 
 R6. Detect which syntaxes the target uses with [SYNTAXES.md](find-token-drift/SYNTAXES.md). Find the root
 font size (`html { font-size: 62.5% }` gives 10px) for `--root-px`, the surface tokens (page and card
-backgrounds), and the scopes (CODEOWNERS entries, else top-level folders). If the catalog has
-`config.jsonl`, start from it and say what changed. Exclude generated, vendored and test files by path,
-and list the exclusions.
+backgrounds), and the scopes (CODEOWNERS entries, else top-level folders). Find any **declared scale**: a
+spec, design doc or lint config that lists the allowed spacing, radius or font-size steps and keeps them
+out of tokens on purpose. Record each step with the `path:line` that declares it; never infer a scale
+from the values in use. If the catalog has `config.jsonl`, start from it and say what changed. Exclude
+generated, vendored and test files by path, and list the exclusions.
 
 ## 2. Tokens
 
@@ -66,8 +68,10 @@ real run's input; they appear only on the Canaries line.
 
 ## 5. Cluster
 
-Run `cluster` with the tokens, occurrences, surfaces and scopes. When a category has fewer than 3 token
-values, the report leads with a proposed scale from the largest clusters.
+Run `cluster` with the tokens, occurrences, surfaces, scopes and one `scale` record per declared step. An
+on-step literal is `scale` (not drift); any other plain size in that category is `off_scale` unless it
+matches a token. When a category has fewer than 3 token values and no declared scale, the report leads
+with a proposed scale from the largest clusters.
 
 ## 6. Judge
 
@@ -102,7 +106,8 @@ and the canary run's output:
 7. A spacing value 1px off the canary step: `near`; and a 1px hairline: `hairline`.
 8. One occurrence per detected syntax, written in that syntax (an `sx` multiplier, a Tailwind arbitrary
    value, a `var()`): extracted with the expected kind and category.
-9. A chart palette array with one entry equal to a canary token: the judge plans KEEP `palette`.
+9. A chart palette array with one entry equal to a canary token: the judge, blind to which cluster is
+   the canary ([JUDGE.md](find-token-drift/JUDGE.md) "Calibration"), plans KEEP `palette`.
 
 Beyond R9, **the run fails** when: the tripwire passes; any canary fails; or the judge's plan still has
 rejected rows after one resend and they cover more than 10% of judged uses. If the judge and the

@@ -44,7 +44,7 @@ the file does not matter.
 
 | File | Content | Sorted by |
 |---|---|---|
-| `config.jsonl` | data only: syntaxes detected, token sources, `--root-px`, surface token names, scopes, exclusions | kind, then value |
+| `config.jsonl` | data only: syntaxes detected, token sources, `--root-px`, surface token names, scopes, exclusions, declared scales (`{"kind":"scale","cat":"spacing","value":"8px","cite":"docs/spacing.md:12"}`, one per step and category) | kind, then value |
 | `decisions.jsonl` | `cat`, `value`, `scope` (a path prefix, `""` for everywhere), `action`, `token`, `intent`, `cite`, `date`; the team edits these rows | cat, value, scope |
 | `values.jsonl` | `old` records (`cat`, `value`, `uses`, `anchor`) from this run's `value` records | cat, value |
 | `history.jsonl` | one line per run: date, commit, sweep hits, per-category values, uses, token values, drift and matched counts, REFUTED count | date |

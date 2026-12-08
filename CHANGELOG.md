@@ -2,6 +2,14 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.24.0 (2026-12-08)
+
+- **find-token-drift takes a declared scale.** When a repo's spec lists spacing, radius or font-size steps it keeps out of tokens on purpose, the run records each step with the line that declares it and passes it to `cluster` as a `scale` record. A literal on a step gets status `scale` and is not drift; any other plain size in that category is `off_scale`, anchored to its nearest step, unless it matches a token. Before, every on-step value counted as drift and the judge had to invent an intent to keep it.
+- **find-token-drift's sweep sees unitless JS sizes.** `sweep` now also counts a bare number set on a spacing, radius, font-size or z-index key (`gap: 1`, `fontSize: 13`, MUI's `mt: -1.5`) as a `number` hit, and its summary gains a `number` count. A Material UI or other CSS-in-JS package no longer gets a near-empty sweep that fails coverage on one stray hint string.
+- **find-token-drift's palette canary stays blind.** Canary tokens, files and series now take the target's own naming instead of a `canary-` prefix, and the judge's brief is the same whatever the real batch's size. A judge that says it spotted the canary fails Check item 9.
+
+By hand: nothing.
+
 ## 0.23.3 (2026-12-08)
 
 - **find-component-reinvention classes an input by the control it renders.** A text box, text area or code editor is `text-field` whatever label or message it adds, and `form-field` is only a frame around a control its caller passes in. A search box is `search` only when its own markup holds the search button, icon or results. A copy and its source no longer land in different classes and miss each other. `form-field` gets a default state table, and a re-run describes saved `form-field` and `text-field` rows again.

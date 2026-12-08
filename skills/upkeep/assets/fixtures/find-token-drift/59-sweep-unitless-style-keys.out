@@ -1,0 +1,15 @@
+{"t":"hit","path":"src/Row.tsx","start":45,"len":1,"line":2,"kind":"number","raw":"1"}
+{"t":"hit","path":"src/Row.tsx","start":53,"len":3,"line":2,"kind":"number","raw":"1.5"}
+{"t":"hit","path":"src/Row.tsx","start":68,"len":2,"line":2,"kind":"number","raw":"13"}
+{"t":"hit","path":"src/Row.tsx","start":80,"len":4,"line":2,"kind":"number","raw":"1300"}
+{"t":"hit","path":"src/Row.tsx","start":96,"len":3,"line":2,"kind":"length","raw":"8px"}
+{"t":"hit","path":"src/Row.tsx","start":106,"len":1,"line":2,"kind":"number","raw":"2"}
+{"t":"hit","path":"src/Row.tsx","start":154,"len":2,"line":3,"kind":"number","raw":".5"}
+{"t":"hit","path":"src/Row.tsx","start":178,"len":3,"line":3,"kind":"length","raw":"2em"}
+{"t":"hit","path":"src/Row.tsx","start":185,"len":1,"line":3,"kind":"number","raw":"0"}
+{"t":"hit","path":"src/Row.tsx","start":245,"len":1,"line":3,"kind":"number","raw":"3"}
+{"t":"hit","path":"src/Row.tsx","start":311,"len":1,"line":6,"kind":"number","raw":"6"}
+{"t":"hit","path":"src/row.css","start":14,"len":2,"line":1,"kind":"number","raw":"10"}
+{"t":"hit","path":"src/row.css","start":30,"len":1,"line":1,"kind":"number","raw":"0"}
+{"t":"hit","path":"src/row.css","start":45,"len":2,"line":1,"kind":"number","raw":"12"}
+{"t":"summary","files":2,"hits":14,"colour":0,"length":2,"number":12}

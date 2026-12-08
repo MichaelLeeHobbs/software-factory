@@ -22,9 +22,10 @@ Judged: <n> clusters, <share> of drifted uses; rejected plan rows: <n>
 If any line says FAIL, say first, above the header, that the run failed and which check.
 
 **Drifted values** is the sum, over the per-category `cluster` summaries (not the `neutral` summary, which
-repeats colours), of the `by_status` counts for `snap`, `near` and `cluster`: literal values that sit
-within the clustering distance of a token value (`snap`, `near`) or of another literal value (`cluster`)
-without equalling a token. It leaves out `exact`, `lone`, the size classes and every z-index status.
+repeats colours), of the `by_status` counts for `snap`, `near`, `cluster` and `off_scale`: literal values
+that sit within the clustering distance of a token value (`snap`, `near`) or of another literal value
+(`cluster`) without equalling a token, or off a scale the repo declares (`off_scale`). It leaves out
+`exact`, `scale`, `lone`, the size classes and every z-index status.
 
 ## Headline
 
@@ -37,8 +38,10 @@ within an imperceptible distance of a token. After the CONFIRMED snaps: 19 value
 
 Use `values`, `uses`, `literal_share`, `token_values`, `matched_values` and the measure summary's
 `after`. Hairlines, zero, relative units and local z-indexes are counted in `by_status` but not as drift;
-say so once. When a category has fewer than 3 token values, write instead: "<n> values in use and no theme
-scale; the largest <k> clusters cover <share> of uses", and list those leaders as a proposed scale.
+say so once. With a declared scale, `matched_values` includes the on-scale values: say "exact, on the
+declared scale (<cite>) or within an imperceptible distance of a token". When a category has fewer than 3
+token values and no declared scale, write instead: "<n> values in use and no theme scale; the largest <k>
+clusters cover <share> of uses", and list those leaders as a proposed scale.
 
 ## Per scope
 
@@ -53,6 +56,8 @@ One numbered item per cluster family, with a default:
    drops contrast on white from 4.54 to 4.29 (REFUTED). Default: darken --grey-500 to pass 4.5, then snap.
 2. 15px padding (31 uses), 1px from --space-4. CONFIRMED. Default: snap to --space-4.
 3. 13px padding (9 uses), no token within 1px (VISIBLE to 12px). Default: none; pick 12px or keep.
+4. 7px gap (5 uses), off the declared spacing scale; nearest step 6px, 1px away. Default: none; move to
+   6px or keep.
 ```
 
 A default is SNAP only for CONFIRMED results. KEEP decisions with their intent and cited line go in a

@@ -29,8 +29,10 @@ Read at least one call site per value, and every site when they disagree in role
 - **SPLIT**: one value plays two roles (a grey used for text and for borders). Say which sites belong to
   which role in the report; the next run judges each part.
 
-Defaults: a value whose status is `exact` needs no row. A `snap` or `near` value anchored to a token gets
-SNAP to that token unless the source shows another intent. A `lone` value with one use gets no row.
+Defaults: a value whose status is `exact` or `scale` needs no row. A `snap` or `near` value anchored to a
+token gets SNAP to that token unless the source shows another intent. An `off_scale` value has no token to
+snap to: KEEP when the source shows an intent, otherwise no row (the decision list offers its anchor step).
+A `lone` value with one use gets no row.
 
 ## After `measure`
 
@@ -41,4 +43,7 @@ CONFIRMED snaps become defaults.
 ## Calibration
 
 None beyond the canary: the palette canary (Check item 9) is judged with the real batch and must come
-back KEEP `palette`. If it does not, the run fails; do not re-prompt the judge with the answer.
+back KEEP `palette`. If it does not, the run fails; do not re-prompt the judge with the answer. Judge it
+blind: the brief and records are the same whether the real batch is large, small or empty, never say a
+canary is present, and give its cluster no position of its own (sort it in among the real ones by uses).
+If the judge's output says it spotted a canary or test cluster, item 9 fails.
