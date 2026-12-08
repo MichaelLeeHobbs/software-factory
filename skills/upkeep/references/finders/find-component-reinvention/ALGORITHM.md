@@ -219,8 +219,8 @@ For each row in input order, collect problems in exactly this order:
 
 Print each as `problem` with `id` and `kind`. Then count `other`, the rows whose `widget` is exactly
 `other`, and `other_share`, the basis-point ratio `other / rows` (0 when there are no rows). If
-`other_share` is greater than `--max-other-basis-points`, print `problem` with `kind` `other_share` and
-`share`. Print `summary` with `rows`, `rejected` (rows with at least one row problem), `problems` (all
+`other` is at least 2 and `other_share` is greater than `--max-other-basis-points`, print `problem`
+with `kind` `other_share` and `share`. Print `summary` with `rows`, `rejected` (rows with at least one row problem), `problems` (all
 problem records), `other` and `other_share`. Exit 1 if there is any problem.
 
 ## verify --check groups

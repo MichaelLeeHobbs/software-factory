@@ -66,7 +66,7 @@ value outside them is rejected.
 
 | Slot | Content |
 |---|---|
-| `widget` | what a user would call the thing on screen, from the widget list. `badge` covers status badges, tags, chips and pills; `choice` covers checkboxes, radios and switches. A whole screen is `page`, a frame that only positions children is `layout`, a component that only supplies context is `provider`, a composite that does one product job (an order summary panel) is `feature`. `other` when nothing fits, with a `note` saying what it is |
+| `widget` | what a user would call the thing on screen, from the widget list. `badge` covers status badges, tags, chips and pills; `choice` covers checkboxes, radios and switches. Class an input by the control its own markup renders, whatever label, help or error text it adds: `date-picker`, `select`, `choice` or `file-upload` when one fits, `search` when its own markup also holds the search button, icon or results, else `text-field` for a text box, text area or code editor. `form-field` is only a frame that adds a label and messages around a control its caller passes in. A whole screen is `page`, a frame that only positions children is `layout`, a component that only supplies context is `provider`, a composite that does one product job (an order summary panel) is `feature`. `other` when nothing fits, with a `note` saying what it is |
 | `displays` | what it shows, as a noun of two to four words: "order status", "search results", "unread message count". Not the component's name reworded |
 | `relation` | `library`: it is the shared design-system component. `wrapper`: its root is one imported component and it adds no styling of its own. `restyled`: its root is one imported component and it overrides that component's styling. `hand-rolled`: built from native markup |
 | `wraps` | for `wrapper` and `restyled`, the imported local name of the component it wraps; otherwise `none` |
@@ -75,7 +75,8 @@ value outside them is rejected.
 | `note` | free text, optional; required when `widget` is `other` |
 
 The tool rejects a row whose `displays` words are all words of its name, and fails the slice set when
-more than 10% of rows are `other` (raise the limit only with a reason in the report).
+two or more rows are `other` and they are more than 10% of rows (raise the limit only with a reason in
+the report).
 
 ## Worker brief
 

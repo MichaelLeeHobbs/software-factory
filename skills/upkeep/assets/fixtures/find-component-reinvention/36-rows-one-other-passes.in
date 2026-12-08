@@ -1,0 +1,6 @@
+verify --check rows
+{"t":"row","id":"a.tsx:1:ConfirmDelete","name":"ConfirmDelete","widget":"confirm-dialog","displays":"report removal","relation":"hand-rolled","wraps":"none","styling":"tokens","effects":["pure"],"imports":[]}
+{"t":"row","id":"b.tsx:1:Sheet","name":"Sheet","widget":"modal","displays":"settings panel","relation":"hand-rolled","wraps":"none","styling":"tokens","effects":["pure"],"imports":[]}
+{"t":"row","id":"c.tsx:1:Thumb","name":"Thumb","widget":"other","displays":"product photo","relation":"hand-rolled","wraps":"none","styling":"hardcoded","effects":["pure"],"imports":[]}
+{"t":"row","id":"d.tsx:1:Home","name":"Home","widget":"page","displays":"landing screen","relation":"hand-rolled","wraps":"none","styling":"inherited","effects":["router"],"imports":[]}
+{"t":"row","id":"e.tsx:1:Shell","name":"Shell","widget":"layout","displays":"app frame","relation":"hand-rolled","wraps":"none","styling":"mixed","effects":["context"],"imports":[]}

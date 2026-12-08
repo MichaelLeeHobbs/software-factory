@@ -53,7 +53,7 @@ reaches its share marks its remaining units BLOCKED `cap_reached`.
 Pack rows into slices with `slice`. Give each worker one slice and the worker brief in ROWS.md. Check each
 returned slice with `verify --check ids` and `verify --check rows`; send rejected rows back once with the
 problem named, then count what is still rejected as BLOCKED. Run `verify --check rows` over all rows at
-the end: more than 10% `other` fails the step.
+the end: two or more `other` rows making up more than 10% fail the step.
 
 ## 3. Group
 
@@ -92,18 +92,26 @@ Plant four canaries in step 1b, each copied from a real component in the package
    adapter byte for byte.
 3. **Name-blind rewrite.** An empty state rebuilt with a name sharing no word with its source, renamed
    props, different markup structure, and one word changed in its default text.
-4. **Negative.** A component that shares a badge's look and vocabulary but shows a person's initials.
+4. **Negative.** A component that shares canary 1's source's look and vocabulary but does another job
+   (for a badge: it shows a person's initials).
 
-If the package has no badge or empty state, copy from the two largest groups instead. Beyond R9, **the
-run fails** when:
+Without a badge or an empty state, copy from members of the two largest real groups (two or more real
+members) instead, or with fewer real groups, from eligible single rows. A source must be in an eligible
+class (no other class is grouped) and reach its states through an adapter (RENDER.md "Adapters"). If no
+row qualifies, write a hand-rolled badge and empty state in the package's framework into the canary file
+and copy from those. They are grouped and rendered with the canaries and, like them, never enter `tally`,
+the report's families or decisions.
+
+With no real group, nothing in the scope is built twice: `families_2plus` is 0, and the canary groups
+alone carry the visual proof. Beyond R9, **the run fails** when:
 - canary 1 is not grouped with its source, not judged VARIANT, or its diff against its source is not
   noticeable in exactly the changed state;
 - canary 2 is not judged SAME, or any pair with its source has a differing pixel;
 - canary 3 is not grouped with its source, not judged VARIANT, or not noticeable in its default state;
-- canary 4 is judged SAME or VARIANT with any badge;
+- canary 4 is judged SAME or VARIANT with any member of canary 1's source's class;
 - `diff` reports a problem you could not resolve;
-- the visual half did not run (any static fallback trigger), or no real group has two members rendered
-  `ok` in one state, or more than half the planned real cells are not `ok`;
+- the visual half did not run (any static fallback trigger); or real groups exist and none has two
+  members rendered `ok` in one state; or more than half the planned real cells are not `ok`;
 - the after-step check finds a change in the live tree.
 
 ## Static fallback

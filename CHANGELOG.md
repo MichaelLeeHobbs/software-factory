@@ -2,6 +2,15 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.23.3 (2026-12-08)
+
+- **find-component-reinvention classes an input by the control it renders.** A text box, text area or code editor is `text-field` whatever label or message it adds, and `form-field` is only a frame around a control its caller passes in. A search box is `search` only when its own markup holds the search button, icon or results. A copy and its source no longer land in different classes and miss each other. `form-field` gets a default state table, and a re-run describes saved `form-field` and `text-field` rows again.
+- **A scope with nothing built twice passes.** With no real group, `families_2plus` is 0 and the canary groups carry the visual proof. Canaries are copied from eligible single rows when there are too few groups, or from a hand-rolled badge and empty state written into the canary file. One `other` row no longer fails the `other` share check: it takes two or more.
+- **Click-to-open dialogs and error boundaries can be rendered.** An adapter may name one `click` on the member's own trigger, beside its props, and the new `$throw:<s>` marker mounts a child that throws, with the framework's report of that planted error left out of the cell's console errors.
+- **A group verdict that contradicts a calibration pair's known answer fails calibration.** Such a group is judged with one of the pair as its anchor; a contradiction adds the group's real members to the calibration set, and the brief is rewritten, recalibrated and every group judged again. Canary 4 is now checked against canary 1's source's class, so a scope without badges still has a negative canary.
+
+By hand: nothing.
+
 ## 0.23.2 (2026-12-08)
 
 - **theme-parity no longer fails Decided on modal dialogs and scaled labels.** Covered text outside an open, visible modal (an `inert` subtree, a `<dialog>` opened with `showModal()`, or an `aria-modal="true"` element) is now skipped with reason `inert` instead of counted undecided as `overlap`; the screen without the modal measures it. A uniform scale transform, such as a floating label shrunk with `scale(0.75)`, is now measured at its rendered size instead of flagged `transform`. Two new canaries, `inert` and `scale`, prove both on every run (#65).

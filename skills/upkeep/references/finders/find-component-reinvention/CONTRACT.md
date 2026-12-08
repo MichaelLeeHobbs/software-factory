@@ -209,7 +209,7 @@ Output: `problem` records, then `summary`.
 ```
 {"t":"problem","id":"b.tsx:2:Pill","kind":"bad_widget"}
 {"t":"problem","kind":"other_share","share":"0.2500"}
-{"t":"summary","rows":4,"rejected":1,"problems":2,"other":1,"other_share":"0.2500"}
+{"t":"summary","rows":8,"rejected":1,"problems":2,"other":2,"other_share":"0.2500"}
 ```
 Row problem `kind` is one of `bad_widget`, `bad_relation`, `bad_styling`, `bad_effects`, `empty_displays`,
 `restates_name`, `wraps_not_imported`, `wraps_on_hand_rolled`. The `other_share` problem has no `id`.
