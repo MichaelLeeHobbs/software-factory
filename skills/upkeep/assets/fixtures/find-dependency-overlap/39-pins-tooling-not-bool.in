@@ -1,0 +1,3 @@
+pins
+{"t":"app","app":"tooling","root":"repo@0.0.0","tooling":"true"}
+{"t":"drop","app":"tooling","names":["eslint"]}

@@ -5,7 +5,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 ## 0.24.3 (2026-12-08)
 
 - **find-dependency-overlap no longer pairs eslint with prettier.** The seed job "linting and formatting" (J30) is now two: J30 linting and the new J32 formatting, kept apart on the close-pairs list. Two linters or two formatters still form a family; biome and ruff get a map in each. A catalog that still holds the old J30 renames it, appends formatting and remaps J30's packages on its next run.
-- **find-dependency-overlap measures tooling families.** `pins` read every tooling drop as `absent` because it followed only `prod` and `peer` edges. An `app` record now carries `tooling`: true for the repo's development tooling, which then starts from every workspace and follows their `dev` edges, so a tooling drop gets its install cost. The tool is rebuilt from ALGORITHM.md on each run, so nothing to migrate.
+- **find-dependency-overlap measures tooling families.** `pins` read every tooling drop as `absent` because it followed only `prod` and `peer` edges. An `app` record now carries `tooling`: true for the repo's development tooling, which then starts from every workspace and follows their `dev` edges, so a tooling drop gets its install cost. A workspace that still needs the package in production pins the drop. The tool is rebuilt from ALGORITHM.md on each run, so nothing to migrate.
 
 By hand: nothing.
 

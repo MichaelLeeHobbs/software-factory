@@ -3,6 +3,9 @@ pins
 {"t":"app","app":"tooling","root":"repo@0.0.0","tooling":true}
 {"t":"local","id":"repo@0.0.0"}
 {"t":"local","id":"web@0.0.0"}
+{"t":"local","id":"cli@0.0.0"}
+{"t":"dep","from":"repo@0.0.0","to":"kleur@4.1.5","kind":"dev"}
+{"t":"dep","from":"cli@0.0.0","to":"kleur@4.1.5","kind":"prod"}
 {"t":"dep","from":"repo@0.0.0","to":"eslint@9.0.0","kind":"dev"}
 {"t":"dep","from":"repo@0.0.0","to":"prettier@3.0.0","kind":"dev"}
 {"t":"dep","from":"eslint@9.0.0","to":"espree@10.0.0","kind":"prod"}
@@ -24,3 +27,4 @@ pins
 {"t":"drop","app":"tooling","names":["vitest"]}
 {"t":"drop","app":"tooling","names":["acorn"]}
 {"t":"drop","app":"tooling","names":["acorn-walk"]}
+{"t":"drop","app":"tooling","names":["kleur"]}

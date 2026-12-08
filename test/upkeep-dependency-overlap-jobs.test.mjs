@@ -17,7 +17,7 @@ const seed = jobsMd
 
 const jobOf = (pkg) => seed.filter((j) => j.primaries.includes(pkg)).map((j) => j.id);
 
-test('seed job IDs run J01 upward with no gap or repeat, so a catalog never sees an ID reused', () => {
+test('seed job IDs run J01 upward with no gap or repeat', () => {
   assert.ok(seed.length >= 32);
   assert.deepEqual(seed.map((j) => j.id), seed.map((_, i) => `J${String(i + 1).padStart(2, '0')}`));
 });

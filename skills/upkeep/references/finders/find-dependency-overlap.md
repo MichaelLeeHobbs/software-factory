@@ -53,6 +53,7 @@ import. List `unused` and `undeclared` as side findings.
 
 Load the catalog's `jobs.jsonl` and `packages.jsonl` if they exist; otherwise start from
 [JOBS.md](find-dependency-overlap/JOBS.md). The catalog wins over the seed; new seed jobs only append.
+A catalog whose J30 is still "linting and formatting" is migrated first (JOBS.md).
 
 Map every package not already mapped in one pass, as JOBS.md describes: `map` records with job, role and
 extends, from installed metadata, never memory. A package that does several jobs (a utility belt, a
