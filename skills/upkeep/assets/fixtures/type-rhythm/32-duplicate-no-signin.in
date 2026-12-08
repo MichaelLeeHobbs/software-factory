@@ -1,0 +1,4 @@
+verify --check canaries
+{"t":"mode","mode":"browser"}
+{"t":"no_signin","reason":"public site"}
+{"t":"no_signin","reason":"public site"}

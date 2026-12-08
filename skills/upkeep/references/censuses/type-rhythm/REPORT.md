@@ -16,7 +16,7 @@ Coverage: <valid> of <planned> captures, routes <accounted> of <declared>   PASS
 Not measured: <dark theme | dialogs, menus, toasts | excluded routes: n>
 Scale: <declared at path | named by the user | none: distribution mode>   Role fit: graded | not graded
 Fluid type: <present in source, graded at measured widths only | none found>
-Canaries: <passed> of <entries>   PASS | FAIL
+Canaries: <passed> of <entries>   PASS | FAIL   <logged-out not applicable: the no_signin reason>
 Sizes: <sizes_in_use> in use, the scale has <scale_sizes>, <sizes_off> off-scale
 Weights: <weights_in_use> in use, scale <scale_weights>, <weights_off> off-scale
 Spacing: <space_in_use> values in use, scale <scale_space>, <space_off> off-scale

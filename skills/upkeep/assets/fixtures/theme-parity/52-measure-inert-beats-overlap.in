@@ -1,0 +1,4 @@
+measure
+{"t":"node","id":"n1","screen":"orders-dialog","theme":"light","key":"orders-dialog|n1","fg":"rgb(0, 0, 0)","layers":[{"color":"rgb(255, 255, 255)","opacity":"1","src":"--surface"}],"canvas":"rgb(255, 255, 255)","size":"16","weight":400,"flags":[],"skip":"","exempt":"","fg_src":"--text"}
+{"t":"node","id":"n2","screen":"orders-dialog","theme":"light","key":"orders-dialog|n2","fg":"rgb(238, 238, 238)","layers":[{"color":"rgb(255, 255, 255)","opacity":"1","src":"--surface"}],"canvas":"rgb(255, 255, 255)","size":"16","weight":400,"flags":["overlap"],"skip":"inert","exempt":"","fg_src":"--text"}
+{"t":"node","id":"n3","screen":"orders-dialog","theme":"light","key":"orders-dialog|n3","fg":"rgb(148, 148, 148)","layers":[{"color":"rgb(255, 255, 255)","opacity":"1","src":"--surface"}],"canvas":"rgb(255, 255, 255)","size":"12","weight":400,"flags":[],"skip":"","exempt":"","fg_src":"--text"}
