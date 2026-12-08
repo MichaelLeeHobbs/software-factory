@@ -46,7 +46,7 @@ the file does not matter.
 | File | Content | Sorted by |
 |---|---|---|
 | `components.jsonl` | one line per component: the inventory fields and the described slots from ROWS.md | `id` |
-| `adapters.jsonl` | one line per member and state: `id`, `hash`, `state`, `props` (data with the three markers only) | `id`, `state` |
+| `adapters.jsonl` | one line per member and state: `id`, `hash`, `state`, `props` (data with RENDER.md's markers only), `click` when it has one | `id`, `state` |
 | `verdicts.jsonl` | judge results with the hashes of the members they cover, and the last run's evidence for reading only | group, member |
 | `states.jsonl` | the frozen state tables: class, state, payload | class, state |
 | `report.md` | the last report | |
@@ -63,8 +63,10 @@ folder outside the repo. Rebuild the tool from the spec and prove it against the
 
 1. Build and prove the tool (step 0). Enumerate and check coverage as on a first run (step 1).
 2. Run `reuse` with the saved `components.jsonl` as `old` and this inventory as `new`, by `id` and `hash`.
-   - `reuse`: copy the saved slots to the new ID.
-   - `changed` and `added`: describe these rows (step 2). Only these go to workers.
+   - `reuse`: copy the saved slots to the new ID, except a saved `form-field` or `text-field` row, which
+     is described again: catalogs from swf 0.23.1 and earlier used a looser line between the two.
+   - `changed`, `added` and those `form-field` and `text-field` rows: describe these (step 2). Only these
+     go to workers.
    - `removed`: drop the row.
 3. Group as usual (step 3). Reuse a saved SAME, VARIANT or DIFFERENT verdict and its look labels only
    when every member hash it covers is unchanged, the membership is the same and the state table is

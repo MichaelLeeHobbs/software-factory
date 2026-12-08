@@ -1,0 +1,6 @@
+group
+{"t":"row","id":"a.tsx:1:ConfirmDelete","widget":"confirm-dialog"}
+{"t":"row","id":"b.tsx:1:Sheet","widget":"modal"}
+{"t":"row","id":"c.tsx:1:Thumb","widget":"other"}
+{"t":"row","id":"d.tsx:1:Home","widget":"page"}
+{"t":"row","id":"e.tsx:1:Shell","widget":"layout"}

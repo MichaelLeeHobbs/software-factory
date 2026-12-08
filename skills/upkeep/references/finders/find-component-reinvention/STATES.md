@@ -25,12 +25,16 @@ that is not listed here (at most five states, each with its payload), and freeze
 | `table`, `list` | `empty` [zero rows], `loading` [request pending, no data], `rows` [three rows, columns name, status, date], `long-cell` [three rows, one name of 120 characters], `error` [request failed] |
 | `date-picker` | `empty` [no value], `value` [`2026-03-10`], `invalid` [text "31/02/2026"], `disabled` [value set, disabled] |
 | `text-field`, `select`, `search` | `empty`, `value` [a short value], `invalid` [a value plus the message "Required"], `disabled` |
+| `form-field` | `default` [label "Name", help text "As shown on invoices", control `$text:Ada Example`], `invalid` [as default plus the message "Required"], `long` [as default with a 120-character label] |
 | `button`, `link` | `default` [label "Save"], `disabled`, `long` [label "Save and continue to the next step"] |
 | `loading` | `default` |
 | `stat-tile`, `card` | `default` [title "Open orders", value 1234], `empty` [title, no value], `long` [a 90-character title] |
 
 For a member that cannot express a state with any props, the cell is `unreachable`: a finding for the
 report, never BLOCKED. A badge whose status list has no neutral value is `unreachable` in `neutral`.
+A dialog that opens only from its own trigger reaches its states through the adapter's `click`, and an
+error boundary's fallback through a `$throw:` child carrying the state's message (RENDER.md
+"Adapters").
 
 ## Frames
 

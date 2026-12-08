@@ -24,18 +24,24 @@ member left out as cut in the report header.
 For each planned member and state, the judge writes an adapter: the props that bring that member to that
 state with the state's payload, written from source after the cut and before any render, then frozen.
 
-Store each adapter as data: a JSON object of props. Three markers stand for values JSON cannot hold, and
-the list is closed:
+Store each adapter as data: `{"props":{...},"click":"<name>"}`, with `click` only when it has one. Four
+markers stand for prop values JSON cannot hold, and the list is closed:
 
 | Marker | Means |
 |---|---|
 | `"$noop"` | a function that does nothing and returns nothing |
 | `"$field:<name>"` | a function returning the `<name>` field of its first argument |
 | `"$text:<s>"` | a child node holding the text `<s>` |
+| `"$throw:<s>"` | a child component named `SwfThrow` that throws an `Error` with message `<s>` when it renders |
 
-A member that needs any other function, element or expression for a state is BLOCKED for that cell with
-reason `adapter_inexpressible`. Never add a marker that evaluates text. An adapter may not set styling
-props the member does not use for that state in the app.
+`click`, outside the props, is the accessible name of one element the member itself renders, clicked
+once after mount, for a dialog or popover that opens only from its own trigger. If no
+element or more than one matches, the cell is BLOCKED `adapter_inexpressible`. Nothing else is clicked,
+typed or hovered.
+
+A member that needs any other function, element, expression or interaction for a state is BLOCKED for
+that cell with reason `adapter_inexpressible`. Never add a marker that evaluates text. An adapter may
+not set styling props the member does not use for that state in the app.
 
 ## Before anything is built
 
@@ -69,10 +75,14 @@ the static fallback.
 - A provider shell copied from what the app's root mounts, read as text (and from the component
   workshop's global decorators, if the repo has one): the real theme and translations, an in-memory
   router, a fresh store and data client, the fake user, feature flags at their defaults.
-- Each member mounted alone in its frame (STATES.md) inside an error boundary, with its adapter's props.
+- Each member mounted alone in its frame (STATES.md) inside an error boundary, with its adapter's props,
+  then its `click` if it has one.
 - Animations, transitions and the text caret switched off; the clock fixed to `2026-03-10T14:30:00Z`; one
   locale and one time zone fixed and named in the report.
 - Per cell, the page records console errors, error-boundary hits and requests still pending at capture.
+  In a cell whose adapter holds `$throw:<s>`, a console or page error whose text contains `<s>` or
+  `SwfThrow` is the framework reporting the planted error: leave it out. A hit on the harness's own
+  boundary still counts: the member did not catch the throw.
 
 ## The browser
 
@@ -98,7 +108,8 @@ the static fallback.
 
 ## Capture and extraction
 
-For each planned cell: load the page fresh, mount the member in its state, wait for fonts and for no
+For each planned cell: load the page fresh, mount the member in its state (props, then any
+`click`), wait for fonts and for no
 pending request, capture the frame at scale 1 with reduced motion. Do it twice (take 1 and take 2).
 
 Extract the pixels in the same browser: draw the capture into a canvas served from the harness origin (a

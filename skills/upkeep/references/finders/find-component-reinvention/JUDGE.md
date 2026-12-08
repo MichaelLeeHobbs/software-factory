@@ -25,11 +25,16 @@
 1. Build a calibration set from real components only, never the canaries: two or three pairs from the
    largest groups whose answer you settle by reading both sources yourself, and two pairs that share a
    class but not the job (a status badge and an unread-count badge; an empty state and an error state
-   filed in one class).
+   filed in one class). Use the pairs the scope has; with no real group there is nothing to calibrate,
+   so judge only the canary groups and say so on the report's Groups line.
 2. Judge the set twice, each time with a fresh judge that sees only the brief and the set.
 3. If any verdict or predicted look differs between the two runs, or from the known answer, rewrite the
    brief and judge the set twice again.
 4. When both runs agree with the known answers, freeze the brief for the rest of the run.
+5. Judge a group that holds both members of a calibration pair with one of them as its anchor, once per
+   pair when it holds two. If the other's verdict contradicts the known answer, calibration has failed:
+   add that group's real members to the calibration set as one more case, rewrite the brief, go back to
+   step 2, and judge again every group judged under the old brief.
 
 ## Splitting oversize classes
 
@@ -41,7 +46,8 @@ anchors, judge the SAME and VARIANT members of each of those parts against the o
 
 ## Anchors, residuals, wrappers and the canonical copy
 
-- **Anchor**: the most typical member, preferring the most complete one (it can show every state).
+- **Anchor**: the most typical member, preferring the most complete one (it can show every state),
+  unless calibration step 5 picks it.
   Members are judged against it, and it is named in every verdict line.
 - **Residual**: members judged DIFFERENT form a new group and are judged again the same way, in the next
   batch.

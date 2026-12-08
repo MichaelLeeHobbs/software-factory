@@ -3,3 +3,7 @@ verify --check rows --max-other-basis-points 2500
 {"t":"row","id":"a.tsx:9:Frame","name":"Frame","widget":"other","displays":"page chrome","relation":"hand-rolled","wraps":" none ","styling":"inherited","effects":["context"],"imports":[]}
 {"t":"row","id":"b.tsx:4:UserTable","name":"UserTable","widget":"table","displays":"user accounts","relation":"restyled","wraps":"DataGrid","styling":"mixed","effects":["fetch","router"],"imports":["DataGrid","useQuery"]}
 {"t":"row","id":"c.tsx:2:NoResults","name":"NoResults","widget":"empty-state","displays":"search results","relation":"library","wraps":"none","styling":"tokens","effects":["pure"],"imports":[]}
+{"t":"row","id":"f.tsx:1:Thumb","name":"Thumb","widget":"other","displays":"product photo","relation":"hand-rolled","wraps":"none","styling":"tokens","effects":["pure"],"imports":[]}
+{"t":"row","id":"g.tsx:1:Retry","name":"Retry","widget":"button","displays":"failed upload","relation":"hand-rolled","wraps":"none","styling":"tokens","effects":["pure"],"imports":[]}
+{"t":"row","id":"h.tsx:1:Crumbs","name":"Crumbs","widget":"breadcrumb","displays":"folder path","relation":"hand-rolled","wraps":"none","styling":"tokens","effects":["router"],"imports":[]}
+{"t":"row","id":"i.tsx:1:Spinner","name":"Spinner","widget":"loading","displays":"pending request","relation":"hand-rolled","wraps":"none","styling":"hardcoded","effects":["pure"],"imports":[]}
