@@ -22,6 +22,12 @@ type: general
 | APP-990 Retire old upload page | app | [app-990](#local_…) | C:\src\app\.claude\worktrees\app-990 | human | pr | blocked | | 11:05 | decision 1 |
 | APP-1001 Archive old report jobs | app | [app-1001](#local_…) | | human | decision | blocked | | 11:15 | decision 2 |
 | - flaky-login-test | app | [flaky-login-test](#local_…) | | claude | doc | running | | 11:10 | child, not a card; from 2026-12-05/acme-rebuild |
+| APP-1002 Vendor feed format | app | [app-1002](#local_…) | | outside | doc | waiting outside | | 11:20 | vendor support ticket; answer expected 2026-12-09 |
+| APP-1010 Add export button | app | [app-1010](#local_…) | | claude | pr | queued | | 11:30 | queue 1 |
+
+## Queue
+
+1. APP-1010 Add export button, in [app-1010](#local_…). Queued 11:30: 6 other Claude Code sessions working (limit 6).
 
 ## Decided
 
@@ -68,11 +74,13 @@ Every row carries both, set when the child starts and kept current in the same w
 |---|---|
 | `claude` | The child can finish alone. Nothing waits on the human. |
 | `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `merge`, `merge typed in child`, `click card`, `sign-in` or `prod approval`. |
+| `outside` | It waits on someone outside the factory (a vendor, another team, a customer) and can't move for hours or days. Notes start with who and when an answer is expected. The check-in can then be hours out (runs.md section 4). |
 
 "Anything need me?" is the rows where Who is `human`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
 
 - A question goes under Decisions pending, the run is green and waiting on a merge, or it needs a sign-in or approval: `human`.
 - The answer is relayed, the brief answers the question, or the merge is done: `claude`.
+- Only an outside party can move it next: `outside`. When they do, or the human asks you to chase it, `claude` or `human` again.
 
 **Produces** says what the work ends in, and when the row closes:
 
@@ -90,7 +98,9 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 |---|---|
 | `proposed` | Offered as a session card in a turn the human didn't start (runs.md section 4); becomes `running` once they click it. Who is `human`. |
 | `parked` | Started in the human's turn but held at the gate until you send `Go` (runs.md section 1). Who is `claude`. |
+| `queued` | Started in the human's turn but held at the gate for room on the machine until you send `Go` (runs.md, Room on the machine); listed under **Queue**, in order. Who is `claude`. |
 | `running` | Started, no verified report waiting on anyone. Who is `claude`. |
+| `waiting outside` | Nothing to do until someone outside the factory answers; Notes say who and when. Who is `outside`. |
 | `blocked` | Stopped on a question that's the human's; it's under Decisions pending. Who is `human`. |
 | `green, waiting on merge` | PR open, green and passed the merge checks, verified live. Who is `human`. |
 | `merged, deploy pending` | PR merged, verified live; the deploy isn't verified yet (repos whose profile says `main deploys: prod` or `staging`). |

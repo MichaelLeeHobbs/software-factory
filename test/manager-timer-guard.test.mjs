@@ -33,7 +33,7 @@ const checkinTimer = (fireAt, jobId = 'abc12345', createdAt = new Date()) => [
   toolResult('t1', `Scheduled one-shot task ${jobId} (${pinnedCron(fireAt)}). Next run: soon. Session-only.`, createdAt),
 ];
 
-// rows: ledger Runs rows owned by the manager, as [card, state, session link target].
+// rows: ledger Runs rows owned by the manager, as [card, state, session link target, notes, who].
 const run = ({ transcript, children = [], rows = [], stopHookActive = false, stateDir }) => {
   const root = mkdtempSync(join(tmpdir(), 'mtg-'));
   const sessionsDir = join(root, 'sessions');
@@ -42,7 +42,7 @@ const run = ({ transcript, children = [], rows = [], stopHookActive = false, sta
   mkdirSync(orgDir, { recursive: true });
   const home = join(root, 'ledgers');
   mkdirSync(join(home, '2026-12-04'), { recursive: true });
-  const ledgerRows = rows.map(([card, state, target = 'local_child-x', notes = '']) => `| ${card} | app | [s](#${target}) | | claude | pr | ${state} | | | ${notes} |`);
+  const ledgerRows = rows.map(([card, state, target = 'local_child-x', notes = '', who = 'claude']) => `| ${card} | app | [s](#${target}) | | ${who} | pr | ${state} | | | ${notes} |`);
   writeFileSync(
     join(home, '2026-12-04', 'general.md'),
     ledgerText({ title: 'Manager 2026-12-04', slug: 'general', scope: 'everything', type: 'general', owner: MANAGER_LOCAL, date: '2026-12-04' }) + ledgerRows.join('\n') + '\n',
@@ -153,6 +153,60 @@ test('a failed row, or one waiting only on a refused archive, needs no check-in'
   const rows = [['APP-1 Card', 'failed'], ['APP-2 Card', 'finished, archive pending', 'local_child-y', 'archive']];
   assert.equal(run({ transcript: [MANAGER_START], rows }), null);
   assert.equal(run({ transcript: [MANAGER_START], rows: [...rows, ['APP-3 Card', 'blocked', 'local_child-z', 'decision 1']] })?.decision, 'block');
+});
+
+const outsideRow = ['APP-4 Card', 'blocked', 'local_child-o', 'vendor support ticket, answer expected 2026-12-11', 'outside'];
+
+test('rows all waiting on an outside party need a check-in, a few hours out', () => {
+  const out = run({ transcript: [MANAGER_START], rows: [outsideRow] });
+  assert.equal(out?.decision, 'block');
+  assert.match(out.reason, /1 open ledger row\(s\), all waiting on an outside party \(APP-4 Card: blocked\)/);
+  assert.match(out.reason, /a few hours from now/);
+});
+
+test('rows all waiting on an outside party accept a check-in hours away', () => {
+  assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(6 * 60))], rows: [outsideRow] }), null);
+});
+
+test('a check-in hours away is too late once a row waits on the human or a child works', () => {
+  const late = [MANAGER_START, ...checkinTimer(inMinutes(6 * 60))];
+  const human = run({ transcript: late, rows: [outsideRow, ['APP-5 Card', 'green, waiting on merge', 'local_child-h', 'merge', 'human']] });
+  assert.equal(human?.decision, 'block');
+  assert.match(human.reason, /1 open ledger row\(s\) \(APP-5 Card: green, waiting on merge\) and no check-in timer due within 45 minutes \(the pending one fires at \d\d:\d\d\)/);
+  assert.match(human.reason, /20-30 minutes from now/);
+  const child = run({ transcript: late, children: [busy], rows: [outsideRow] });
+  assert.equal(child?.decision, 'block');
+  assert.match(child.reason, /child 0/);
+});
+
+test('a check-in due within 45 minutes is enough, and one past that is not', () => {
+  assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(40))], children: [busy] }), null);
+  assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(50))], children: [busy] })?.decision, 'block');
+});
+
+const recurring = (cron) => [
+  MANAGER_START,
+  toolUse('t1', 'CronCreate', { cron, prompt: 'Manager check-in: read my runs' }),
+  toolResult('t1', `Scheduled recurring task abc12345 (${cron}).`),
+];
+
+test('a recurring check-in counts as due when it fires at least every 45 minutes', () => {
+  for (const cron of ['*/30 * * * *', '0,30 * * * *', '*/45 * * * *', '* * * * *']) {
+    assert.equal(run({ transcript: recurring(cron), children: [busy] }), null, cron);
+  }
+  for (const cron of ['0 * * * *', '0 */6 * * *', '*/50 * * * *', '0,10 * * * *']) {
+    assert.equal(run({ transcript: recurring(cron), children: [busy] })?.decision, 'block', cron);
+  }
+});
+
+test('a recurring check-in hours apart is enough when every open row waits outside', () => {
+  assert.equal(run({ transcript: recurring('0 */6 * * *'), rows: [outsideRow] }), null);
+});
+
+test('a row in state waiting outside counts as outside even when its Who was left as claude', () => {
+  const row = ['APP-6 Card', 'waiting outside', 'local_child-w', 'customer sign-off expected Friday'];
+  assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(6 * 60))], rows: [row] }), null);
+  assert.match(run({ transcript: [MANAGER_START], rows: [row] })?.reason ?? '', /all waiting on an outside party/);
 });
 
 test("closed rows and the manager's own row need no check-in", () => {
