@@ -111,6 +111,7 @@ test('report checks and bookkeeping do not count: gh, twg, git, the ledger, fact
     call('PowerShell', { command: 'twg jira issue view APP-1' }),
     call('Bash', { command: 'node ~/.claude/swf/bin/swf-manager-ledger.mjs open --owner local_x' }),
     call('Bash', { command: 'node "C:/Users/me/.claude/swf/bin/swf-profile.mjs" --repo C:/repo' }),
+    call('Bash', { command: 'node ~/.claude/swf/bin/swf-capacity.mjs' }),
     call('Read', { file_path: join(env.home, '2026-12-08', 'general.md') }),
     call('Edit', { file_path: join(env.home, '2026-12-08', 'general.md'), old_string: 'a', new_string: 'b' }),
     call('Read', { file_path: 'C:\\Users\\me\\.claude\\plugins\\cache\\swf\\skills\\manager\\references\\runs.md' }),

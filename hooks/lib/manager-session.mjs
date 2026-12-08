@@ -2,8 +2,8 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, write
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findLedgers, isOpen, ledgerHome } from '../../bin/swf-manager-ledger.mjs';
+import { runningSessions } from '../../bin/swf-sessions.mjs';
 
-export const sessionsDir = process.env.SWF_HOOK_SESSIONS_DIR ?? join(homedir(), '.claude', 'sessions');
 // Electron's appData folder, where the desktop app keeps its session records.
 const electronAppData = (env, platform, home) => {
   if (platform === 'win32') return env.APPDATA || join(home, 'AppData', 'Roaming');
@@ -166,23 +166,8 @@ export const loadsManager = (entry) => {
   return false;
 };
 
-const isAlive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM';
-  }
-};
-
-// <sessionsDir>/<pid>.json maps a CLI session id (the hook's session_id) to the app's local_ id (hostSessionId).
-export const liveSessions = () => {
-  if (!existsSync(sessionsDir)) return [];
-  return readdirSync(sessionsDir)
-    .filter((f) => f.endsWith('.json'))
-    .map((f) => readJson(join(sessionsDir, f)))
-    .filter((s) => s?.hostSessionId && (process.env.SWF_HOOK_SKIP_PID_CHECK || isAlive(s.pid)));
-};
+// A session file maps a CLI session id (the hook's session_id) to the app's local_ id (hostSessionId).
+export const liveSessions = () => runningSessions().filter((s) => s.hostSessionId);
 
 export const hostSessionId = (cliSessionId) => liveSessions().find((s) => s.sessionId === cliSessionId)?.hostSessionId ?? null;
 

@@ -1,7 +1,9 @@
 // Stop hook: a manager session (one that loaded swf:manager) may not end a turn
 // while a child session it started is still working, or its ledger has an open row
 // (parked, proposed, waiting on the human), and no "Manager check-in" one-shot is
-// pending. The app wakes a parent only once every child is idle, and never for an
+// due within SHORT_WAIT_MINUTES. Rows whose Who is `outside` wait days on someone
+// outside the factory: when they are all that's open, any pending check-in will do.
+// The app wakes a parent only once every child is idle, and never for an
 // answer the human types in a child, so without the timer that work sits unread.
 // Any error or missing data lets the turn end: this hook must never trap a session.
 import { existsSync, readFileSync } from 'node:fs';
@@ -11,6 +13,8 @@ import { appRecord, blocks, liveSessions, loadsManager, log, mayBeManager, parse
 const HOOK = 'timer-guard';
 
 const CHECKIN_PROMPT = 'Manager check-in: read my runs';
+// The reason asks for 20-30 minutes; the slack covers a timer set in an earlier turn.
+const SHORT_WAIT_MINUTES = 45;
 
 // One-shots use a fully pinned "m h dom mon *" in local time; anything looser is
 // treated as still pending.
@@ -21,6 +25,26 @@ const oneShotFireTime = (cron, createdAt) => {
   let at = new Date(year, mon - 1, dom, h, m);
   if (at < createdAt - 60_000) at = new Date(year + 1, mon - 1, dom, h, m);
   return at;
+};
+
+// The longest wait between firings of a recurring cron that runs every hour, or null when its hour,
+// day or month fields make that hours or more.
+const recurringGapMinutes = (cron) => {
+  const [m, h, dom, mon, dow] = cron.trim().split(/\s+/);
+  if (![h, dom, mon, dow].every((f) => f === '*')) return null;
+  if (m === '*') return 1;
+  const step = /^\*\/(\d+)$/.exec(m ?? '');
+  if (step) return Number(step[1]);
+  if (!/^\d+(,\d+)*$/.test(m ?? '')) return null;
+  const marks = m.split(',').map(Number).sort((a, b) => a - b);
+  return Math.max(...marks.map((x, i) => (marks[i + 1] ?? marks[0] + 60) - x));
+};
+
+// A recurring check-in counts as due within its longest gap; an unreadable one-shot as due now.
+const fireTime = (job, now) => {
+  if (job.recurring === false) return oneShotFireTime(String(job.cron ?? ''), job.at) ?? now;
+  const gap = recurringGapMinutes(String(job.cron ?? ''));
+  return new Date(now.getTime() + (gap ?? 24 * 60) * 60_000);
 };
 
 const scanTranscript = (path) => {
@@ -50,13 +74,12 @@ const scanTranscript = (path) => {
     }
   }
   const now = new Date();
-  const pendingCheckin = [...jobs].some(([id, job]) => {
-    if (cancelled.has(id) || !String(job.prompt ?? '').includes(CHECKIN_PROMPT)) return false;
-    if (job.recurring !== false) return true;
-    const fireAt = oneShotFireTime(String(job.cron ?? ''), job.at);
-    return fireAt === null || fireAt > now;
-  });
-  return { isManager, pendingCheckin, turn: turnKey(turnStart(entries)) };
+  const fireTimes = [...jobs]
+    .filter(([id, job]) => !cancelled.has(id) && String(job.prompt ?? '').includes(CHECKIN_PROMPT))
+    .map(([, job]) => fireTime(job, now))
+    .filter((at) => at >= now);
+  const nextCheckin = fireTimes.length ? new Date(Math.min(...fireTimes)) : null;
+  return { isManager, nextCheckin, turn: turnKey(turnStart(entries)) };
 };
 
 const workingChildren = (cliSessionId, live) => {
@@ -78,25 +101,40 @@ const openRows = (owner) => {
   return findLedgers({ home: ledgerHome(), owner })
     .flatMap((l) => l.rows.filter(isOpen))
     .filter((r) => !String(r.session ?? '').includes(`(#${owner})`) && !waitsOnNoCheckin(r))
-    .map((r) => `${r.card || r.session || '?'}: ${r.state || '?'}`);
+    .map((r) => ({ label: `${r.card || r.session || '?'}: ${r.state || '?'}`, outside: /^outside\b/i.test(String(r.who ?? '').trim()) || /^waiting outside\b/i.test(r.state ?? '') }));
 };
+
+const clock = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
 const decide = (input) => {
   if (!input.transcript_path || !existsSync(input.transcript_path)) return null;
-  const { isManager, pendingCheckin, turn } = scanTranscript(input.transcript_path);
-  if (!isManager || pendingCheckin) return null;
+  const { isManager, nextCheckin, turn } = scanTranscript(input.transcript_path);
+  if (!isManager) return null;
+  if (nextCheckin && nextCheckin - Date.now() <= SHORT_WAIT_MINUTES * 60_000) return null;
   const live = liveSessions();
   const working = workingChildren(input.session_id, live);
-  const open = working.length ? [] : openRows(live.find((s) => s.sessionId === input.session_id)?.hostSessionId);
-  if (working.length === 0 && open.length === 0) return null;
-  const what = working.length
-    ? `${working.length} child session(s) still working (${working.join('; ')})`
-    : `${open.length} open ledger row(s) (${open.join('; ')})`;
+  const rows = working.length ? [] : openRows(live.find((s) => s.sessionId === input.session_id)?.hostSessionId);
+  const near = rows.filter((r) => !r.outside);
+  if (working.length || near.length) {
+    const what = working.length
+      ? `${working.length} child session(s) still working (${working.join('; ')})`
+      : `${near.length} open ledger row(s) (${near.map((r) => r.label).join('; ')})`;
+    const timer = nextCheckin
+      ? `no check-in timer due within ${SHORT_WAIT_MINUTES} minutes (the pending one fires at ${clock(nextCheckin)})`
+      : 'no pending check-in timer';
+    const reason =
+      `Manager timer guard: ${what} and ${timer}. The app wakes you only when every ` +
+      `child is idle, and never for an answer typed in a child, so that work would sit unread. Before ending ` +
+      `this turn, call CronCreate with recurring: false, a cron 20-30 minutes from now off the :00/:30 marks, ` +
+      `and the prompt "${CHECKIN_PROMPT}". Then end the turn.`;
+    return { reason, turn };
+  }
+  if (rows.length === 0 || nextCheckin) return null;
   const reason =
-    `Manager timer guard: ${what} and no pending check-in timer. The app wakes you only when every ` +
-    `child is idle, and never for an answer typed in a child, so that work would sit unread. Before ending ` +
-    `this turn, call CronCreate with recurring: false, a cron 20-30 minutes from now off the :00/:30 marks, ` +
-    `and the prompt "${CHECKIN_PROMPT}". Then end the turn.`;
+    `Manager timer guard: ${rows.length} open ledger row(s), all waiting on an outside party ` +
+    `(${rows.map((r) => r.label).join('; ')}), and no pending check-in timer. Before ending this turn, call ` +
+    `CronCreate with recurring: false, a cron a few hours from now (sooner if a row's Notes expect an answer ` +
+    `sooner) off the :00/:30 marks, and the prompt "${CHECKIN_PROMPT}". Then end the turn.`;
   return { reason, turn };
 };
 
