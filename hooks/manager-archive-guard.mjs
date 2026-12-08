@@ -1,5 +1,5 @@
 // PreToolUse hook on the app's archive_session. Refuses:
-// - a session whose worktree holds commits on no remote whose changes aren't on its base branch: the app
+// - a session whose worktree holds commits on no remote and no branch whose changes aren't on its base branch: the app
 //   returns a clean worktree to its reuse pool with HEAD detached, and those commits then live only in the
 //   reflog (issue #109);
 // - a manager whose ledger still has open rows, the same check as `swf-manager-ledger.mjs can-archive`:
@@ -14,6 +14,8 @@ import { appRecord, hostSessionId, humanStarted, ledgerChildren, loadsManager, l
 
 const HOOK = 'archive-guard';
 const LISTED = 5;
+// Leaves the rest of hooks.json's 30-second timeout for the ledger and ownership checks.
+const GIT_BUDGET_MS = 20000;
 
 const target = (input, me) => {
   const id = String(input.tool_input?.session_id ?? '').trim();
@@ -30,16 +32,16 @@ const managerTurn = (path) => {
   return { humanStarted: humanStarted(turnStart(entries)) };
 };
 
+// Archiving detaches HEAD and keeps branches, so only commits on no remote and no local branch are at risk.
+// A failed check is logged and skipped: the ledger and ownership checks below still run.
 const localOnly = (record) => {
   const dir = record?.worktreePath;
   if (!dir || !existsSync(dir)) return null;
   try {
-    let result = localOnlyCommits({ dir, base: record.sourceBranch, timeout: 4000 });
-    if (result.commits.length) result = localOnlyCommits({ dir, base: record.sourceBranch, fetch: true, timeout: 4000 });
+    const result = localOnlyCommits({ dir, base: record.sourceBranch, fetch: true, onNoBranch: true, timeout: GIT_BUDGET_MS });
     return result.commits.length ? result : null;
   } catch (err) {
-    if (!(err instanceof CheckError)) throw err;
-    log(HOOK, `unpushed check skipped: ${err.message}`);
+    log(HOOK, `unpushed check skipped for ${dir}: ${err instanceof CheckError ? err.message : err?.stack ?? err}`);
     return null;
   }
 };
@@ -56,7 +58,7 @@ const decide = (input) => {
     const shown = unpushed.commits.slice(0, LISTED).map((c) => `${c.sha.slice(0, 9)} ${c.subject}`);
     const more = unpushed.commits.length > LISTED ? `; and ${unpushed.commits.length - LISTED} more` : '';
     return (
-      `Archive guard: ${id}'s worktree ${unpushed.dir} holds ${unpushed.commits.length} commit(s) on no remote whose changes ` +
+      `Archive guard: ${id}'s worktree ${unpushed.dir} holds ${unpushed.commits.length} commit(s) on no remote and no branch whose changes ` +
       `aren't on ${unpushed.base}: ${shown.join('; ')}${more}. Archiving returns the worktree to the app's reuse pool, ` +
       `where those commits survive only in the reflog. Push them (or get them merged) first, or bring the human the ` +
       `list and archive once they say to drop them. Recheck: node ~/.claude/swf/bin/swf-unpushed.mjs "${unpushed.dir}"`

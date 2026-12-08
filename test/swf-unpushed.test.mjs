@@ -1,40 +1,23 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localOnlyBranches, localOnlyCommits } from '../bin/swf-unpushed.mjs';
+import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-unpushed.mjs');
 
 let dir;
-let origin;
 let wt;
+let commit;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'swf-unpushed-'));
-  const globalConfig = join(dir, 'gitconfig');
-  writeFileSync(globalConfig, '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n');
-  Object.assign(process.env, { GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: '1' });
-  origin = join(dir, 'origin.git');
-  wt = join(dir, 'wt');
-  git(dir, 'init', '--bare', '-b', 'main', origin);
-  git(dir, 'clone', '--quiet', origin, wt);
-  commit('a.txt', 'one\n', 'base');
-  git(wt, 'push', '--quiet', 'origin', 'main');
+  ({ wt, commit } = cloneWithOrigin(dir));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
-
-function git(cwd, ...args) {
-  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-}
-function commit(file, text, message) {
-  writeFileSync(join(wt, file), text);
-  git(wt, 'add', file);
-  git(wt, 'commit', '--quiet', '-m', message);
-  return git(wt, 'rev-parse', 'HEAD');
-}
 const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
 
 // The app archives a session by detaching its worktree's HEAD; the branch work sits on no branch.
@@ -110,6 +93,63 @@ test('commits on no remote whose changes are not on main are listed, and the CLI
   const r = cli(wt, '--base', 'main');
   assert.equal(r.status, 2);
   assert.equal(JSON.parse(r.stdout).commits.length, 2);
+});
+
+test('a merge commit that resolved a conflict and added work is caught, though git cherry skips merges', () => {
+  git(wt, 'switch', '--quiet', 'main');
+  commit('a.txt', 'main side\n', 'main edits a');
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', '-c', 'feat', 'HEAD~1');
+  commit('a.txt', 'feat side\n', 'feat edits a');
+  git(wt, 'push', '--quiet', 'origin', 'feat');
+  spawnSync('git', ['-C', wt, 'merge', '--quiet', 'origin/main']);
+  writeFileSync(join(wt, 'a.txt'), 'resolved by hand\n');
+  writeFileSync(join(wt, 'n.txt'), 'new in the merge\n');
+  git(wt, 'add', 'a.txt', 'n.txt');
+  git(wt, 'commit', '--quiet', '--no-edit');
+  const merge = git(wt, 'rev-parse', 'HEAD');
+  git(wt, 'switch', '--quiet', '--detach', 'HEAD');
+  assert.deepEqual(localOnlyCommits({ dir: wt }).commits.map((c) => c.sha), [merge]);
+});
+
+test('an unpushed merge of main into a squash-merged branch adds nothing, so nothing is local-only', () => {
+  git(wt, 'switch', '--quiet', '-c', 'feat', 'main');
+  commit('b.txt', 'b\n', 'feat b');
+  commit('c.txt', 'c\n', 'feat c');
+  git(wt, 'push', '--quiet', 'origin', 'feat');
+  git(wt, 'switch', '--quiet', 'main');
+  git(wt, 'merge', '--quiet', '--squash', 'feat');
+  git(wt, 'commit', '--quiet', '-m', 'feat (squashed)');
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', 'feat');
+  git(wt, 'merge', '--quiet', '--no-edit', 'main');
+  git(wt, 'switch', '--quiet', '--detach', 'HEAD');
+  assert.equal(git(wt, 'rev-list', '--count', '--min-parents=2', 'HEAD', '--not', '--remotes'), '1');
+  assert.deepEqual(localOnlyCommits({ dir: wt }).commits, []);
+});
+
+test('a branch deleted on the remote stops counting as pushed once --fetch prunes it', () => {
+  git(wt, 'switch', '--quiet', '-c', 'feat', 'main');
+  const b = commit('b.txt', 'b\n', 'feat b');
+  git(wt, 'push', '--quiet', 'origin', 'feat');
+  git(wt, 'switch', '--quiet', '--detach', 'HEAD');
+  git(wt, 'branch', '--quiet', '-D', 'feat');
+  git(wt, 'push', '--quiet', 'origin', '--delete', 'feat');
+  assert.deepEqual(localOnlyCommits({ dir: wt, fetch: true }).commits.map((c) => c.sha), [b]);
+});
+
+test('onNoBranch leaves out commits a local branch keeps, since archiving keeps branches', () => {
+  branchOf('feat', ['b.txt', 'b\n']);
+  git(wt, 'branch', '--quiet', 'keep', 'HEAD');
+  assert.equal(localOnlyCommits({ dir: wt }).commits.length, 1);
+  assert.deepEqual(localOnlyCommits({ dir: wt, onNoBranch: true }).commits, []);
+  git(wt, 'branch', '--quiet', '-D', 'keep', 'feat');
+  assert.equal(localOnlyCommits({ dir: wt, onNoBranch: true }).commits.length, 1);
+});
+
+test('a check that runs out of time throws instead of passing', () => {
+  branchOf('feat', ['b.txt', 'b\n']);
+  assert.throws(() => localOnlyCommits({ dir: wt, timeout: 0 }), /ran out of time/);
 });
 
 test('work added after a squash merge is still caught', () => {

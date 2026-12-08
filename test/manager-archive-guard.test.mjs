@@ -1,11 +1,12 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ledgerText } from '../bin/swf-manager-ledger.mjs';
+import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hook = join(root, 'hooks', 'manager-archive-guard.mjs');
@@ -13,10 +14,14 @@ const TOOL = 'mcp__ccd_session_mgmt__archive_session';
 const MANAGER = 'local_00000000-0000-0000-0000-00000000aaaa';
 const CLI = 'cli-manager';
 
+const made = [];
+after(() => made.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
 // records: app session records by local id ({ spawnedFrom, worktreePath, sourceBranch }).
 // rows: extra ledger rows as [card, session id, state].
 const setup = ({ type = 'general', states = [], config, records = {}, rows: extraRows = [] } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'mag-'));
+  made.push(dir);
   const home = join(dir, 'ledgers');
   const date = '2026-12-04';
   mkdirSync(join(home, date), { recursive: true });
@@ -134,25 +139,11 @@ test('the archive tool under another server prefix is guarded too', () => {
   assert.ok(denied(run(setup({ states: ['running'] }), { toolName: 'mcp__remote-devices__ccd_session_mgmt__archive_session' })));
 });
 
-const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const gitRepo = (dir) => {
-  const globalConfig = join(dir, 'gitconfig');
-  writeFileSync(globalConfig, '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n');
-  Object.assign(process.env, { GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: '1' });
-  const origin = join(dir, 'origin.git');
-  const wt = join(dir, 'wt');
-  git(dir, 'init', '--quiet', '--bare', '-b', 'main', origin);
-  git(dir, 'clone', '--quiet', origin, wt);
-  const commit = (file, message) => {
-    writeFileSync(join(wt, file), `${file}\n`);
-    git(wt, 'add', file);
-    git(wt, 'commit', '--quiet', '-m', message);
-  };
-  commit('a.txt', 'base');
-  git(wt, 'push', '--quiet', 'origin', 'main');
+  const { wt, commit } = cloneWithOrigin(dir);
   git(wt, 'switch', '--quiet', '-c', 'feat');
-  commit('b.txt', 'feat: add b');
-  commit('c.txt', 'feat: add c');
+  commit('b.txt', 'b\n', 'feat: add b');
+  commit('c.txt', 'c\n', 'feat: add c');
   git(wt, 'switch', '--quiet', '--detach', 'HEAD');
   git(wt, 'branch', '--quiet', '-D', 'feat');
   const squashMerge = () => {
@@ -165,20 +156,37 @@ const gitRepo = (dir) => {
   };
   return { wt, squashMerge };
 };
+const childIn = (env, wt) => writeFileSync(join(env.appDir, 'account', 'org', `${CHILD}.json`), JSON.stringify({ sessionId: CHILD, worktreePath: wt, sourceBranch: 'main' }));
 
-test('archiving a session whose worktree holds commits on no remote, not on main, is denied, listing them (issue #109)', () => {
+test('archiving a session whose worktree holds commits on no remote and no branch, not on main, is denied, listing them (issue #109)', () => {
   const env = setup();
   const { wt, squashMerge } = gitRepo(env.dir);
-  writeFileSync(join(env.appDir, 'account', 'org', `${CHILD}.json`), JSON.stringify({ sessionId: CHILD, worktreePath: wt, sourceBranch: 'main' }));
+  childIn(env, wt);
   const out = run(env, { sessionId: CHILD, transcript: [human('archive it')] });
   assert.ok(denied(out));
   const reason = out.hookSpecificOutput.permissionDecisionReason;
-  assert.match(reason, /holds 2 commit\(s\) on no remote whose changes aren't on origin\/main/);
+  assert.ok(reason.includes("holds 2 commit(s) on no remote and no branch whose changes aren't on origin/main"), reason);
   assert.match(reason, /feat: add c; [0-9a-f]{9} feat: add b/);
-  assert.match(reason, /swf-unpushed\.mjs/);
+  assert.ok(reason.includes('swf-unpushed.mjs'));
 
   squashMerge();
   assert.equal(run(env, { sessionId: CHILD, transcript: [human('archive it')] }), null);
+});
+
+test('commits a local branch keeps do not block an archive: the app keeps branches', () => {
+  const env = setup();
+  const { wt } = gitRepo(env.dir);
+  git(wt, 'branch', '--quiet', 'parked', 'HEAD');
+  childIn(env, wt);
+  assert.equal(run(env, { sessionId: CHILD, transcript: [human('archive it')] }), null);
+});
+
+test('a worktree that cannot be checked still gets the ledger check', () => {
+  const env = setup({ states: ['running'] });
+  const plain = join(env.dir, 'not-a-repo');
+  mkdirSync(plain);
+  writeFileSync(join(env.appDir, 'account', 'org', `${MANAGER}.json`), JSON.stringify({ sessionId: MANAGER, worktreePath: plain }));
+  assert.ok(denied(run(env)));
 });
 
 test('other tools are left alone', () => {

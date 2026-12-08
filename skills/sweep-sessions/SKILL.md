@@ -28,7 +28,7 @@ For cards and PRs, read the repo's profile (`node ~/.claude/swf/bin/swf-profile.
 | Cards at their finish state | `read` each card: state and title (`finish:` in the profile says which state counts) |
 | PR merged | `read-change`, then the merge commit is on the base branch: `git -C <repo> fetch`, `git -C <repo> branch -r --contains <sha>` |
 | Deployed | its own evidence plus a live check when cheap; otherwise say "not rechecked" |
-| Nothing left in the worktree | `git -C <worktree> status --short` prints nothing to keep, and `node ~/.claude/swf/bin/swf-unpushed.mjs <worktree>` exits 0. It compares content, not ancestry, so a squash- or rebase-merged branch passes; exit 2 lists the commits that exist only here |
+| Nothing left in the worktree | `git -C <worktree> status --short` prints nothing to keep, and `node ~/.claude/swf/bin/swf-unpushed.mjs <worktree> --fetch` exits 0. It compares content, not ancestry, so a squash- or rebase-merged branch passes; exit 2 lists the commits that exist only here |
 | Holds no card | `search` for cards claimed by its session id; `read` one to confirm (search can lag a write by minutes) |
 | "It created card X" | grep its transcript for the key; don't credit it with every card made that week |
 

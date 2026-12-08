@@ -6,7 +6,7 @@
 //   node ~/.claude/swf/bin/swf-unpushed.mjs <dir> [--base <branch or ref>] [--ref <branch>] [--fetch]
 //   node ~/.claude/swf/bin/swf-unpushed.mjs <dir> --all-branches [--base <branch or ref>] [--fetch]
 //
-// Prints JSON. Exit 0: nothing local-only. Exit 2: local-only commits, listed. Exit 1: it couldn't check
+// --fetch runs `git fetch --prune origin` first. Prints JSON. Exit 0: nothing local-only. Exit 2: local-only commits, listed. Exit 1: it couldn't check
 // (not a repo, no base branch found); the message says why.
 import { execFileSync } from 'node:child_process';
 import { isMain } from './swf-cli.mjs';
@@ -15,20 +15,43 @@ export const EXIT_LOCAL_ONLY = 2;
 
 export class CheckError extends Error {}
 
-const runner = (dir, timeout) => (...args) =>
-  execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout, windowsHide: true }).trim();
+// A fetch must never open a sign-in prompt or window: hooks and nightly runs have nobody to answer it.
+const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+
+// One deadline for the whole check, not one per call.
+const runner = (dir, deadline) => (...args) => {
+  const left = deadline - Date.now();
+  if (left <= 0) throw new CheckError(`ran out of time checking ${dir}.`);
+  return execFileSync('git', ['-C', dir, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: left,
+    windowsHide: true,
+    env: { ...process.env, ...NO_PROMPT },
+  }).trim();
+};
 
 const lines = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
 
 const tryGit = (git, ...args) => {
   try {
     return git(...args);
-  } catch {
+  } catch (err) {
+    if (err instanceof CheckError) throw err;
     return null;
   }
 };
 
-const isCommit = (git, ref) => tryGit(git, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`) !== null;
+// rev-parse --verify --quiet exits 1 for a ref that doesn't exist; anything else (a timeout, a broken repo) is an error.
+const isCommit = (git, ref) => {
+  try {
+    git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+    return true;
+  } catch (err) {
+    if (err?.status === 1) return false;
+    throw err;
+  }
+};
 
 export function resolveBase(git, preferred) {
   const candidates = preferred ? [`origin/${preferred}`, preferred] : [];
@@ -46,11 +69,14 @@ const contentOnBase = (git, base, head) => {
   return lines(merged)[0] === tryGit(git, 'rev-parse', `${base}^{tree}`);
 };
 
-const localOnly = (git, base, head) => {
-  const candidates = lines(git('rev-list', head, '--not', '--remotes', base));
+// git cherry skips merge commits, so a merge that resolved conflicts or added work is always a candidate
+// until the content check clears it. onNoBranch also clears commits a local branch keeps.
+const localOnly = (git, base, head, { onNoBranch = false } = {}) => {
+  const keep = onNoBranch ? ['--remotes', '--branches'] : ['--remotes'];
+  const candidates = lines(git('rev-list', '--parents', head, '--not', ...keep, base)).map((l) => l.split(' '));
   if (candidates.length === 0) return [];
   const noEquivalent = new Set(lines(git('cherry', base, head)).filter((l) => l.startsWith('+ ')).map((l) => l.slice(2)));
-  const left = candidates.filter((sha) => noEquivalent.has(sha));
+  const left = candidates.filter(([sha, ...parents]) => noEquivalent.has(sha) || parents.length > 1).map(([sha]) => sha);
   if (left.length === 0 || contentOnBase(git, base, head)) return [];
   return lines(git('log', '--no-walk=unsorted', '--format=%H%x09%s', ...left)).map((l) => {
     const [sha, ...subject] = l.split('\t');
@@ -58,19 +84,20 @@ const localOnly = (git, base, head) => {
   });
 };
 
-const open = ({ dir, base, fetch, timeout = 20000 }) => {
-  const git = runner(dir, timeout);
+// fetch --prune drops remote-tracking refs for branches deleted on the remote, which would otherwise count as pushed.
+const open = ({ dir, base, fetch, timeout = 60000 }) => {
+  const git = runner(dir, Date.now() + timeout);
   if (tryGit(git, 'rev-parse', '--git-dir') === null) throw new CheckError(`${dir} is not a git checkout.`);
-  if (fetch && tryGit(git, 'remote', 'get-url', 'origin') !== null) tryGit(runner(dir, Math.min(timeout, 10000)), 'fetch', '--quiet', 'origin');
+  if (fetch && tryGit(git, 'remote', 'get-url', 'origin') !== null) tryGit(git, 'fetch', '--quiet', '--prune', 'origin');
   const baseRef = resolveBase(git, base);
   if (!baseRef) throw new CheckError(`no base branch found in ${dir}: pass --base <branch>.`);
   return { git, baseRef };
 };
 
-export function localOnlyCommits({ dir, base, ref = 'HEAD', fetch = false, timeout }) {
+export function localOnlyCommits({ dir, base, ref = 'HEAD', fetch = false, onNoBranch = false, timeout }) {
   const { git, baseRef } = open({ dir, base, fetch, timeout });
   if (!isCommit(git, ref)) return { dir, base: baseRef, ref, commits: [] };
-  return { dir, base: baseRef, ref, commits: localOnly(git, baseRef, ref) };
+  return { dir, base: baseRef, ref, commits: localOnly(git, baseRef, ref, { onNoBranch }) };
 }
 
 export function localOnlyBranches({ dir, base, fetch = false, timeout }) {

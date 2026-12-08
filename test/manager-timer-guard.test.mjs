@@ -149,7 +149,7 @@ test('an open ledger row with a pending check-in passes', () => {
   assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(25))], rows: [['APP-1 Card', 'parked']] }), null);
 });
 
-test('a failed row, or one waiting only on the archive question, needs no check-in', () => {
+test('a failed row, or one waiting only on a refused archive, needs no check-in', () => {
   const rows = [['APP-1 Card', 'failed'], ['APP-2 Card', 'finished, archive pending', 'local_child-y', 'archive']];
   assert.equal(run({ transcript: [MANAGER_START], rows }), null);
   assert.equal(run({ transcript: [MANAGER_START], rows: [...rows, ['APP-3 Card', 'blocked', 'local_child-z', 'decision 1']] })?.decision, 'block');
