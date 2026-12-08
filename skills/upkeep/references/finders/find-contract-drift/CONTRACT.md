@@ -122,7 +122,7 @@ shape with that place; failing that (no shape, or two or more with that place), 
 | `missing_field` | a required field is absent |
 | `bad_field` | a required field has the wrong type or a value outside its closed list |
 | `duplicate` | a value that must be unique repeats |
-| `unknown_shape` | a record names a shape no `shape` record declared; for an `accept`, its `anchor` or `member` resolves to none |
+| `unknown_shape` | a record names a shape no `shape` record declared (an `accept` that resolves to none is a `stale` record instead) |
 | `unknown_path` | an `adjust` names a path no `count` record declared |
 | `unknown_group` | a record names a group no `group` record declared |
 
@@ -180,13 +180,17 @@ Input:
   a difference the team marked intended. Its `anchor` and `member` name shapes as **Place** resolves them.
 
 Output, per group in id order: one `gdiff` record, then its `cell` records (each followed by a
-`reopened` record when an accept no longer matches), then its `rename` records. Then `summary`.
+`reopened` record when an accept no longer matches), then its `rename` records. Then one `stale`
+record per accept that matched no cell, in input order, then `summary`:
+`{"t":"stale","anchor":id,"member":id,"a_field":str,"m_field":str,"kind":word,"reason":word}`, `reason`
+`no_shape` (its `anchor` or `member` resolves to no single shape) or `no_cell` (it no longer matches a
+cell).
 ```
 {"t":"gdiff","group":"G0001","mode":"directional","anchor":"s/U.kt:3:UserResponse","members":[{"id":"c/user.ts:1:UserDto","hash":"h2","eff":"naming=unknown;inclusion=unknown;unknown_properties=unknown;unknown_enum=unknown;date_write=unknown"},{"id":"s/U.kt:3:UserResponse","hash":"h1","eff":"naming=snake;inclusion=always;unknown_properties=unknown;unknown_enum=unknown;date_write=iso"}],"hints":0,"judge":true}
 {"t":"cell","group":"G0001","anchor":"s/U.kt:3:UserResponse","member":"c/user.ts:1:UserDto","a_field":"role","m_field":"role","kind":"ENUM_VALUES","dir":"BREAKING","cause":""}
 {"t":"reopened","group":"G0001","member":"c/user.ts:1:UserDto","a_field":"role","m_field":"role","kind":"ENUM_VALUES"}
 {"t":"rename","group":"G0001","member":"c/user.ts:1:UserDto","a_field":"postalCode","m_field":"zip","shared":0}
-{"t":"summary","groups":1,"cells":1,"BREAKING":1,"LATENT":0,"LOOSE":0,"DISAGREE":0,"UNRESOLVED":0,"renames":1,"accepted":0,"reopened":1,"judge":1}
+{"t":"summary","groups":1,"cells":1,"BREAKING":1,"LATENT":0,"LOOSE":0,"DISAGREE":0,"UNRESOLVED":0,"renames":1,"accepted":0,"reopened":1,"stale":0,"judge":1}
 ```
 
 ### verify --check rows

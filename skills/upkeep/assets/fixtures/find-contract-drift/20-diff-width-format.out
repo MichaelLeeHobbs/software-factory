@@ -9,4 +9,4 @@
 {"t":"cell","group":"G0001","anchor":"s/U.kt:3:UserResponse","member":"c/user.ts:1:UserDto","a_field":"j","m_field":"j","kind":"WIDTH","dir":"LATENT","cause":""}
 {"t":"cell","group":"G0001","anchor":"s/U.kt:3:UserResponse","member":"c/user.ts:1:UserDto","a_field":"k","m_field":"k","kind":"WIDTH","dir":"LOOSE","cause":""}
 {"t":"cell","group":"G0001","anchor":"s/U.kt:3:UserResponse","member":"c/user.ts:1:UserDto","a_field":"m","m_field":"m","kind":"TYPE","dir":"BREAKING","cause":""}
-{"t":"summary","groups":1,"cells":10,"BREAKING":4,"LATENT":3,"LOOSE":3,"DISAGREE":0,"UNRESOLVED":0,"renames":0,"accepted":0,"reopened":0,"judge":1}
+{"t":"summary","groups":1,"cells":10,"BREAKING":4,"LATENT":3,"LOOSE":3,"DISAGREE":0,"UNRESOLVED":0,"renames":0,"accepted":0,"reopened":0,"stale":0,"judge":1}

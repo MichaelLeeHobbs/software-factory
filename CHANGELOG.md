@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.29.2 (2026-12-08)
+
+- **find-contract-drift no longer stops on a stale accept.** An accept whose shape was renamed, deleted or moved to another file made `diff` exit 2 with `unknown_shape`, so routine refactoring halted every later run. `diff` now prints it as a `stale` record (reason `no_shape`), and an accept that no longer matches a cell as `stale` with reason `no_cell`; the `diff` summary counts them, and the report's appendix lists each as a line to delete from `accepted.jsonl`. The appendix also gives a ready-to-paste accept line per cell (a copied cell line was never a valid accept), and says a re-accepted cell's new line replaces the old one, since two lines for one cell are `duplicate`.
+- **css-override-census states that a `style` key in a plain object is not read.** The scope listed `style` among object styles, which covered `h('div', { style: … })`, but the coverage walk has no dependable marker for them (`style:` also matches `Intl.NumberFormat`'s `{ style: 'currency' }`). The scope now reads `style` only as a JSX prop, so both stages agree; z-index and `!important` inside `h()` style objects are no longer counted.
+
+By hand: nothing.
+
 ## 0.29.1 (2026-12-08)
 
 - **find-reinvention sees wrappers written with `call`, `apply`, static members and `require`.** A row's `calls` now include `fmt.call(...)` and `fmt.apply(...)` as calls to `fmt`, `Format.bytes(...)` as a call to the class's static `bytes` (in its file or imported, never an instance method of the same name), and functions bound by a top-level `require`: destructured, the whole module, or `require('./m').fn`. A wrapper in any of these forms is now told apart from a copy. A top-level `require` also counts as an importer.

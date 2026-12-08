@@ -1,0 +1,7 @@
+diff
+{"t":"shape","id":"s/U.kt:5:UserResponse","side":"server","origin":"hand","bytes":100,"importers":0,"hash":"u2"}
+{"t":"shape","id":"c/user.ts:2:UserDto","side":"client","origin":"hand","bytes":100,"importers":0,"hash":"d1"}
+{"t":"eff","shape":"s/U.kt:5:UserResponse","naming":"identity","naming_at":"path:s/","inclusion":"always","inclusion_at":"path:s/","unknown_properties":"unknown","unknown_properties_at":"*","unknown_enum":"unknown","unknown_enum_at":"*","date_write":"unknown","date_write_at":"*"}
+{"t":"eff","shape":"c/user.ts:2:UserDto","naming":"identity","naming_at":"path:c/","inclusion":"always","inclusion_at":"path:c/","unknown_properties":"ignore","unknown_properties_at":"path:c/","unknown_enum":"unknown","unknown_enum_at":"*","date_write":"unknown","date_write_at":"*"}
+{"t":"accept","anchor":"s/U.kt:3:UserResponse","member":"c/gone.ts:1:UserDto","a_field":"legacy","m_field":"","kind":"EXTRA","anchor_hash":"u2","member_hash":"d1"}
+{"t":"accept","anchor":"s/U.kt:5:UserResponse","member":"c/gone.ts:1:UserDto","a_field":"legacy","m_field":"","kind":"EXTRA","anchor_hash":"u2","member_hash":"d0"}
