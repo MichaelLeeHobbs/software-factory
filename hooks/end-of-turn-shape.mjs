@@ -16,15 +16,16 @@ const decide = (input) => {
   const given = typeof input.last_assistant_message === 'string' && input.last_assistant_message.trim() ? input.last_assistant_message : null;
   if (given && !/where we stand/i.test(given)) return null;
   const path = typeof input.transcript_path === 'string' ? input.transcript_path : '';
-  const entries = path && existsSync(path) ? parseLines(readFileSync(path, 'utf8')) : [];
-  const problems = shapeProblems(given ?? lastAssistantText(entries), { today: monthDay(new Date()) });
+  let entries;
+  const transcript = () => (entries ??= path && existsSync(path) ? parseLines(readFileSync(path, 'utf8')) : []);
+  const problems = shapeProblems(given ?? lastAssistantText(transcript()), { today: monthDay(new Date()) });
   if (!problems?.length) return null;
   const reason = [
     "End-of-turn report: rewrite your final message before ending the turn (`swf:where-we-stand`'s `references/end-of-turn.md`).",
     ...problems.map((p) => `- ${p.fix}`),
     'This check runs once a turn. If the block it read is an example you were quoting and not your report, send the message again as it was.',
   ].join('\n');
-  return { reason, turn: turnKey(turnStart(entries)) };
+  return { reason, turn: turnKey(turnStart(transcript())) };
 };
 
 try {

@@ -8,10 +8,10 @@ End every turn that did real work (edits, commits, changes, CI, card writes) thi
 
 Use these labels, in this order. Leave out a label with nothing under it.
 
-1. **Needs you:** each yes/no ask (a merge, a deploy, a go-ahead). One line each: the ask as a question, then the one fact that makes yes safe. When the human has to do the step themselves, the ask says so and why, and the command follows as "Handing the human a command" says: "Will you deploy the docs site yourself? It needs your MFA." Say your pick when it isn't yes. Asks one yes covers are one line, with a caveat they share said once: "Merge PR 12, then PR 13 and PR 14? CI was green on all three (not rechecked since 12-06)."
+1. **Needs you:** each yes/no ask (a merge, a deploy, a go-ahead). One line each: the ask as a question, then what the yes gets them and the one fact that makes it safe. When the human has to do the step themselves, the ask says so and why, and the command follows as "Handing the human a command" says: "Will you deploy the docs site yourself? It needs your MFA." Say your pick when it isn't yes. Asks one yes covers are one line, with a caveat they share said once: "Merge PR 12, then PR 13 and PR 14? CI was green on all three (not rechecked since 12-06)."
 2. **Decide:** each choice. One line each: the question, the choices, your pick, and the why in one clause.
 3. **Done:** what was made, in the card's own terms, as links: changes, cards, comments. One or two lines. Name and link each thing; don't describe what is in it, the link holds that. Cards filed as a batch are one line linking their parent, not a list of titles.
-4. **Heads up:** only what changes what the human would do: a production effect, a manual step before or after deploy (a secret, a migration, a flag), a behaviour change users will notice, a call you made that departs from the brief or from the plan they approved (one line: what you did instead, and why).
+4. **Heads up:** only what changes what the human would do: a production effect, a manual step before or after deploy (a secret, a migration, a flag), a behaviour change users will notice that the card didn't ask for, a call that changes what the brief or the approved plan asked for: scope you added or left out, or another approach than the one agreed (one line: what you did instead, and why).
 5. The **Where we stand** block (below).
 6. The closing question, when anything waits on the human, as the last line.
 
@@ -19,14 +19,20 @@ Organise by what the human must do, never by workstream: no numbered or titled s
 
 When nothing waits on the human, the first line says so and what was delivered: "**Nothing needs you.** APP-123 Order desk filters is merged (PR 12) and closed."
 
+An ask stays at the top until the human answers it. Every turn puts each open ask under Needs you or Decide, the new ones first, then the ones carried from earlier turns, each with its choices, pick and why again: the human reads the top, and an ask that is only in Left open gets missed. When more than three choices wait, open Decide with the count and the reply that settles them all, then number them, one tight line each (the thing: your pick, not the other choice; the why):
+
+> **Decide:** six choices, each with my pick. "Your picks" settles all six, or name the numbers to change.
+> 1. APP-130 amber: darken the current one, not the orange token; the token fails contrast on white.
+> 2. APP-131 empty state: reuse the shared one, not a new illustration; a new one needs design time.
+
 Never point at another part of the message ("see Decide", "the decisions above"): put the thing itself there.
 
 A skill may add its own labels after Done (where-we-stand's **Couldn't verify** and **Tidied**). A manager's digest keeps the groups in `swf:manager`'s `references/runs.md` section 5, which its Stop hook reads; "Every line" below applies to it too.
 
 ## Every line
 
-- **Passes "so what".** A line stays only if it needs the human, changes what they would do, answers what they asked, or links to something made. Everything else goes in the change description, the card or the session's notes: how it was built, mechanisms, what a check matches, file-by-file changes, test counts, how you tested, review findings you fixed, causes you chased, counts and sizing, a decision you made inside the brief that the human would not reverse. One clause of proof on an ask is enough ("verify and review are clean").
-- **Is said once.** A fact goes under the first label it fits and nowhere else. Only the asks repeat: in the State, in Left open and in the closing question. A card named under Done is not listed again under New cards, and a follow-up is not told under Done, Left open and New cards.
+- **Passes "so what".** A line stays only if it needs the human, changes what they would do, answers what they asked, or links to something made. Everything else goes in the change description, the card or the session's notes: how it was built, mechanisms, what a check matches, file-by-file changes, test counts, how you tested, review findings you fixed, causes you chased, counts and sizing, a decision you made inside the brief that the human would not reverse. Scope you added or left out against the brief is never one of these: it is a Heads up line. One clause of proof on an ask is enough ("verify and review are clean").
+- **Is said once.** A fact goes under the first label it fits and nowhere else. Only the asks repeat, and only this far: in full once at the top, as a short name in the State and in Left open, and one of them as the closing question. An ask is never under two labels. A card named under Done or Left open is not listed again under New cards.
 - **A decision carries its reason.** Question, choices, pick and the why sit together, so the human can answer without scrolling: "APP-123: which amber? Darken the current one or swap to the orange token. Pick: darken, because the token fails contrast on white." The why is what the other choice would cost; "keep, because it needs no change" says nothing. A question with no pick, or a pick with no why, is not ready to send. A card that needs no decision gets no such line.
 - **Resolve, don't relay.** A fact you could act on (two cards touch the same files, one change must merge before another, a duplicate, a follow-up not yet filed) is acted on first: link the cards, order the builds, file the card. Then report what you did under Done. A fact nobody will act on is left out.
 - **Questions go to whoever can answer them.** A question for a tool's maintainers, another team or another session goes on their issue or to that session, not to the human. Say under Done where you put it, only if the human needs to know.
@@ -88,15 +94,15 @@ Last in the message, before the closing question. One line each for State, New c
   - **In progress:** what you're doing next.
   - **Waiting on <the named thing>** (a CI run, a review, another session), and what you'll do when it finishes.
   - **Waiting on you:** exactly what you need, normally a yes or a decision. Never "run this command" unless it's one you can't run (below).
-- **Left open:** every unfinished item and who owns it: this session, another session (as a link), the human, or a follow-up card. What the State already says this session does next is not repeated here. A note on a closing card or "the next change" is not an owner: fix it or file the card. If nothing is open, write "Nothing".
-- **New cards:** each card this session created since its last block that Done doesn't already name, one line each: key and title, then why it couldn't be done here. Leave the line out if there are none.
+- **Left open:** every unfinished item and who owns it: this session, another session (as a link), the human, or a follow-up card (its key and title, and why it wasn't done here). What the State already says this session does next is not repeated here. Anything kept on purpose (a worktree, a running server) is an entry, with why. A note on a closing card or "the next change" is not an owner: fix it or file the card. If nothing is open, write "Nothing".
+- **New cards:** each card this session created since its last block that Done and Left open don't already name, one line each: key and title, then why it couldn't be done here. Leave the line out if there are none.
 - **Original goal:** in long sessions, or ones that wandered into side work, one line on how the first task is going. If the side work has outgrown the session, say so and suggest its own session or card. A session still on its first task leaves the line out.
 
 ### Left open accumulates
 
 - Every item the human owns is its own entry, starting `You:`, with the date it was first asked: `You: PR #25 merge (asked 12-08).` One ask, one entry: two deploys are two entries and four decisions are four, never "the two deploys" or "the four decisions", unless one yes covers them all and the entry says so.
 - It stays, every turn, with its first date, until the human answers it or the live check shows it is no longer true. A turn that raised nothing new still lists every unanswered ask. Never "the decisions from my last message": that sends the human scrolling.
-- An entry whose question is above in this message can be a short name. An entry carried from an earlier turn has no question above it, so it keeps its choices, pick and why: `You: APP-130 amber: darken the current one or swap to the orange token (pick: darken, the token fails contrast on white) (asked 12-06).`
+- An entry is a short name, because its question is above in this message: `You: APP-130 amber (asked 12-06).`
 - Make the "Waiting on you" state and the `You:` entries stand out. A personal style (the human's own `~/.claude/CLAUDE.md`) may set how: an emoji per state, a colour word, a prefix. Without one, plain bold is enough.
 
 ### Rules for the block
@@ -115,8 +121,7 @@ Last in the message, before the closing question. One line each for State, New c
 When anything waits on the human, the last line of the message is one question, and it must make sense with nothing else on screen.
 
 - It names the thing being decided in plain words, shows your pick, and carries the why in a clause: "Keep the plugin's lint message? A custom one would make one consumer report every site twice." With more than two choices, the pick is marked: "Ship APP-140 today (my pick: the fix is verified on staging), after the freeze, or not at all?" A closing question with no why is not ready to send.
-- With several asks, close on the one the others wait on (the choice that changes a PR, before the yes to merge it); otherwise on the first in the message. When every open ask is carried from an earlier turn, close on the oldest, written in full.
-- Where the app has a wrap-up box, its question is this one, reason included, in about 100 characters. If the why won't fit, shorten the question, not the why.
+- With several asks, close on the one the others wait on (the choice that changes a PR, before the yes to merge it); otherwise on the first in the message. When every open ask is carried from an earlier turn, close on the oldest, written in full.- Where the app has a wrap-up box, its question is this one, reason included, in about 100 characters. If the why won't fit, shorten the question, not the why.
 
 ## Run it yourself
 
