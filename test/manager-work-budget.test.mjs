@@ -162,6 +162,21 @@ for (const command of researchCommands) {
   });
 }
 
+test('tracker chores done in place do not count: a verb body written to and read back from the temp folder (issue 127)', () => {
+  const env = setup();
+  const scratch = join(tmpdir(), 'claude', 'abc', 'scratchpad');
+  const chores = [1, 2, 3].flatMap((n) => [
+    call('Write', { file_path: join(scratch, `body-${n}.md`), content: 'Won\'t do: superseded.' }),
+    call('Bash', { command: `gh issue close ${n} --repo acme/app --reason "not planned" --comment "$(cat body-${n}.md)"` }),
+    call('PowerShell', { command: `twg jira issue view APP-${n} > ${join(scratch, `read-${n}.json`)}` }),
+    call('Read', { file_path: join(scratch, `read-${n}.json`) }),
+  ]).flat();
+  write(env, [MANAGER_START, HUMAN_TURN, ...chores, ...reads(4)]);
+  assert.equal(run(env, ...NEXT_READ), null);
+  write(env, [MANAGER_START, HUMAN_TURN, ...chores, ...reads(5)]);
+  assert.equal(run(env, 'Edit', { file_path: join(scratch, 'body-1.md'), old_string: 'a', new_string: 'b' })?.permissionDecision, 'deny');
+});
+
 test('writing outside the ledger, reading a repo skill page and editing the factory config count as work', () => {
   const env = setup();
   const work = [

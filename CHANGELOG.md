@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.33.0 (2026-12-08)
+
+- **A manager does quick tracker chores itself instead of starting a child.** Every child pays the session startup (about 98k tokens for a desktop-app child today) before its first call, so a two-call chore isn't worth one. The manager skill's Rules now list what it does itself (a tracker write the human asks for that is one of the verbs: `comment`, `label`, `assign`, `link`, `start`, `close` with a reason, `reopen`, a short `edit`; reading a card, PR, diff, CI result or child's events; merges on the human's yes; messaging and archiving its children) and what it dispatches: anything that touches code or a repo's files, needs a repo checked out to ground a claim, takes more than a few calls or about a minute, or would pull a lot into its context. Card review's "won't do", "duplicate of", reassign, note and link requests are done in place; a write with no verb, or a description rewrite drafted from the repo or a long thread, still goes to a tracker-only child. Research stays a dispatch (#127).
+- **The work-budget hook no longer counts a verb's body or read-back file.** A `Write` or `Read` in the temp folder doesn't count against a manager's five work calls, so a few chores in one turn aren't refused and pushed to a child; its refusal says a tracker chore doesn't count.
+
+By hand: nothing.
+
 ## 0.32.0 (2026-12-08)
 
 - **A manager archives its own finished children without asking.** Once a child's change is merged and on the base branch, its cards are final, its worktree is clean with nothing local-only, and nothing is open to or from it, the manager archives it in that turn and says so in one line. The batched archive question is gone from the digest, and the open-asks hook now refuses a line asking the human to archive a child whose row is `finished`. Where the permission check refuses an archive in a turn the human didn't start, the row waits as `finished, archive pending` (who `claude`) and is archived at the start of their next turn. A child carried or absorbed from another manager's ledger counts as the manager's own (#107).

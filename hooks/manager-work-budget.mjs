@@ -4,7 +4,7 @@
 // the human's next instruction (issue 82). The global manager researches by design and is exempt.
 // Any error or missing data lets the call through: this hook must never trap a session.
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { ledgerHome } from '../bin/swf-manager-ledger.mjs';
 import { blocks, hookState, hostSessionId, humanStarted, isTool, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
@@ -17,15 +17,18 @@ const WORK_MCP_TOOLS = ['search_session_transcripts', 'export_transcript'];
 
 const slash = (p) => String(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const swfHome = slash(join(homedir(), '.claude', 'swf'));
+const tempHome = slash(tmpdir());
 const under = (p, root) => p === root || p.startsWith(`${root}/`);
 // An installed plugin's skill pages, not a skills/ folder in some repo (old skills are research material).
 const INSTALLED_SKILL_DOC = /\/\.claude\/plugins\/.*\/skills\/[^/]+\/(?:skill\.md$|references\/|assets\/)/;
 
 // The manager writes only its ledgers; it may also read the factory's config and rules and the installed skill pages.
+// A Write or Read in the temp folder is a tracker verb's body or read-back file, which the manager's own chores need (issue 127).
 const isBookkeepingPath = (name, path, ledgers) => {
   const p = slash(path);
   if (!p) return false;
   if (under(p, ledgers)) return true;
+  if ((name === 'Write' || name === 'Read') && under(p, tempHome)) return true;
   return name === 'Read' && (under(p, swfHome) || INSTALLED_SKILL_DOC.test(p));
 };
 
@@ -153,7 +156,7 @@ const decide = (input) => {
   if (work <= BUDGET) return null;
   const reason =
     `Manager work budget: this is work call ${work} in a turn the human started, and you've started no child. ` +
-    `Research, analysis and diagnosis go to a child so you stay free for the human's next instruction. Stop reading: ` +
+    `Research, analysis and diagnosis go to a child (a tracker chore with the verbs doesn't count) so you stay free for the human's next instruction. Stop reading: ` +
     `start a child now (runs.md section 3) with the human's request in their words and what you've found so far as its brief, ` +
     `tell the human in one line that it's running, and end the turn. Your ledger, the installed skill pages and the verbs' ` +
     `report checks (gh, twg, git, the factory's ledger, profile and adapter scripts) don't count against the budget.`;
