@@ -124,6 +124,14 @@ test('cache writes bill by TTL: 1-hour at 2x input, 5-minute (and an unsplit rec
 
 test('Haiku 5.5 bills a prompt over 100K tokens at its long-prompt rates', () => {
   close(priceCall('claude-haiku-5-5', { input_tokens: 100_000, output_tokens: 1000 }), 0.0105, 'at 100K');
+  const cached = {
+    input_tokens: 10_000,
+    cache_read_input_tokens: 50_000,
+    cache_creation_input_tokens: 40_000,
+    cache_creation: { ephemeral_5m_input_tokens: 20_000, ephemeral_1h_input_tokens: 20_000 },
+  };
+  // 10K x $0.10 + 50K x $0.01 + 20K x $0.125 + 20K x $0.20, per million
+  close(priceCall('claude-haiku-5-5', cached), 0.008, 'cache at 100K');
   close(priceCall('claude-haiku-5-5', { input_tokens: 60_000, cache_read_input_tokens: 40_001, output_tokens: 1000 }), 0.03450005, 'over 100K');
 });
 
@@ -154,6 +162,18 @@ test('a model with no price is reported as unpriced, and a zero-token placeholde
   assert.deepEqual(result.unpriced, { 'claude-future-9': 1 });
   assert.equal(result.dollars, 4);
   assert.match(renderMarkdown(result), /Not priced \(no row in PRICES in swf-usage-scan\.mjs\): claude-future-9 1 calls\./);
+});
+
+test('a session with unpriced calls stays in the table and its waste signals below the top rows', async () => {
+  transcript('work-a/s1.jsonl', [assistant('m1', { input_tokens: M })]);
+  transcript('work-b/s2.jsonl', [
+    assistant('m2', { input_tokens: 50 * M }, { model: 'claude-future-9', session: 's2', content: [toolUse('t1', 'Read', { file_path: 'C:/x/big.md' })] }),
+    toolResult('t1', 'x'.repeat(20000)),
+  ]);
+  const md = renderMarkdown(await scanUsage({ projectsDir: projects, hours: 24 }), { top: 1 });
+  assert.match(md, /\| 1 \| s1 \| acme\/app \| \$4\.00 \|/);
+  assert.match(md, /\| 2 \| s2 \| acme\/app \| \$0\.00 \+ 1 unpriced calls \|/);
+  assert.match(md, /- \*\*s2\*\*: big tool results: Read 20k chars/);
 });
 
 test('waste signals: big results, repeated reads and commands, tool errors', async () => {

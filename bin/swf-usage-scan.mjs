@@ -217,6 +217,7 @@ export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), fil
         cacheWrite: sum('cacheWrite'),
         cacheRead: sum('cacheRead'),
         toolErrors: sum('toolErrors'),
+        unpricedCalls: all.reduce((n, s) => n + Object.values(s.unpriced).reduce((a, b) => a + b, 0), 0),
         subagentCount: g.subagents.length,
         subagentDollars: roundDollars(g.subagents.reduce((n, s) => n + s.dollars, 0)),
         subagentWeighted: g.subagents.reduce((n, s) => n + s.weighted, 0),
@@ -250,7 +251,7 @@ const folder = (g) => (g.cwd ?? g.project).split(/[\\/]/).filter(Boolean).slice(
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 
 export function renderMarkdown(result, { top = 20, outFile } = {}) {
-  const { hours, dollars, total, unpriced = {}, groups, transcriptCount, models, skipped = [], badLines = 0 } = result;
+  const { hours, dollars, total, unpriced, groups, transcriptCount, models, skipped = [], badLines = 0 } = result;
   const out = [
     `# Token scan, last ${hours}h: ${groups.length} sessions, ${transcriptCount} transcripts, ${usd(dollars)} at list price (${k(total)} weighted tokens)`,
     '',
@@ -261,7 +262,7 @@ export function renderMarkdown(result, { top = 20, outFile } = {}) {
   const unknown = Object.entries(unpriced);
   if (unknown.length) {
     out.push(
-      `Not priced (no row in PRICES in swf-usage-scan.mjs): ${unknown.map(([m, n]) => `${m} ${n} calls`).join(', ')}. Their dollars are missing from every figure below.`,
+      `Not priced (no row in PRICES in swf-usage-scan.mjs): ${unknown.map(([m, n]) => `${m} ${n} calls`).join(', ')}. Their dollars are missing from every figure below; the sessions with them are listed whatever their rank.`,
       '',
     );
   }
@@ -269,11 +270,14 @@ export function renderMarkdown(result, { top = 20, outFile } = {}) {
     '| # | Session | Folder | Cost | Share | Calls | Peak ctx | Subagents (share) | Cache write | Errors |',
     '|---|---|---|---|---|---|---|---|---|---|',
   );
-  groups.slice(0, top).forEach((g, i) => {
+  // An unpriced session's dollars undercount it, so it may rank far below its real cost.
+  const shown = groups.filter((g, i) => i < top || g.unpricedCalls > 0);
+  for (const g of shown) {
+    const cost = `${usd(g.dollars)}${g.unpricedCalls ? ` + ${g.unpricedCalls} unpriced calls` : ''}`;
     out.push(
-      `| ${i + 1} | ${g.title ?? g.sessionId} | ${folder(g)} | ${usd(g.dollars)} | ${pct(g.dollars, dollars)}% | ${g.calls} | ${k(g.main?.peakContext ?? 0)} | ${g.subagentCount} (${pct(g.subagentDollars, g.dollars)}%) | ${k(g.cacheWrite)} | ${g.toolErrors} |`,
+      `| ${groups.indexOf(g) + 1} | ${g.title ?? g.sessionId} | ${folder(g)} | ${cost} | ${pct(g.dollars, dollars)}% | ${g.calls} | ${k(g.main?.peakContext ?? 0)} | ${g.subagentCount} (${pct(g.subagentDollars, g.dollars)}%) | ${k(g.cacheWrite)} | ${g.toolErrors} |`,
     );
-  });
+  }
   const mix = Object.entries(models).sort((a, b) => b[1].dollars - a[1].dollars || b[1].weighted - a[1].weighted);
   if (mix.length) {
     out.push(
@@ -281,8 +285,8 @@ export function renderMarkdown(result, { top = 20, outFile } = {}) {
       `Model mix: ${mix.map(([m, v]) => `${m} ${v.calls} calls, ${usd(v.dollars)} (${usd(v.subagentDollars)} in subagents)`).join('; ')}`,
     );
   }
-  out.push('', `## Waste signals (top ${top} sessions)`);
-  for (const g of groups.slice(0, top)) {
+  out.push('', `## Waste signals (sessions in the table)`);
+  for (const g of shown) {
     const all = [g.main, ...g.subagents].filter(Boolean);
     const big = all.flatMap((s) => s.bigResults).sort((a, b) => b.chars - a.chars).slice(0, 3);
     const rr = all.flatMap((s) => s.repeatedReads).sort((a, b) => b.n - a.n).slice(0, 3);
