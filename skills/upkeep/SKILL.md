@@ -39,8 +39,17 @@ Before any wide run, ask once and wait, unless the user already said:
 
 1. **Which entry**: one by name, or "pick for me" (the Route below).
 2. **Which scope**: one package, one folder, or the whole repo. Default to the smallest unit the entry
-   allows (package-scope entries: one package). A whole-repo run of a package-scope entry is one run per
-   package, each with its own approval.
+   allows (package-scope entries: one package). For a whole-repo request of a package-scope entry:
+   - find-reinvention and find-component-reinvention find copies across package lines, and
+     pattern-census measures conventions that are repo-wide: offer one run at scope `.` as the default,
+     per-package runs as the alternative. If the entry already has per-package catalogs, say that a `.`
+     run starts a new catalog and pays again for the answers stored in them.
+   - Otherwise, or when the user picks per-package runs, it is one run per package where the entry
+     applies. Run `node ~/.claude/swf/bin/upkeep-probe.mjs <repo> --entry <entry>` (read-only, no model
+     calls) and plan only the packages it marks `applies`; the rendering entries skip a library and
+     read its styles through the packages that use it. The R8 approval covers the set: each package's
+     estimate, and each skipped package with the probe's evidence, so the user can drop or add one
+     before spending.
 3. **What they already know**: known copies, known dead routes, a known flaky test. Entries fail the run
    when a known item goes missing, so this list is a free check.
 
@@ -96,8 +105,10 @@ not be reduced. Never compute a status, trend or due flag by hand.
 
 Read-only, no budget, no question on the first screen.
 
-1. Find the scope units: repo-scope entries get `.`; package-scope entries get one unit per package.
-2. Run each entry's probe from [survey.md](references/survey.md). Each unit is one of: **applies**;
+1. Find the scope units: repo-scope entries get `.`; package-scope entries get one unit per package, or
+   `.` after a repo-wide run (LEDGER.md "Building the tool's input").
+2. Run each entry's probe from [survey.md](references/survey.md); `upkeep-probe.mjs` (above) runs the
+   package-scope ones. Each unit is one of: **applies**;
    **needs setup** (name the missing thing with survey.md's setup names); **not applicable** (print the
    evidence; the user may override in chat).
 3. Find the ledger as [ledger/LEDGER.md](references/ledger/LEDGER.md) "Where" says. If version control
@@ -218,11 +229,31 @@ Keep canary IDs on a separate list: canaries go through every step but stay out 
 catalog, the decision list and every count except the report's Canaries line. A judge never sees the
 canaries during calibration. After the run, confirm no canary is left in the real tree.
 
-**R8. Budget and one approval.** Estimate cost from the real counts (tokens per step times the
-provider's published price, plus build, render or query time where the entry has them). Show it, get
-one approval and a cap (default 1.25 times the estimate). If you cannot see real spend, enforce the cap
-in tokens and label spend estimated. Reaching the cap stops the run cleanly; it resumes from the work
-folder.
+**R8. Budget and one approval.** Estimate cost in list-price dollars from the real counts (tokens per
+step times the provider's published price, plus build, render or query time where the entry has them).
+Show it, get one approval and a cap (default 1.25 times the estimate). An entry's own tool may cap in
+its own unit (find-reinvention's `--cap`, in weighted tokens): show the dollar figure beside it (its plan
+prints `estimate_usd`).
+
+Before the first spend, note in the work folder the start time in UTC (with `Z`) and the session id
+(`$CLAUDE_CODE_SESSION_ID`). Spend is measured, never estimated after the fact:
+`node ~/.claude/swf/bin/upkeep-spend.mjs --since <start> --work <work folder>` prices at list price
+every call of the run from its own records: yours, every nested worker's, and the lean stages' calls
+whose answers went into the work folder. If you are a subagent, add `--brief "<one line of your own
+brief>"` so only your part of the session counts. A resumed run measures all of itself: `--session <id>`
+for each session the work folder notes, and `--brief` for each coordinator that worked on it. Check spend against the cap between steps;
+reaching the cap stops the run cleanly, and it resumes from the work folder. If the spend tool fails,
+the Spend line says so; never report a partial count as the spend.
+
+**A run budget is the cap.** When the user set a budget for the run ("until about 50% usage", "until
+the session runs out"), that is the approval: no cap-raise asks inside it. Check a dollar budget with
+the spend tool. A share of subscription usage cannot be read here: in the R8 approval, ask once for the
+dollar figure it stands for and use that as the cap; without one, say the share cannot be enforced and
+the run stops only at the usage limit or the user's word. Before the budget is reached, stop only for a
+blocker: an irreversible step, a call only the owner can make, or no unit of work left
+that does not wait on an answer. Answer other questions from best practice where the factory rules
+allow, add the rest to the report's decision list, and keep going. A turn that ends waiting on the user
+ends blocked (`swf:where-we-stand` end-of-turn rules).
 
 **R9. Check.** A run fails, and its report says so above the header, when any condition in the entry's
 Check holds, and always when:
@@ -234,9 +265,13 @@ Check holds, and always when:
 A check that could not run has failed. There is no skipped state.
 
 **R10. Report, catalog and run record.** Write the report as the entry's `REPORT.md` lays out, every
-number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists. Then append the
-run record, one line in the ledger in the format [ledger/LEDGER.md](references/ledger/LEDGER.md) "The
-record" gives, with the entry's own metric and `comparable` fields. Hand back the report path, its
+number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists. Its Spend line
+starts with the `line` that R8's `upkeep-spend.mjs` prints when the work is done; this rule replaces any
+other model-spend figure or unit an entry's `REPORT.md` shows (weighted tokens, "estimated from
+tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
+time). Then append the run record, one line in the ledger in the format
+[ledger/LEDGER.md](references/ledger/LEDGER.md) "The record" gives, with the entry's own metric and
+`comparable` fields and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
 header and the decision list.
 
 **R11. Without parallel work.** Run the same steps in order, one unit (slice, group, query, screen) at a

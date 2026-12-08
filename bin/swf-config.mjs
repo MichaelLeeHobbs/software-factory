@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 export function configPath(env = process.env) {
   return env.SWF_CONFIG || join(homedir(), '.claude', 'swf', 'config.json');
@@ -19,4 +19,9 @@ export function expandHome(path) {
   if (path === '~') return homedir();
   if (/^~[\\/]/.test(path)) return join(homedir(), path.slice(2));
   return isAbsolute(path) ? path : resolve(path);
+}
+
+// Where swf-model.mjs appends each model call's usage, and upkeep-spend.mjs reads it.
+export function usageLogPath(config, env = process.env) {
+  return config.model?.usageLog ? expandHome(config.model.usageLog) : join(dirname(configPath(env)), 'model', 'usage.jsonl');
 }

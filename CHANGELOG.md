@@ -2,11 +2,21 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.28.0 (2026-12-08)
+## 0.29.0 (2026-12-08)
 
 - **Mechanical slices run on `sonnet` however many files they touch.** The run brief's model rule gave `opus` to any slice touching many files, so every lint wave ran on it. Lint fixes, codemods, renames and type tightening by pattern now go to `sonnet`; `opus` keeps complex logic, security, data integrity, database work and CI/CD. The builder brief's fallback for a batch card without a run brief follows the same rule, and a stuck `sonnet` builder still escalates to `opus` (#116).
 - **The builder brief carries the lint-fix order to mechanical slices:** autofix first, one codemod run over the whole slice rather than one per file, then hand-edit only what's left. Its items are renumbered without the gap at 8, and slow-CI mode's reference to the tests item points at it again.
 - **write-tests: a gate or state machine gets a table test of every state × input,** asserting the exact outcome, refusals included, with the expected table written from the spec (#105, part 2).
+
+By hand: nothing.
+
+## 0.28.0 (2026-12-08)
+
+- **upkeep skips packages with nothing to examine.** For a whole-repo request of a package-scope entry, `node ~/.claude/swf/bin/upkeep-probe.mjs <repo> --entry <entry>` probes each workspace package, read-only and with no model calls, and the run plans only the packages where the entry applies. The rendering entries (theme-parity, type-rhythm, find-dead-css) skip a package another workspace package uses, and read its styles through the packages that use it, so a library is checked once through its app. One approval covers the set and lists each skipped package with the probe's evidence. find-reinvention, find-component-reinvention and pattern-census default to one repo-wide run, and the scorecard then tracks them at scope `.`.
+- **upkeep's Spend line is measured, in dollars, for every entry.** `node ~/.claude/swf/bin/upkeep-spend.mjs --since <start> --work <work folder>` prices every call of a run at list price (swf-usage-scan's price table) from its own transcripts, the coordinator and nested workers included, plus the lean stages' model calls that wrote into that work folder. Each report's Spend line starts with its output, and the ledger line gains an optional `cents` field with the same figure. swf-model's usage log now records each call's answers file and one-hour cache writes, so lean calls are counted for their own run only.
+- **find-reinvention's plan estimates track real spend.** Each lean call's estimate and real cost, bad replies included, go to `upkeep/costs.jsonl` beside the swf config, and every plan's `estimate` and every cap check is scaled by real over estimated for that stage and model, in this run and the next. The plan also prints `raw_estimate`, `cost_ratio` and an approximate `estimate_usd`, so the R8 approval shows dollars beside the weighted-token cap. Live runs spent 1.3 to 1.8 times the old estimate, so each stage hit its cap and asked again.
+- **A budgeted upkeep run keeps going.** "Run until about 50% usage" is the approval and the cap: the run stops before it only for a blocker and adds other questions to the report's decision list.
+- **A turn that ends waiting on the human ends blocked.** where-we-stand's end-of-turn rules say to mark it (`wrap_up` with `blocked: true` in the desktop app), so the session shows as waiting.
 
 By hand: nothing.
 

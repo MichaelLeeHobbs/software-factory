@@ -4,10 +4,10 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain, toolCommand } from './swf-cli.mjs';
-import { configPath, expandHome, readConfig } from './swf-config.mjs';
+import { configPath, readConfig, usageLogPath } from './swf-config.mjs';
 import { weigh } from './swf-usage-scan.mjs';
 
 export const USAGE = `Usage:
@@ -221,6 +221,7 @@ export function classifyCall({ error, status, stdout = '', stderr = '' }) {
 const tokensOf = (usage = {}) => ({
   input: usage.input_tokens ?? 0,
   cacheWrite: usage.cache_creation_input_tokens ?? 0,
+  cacheWrite1h: usage.cache_creation?.ephemeral_1h_input_tokens ?? 0,
   cacheRead: usage.cache_read_input_tokens ?? 0,
   output: usage.output_tokens ?? 0,
   weighted: Math.round(weigh(usage)),
@@ -256,10 +257,6 @@ function callModel({ prompt, system, model, env, timeout = CALL_TIMEOUT_MS }) {
     });
     child.stdin.end(prompt);
   });
-}
-
-function usageLogPath(config, env) {
-  return config.model?.usageLog ? expandHome(config.model.usageLog) : join(dirname(configPath(env)), 'model', 'usage.jsonl');
 }
 
 function logUsage(path, entry) {
@@ -395,7 +392,7 @@ export async function run({ jobsPath, outPath, cap, model = DEFAULT_MODEL, expec
       const tokens = tokensOf(r.usage);
       spent += tokens.weighted;
       largest = Math.max(largest ?? 0, tokens.weighted);
-      if (r.usage) logUsage(logPath, { ts: new Date(now()).toISOString(), label, id: job.id, model, outcome: r.outcome, ...tokens });
+      if (r.usage) logUsage(logPath, { ts: new Date(now()).toISOString(), label, out: outPath, id: job.id, model, outcome: r.outcome, ...tokens });
       if (r.outcome === 'ok') {
         const parsed = parseAnswer(r.answer, expect);
         if (parsed.ok) {

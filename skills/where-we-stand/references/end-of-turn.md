@@ -44,6 +44,9 @@ first mention in a message, the bare key is fine.
   it goes on the follow-up card (`~/.claude/swf/on-demand/leftovers.md`).
 - **A card in the profile's `finish` state counts as done.** With `finish: review`, a card in Review with
   its work merged and verified is finished: never list it as waiting on anyone.
+- **A turn waiting on the human ends blocked.** When the State is waiting on you, or the work cannot go
+  on until the human answers a question, mark the turn blocked where the app has the mark (the desktop
+  app: `wrap_up` with `blocked: true`), so the session shows as waiting on them rather than idle.
 - **Don't go quiet.** Never end with "I'll merge when it's green". Either wait for it and report, or make
   the State a "Waiting on" line naming what it waits on and how the human will know.
 - **Link what you hand off.** Something left for another repo, session or card gets a link, or an offer to
