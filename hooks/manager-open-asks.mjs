@@ -8,8 +8,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { findLedgers, isOpen, ledgerHome } from '../bin/swf-manager-ledger.mjs';
-import { appRecord, blocks, hasOwnText, hookState, hostSessionId, humanStarted, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { appRecord, blocks, hasOwnText, hookState, hostSessionId, humanStarted, isTool, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
 
 const HOOK = 'open-asks';
 const TAIL_BYTES = 1024 * 1024;
@@ -34,25 +33,6 @@ const readTail = (path) => {
   } finally {
     closeSync(fd);
   }
-};
-
-// Only this manager's own ledgers: another manager's children report to that manager.
-const LINK = /\[([^\]]*)\]\(#(local_[0-9a-f-]{36})\)/g;
-const CARD_KEY = /^(?:[A-Za-z][A-Za-z0-9]*-\d+|(?:[\w.-]+\/[\w.-]+)?#\d+)$/;
-
-const ledgerChildren = (owner) => {
-  const ids = new Map();
-  for (const ledger of findLedgers({ home: ledgerHome(), owner })) {
-    for (const row of ledger.rows.filter(isOpen)) {
-      const first = String(row.card ?? '').trim().split(/\s+/)[0];
-      const key = CARD_KEY.test(first) ? first : null;
-      const session = String(row.session ?? '');
-      for (const m of Object.values(row).join(' | ').matchAll(LINK)) {
-        if (!ids.has(m[2])) ids.set(m[2], { label: m[1], key: session.includes(`(#${m[2]})`) ? key : null });
-      }
-    }
-  }
-  return ids;
 };
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -108,8 +88,6 @@ const answersInChild = (entry, parentId) => {
   return hasOwnText(entry);
 };
 
-const isWrapUp = (name) => name === 'wrap_up' || String(name ?? '').endsWith('__wrap_up');
-
 const findAsk = (entries, parentId) => {
   let ask = null;
   for (const entry of entries) {
@@ -118,7 +96,7 @@ const findAsk = (entries, parentId) => {
       for (const u of blocks(entry, 'tool_use')) {
         const input = u.input ?? {};
         let found = null;
-        if (isWrapUp(u.name)) {
+        if (isTool(u.name, 'wrap_up')) {
           if (input.ask) found = { via: input.blocked ? 'wrap_up, blocked' : 'wrap_up, not blocked', text: input.ask };
           else if (ask && !ask.closed) ask.closed = { by: 'superseded', at: entry.timestamp };
         } else if (u.name === 'AskUserQuestion') {

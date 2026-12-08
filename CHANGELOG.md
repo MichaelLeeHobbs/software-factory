@@ -2,6 +2,14 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.25.0 (2026-12-08)
+
+- **A manager hands research to a child instead of doing it.** A new PreToolUse hook gives a manager five work calls (reads, searches, scripts, subagents, transcript searches) in a turn the human started; the sixth is refused until it starts a child, so it stays free for the human's next instruction. Ledger files, skill pages, `gh`, `twg`, `git` and the ledger and profile scripts don't count, and check-in turns, subagents and the global manager are exempt. The manager skill now says any request that isn't a status question or a report check goes to a child in the same turn, unasked, and caps triage at three reads (#82).
+- **A manager reads the children that moved.** A new Stop hook blocks a manager's turn while an idle child had a turn after the manager last read it (a `list_events` on it, or the app's note about it), naming each child with its link. This catches an answer the human typed in a child, which the app never reports to the parent. Every child brief now carries a line asking the child to send its starter a one- or two-line summary after a turn the human drove there (#83).
+- **The manager hooks find the desktop app's session records on newer Windows builds.** The records moved from `%APPDATA%\Claude` to `%LOCALAPPDATA%\Claude-Data\<profile>`, so the open-asks check, the timer guard's working-children check and the new child sweep saw no children there; both places are searched now.
+
+By hand: nothing.
+
 ## 0.24.3 (2026-12-08)
 
 - **find-dependency-overlap no longer pairs eslint with prettier.** The seed job "linting and formatting" (J30) is now two: J30 linting and the new J32 formatting, kept apart on the close-pairs list. Two linters or two formatters still form a family; biome and ruff get a map in each. A catalog that still holds the old J30 renames it, appends formatting and remaps J30's packages on its next run.
