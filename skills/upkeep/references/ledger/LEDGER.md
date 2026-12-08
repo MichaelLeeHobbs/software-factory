@@ -19,7 +19,7 @@ Every upkeep entry appends one line at the end of every run, pass or fail:
 `commit` ends in `+dirty` when the tree had changes, and is `none` without version control. `check` is
 `pass`, `partial` or `fail`. `degraded` is `false` or the one missing thing (`browser`,
 `runtime-evidence`, `ci-history`, `build`, `parser`). `comparable` starts with `mode=full` or
-`mode=degraded`, then the skill's own fields sorted by key. Order in the file does not matter. The optional `tokens` is the run's model-weighted tokens, a whole number; leave it out when unknown.
+`mode=degraded`, then the skill's own fields sorted by key. Order in the file does not matter. The optional `tokens` is the run's model-weighted tokens, a whole number; leave it out when unknown. The optional `cents` is the run's measured list-price spend, the `cents` that `upkeep-spend.mjs` printed for the report's Spend line (R8); leave it out when that was `null` (a model with no list price).
 
 ## Building the tool's input
 
@@ -27,7 +27,7 @@ Feed the tool (CONTRACT.md) these records, each line written with a JSON seriali
 
 1. `now`: the current UTC time.
 2. One `unit` per Survey row for an installed skill: skill, scope, evidence kind and due threshold from
-   [survey.md](../survey.md), `applies` from the probe (or the user's override), `absent` naming each missing setup.
+   [survey.md](../survey.md), `applies` from the probe (or the user's override), `absent` naming each missing setup. A package-scope skill whose latest valid ledger line is at scope `.` (a repo-wide run) gets one unit at `.` instead of its package units, applying when any of its packages does; its older package lines then show as "scope not surveyed".
 3. One `ledger` record per non-empty line of `ledger.jsonl`, with its text unchanged and its line number.
 4. One `report` record per ledger line whose `report` is not `null`: whether the file exists, and the
    commit, headline value and run date its header prints.

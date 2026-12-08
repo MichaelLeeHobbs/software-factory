@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, expandHome, readConfig } from './swf-config.mjs';
-import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
+import { forEachEntry, newCall, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
 // One weight set for every model: swf-model.mjs and upkeep-run.mjs budget their calls in these units.
 // The scan ranks by PRICES instead, since cache-read discounts and model prices differ by model.
@@ -118,9 +118,7 @@ async function scanTranscript(file, since) {
     s.cwd ??= e.cwd ?? null;
     const m = e.message;
     if (!m) return;
-    // A streamed reply is logged once per content block with the same message id and usage.
-    if (e.type === 'assistant' && m.usage && m.id && !seen.has(m.id)) {
-      seen.add(m.id);
+    if (newCall(e, seen)) {
       const u = m.usage;
       s.calls++;
       s.models[m.model] = (s.models[m.model] ?? 0) + 1;
