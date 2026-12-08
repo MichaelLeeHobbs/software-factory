@@ -34,8 +34,8 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
                       catalog's files.jsonl (no --work)
 
 A model stage without --cap spends nothing: it prints its plan (calls, bytes, an estimate in
-weighted tokens corrected by what earlier calls of the stage really cost, the uncalibrated figure,
-the cost_ratio and estimate_usd). With --cap N it calls swf-model.mjs and stops before any call it cannot afford
+weighted tokens corrected by what earlier calls of the stage really cost, the raw_estimate,
+the cost_ratio and an approximate estimate_usd). With --cap N it calls swf-model.mjs and stops before any call it cannot afford
 (the largest call it has seen, or an estimate from the prompt's size), so it ends under N unless
 a call is larger than any before it.
 Every stage prints one JSON summary line; detail goes to files in the work folder.
@@ -283,8 +283,10 @@ async function ask(sp, jobs, { model, expect }) {
     return before;
   }
   sp.ran = true;
+  let records = [];
   try {
     const r = await run({ jobsPath, outPath, cap: sp.cap - sp.spent, model, expect, label: `upkeep-${sp.stage}`, env: sp.env });
+    records = r.records;
     const summary = r.records.at(-1);
     sp.spent += summary.weighted;
     sp.calls += summary.answered + summary.bad_reply;
@@ -300,7 +302,7 @@ async function ask(sp, jobs, { model, expect }) {
     sp.line = e.message;
   }
   const after = answersOf(outPath);
-  recordCost(sp, model, pending, before, after);
+  recordCost(sp, model, pending, before, after, records);
   for (const [id, a] of after) if (!before.has(id) && Number.isInteger(a.weighted)) sp.largest = Math.max(sp.largest, a.weighted);
   return after;
 }
@@ -316,44 +318,42 @@ const spendFields = (sp, model) => ({ calls: sp.calls, weighted: sp.spent, cap: 
 const estimate = (bytes, outTokens) => Math.round(Math.ceil(bytes / 4) * WEIGHTS.input + outTokens * WEIGHTS.output);
 const planEstimate = (jobs) => jobs.reduce((n, j) => n + estimate(Buffer.byteLength(j.prompt), j.out), 0);
 
-// The estimate leaves out the instructions the model wraps around each job, and live runs spent about twice it (#61).
-// Every call's real cost against its estimate is kept beside the swf config, per stage and model, so a new run's first
-// plan and cap check are already corrected.
-export const costLogPath = (env) => join(dirname(configPath(env)), 'upkeep', 'calibration.jsonl');
+// The estimate leaves out the instructions the model wraps around each job, and live runs spent 1.3 to 1.8 times it
+// (#61). Every swf-model run's real cost against its estimate is kept beside the swf config, per stage and model, so a
+// new run's first plan and cap check are already corrected. Stages guess their output differently, so a stage with no
+// history of its own stays uncorrected rather than borrowing another's ratio.
+export const costLogPath = (env) => join(dirname(configPath(env)), 'upkeep', 'costs.jsonl');
 const COST_LINES = 20;
+const positive = (v) => Number.isInteger(v) && v > 0;
 export function costRatio(env, stage, model) {
-  const lines = readJsonl(costLogPath(env)).filter((l) => l?.model === model && Number.isInteger(l.estimated) && l.estimated > 0 && Number.isInteger(l.actual) && l.actual >= 0);
-  const own = lines.filter((l) => l.stage === stage);
-  const used = (own.length ? own : lines).slice(-COST_LINES);
+  const used = readJsonl(costLogPath(env))
+    .filter((l) => l?.stage === stage && l.model === model && positive(l.calls) && positive(l.estimated) && positive(l.actual))
+    .slice(-COST_LINES);
   if (!used.length) return { ratio: 1, calls: 0 };
   const sum = (key) => used.reduce((n, l) => n + l[key], 0);
   return { ratio: sum('actual') / sum('estimated'), calls: sum('calls') };
 }
 
-function recordCost(sp, model, jobs, before, after) {
-  let estimated = 0;
-  let actual = 0;
-  let calls = 0;
-  for (const j of jobs) {
-    const a = after.get(j.id);
-    if (before.has(j.id) || !Number.isInteger(a?.weighted)) continue;
-    estimated += estimate(Buffer.byteLength(j.prompt), j.out);
-    actual += a.weighted;
-    calls++;
-  }
-  if (!calls) return;
+// `summary` is swf-model run's last record: its `weighted` is every call it made, a bad reply's included, so the
+// estimate covers every job it attempted, answered or not.
+function recordCost(sp, model, jobs, before, after, records) {
+  const summary = records.at(-1);
+  const badReplies = new Set(records.filter((r) => r.t === 'bad_reply').map((r) => r.id));
+  const tried = jobs.filter((j) => !before.has(j.id) && (after.has(j.id) || badReplies.has(j.id)));
+  const estimated = planEstimate(tried);
+  if (!tried.length || !positive(estimated) || !positive(summary?.weighted)) return;
   const path = costLogPath(sp.env);
   mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), stage: sp.stage, model, calls, estimated, actual })}\n`);
+  appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), stage: sp.stage, model, calls: tried.length, estimated, actual: summary.weighted })}\n`);
 }
 
-// A plan's estimate, corrected by costRatio, with the uncorrected figure and the ratio beside it. Weighted tokens are
-// input-token equivalents, so the model's input price turns them into dollars for the R8 approval.
+// A plan's estimate, corrected by costRatio, with the raw figure and the ratio beside it. Weighted tokens are
+// input-token equivalents, so the model's input price gives an approximate dollar figure for the R8 approval.
 function planCost(env, stage, model, raw) {
   const { ratio, calls } = costRatio(env, stage, model);
   const corrected = Math.round(raw * ratio);
   const price = PRICES[modelName(model)];
-  return { estimate: corrected, uncalibrated: raw, cost_ratio: calls ? ratio.toFixed(2) : null, estimate_usd: price ? ((corrected * price.input) / 1e6).toFixed(2) : null };
+  return { estimate: corrected, raw_estimate: raw, cost_ratio: calls ? ratio.toFixed(2) : null, estimate_usd: price ? ((corrected * price.input) / 1e6).toFixed(2) : null };
 }
 // Output tokens per item a call answers. The judge's are fitted to live runs: one call over 11 groups put out about
 // 15,000 tokens, and a 4-pair calibration call 3,100 to 4,900.

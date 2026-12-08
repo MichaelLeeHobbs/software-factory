@@ -311,7 +311,7 @@ describe('upkeep-run describe', () => {
   it('a plan with no cost history shows its estimate uncorrected, with its dollars at the model\'s input price', () => {
     const { work } = initAndAnswer();
     const r = stage(['describe', '--work', work]);
-    assert.deepEqual([r.summary.estimate, r.summary.cost_ratio], [r.summary.uncalibrated, null]);
+    assert.deepEqual([r.summary.estimate, r.summary.cost_ratio], [r.summary.raw_estimate, null]);
     assert.equal(r.summary.estimate_usd, ((r.summary.estimate * 2) / 1e6).toFixed(2), 'Sonnet 5.5 input is $2 per million');
   });
 
@@ -320,7 +320,7 @@ describe('upkeep-run describe', () => {
   it('corrects later plans and cap checks by what earlier calls of the stage really cost, across runs', () => {
     const { root, work } = initAndAnswer({ usage: { input_tokens: 40000 } });
     assert.equal(stage(['describe', '--work', work, '--cap', '1000000']).status, 0);
-    const log = jsonl(join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'calibration.jsonl'));
+    const log = jsonl(join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'costs.jsonl'));
     assert.deepEqual(log.map((l) => [l.stage, l.model]), [['describe', 'sonnet'], ['describe', 'sonnet']], 'one line per call to swf-model: the first ask and the retry');
     assert.deepEqual(log.map((l) => l.actual), [40000, 40000]);
     const ratio = (40000 * 2) / (log[0].estimated + log[1].estimated);
@@ -330,11 +330,26 @@ describe('upkeep-run describe', () => {
     assert.equal(stage(['init', '--root', root, '--work', next]).status, 0);
     answer(next, { usage: { input_tokens: 40000 } });
     const plan = stage(['describe', '--work', next]);
-    assert.deepEqual([plan.summary.estimate, plan.summary.cost_ratio], [Math.round(plan.summary.uncalibrated * ratio), ratio.toFixed(2)]);
+    assert.deepEqual([plan.summary.estimate, plan.summary.cost_ratio], [Math.round(plan.summary.raw_estimate * ratio), ratio.toFixed(2)]);
 
     const before = ctx.calls().length;
-    const capped = stage(['describe', '--work', next, '--cap', String(plan.summary.uncalibrated + 1)]);
+    const capped = stage(['describe', '--work', next, '--cap', String(plan.summary.raw_estimate + 1)]);
     assert.deepEqual([capped.status, capped.summary.stopped, callsSince(before)], [4, 'cap', []], 'a cap that covers only the uncorrected estimate asks nothing');
+
+    const map = stage(['map', '--work', work]);
+    assert.deepEqual([map.summary.cost_ratio, map.summary.estimate], [null, map.summary.raw_estimate], 'map borrows nothing from describe');
+  });
+
+  it('counts a billed bad reply in the cost history', () => {
+    const { work } = initAndAnswer();
+    assert.equal(stage(['describe', '--work', work, '--cap', '100000']).status, 0);
+    const describe = describeReplies(work);
+    ctx.setState({ usage: { input_tokens: 30000 }, match: [{ contains: DERIVE, reply: 'Here are some domains, in prose.' }, ...describe, ...mapReplies(REAL_STRINGS)] });
+    stage(['map', '--work', work, '--cap', '1000000']);
+    const map = jsonl(join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'costs.jsonl')).filter((l) => l.stage === 'map');
+    const billed = jsonl(join(work, 'spend.jsonl')).filter((s) => s.stage === 'map').reduce((n, s) => n + s.weighted, 0);
+    assert.ok(billed >= 30000, 'the derive call that came back as prose was billed');
+    assert.equal(map.reduce((n, l) => n + l.actual, 0), billed, 'every billed call is in the cost history');
   });
 
   it('stops before a first call whose estimated output it cannot afford, though its prompt alone fits', () => {
@@ -1339,7 +1354,7 @@ describe('upkeep-run finish', () => {
     // At 100,000 a call, more than any call's estimate, 300,000 pays for calibration's two calls and exactly one judge call.
     // A long cost history at estimate pins the correction near 1, so these flat-priced calls don't inflate it.
     const { root, work, cal } = grouped({ tier: 'opus' });
-    const costLog = join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'calibration.jsonl');
+    const costLog = join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'costs.jsonl');
     mkdirSync(join(costLog, '..'), { recursive: true });
     writeFileSync(costLog, `${JSON.stringify({ stage: 'judge', model: 'opus', calls: 1000, estimated: 1e9, actual: 1e9 })}\n`);
     judgeAnswers(work, RULES, { input_tokens: 100000 });
