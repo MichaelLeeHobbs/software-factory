@@ -58,8 +58,12 @@ function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart
   return out.systemMessage;
 }
 
-function fakeGh(body, status = 0) {
-  writeFileSync(join(work, 'fake-gh.mjs'), `process.stdout.write(${JSON.stringify(body)}); process.stderr.write('gh: bad'); process.exit(${status});\n`);
+// The fake records its parent, the fetch, so a test can wait for that process to end. `before` runs first.
+function fakeGh(body, status = 0, before = '') {
+  writeFileSync(
+    join(work, 'fake-gh.mjs'),
+    `import { copyFileSync, writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(work, 'fetch.pid'))}, String(process.ppid));\n${before}\nprocess.stdout.write(${JSON.stringify(body)}); process.stderr.write('gh: bad'); process.exit(${status});\n`,
+  );
 }
 
 beforeEach(() => {
@@ -179,22 +183,51 @@ for (const [label, extra, config] of [
   });
 }
 
-function waitFor(cond, ms = 10000) {
-  const end = Date.now() + ms;
-  while (!cond()) {
-    if (Date.now() > end) return false;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
   }
-  return true;
-}
+};
 
-test('a due check runs gh in the background once, and the next session start tells of the release it found', () => {
+// Waits for the detached fetch to exit, then reads what it left. No deadline of its own: a busy machine only
+// makes the fetch later (#99), and the test's timeout catches one that never ends. `signal` stops the loop then.
+async function fetchResult(signal) {
+  for (;;) {
+    signal.throwIfAborted();
+    let pid = 0;
+    try {
+      pid = Number(readFileSync(join(work, 'fetch.pid'), 'utf8'));
+    } catch {}
+    if (pid && !alive(pid)) return state();
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+const FETCH_WAIT = { timeout: 120000 };
+
+test('a due check runs gh in the background once, and the next session start tells of the release it found', FETCH_WAIT, async (t) => {
   stamp('1.0.0');
   setState({ checkedAt: '2000-01-01T00:00:00Z' });
   assert.equal(run(), null);
-  assert.ok(waitFor(() => state().latest === '9.9.9'), JSON.stringify(state()));
-  assert.equal(state().error, null);
+  const s = await fetchResult(t.signal);
+  assert.equal(s.latest, '9.9.9', JSON.stringify(s));
+  assert.equal(s.error, null);
   assert.match(run(), /^swf 9\.9\.9 is out \(you have 1\.0\.0\)/);
+});
+
+test('the background check starts only once the session start has saved, so it never loses what either wrote (#99)', FETCH_WAIT, async (t) => {
+  stamp('1.0.0');
+  setState({ latest: '2.0.0', checkedAt: '2000-01-01T00:00:00Z' });
+  const seen = join(work, 'seen.json');
+  fakeGh(JSON.stringify({ version: '9.9.9' }), 0, `copyFileSync(${JSON.stringify(join(dataDir, 'update-check.json'))}, ${JSON.stringify(seen)});`);
+  assert.match(run(), /^swf 2\.0\.0 is out/);
+  const s = await fetchResult(t.signal);
+  const before = JSON.parse(readFileSync(seen, 'utf8'));
+  assert.notEqual(before.checkedAt, '2000-01-01T00:00:00Z', 'the fetch ran before the claim was saved');
+  assert.deepEqual([before.toldVersion, before.toldCount], ['2.0.0', 1], 'the fetch ran before the notice count was saved');
+  assert.deepEqual([s.latest, s.error, s.toldVersion, s.toldCount], ['9.9.9', null, '2.0.0', 1]);
 });
 
 test('a failed check keeps the last version found, saves the error, and is not retried until tomorrow', () => {
@@ -221,19 +254,13 @@ test('the fetch refuses a repo that is not owner/name', () => {
   assert.match(state().error, /usage/);
 });
 
-test('bad input, a broken state file or a broken config says nothing beyond what it can, and exits 0', () => {
+test('bad input, a broken state file or a broken config says nothing beyond what it can, and exits 0', FETCH_WAIT, async (t) => {
   stamp('1.0.0');
   assert.equal(run({}, 'not json'), null);
   writeFileSync(join(dataDir, 'update-check.json'), '{broken');
   writeFileSync(join(work, 'config.json'), '{broken');
   assert.equal(run(), null);
-  assert.ok(waitFor(() => {
-    try {
-      return state().latest === '9.9.9';
-    } catch {
-      return false;
-    }
-  }));
+  assert.equal((await fetchResult(t.signal)).latest, '9.9.9');
   stamp('0.9.0');
   assert.match(run(), /shared files/);
 });

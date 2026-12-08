@@ -47,14 +47,11 @@ function notices() {
     const dataDir = process.env.CLAUDE_PLUGIN_DATA || join(claudeDir, 'swf');
     const state = readState(dataDir);
     const repo = pluginRepo(root);
-    let changed = false;
-    if (repo && due(state)) {
-      // Claimed before the spawn, so later session starts don't start another; two starting in the
-      // same instant may each run one.
-      state.checkedAt = new Date().toISOString();
-      changed = true;
-      spawn(process.execPath, [join(here, 'update-fetch.mjs'), dataDir, repo], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    }
+    const fetchDue = Boolean(repo) && due(state);
+    // Claimed before the spawn, so later session starts don't start another; two starting in the
+    // same instant may each run one.
+    if (fetchDue) state.checkedAt = new Date().toISOString();
+    let changed = fetchDue;
     const latest = [marketplaceVersion(claudeDir), state.latest].filter(Boolean).reduce((a, b) => (compareVersions(b, a) > 0 ? b : a), have);
     if (compareVersions(latest, have) > 0 && mayTell(state, latest)) {
       msgs.push(newerNotice(have, latest));
@@ -66,6 +63,11 @@ function notices() {
       } catch (err) {
         log(HOOK, `state not saved: ${err?.message ?? err}`);
       }
+    }
+    // Only after this hook's last write: the fetch merges its result into the saved state, and a write
+    // from here after it finished would drop the version it found (#99).
+    if (fetchDue) {
+      spawn(process.execPath, [join(here, 'update-fetch.mjs'), dataDir, repo], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     }
   }
 
