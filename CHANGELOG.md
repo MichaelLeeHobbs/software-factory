@@ -4,7 +4,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.38.1 (2026-12-08)
 
-- **The manager hooks stop refusing when they can't count their refusals.** `takeBlock`, the per-turn cap every refusing hook shares, now grants a refusal only once it has saved the count. When the state folder (`SWF_HOOK_STATE_DIR`, or `swf-manager-hooks` under the temp folder) can't be written, the child-sweep, open-asks, timer-guard and work-budget hooks let the stop or call through instead of refusing it on every try. The end-of-turn report check already did this for itself; it now uses the shared guard (#136).
+- **The manager hooks stop refusing when they can't count their refusals.** `takeBlock`, the per-turn cap every refusing hook shares, now grants a refusal only once it has saved the count and read it back. When the state folder (`SWF_HOOK_STATE_DIR`, or `swf-manager-hooks` under the temp folder) can't be written, the child-sweep, open-asks, timer-guard and work-budget hooks let the stop or call through instead of refusing it on every try. The end-of-turn report check's own read-back moved into the shared guard (#136).
 
 By hand: nothing.
 

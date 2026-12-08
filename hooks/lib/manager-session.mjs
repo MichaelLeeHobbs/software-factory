@@ -61,7 +61,9 @@ export const takeBlock = (hook, sessionId, turn, extra = {}, max = MAX_BLOCKS_PE
   const { state, save } = hookState(hook, sessionId);
   const count = state.turn === turn ? state.count ?? 0 : 0;
   if (count >= max) return false;
-  return save({ ...state, ...extra, turn, count: count + 1 });
+  if (!save({ ...state, ...extra, turn, count: count + 1 })) return false;
+  const saved = hookState(hook, sessionId).state;
+  return saved.turn === turn && saved.count === count + 1;
 };
 
 export const readJson = (file) => {
