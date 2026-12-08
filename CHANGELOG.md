@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.31.0 (2026-12-08)
+
+- **A hook delivers the on-demand rules.** Agents almost never read `~/.claude/swf/on-demand/*.md` on their own, so a new hook (`hooks/swf-on-demand.mjs`) adds the rule's text to the context when a tool call reaches its moment: a UI file written (`ui`), a dependency added, removed or bumped or a manifest edited (`deps`), a repo's `.claude/` settings, `.gitignore` or `.mcp.json` changed or a plugin installed (`repo-config`), a GitHub issue closed or filed, a PR merged, a Jira card filed, or a Jira transition twg reports as a finish status (`leftovers`). Each rule comes once per session and once per subagent, and again after a compaction. The text arrives with that call's result. `rules.md`'s "Read first" list shrinks to a note for the moments no tool call marks.
+- **The rules scan counts a hook delivery as a read,** and shares its triggers with the hook (`bin/swf-rule-triggers.mjs`). Commands are matched on their parsed words, so text inside a quoted message no longer counts, and wrappers (`timeout`, `npx`, `node .../pnpm.cjs`, PowerShell's `&`) no longer hide one. Leftovers now also counts a merged GitHub PR and a filed card. A card read still doesn't count.
+
+By hand: nothing.
+
 ## 0.30.0 (2026-12-08)
 
 - **Mechanical slices run on `sonnet` however many files they touch.** The run brief's model rule gave `opus` to any slice touching many files, so every lint wave ran on it. Lint fixes, codemods, renames and type tightening by pattern now go to `sonnet`; `opus` keeps complex logic, security, data integrity, database work and CI/CD. The builder brief's fallback for a batch card without a run brief follows the same rule, and a stuck `sonnet` builder still escalates to `opus` (#116).

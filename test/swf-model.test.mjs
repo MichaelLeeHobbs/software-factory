@@ -378,11 +378,13 @@ describe('the claude command', () => {
 
   // The update notice prints the `claude plugin` update commands for the person to run; it can start nothing.
   const NOTICE = join(HOOKS, 'lib', 'update-check.mjs');
+  // The on-demand rule triggers match a `claude plugin install` the agent runs; they start nothing.
+  const TRIGGERS = join(BIN, 'swf-rule-triggers.mjs');
 
-  it('is named in no bin/ or hooks/ script but swf-model.mjs (decision 5) and the update notice\'s text', () => {
-    assert.doesNotMatch(readFileSync(NOTICE, 'utf8'), /child_process|SWF_CLAUDE\b/);
+  it('is named in no bin/ or hooks/ script but swf-model.mjs (decision 5), the update notice\'s text and the rule triggers', () => {
+    for (const f of [NOTICE, TRIGGERS]) assert.doesNotMatch(readFileSync(f, 'utf8'), /child_process|SWF_CLAUDE\b/);
     const offenders = [...scripts(BIN), ...scripts(HOOKS)]
-      .filter((f) => f !== CLI && f !== NOTICE)
+      .filter((f) => f !== CLI && f !== NOTICE && f !== TRIGGERS)
       .flatMap((f) => claudeMentions(readFileSync(f, 'utf8')).map((s) => `${f}: ${s}`));
     assert.deepEqual(offenders, []);
   });

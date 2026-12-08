@@ -1,10 +1,20 @@
 {
-  "description": "swf hooks: the session-start update notice (a newer release is out, or the shared files in ~/.claude/swf lag the plugin; it never installs anything), the swf:manager guards (keep a check-in timer while children work or ledger rows are open, list children's open asks and link the children a line names, read every child that had a turn since the manager last looked, refuse a manager's sixth work call in a turn the human started that starts no child, refuse to archive a manager whose ledger has open rows, and refuse a manager's archive in a turn the human didn't start) and the write guard on every Write and Edit (refuse a new copy of a function a rule in the repo's rules file names).",
+  "description": "swf hooks: the session-start update notice (a newer release is out, or the shared files in ~/.claude/swf lag the plugin; it never installs anything), the swf:manager guards (keep a check-in timer while children work or ledger rows are open, list children's open asks and link the children a line names, read every child that had a turn since the manager last looked, refuse a manager's sixth work call in a turn the human started that starts no child, refuse to archive a manager whose ledger has open rows, and refuse a manager's archive in a turn the human didn't start), the write guard on every Write and Edit (refuse a new copy of a function a rule in the repo's rules file names) and the on-demand rules (add a rule from rules/on-demand to the context, once per session, when a UI file, a dependency, repo .claude config or a card's close, merge or filing comes up).",
   "hooks": {
     "SessionStart": [
       {
         "matcher": "startup|clear",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs\"", "timeout": 10 }]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs\"", "timeout": 5 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Bash|PowerShell)$",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs\"", "timeout": 5 }]
       }
     ],
     "Stop": [
@@ -24,6 +34,10 @@
       {
         "matcher": "Write|Edit",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/swf-guard.mjs\"", "timeout": 5 }]
+      },
+      {
+        "matcher": "^(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit)$",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs\"", "timeout": 5 }]
       }
     ]
   }

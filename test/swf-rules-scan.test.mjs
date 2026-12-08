@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { isDependencyCommand, isRepoConfigPath, renderMarkdown, RULES, scanRules } from '../bin/swf-rules-scan.mjs';
+import { deliveryHeader, isDependencyCommand, isRepoConfigPath, RULES } from '../bin/swf-rule-triggers.mjs';
+import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'bin', 'swf-rules-scan.mjs');
@@ -44,11 +45,41 @@ beforeEach(() => {
 
 afterEach(() => rmSync(work, { recursive: true, force: true }));
 
-test('every on-demand rule file has a trigger in the scan and a read-first line in rules.md, and every trigger a file', () => {
+test('every on-demand rule file has a trigger, every trigger a file, and rules.md names the folder', () => {
   const files = readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
   assert.deepEqual(Object.keys(RULES).sort(), files.sort());
   const core = readFileSync(join(ROOT, 'rules', 'rules.md'), 'utf8');
-  for (const f of files) assert.ok(core.includes(`~/.claude/swf/on-demand/${f}.md`), `rules.md has no read-first line for ${f}`);
+  assert.ok(core.includes('~/.claude/swf/on-demand/'), 'rules.md no longer names the on-demand folder');
+});
+
+const delivered = (toolUseID, ...rules) => ({
+  type: 'attachment',
+  timestamp: ago(1),
+  attachment: { type: 'hook_additional_context', hookEvent: 'PreToolUse', toolUseID, content: [rules.map((r) => `${deliveryHeader(r, 'x')}\n\n# Rule`).join('\n\n')] },
+});
+
+test("the hook's delivery counts as read-first, though it is logged after the call it ran before", async () => {
+  transcript('p/hook.jsonl', [call('Write', { file_path: 'D:/src/app/page.tsx' }, ago(1), 'w1'), delivered('w1', 'ui', 'deps'), bash('pnpm add zod')]);
+  transcript('p/other.jsonl', [call('Write', { file_path: 'D:/src/app/page.tsx' }, ago(1), 'w2'), { type: 'attachment', attachment: { type: 'hook_additional_context', toolUseID: 'w2', content: ['antibody note'] } }]);
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(r.rules.ui, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
+  assert.equal(r.rules.deps['read-first'], 1);
+});
+
+test('leftovers: closing, merging or filing a card counts; reading a card or a PR does not', async () => {
+  for (const [i, c] of [
+    'gh pr merge 12 --merge',
+    'gh issue create --title x --body-file b.md',
+    'twg jira workitem create --space APP --type Task --summary x',
+    'twg jira workitem view --id APP-1',
+    'twg jira workitem transition --id APP-1',
+    'gh issue view 12',
+    'gh pr view 12',
+    'git commit -m "then gh issue close 3"',
+  ].entries()) transcript(`p/lo${i}.jsonl`, [bash(c)]);
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.equal(r.rules.leftovers.triggered, 3);
+  assert.deepEqual(r.misses.map((m) => m.trigger).sort(), ['gh issue create', 'gh pr merge', 'twg jira workitem create']);
 });
 
 test('dependency commands: changes count, plain installs and other verbs do not', () => {
