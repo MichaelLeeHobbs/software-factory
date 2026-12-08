@@ -4,7 +4,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.28.0 (2026-12-08)
 
-- **Mechanical slices run on `sonnet` however many files they touch.** The run brief's model rule gave `opus` to any slice touching many files, so every lint wave ran on it. Lint fixes, codemods, renames and type tightening by pattern now go to `sonnet`; `opus` keeps logic changes, security, data integrity, database work and CI/CD. The builder brief's fallback for a batch card without a run brief follows the same rule, and a stuck `sonnet` builder still escalates to `opus` (#116).
+- **Mechanical slices run on `sonnet` however many files they touch.** The run brief's model rule gave `opus` to any slice touching many files, so every lint wave ran on it. Lint fixes, codemods, renames and type tightening by pattern now go to `sonnet`; `opus` keeps complex logic, security, data integrity, database work and CI/CD. The builder brief's fallback for a batch card without a run brief follows the same rule, and a stuck `sonnet` builder still escalates to `opus` (#116).
 - **The builder brief carries the lint-fix order to mechanical slices:** autofix first, one codemod run over the whole slice rather than one per file, then hand-edit only what's left. Its items are renumbered without the gap at 8, and slow-CI mode's reference to the tests item points at it again.
 - **write-tests: a gate or state machine gets a table test of every state × input,** asserting the exact outcome, refusals included, with the expected table written from the spec (#105, part 2).
 
