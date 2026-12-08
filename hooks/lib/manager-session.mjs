@@ -1,16 +1,33 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { findLedgers, isOpen, ledgerHome } from '../../bin/swf-manager-ledger.mjs';
 
 export const sessionsDir = process.env.SWF_HOOK_SESSIONS_DIR ?? join(homedir(), '.claude', 'sessions');
 // Electron's appData folder, where the desktop app keeps its session records.
-const electronAppData = () => {
-  if (process.platform === 'win32') return process.env.APPDATA || join(homedir(), 'AppData', 'Roaming');
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support');
-  return process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
+const electronAppData = (env, platform, home) => {
+  if (platform === 'win32') return env.APPDATA || join(home, 'AppData', 'Roaming');
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support');
+  return env.XDG_CONFIG_HOME || join(home, '.config');
 };
 
-export const appDir = process.env.SWF_HOOK_APP_DIR ?? join(electronAppData(), 'Claude', 'claude-code-sessions');
+const subdirs = (dir) => {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(dir, d.name));
+  } catch {
+    return [];
+  }
+};
+
+// Older desktop builds keep session records in <appData>/Claude; newer Windows builds in
+// %LOCALAPPDATA%\Claude-Data\<profile>, one folder per signed-in profile.
+export const findAppDirs = ({ env = process.env, platform = process.platform, home = homedir() } = {}) => {
+  if (env.SWF_HOOK_APP_DIR) return [env.SWF_HOOK_APP_DIR];
+  const bases = [electronAppData(env, platform, home)];
+  if (platform === 'win32') bases.push(env.LOCALAPPDATA || join(home, 'AppData', 'Local'));
+  const dirs = bases.flatMap((base) => [join(base, 'Claude', 'claude-code-sessions'), ...subdirs(join(base, 'Claude-Data')).map((p) => join(p, 'claude-code-sessions'))]);
+  return [...new Set(dirs)].filter((d) => existsSync(d));
+};
 const stateDir = process.env.SWF_HOOK_STATE_DIR ?? join(tmpdir(), 'swf-manager-hooks');
 
 const MAX_BLOCKS_PER_TURN = 3;
@@ -169,21 +186,44 @@ export const liveSessions = () => {
 
 export const hostSessionId = (cliSessionId) => liveSessions().find((s) => s.sessionId === cliSessionId)?.hostSessionId ?? null;
 
+let appDirsCache;
+
 // App records live at <appDir>/<account>/<org>/local_<id>.json.
 export const appRecord = (localId) => {
-  if (!existsSync(appDir)) return null;
-  for (const account of readdirSync(appDir)) {
-    const accountDir = join(appDir, account);
-    let orgs;
-    try {
-      orgs = readdirSync(accountDir);
-    } catch {
-      continue;
-    }
-    for (const org of orgs) {
-      const file = join(accountDir, org, `${localId}.json`);
-      if (existsSync(file)) return readJson(file);
+  appDirsCache ??= findAppDirs();
+  for (const appDir of appDirsCache) {
+    for (const accountDir of subdirs(appDir)) {
+      for (const orgDir of subdirs(accountDir)) {
+        const file = join(orgDir, `${localId}.json`);
+        if (existsSync(file)) return readJson(file);
+      }
     }
   }
   return null;
 };
+
+const LINK = /\[([^\]]*)\]\(#(local_[0-9a-f-]{36})\)/g;
+const CARD_KEY = /^(?:[A-Za-z][A-Za-z0-9]*-\d+|(?:[\w.-]+\/[\w.-]+)?#\d+)$/;
+
+// Sessions linked from the open rows of this manager's own ledgers: another manager's children report to that manager.
+// inSession is true when the link sits in the row's Session column (a link in Notes may name any session);
+// key is then the row's card key.
+export const ledgerChildren = (owner) => {
+  const ids = new Map();
+  for (const ledger of findLedgers({ home: ledgerHome(), owner })) {
+    for (const row of ledger.rows.filter(isOpen)) {
+      const first = String(row.card ?? '').trim().split(/\s+/)[0];
+      const key = CARD_KEY.test(first) ? first : null;
+      const session = String(row.session ?? '');
+      for (const m of Object.values(row).join(' | ').matchAll(LINK)) {
+        const inSession = session.includes(`(#${m[2]})`);
+        const known = ids.get(m[2]);
+        if (!known || (inSession && !known.inSession)) ids.set(m[2], { label: m[1], key: inSession ? key : null, inSession });
+      }
+    }
+  }
+  return ids;
+};
+
+// A tool's name may carry an MCP server prefix (mcp__<server>__list_events).
+export const isTool = (name, bare) => name === bare || String(name ?? '').endsWith(`__${bare}`);

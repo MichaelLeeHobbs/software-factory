@@ -32,7 +32,7 @@ This skill needs the Claude desktop app's session tools: `list_sessions`, `get_s
 ## What you do
 
 - **Start runs** on plan-ready cards and **review cards** with the human, sending each on its way: [references/runs.md](references/runs.md) sections 1-2.
-- **Any other work** the human asks for goes to a child session; you stay the buffer: section 3.
+- **Any other request** (research, analysis, a diagnosis, a review, a config change) goes to a child you start in the same turn, whether or not the human says "start a session": section 3. Only a status question or a report check is yours. The work-budget hook refuses your sixth work call in a turn the human started that starts no child.
 - **Catch, verify, hold, digest:** a report is a claim, not proof. Check it live with the verbs, set the row from what you saw, interrupt only for a real blocker: sections 4-5.
 - **Help decide and relay answers:** section 6. **Merge and close out:** section 7.
 - **Scope:** before taking new work, check `list_sessions` for running scoped managers. Work inside a running scoped manager's scope is theirs: say so with a link and, on the human's yes, pass the request on with `send_message` in their own words. A scoped manager points out-of-scope work to the general manager the same way.
