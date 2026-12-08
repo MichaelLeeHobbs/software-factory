@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.29.3 (2026-12-08)
+
+- **find-dependency-overlap counts installed optional dependencies in install cost.** A backend's platform binaries (`@esbuild/<platform>`, `@img/sharp-<platform>`) hang off `optional` edges, which `pins` never followed, so dropping esbuild or sharp understated the saving. The `app` record's `tooling` flag is replaced by a required `kind`: `bundle` for a built front end (optional edges still not followed), `install` for a backend (installed optional dependencies count) and `tooling` for the repo's development tooling (measured as `install`). `peer_optional` edges are never followed. The tool is rebuilt from ALGORITHM.md on each run, so nothing to migrate (#89).
+- **The update check no longer loses the version it found.** The session-start hook started the background fetch and then saved its own state, so a fetch that finished first had its result overwritten. The hook now saves first and starts the fetch last (#99).
+
+By hand: nothing.
+
 ## 0.29.2 (2026-12-08)
 
 - **find-contract-drift no longer stops on a stale accept.** An accept whose shape was renamed, deleted or moved to another file made `diff` exit 2 with `unknown_shape`, so routine refactoring halted every later run. `diff` now prints it as a `stale` record (reason `no_shape`), and an accept that no longer matches a cell as `stale` with reason `no_cell`; the `diff` summary counts them, and the report's appendix lists each as a line to delete from `accepted.jsonl`. The appendix also gives a ready-to-paste accept line per cell (a copied cell line was never a valid accept), and says a re-accepted cell's new line replaces the old one, since two lines for one cell are `duplicate`.
