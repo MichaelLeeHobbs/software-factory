@@ -14,7 +14,7 @@ Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <reused> reused, <changed> changed, <added> added, <removed> removed | first run
 Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS | FAIL
 Rows: <total> (<eligible> eligible; <by widget, top 8>)   Excluded: <total> (<by reason>)
-Groups: <judged> judged of <groups>; <oversize> classes split; residuals judged <judged> of <formed>, <left> left unjudged (one level)
+Groups: <judged> judged of <groups>; <oversize> classes split; residuals judged <residuals judged> of <formed>, <left> left unjudged (one level)
 Visual proof: rendered | FAIL (not run: <trigger>)   Locale <x>, zone <y>, fonts <loaded | fallback>
 Rendered: <ok> of <cells> cells (<unreachable> unreachable, <blocked> blocked by reason, <cut> cut)
 Evidence: <confirmed> CONFIRMED, <refuted> REFUTED, <unproven> BLOCKED

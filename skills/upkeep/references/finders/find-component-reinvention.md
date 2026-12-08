@@ -47,9 +47,10 @@ R8, counting describe, judge, adapters and render; judge sends each grouped comp
 once, and once more if it lands in a residual (JUDGE.md). Show the estimate with the three facts
 [RENDER.md](find-component-reinvention/RENDER.md) "Before anything is built" names, and split the cap
 into one share per phase. Re-estimate after step 3, showing `residual_bound` beside the judge estimate:
-the most the one residual level can add, as if every member but each group's or part's anchor came back
-DIFFERENT (before an anchor is picked, leave out the smallest member), counted only where that leaves two
-or more. Ask again only if the estimate plus `residual_bound` passes the cap. A phase that reaches its
+the most the one residual level can add, the judge cost of sending again every member but the anchor of
+each group (or, for a split class, of each part instead of the class), as if all came back DIFFERENT.
+Before an anchor is picked, leave out the member with the smallest source; count a group only where two
+or more members are left. Ask again only if the estimate plus `residual_bound` passes the cap. A phase that reaches its
 share marks its remaining units BLOCKED `cap_reached`.
 
 ## 2. Describe
