@@ -1,0 +1,21 @@
+verify --check coverage
+{"t":"hit","path":"kit/Box.tsx","start":10,"len":1,"line":1,"kind":"number","raw":"1"}
+{"t":"hit","path":"kit/Box.tsx","start":20,"len":3,"line":1,"kind":"number","raw":"1.5"}
+{"t":"hit","path":"kit/Box.tsx","start":30,"len":2,"line":1,"kind":"number","raw":"13"}
+{"t":"hit","path":"kit/Box.tsx","start":40,"len":1,"line":1,"kind":"number","raw":"2"}
+{"t":"hit","path":"kit/Box.tsx","start":50,"len":4,"line":2,"kind":"number","raw":"1300"}
+{"t":"hit","path":"kit/Box.tsx","start":60,"len":3,"line":2,"kind":"length","raw":"8px"}
+{"t":"hit","path":"kit/Box.tsx","start":70,"len":4,"line":2,"kind":"colour","raw":"#fff"}
+{"t":"hit","path":"kit/Box.tsx","start":80,"len":4,"line":3,"kind":"length","raw":"40px"}
+{"t":"hit","path":"kit/theme.ts","start":5,"len":1,"line":1,"kind":"number","raw":"4"}
+{"t":"hit","path":"kit/theme.ts","start":15,"len":2,"line":1,"kind":"number","raw":"14"}
+{"t":"occ","path":"kit/Box.tsx","start":10,"len":1,"line":1,"raw":"x","prop":"gap","cat":"spacing","kind":"ref","value":"spacing"}
+{"t":"occ","path":"kit/Box.tsx","start":19,"len":4,"line":1,"raw":"x","prop":"margin-top","cat":"spacing","kind":"ref","value":"spacing"}
+{"t":"occ","path":"kit/Box.tsx","start":30,"len":2,"line":1,"raw":"x","prop":"font-size","cat":"font-size","kind":"literal","value":"13px"}
+{"t":"occ","path":"kit/Box.tsx","start":40,"len":1,"line":1,"raw":"x","prop":"padding-left","cat":"spacing","kind":"ref","value":"spacing"}
+{"t":"occ","path":"kit/Box.tsx","start":50,"len":4,"line":2,"raw":"x","prop":"z-index","cat":"z-index","kind":"literal","value":"1300"}
+{"t":"occ","path":"kit/Box.tsx","start":59,"len":5,"line":2,"raw":"x","prop":"padding","cat":"spacing","kind":"literal","value":"8px"}
+{"t":"occ","path":"kit/Box.tsx","start":70,"len":4,"line":2,"raw":"x","prop":"color","cat":"colour","kind":"literal","value":"#fff"}
+{"t":"token","name":"shape.borderRadius","mode":"default","cat":"radius","path":"kit/theme.ts","start":5,"len":1,"raw":"x","kind":"literal","value":"4px"}
+{"t":"token","name":"typography.fontSize","mode":"default","cat":"font-size","path":"kit/theme.ts","start":15,"len":2,"raw":"x","kind":"literal","value":"14px"}
+{"t":"ignore","path":"kit/Box.tsx","start":78,"len":12,"reason":"non-style"}

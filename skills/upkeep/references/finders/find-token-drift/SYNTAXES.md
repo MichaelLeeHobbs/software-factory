@@ -18,7 +18,10 @@ by assuming the stack.
 - **Theme-scale uses are refs**, with `value` set to the token's name: `var(--x)`, `$x`, `@x`,
   `theme.spacing(2)`, `theme.palette.text.secondary`, Tailwind scale classes like `p-4` or `bg-gray-500`.
 - **JS unitless numbers** take the property's unit: px for lengths, none for `z-index`. `value` is
-  `"16px"`; `raw` stays `16`.
+  `"16px"`; `raw` stays `16`, and the span covers the number, so `sweep`'s number hit on a spacing,
+  radius, font-size or z-index key (`sx` shorthands such as `mt: -1.5` included) lands on it. `sweep`
+  does not see a number given as a JSX prop (`<Box mt={2}>`, `<Stack spacing={2}>`) or under a quoted key
+  (`'margin-top': 8`): coverage does not prove those sites, so name such patterns in the report header.
 - **A value the tool cannot parse** (`darken($c, 10%)`, `color-mix()`, `calc()`, an interpolation) is still
   an occurrence with its text as `value`. It shows in the report as unparsed rather than vanishing.
 - **Dynamic text** (`bg-${tone}-500`, a colour built by concatenation) cannot be resolved: emit nothing and
@@ -63,5 +66,9 @@ pair with the same base name and different values.
 
 ## The canary file
 
-Write it in the target's main token syntax plus one occurrence per detected syntax, in a plausible path
-inside the work folder copy. Canary token names start with `canary-` so they cannot collide with real ones.
+Write it in the target's main token syntax plus one occurrence per detected syntax, at a plausible repo
+path inside the work folder copy; its `src` and site paths are that repo-relative path, like real ones.
+Name its tokens, file and chart series in the target's own naming, so nothing the judge sees marks them:
+never `canary` or `test` in a token name, path, comment or label. A canary token name must not equal any
+real token name (check against the real `token` records). Keep the list of canary names and their roles
+in the work folder only.

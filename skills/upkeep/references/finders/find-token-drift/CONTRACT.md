@@ -65,7 +65,7 @@ when den is 0. Objects with computed keys (`by_status`) list keys in byte order.
 `not_object`, `unknown_type` (`t` missing, not a string, or not accepted by this invocation),
 `missing_field`, `bad_field`, `duplicate`, `unknown_path` (an `occ` or `token` path with no `src` record),
 `unknown_token` (a ref chain or a `surface` names a token that does not exist), `cycle` (a ref chain
-revisits a token).
+revisits a token), `bad_scale` (a `scale` step that is negative or not of class `normal` or `hairline`).
 
 ## Record types
 
@@ -78,13 +78,16 @@ Shared input records:
 {"t":"ignore","path":name,"start":int,"len":int,"reason":"comment"|"non-style"}
 {"t":"surface","token":name}
 {"t":"scope","name":name,"prefix":str}
+{"t":"scale","cat":"spacing"|"radius"|"font-size","value":name}
 ```
 
 `src.text` is a whole file; `start` and `len` are byte offsets into its UTF-8 encoding, `line` counts from
 1. `occ.raw` is the exact source text at the span; `occ.value` is the value to parse (`"16px"` for a JS
 `padding: 16`), or the token name for a `ref`. `prop` is the CSS property in kebab case; for a shorthand
 that mixes categories (`border`, `background`, `font`, `outline`, `column-rule`, `text-decoration`) it is
-the longhand the value sets. A `token` with kind `ref` has the referenced token's name in `value`.
+the longhand the value sets. A `token` with kind `ref` has the referenced token's name in `value`. A
+`scale` is one step of a scale the repo declares in writing but deliberately keeps out of tokens (for
+example a spec's spacing steps 4, 8, 12, 16px): one record per step.
 
 **Property table.** These properties have a category; every other property is `other`:
 
@@ -120,8 +123,11 @@ Input: `src`. Output: one `hit` per literal, sorted by path (byte order) then st
 
 ```
 {"t":"hit","path":"a.css","start":11,"len":4,"line":1,"kind":"colour","raw":"#fff"}
-{"t":"summary","files":1,"hits":15,"colour":6,"length":9}
+{"t":"summary","files":1,"hits":15,"colour":6,"length":9,"number":0}
 ```
+
+`kind` is `colour`, `length` (a number with `px`, `rem` or `em`) or `number` (a unitless number set on a
+spacing, radius, font-size or z-index key, as JS styles and MUI write them: `gap: 1`, `fontSize: 13`).
 
 ### verify --check occ
 
@@ -137,8 +143,9 @@ problem exists or there are no `occ` and no `token` records.
 
 ### verify --check coverage
 
-Input: `{"t":"hit","path":name,"start":int,"len":int,"line":int,"kind":"colour"|"length","raw":name}` (as
-`sweep` prints it), `occ`, `token`, `ignore`. Output: one `gap` per unaccounted hit,
+Input:
+`{"t":"hit","path":name,"start":int,"len":int,"line":int,"kind":"colour"|"length"|"number","raw":name}`
+(as `sweep` prints it), `occ`, `token`, `ignore`. Output: one `gap` per unaccounted hit,
 then a summary. Exit 1 unless `pass`.
 
 ```
@@ -148,7 +155,8 @@ then a summary. Exit 1 unless `pass`.
 
 ### cluster
 
-Input: `occ`, `token`, `surface`, `scope`. Output, in this order: `badtoken`, `tokenvalue`, `value`,
+Input: `occ`, `token`, `surface`, `scope`, `scale`. Output, in this order: `badtoken`, `tokenvalue`,
+`value`,
 `tokenuse`, `unresolved`, `unparsed`, `scope`, `summary` records.
 
 ```
@@ -163,9 +171,10 @@ Input: `occ`, `token`, `surface`, `scope`. Output, in this order: `badtoken`, `t
 ```
 
 `status` is one of: colours `exact`, `snap`, `near`, `cluster`, `lone`; sizes `exact`, `near`, `cluster`,
-`lone`, `zero`, `hairline`, `relative`, `full`; shadows `exact`, `near`, `cluster`, `lone`; z-index
-`exact`, `local`, `token_plus_n`, `escalation`, `off_ladder`. `distance` is milli-dEOK for colours,
-hundredths of a px for sizes and shadows, and the step above the anchor for `token_plus_n`.
+`lone`, `zero`, `hairline`, `relative`, `full`, `scale`, `off_scale`; shadows `exact`, `near`, `cluster`,
+`lone`; z-index `exact`, `local`, `token_plus_n`, `escalation`, `off_ladder`. `distance` is milli-dEOK for
+colours, hundredths of a px for sizes and shadows, and the step above the anchor for `token_plus_n`. For
+`scale` and `off_scale` the anchor is a declared step's key (`8px`), not a token name.
 
 ### measure
 

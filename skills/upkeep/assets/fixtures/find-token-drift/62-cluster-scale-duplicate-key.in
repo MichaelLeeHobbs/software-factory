@@ -1,0 +1,4 @@
+cluster
+{"t":"scale","cat":"spacing","value":"4px"}
+{"t":"scale","cat":"spacing","value":"0.25rem"}
+{"t":"scale","cat":"spacing","value":"1.5em"}
