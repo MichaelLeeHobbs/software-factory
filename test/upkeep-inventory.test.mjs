@@ -320,6 +320,141 @@ describe('inventory regressions', () => {
     assert.deepEqual(rowNamed(recs, 'C').imported_by, ['src/use.js']);
     assert.deepEqual(rowNamed(recs, 'D').calls, ['src/C.jsx:1:C']);
   });
+
+  const callsById = (recs) => Object.fromEntries(recs.filter((r) => r.t === 'row').map((r) => [r.id, r.calls]));
+
+  it('reads f.call() and f.apply() as calls to f (#112)', () => {
+    const recs = repoWith({
+      'src/f.ts': [
+        'function fmt(n: number) {',
+        '  return `${n}`;',
+        '}',
+        "import * as lib from './lib';",
+        'export function viaCall(n: number) {',
+        '  return fmt.call(null, n);',
+        '}',
+        'export function viaApply(args: [number]) {',
+        '  return lib.size.apply(null, args);',
+        '}',
+        '',
+      ].join('\n'),
+      'src/lib.ts': 'export function size(n: number) {\n  return n;\n}\n',
+    });
+    assert.deepEqual(callsById(recs)['src/f.ts:5:viaCall'], ['src/f.ts:1:fmt']);
+    assert.deepEqual(callsById(recs)['src/f.ts:8:viaApply'], ['src/lib.ts:1:size']);
+  });
+
+  it("resolves a class's static member, in its own file or imported (#112)", () => {
+    const recs = repoWith({
+      'src/format.ts': [
+        'export class Format {',
+        '  static bytes(n: number) {',
+        '    return `${n} B`;',
+        '  }',
+        '  static kb(n: number) {',
+        '    return Format.bytes(n * 1024);',
+        '  }',
+        '}',
+        'export function text(n: number) {',
+        '  return Format.bytes(n);',
+        '}',
+        '',
+      ].join('\n'),
+      'src/use.ts': "import { Format as F } from './format';\n\nexport function label(n: number) {\n  return F.kb(n);\n}\n",
+    });
+    const calls = callsById(recs);
+    assert.deepEqual(calls['src/format.ts:5:kb'], ['src/format.ts:2:bytes']);
+    assert.deepEqual(calls['src/format.ts:9:text'], ['src/format.ts:2:bytes']);
+    assert.deepEqual(calls['src/use.ts:3:label'], ['src/format.ts:5:kb']);
+  });
+
+  it('binds a top-level require the way an import binds, and counts it as an importer (#112)', () => {
+    const recs = repoWith({
+      'src/format.js': 'exports.bytes = function (n) {\n  return `${n} B`;\n};\nexports.kb = (n) => n / 1024;\n',
+      'src/pad.js': 'module.exports = function pad(s) {\n  return ` ${s}`;\n};\n',
+      'src/use.js': [
+        "const { bytes, kb: toKb } = require('./format');",
+        "const format = require('./format');",
+        "const pad = require('./pad');",
+        "const kb = require('./format').kb;",
+        'function a(n) {',
+        '  return bytes(n) + toKb(n);',
+        '}',
+        'function b(n) {',
+        '  return pad(format.bytes(n)) + kb(n);',
+        '}',
+        'module.exports = { a, b };',
+        '',
+      ].join('\n'),
+    });
+    const calls = callsById(recs);
+    assert.deepEqual(calls['src/use.js:5:a'], ['src/format.js:1:bytes', 'src/format.js:4:kb']);
+    assert.deepEqual(calls['src/use.js:8:b'], ['src/format.js:1:bytes', 'src/format.js:4:kb', 'src/pad.js:1:pad']);
+    assert.deepEqual(rowNamed(recs, 'bytes').imported_by, ['src/use.js']);
+    assert.deepEqual(rowNamed(recs, 'pad').imported_by, ['src/use.js']);
+  });
+
+  it('reads module.exports = { a, b: c }, module.exports = f and exports.x = f as exports a require binds (#112)', () => {
+    const recs = repoWith({
+      'src/format.js': 'function bytes(n) {\n  return n;\n}\nfunction kb(n) {\n  return n;\n}\nmodule.exports = { bytes, toKb: kb };\n',
+      'src/pad.js': 'function pad(s) {\n  return s;\n}\nmodule.exports = pad;\n',
+      'src/trim.js': 'function trim(s) {\n  return s;\n}\nexports.trim = trim;\n',
+      'src/use.js': [
+        "const { bytes, toKb } = require('./format');",
+        "const pad = require('./pad');",
+        "const { trim } = require('./trim');",
+        'function a(n) {',
+        '  return pad(trim(bytes(n) + toKb(n)));',
+        '}',
+        '',
+      ].join('\n'),
+    });
+    assert.deepEqual(callsById(recs)['src/use.js:4:a'], ['src/format.js:1:bytes', 'src/format.js:4:kb', 'src/pad.js:1:pad', 'src/trim.js:1:trim']);
+    assert.deepEqual(
+      ['bytes', 'kb', 'pad', 'trim'].map((n) => rowNamed(recs, n).visibility),
+      ['exported', 'exported', 'exported', 'exported'],
+    );
+  });
+
+  it('does not throw on a rest require or an import of a CommonJS module (#112)', () => {
+    const recs = repoWith({
+      'src/lib.js': 'exports.b = function (n) {\n  return n;\n};\n',
+      'src/use.js': "const { ...rest } = require('./lib');\nfunction u(n) {\n  return rest.b(n);\n}\nexports.u = u;\n",
+      'src/pad.js': 'module.exports = function pad(s) {\n  return s;\n};\n',
+      'src/use2.ts': "import pad from './pad';\n\nexport function u2(s: string) {\n  return pad(s);\n}\n",
+    });
+    assert.deepEqual(callsById(recs)['src/use2.ts:3:u2'], ['src/pad.js:1:pad']);
+  });
+
+  it("tells a static member from an instance member of the same name, and never links to another script's class (#112)", () => {
+    const recs = repoWith({
+      'src/a.ts': [
+        'export class A {',
+        '  static from(x: number) {',
+        '    return x;',
+        '  }',
+        '  from() {',
+        '    return A.from(1);',
+        '  }',
+        '  static twice(x: number) {',
+        '    return this.from(x) * 2;',
+        '  }',
+        '}',
+        'export function make(x: number) {',
+        '  return A.from(x);',
+        '}',
+        '',
+      ].join('\n'),
+      'src/s1.js': 'class Format {\n  static bytes(n) {\n    return n;\n  }\n}\nfunction text1(n) {\n  return Format.bytes(n);\n}\n',
+      'src/s2.js': 'class Format {\n  static bytes(n) {\n    return n;\n  }\n}\nfunction text2(n) {\n  return Format.bytes(n);\n}\n',
+    });
+    const calls = callsById(recs);
+    assert.deepEqual(calls['src/a.ts:5:from'], ['src/a.ts:2:from']);
+    assert.deepEqual(calls['src/a.ts:8:twice'], ['src/a.ts:2:from']);
+    assert.deepEqual(calls['src/a.ts:12:make'], ['src/a.ts:2:from']);
+    assert.deepEqual(calls['src/s1.js:6:text1'], ['src/s1.js:2:bytes']);
+    assert.deepEqual(calls['src/s2.js:6:text2'], []);
+  });
 });
 
 describe('coverage count pattern', () => {
