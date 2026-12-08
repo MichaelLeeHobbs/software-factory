@@ -12,7 +12,7 @@ regular expression.
 | Stylesheets: `.css`, `.scss`, `.sass`, `.less`, `.styl`, `.pcss` | every rule |
 | Style blocks in `.vue`, `.svelte`, `.astro`, `.html` | every rule in each `<style>` block |
 | CSS-in-JS template literals (`styled.x`, `styled(X)`, `css`, `createGlobalStyle`; not `keyframes`) | every rule in the literal |
-| Object styles (`sx`, `style`, `makeStyles`, `createStyles`, `styled` with an object, `withStyles`); a `style` or `sx` prop of any value (a ternary, a variable, a call) puts its file in scope | selector keys, `zIndex`, and string values ending in `!important`, in every object literal the value holds |
+| Object styles (`sx`, `style`, `makeStyles`, `createStyles`, `styled` with an object, `withStyles`); a `style` or `sx` prop whose value is any `{…}` expression (an object, a ternary, a variable, a call) puts its file in scope | selector keys, `zIndex`, and string values ending in `!important`, in every object literal the value holds |
 
 Out of scope, and counted by reason in the report: vendored and build output, `node_modules` and its
 equivalents, generated files, test fixtures and stories, and minified files.
@@ -54,7 +54,7 @@ The coverage check compares the files your parser stage recorded with an indepen
 repo. The walk writes one `count` record per tracked file that is in scope by the table above: every
 file with a stylesheet extension, every component file containing `<style`, and every script file
 containing a CSS-in-JS marker (`styled`, `css\``, `sx=`, `sx:`, `makeStyles`, `createStyles`,
-`withStyles`, `style={`). `style={` matches a prop of any value, so a conditional
+`withStyles`, `style={`). `style={` matches a prop of any `{…}` value, so a conditional
 `style={w === undefined ? undefined : { width: w }}` is counted as the parser stage records it. Use plain
 text search for the walk, not the parser, so the two stages fail differently. Run
 `verify --check coverage`; it must pass.

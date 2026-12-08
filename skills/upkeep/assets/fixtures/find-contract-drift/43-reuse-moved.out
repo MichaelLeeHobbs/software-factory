@@ -2,4 +2,6 @@
 {"t":"judge","group":"G0002","reason":"hash"}
 {"t":"judge","group":"G0003","reason":"new"}
 {"t":"reuse","group":"G0004","from":"G0004"}
-{"t":"summary","old":4,"new":4,"reused":2,"judge":2}
+{"t":"judge","group":"G0005","reason":"anchor"}
+{"t":"judge","group":"G0006","reason":"anchor"}
+{"t":"summary","old":6,"new":6,"reused":2,"judge":4}

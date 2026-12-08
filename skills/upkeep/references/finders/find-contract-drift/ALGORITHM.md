@@ -122,10 +122,11 @@ has no `shape` record is `unknown_shape`. A second `field` with the same `shape`
 
 Semantic checks, in this order per record: a second `shape` with the same `id`, a second `eff` for one
 shape, a second `field` with the same `shape` and `name`, a second `field` in one shape with the same
-`wire`, a second `group` with the same `id`, and a second `accept` with the same `anchor` place,
-`member` place, `a_field`, `m_field` and `kind` are `duplicate`. An `eff`, `field` or `binding` naming
-no shape is `unknown_shape`, and so is an `accept` whose `anchor` or `member` place is the place of no
-shape, and a `group` with a member that has no `shape` record or no `eff` record.
+`wire`, a second `group` with the same `id`, and a second `accept` whose `anchor` and `member` resolve
+(CONTRACT.md, Place) to the same two shapes, with the same `a_field`, `m_field` and `kind`, are
+`duplicate`. An `eff`, `field` or `binding` naming no shape is `unknown_shape`, and so is an `accept`
+whose `anchor` or `member` resolves to none, and a `group` with a member that has no `shape` record or
+no `eff` record.
 
 **The eff string** of a shape is `naming=<v>;inclusion=<v>;unknown_properties=<v>;unknown_enum=<v>;date_write=<v>`.
 
@@ -241,8 +242,8 @@ For an anchor field `a` (inclusion from A's eff) and member field `m`:
 
 ### Accepts and output
 
-An accept matches a cell whose `anchor` and `member` have the accept's `anchor` and `member` places,
-with the same `a_field`, `m_field` and `kind`. When its
+An accept matches a cell whose `anchor` and `member` are the shapes the accept's `anchor` and `member`
+resolve to, with the same `a_field`, `m_field` and `kind`. When its
 `anchor_hash` and `member_hash` equal the two shapes' current hashes, the cell is not printed and counts
 as accepted. Otherwise the cell is printed followed by a `reopened` record.
 
@@ -333,17 +334,18 @@ problem.
 ## reuse
 
 Semantic checks: a second `old` with the same `group`, and a second `new` with the same `group`, are
-`duplicate`.
+`duplicate`. An `old` or `new` whose `anchor` is not one of its member ids is `unknown_shape`.
 
-A group's **places** are its members' places (CONTRACT.md, field types), sorted, a repeat kept; its
+A group's **places** are its members' places (CONTRACT.md, Place), sorted, a repeat kept; its
 **triples** are its members' (place, `hash`, `eff`), sorted by place, then `hash`, then `eff`; its
-**pairs** are the same without `eff`. The line never takes part, so a member that only moved within its
-file still matches.
+**pairs** are the same without `eff`; its **anchor key** is the anchor member's (place, `hash`). The
+line never takes part, so a member that only moved within its file still matches.
 
 For each `new` in group order: the matching old records are those whose places equal its own.
-- If a matching old has the same triples, print `reuse` with `from` set to the smallest such old group.
+- If a matching old has the same triples and the same anchor key, print `reuse` with `from` set to the
+  smallest such old group.
 - Else, if there is a matching old, compare with the smallest matching old group: `judge` with reason
-  `hash` if their pairs differ, otherwise `config`.
+  `hash` if their pairs differ, else `anchor` if their anchor keys differ, else `config`.
 - Else `judge` with reason `new`.
 
 Print `summary`: `old`, `new`, `reused`, `judge`.
