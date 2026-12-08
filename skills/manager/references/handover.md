@@ -24,7 +24,7 @@ When the human ends a manager (or asks to archive one) and its ledger has open r
 3. **On its reply:** read its ledger to confirm the rows are there, then mark each of yours `handed over`, Notes `to <date>/<its slug>`, and list them under **Handed over**. `can-archive` (below) now passes.
 4. **Before archiving,** the absorbing manager records every finished child of yours: archiving a parent also archives its finished children, and their reports still go to you, not to it.
 
-A general manager absorbing rows treats them like its own from then on: their reports don't reach it, so the child-sweep hook names each one that moves and it reads them with `list_events`.
+A general manager absorbing rows treats them like its own from then on: their reports don't reach it, so the child-sweep hook names each one that moves and it reads them with `list_events`. A carried or absorbed row's child is yours to archive once it's verified done, exactly like one you started (runs.md section 7); its row in your ledger is what makes it yours, for you and for the archive guard.
 
 ## Archiving a manager: refused while its ledger isn't empty
 

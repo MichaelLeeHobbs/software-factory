@@ -67,7 +67,7 @@ Every row carries both, set when the child starts and kept current in the same w
 | Who | Means |
 |---|---|
 | `claude` | The child can finish alone. Nothing waits on the human. |
-| `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `merge`, `merge typed in child`, `click card`, `archive`, `sign-in` or `prod approval`. |
+| `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `merge`, `merge typed in child`, `click card`, `sign-in` or `prod approval`. |
 
 "Anything need me?" is the rows where Who is `human`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
 
@@ -98,7 +98,7 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 | `failed` | The run ended without a PR it can stand behind; Notes say why. |
 | `handed over` | Absorbed by another manager; Notes name its ledger (`to 2026-12-06/general`). Counts as not open. |
 | `handed off` | A send-it run's full-stop handoff, verified live ([send-it.md](send-it.md) End); its PR waits on the human's own review, never a manager's merge offer. Counts as not open. |
-| `finished, archive pending` | Verified finished (runs.md section 7); waits on the digest's batched archive question. Who is `human`, Notes `archive`. |
+| `finished, archive pending` | Verified finished (runs.md section 7), but the archive was refused; you archive it at the start of the next turn the human starts. Who is `claude`, Notes `archive`. |
 | `closed` | Cards final, claim released, archived or kept by the human's choice. |
 
 **Open** means any state except `closed`, `handed over` and `handed off`. `Last checked` is the local 24-hour time you last read the PR or card yourself, not the time a run reported.

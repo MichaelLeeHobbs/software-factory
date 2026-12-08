@@ -165,6 +165,23 @@ test("a line naming a child's session title without its link is blocked", () => 
   assert.equal(run(env, { lastMessage: '🟠 You: archive In-progress cards review from the sidebar.' })?.decision, 'block');
 });
 
+test("a digest asking the human to archive a verified finished child is blocked (issue #107)", () => {
+  const env = setup([{ transcript: null, state: 'finished, archive pending', title: 'APP-1 Card run' }]);
+  const asked = `Two runs merged.\n\n**Needs you**\n1. Archive the 1 finished children: [APP-1 Card run](#${localId(1)})?`;
+  const out = run(env, { transcript: [MANAGER_START, MANAGER_SCHEDULED_TURN], lastMessage: asked });
+  assert.equal(out?.decision, 'block');
+  assert.match(out.reason, /archiving them is yours/);
+  assert.ok(out.reason.includes(`(#${localId(1)})`));
+  const sidebar = run(env, { lastMessage: `- **Left open:** 🟠 You: archive [APP-1 Card run](#${localId(1)}) from the sidebar.` });
+  assert.equal(sidebar?.decision, 'block');
+});
+
+test('a digest reporting an archive, or asking about a child not yet finished, passes', () => {
+  const env = setup([{ transcript: null, state: 'finished, archive pending', title: 'APP-1 Card run' }, { transcript: null, state: 'merged', title: 'APP-2 Card run' }]);
+  assert.equal(run(env, { lastMessage: `**Merged / done**\n- APP-1 Card: merged; archived [APP-1 Card run](#${localId(1)}).` }), null);
+  assert.equal(run(env, { lastMessage: `**Needs you**\n1. [APP-2 Card run](#${localId(2)}) left 2 commits on no remote: push them, or drop them and archive it?` }), null);
+});
+
 test('a short title, or a title inside a longer word, does not count as naming the child', () => {
   assert.equal(run(setup([{ transcript: null, title: 'Docs' }]), { lastMessage: '🟠 You: read the Docs page.' }), null);
   assert.equal(run(setup([{ transcript: null, title: 'Card review' }]), { lastMessage: '🟠 You: start the Card reviewer.' }), null);

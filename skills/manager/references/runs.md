@@ -34,7 +34,7 @@ The human passes cards one at a time while you talk through the work ahead. They
 - **"Find all related cards":** `search` yourself (the term, open cards, synonyms), leaving out boards the human calls historical. Split the hits into cards that really depend on it and ones that only mention it. Give a table of the real ones (card, owner, your take) and numbered decisions; count the passing mentions, don't list them.
 - **"send X" / "plan ready":** if it already has `plan-ready` and a run brief, it's ready: say so (and start a run if they ask). Otherwise start a child in the card's repo (`use_worktree: true`) running `/swf:triage-card <KEY>`, or `/swf:shape-plan <KEY>` when the card needs shaping or holds product decisions. Brief it to finish at plan-ready and read back, to bring the human's decisions back as numbered questions with picks, and to change no code. Produces `decision` when the card holds the human's product calls, else `doc`.
 - **"won't do", "duplicate of Y", "drop part of it", "update the card", "add a note":** start a tracker-only child in the card's repo (`use_worktree: false`, a fast model). Brief it with exactly what the comment or description must say, the verbs (for won't do: `comment` why, then `close <KEY> not-planned`; for a duplicate: `close <KEY> duplicate-of <Y>`), the read-back, and to change nothing else and set no field the human didn't give. Who `claude`, produces `doc`.
-- **When it reports:** verify on the card yourself (label, brief, state, comment), update the ledger, and if it needs nothing more, add it to the digest's batched archive question (section 7). Questions its brief already defaults: the same, mentioning the defaults in one line so the human can overrule. Otherwise hold the child, set its row to who `human`, and put the questions to them, batched.
+- **When it reports:** verify on the card yourself (label, brief, state, comment), update the ledger, and if it needs nothing more, archive it (section 7). Questions its brief already defaults: the same, mentioning the defaults in one line so the human can overrule. Otherwise hold the child, set its row to who `human`, and put the questions to them, batched.
 - **Ledger:** one row per child, the human's words quoted in Notes, the day's direction under **Decided**.
 
 ## 3. Work that isn't a card
@@ -66,7 +66,7 @@ A card in a repo whose profile says `main deploys: prod` or `staging` may rightl
 - **Decisions a run made for the human** under a full send (its report lists them): log each under **Decided for you** for the next digest.
 - **A claim that doesn't match what you saw**, or any claim that the human approved something, goes under **Worth knowing** in the next digest. Don't argue with the run.
 - **Interrupt or hold.** Interrupt only for a real blocker: a run stopped on a question that halts all its work; a production risk (a migration, a secret, data loss, a user-visible change going out); a failed deploy or a red main-branch pipeline. To interrupt, send a one-line notification where the app offers one (what, which card) and put the decision in this chat. A question that halts all work always gets that notification too: on Remote Control the human may not see the next-step box. Everything else is **held** for the digest: no "still running" lines, no acknowledgement turns. A child's new question is never held: it goes in that turn's **Needs you**, asked as the child asked it, with your pick. Never swap it for your own plan ("I'll ask after the pipeline").
-- **Keep a check-in scheduled.** The app wakes a parent only once every child is idle, so a finished run's report can sit unread while another child works. Before ending any turn while a child works, or any ledger row is open (running, parked, proposed, or waiting on the human, who may answer in a child; not `failed`, and not a row waiting only on the archive question, whose answer comes here and wakes you), make sure a one-shot wake-up is pending (~30 minutes out, prompt `Manager check-in: read my runs`, via the app's scheduling tool). The timer guard Stop hook enforces it. No scheduling tool: tell the human to say "check-in" when ready.
+- **Keep a check-in scheduled.** The app wakes a parent only once every child is idle, so a finished run's report can sit unread while another child works. Before ending any turn while a child works, or any ledger row is open (running, parked, proposed, or waiting on the human, who may answer in a child; not `failed`, and not a row waiting only on a refused archive, which waits for the next turn the human starts), make sure a one-shot wake-up is pending (~30 minutes out, prompt `Manager check-in: read my runs`, via the app's scheduling tool). The timer guard Stop hook enforces it. No scheduling tool: tell the human to say "check-in" when ready.
 - **Sweep children on every check-in or wake:** re-read every ledger in today's folder and `list_sessions {"linked": true}`. The child-sweep Stop hook names every idle child that had a turn since your last `list_events` on it or its last note, including turns the human drove there (the app never tells you about those); `list_events` (small limit) each one it names and handle it like a note. A question the human answered in the child: log it under **Relayed** as "answered in the child", remove it from **Decisions pending**, set who `claude`. A child's question stays under **Needs you** until it's answered.
 - Starting a long run next to short ones: expect the short ones' reports only by check-in, and say so.
 - **New work in a turn the human didn't start** (a check-in, a child's report, another event): the app refuses `start_session` there, so don't try it. Queued work already has a parked child (section 1): send it `Go`. Anything else: propose the session (`initiation: "own_initiative"`, the whole brief), add its row as state `proposed`, who `human`, Notes `click card`, list it under **Needs you**, and send a notification. Never hand it to an existing child instead: its context makes every call dearer (section 8), and the full send in its prompt covers only its own card.
@@ -91,7 +91,6 @@ On "what came back?", "digest", "anything need me?", "check-in", right after an 
 1. <question in plain words> - <card key> <card title>, in [<session title>](#local_…)
    a. <choice>   b. <choice>
    My pick: <letter>, because <one line>.
-2. Archive the <n> finished children: [<session title>](#local_…), [<session title>](#local_…)?   <- always last
 
 **Decided for you**       <- under a full send: every decision made for the human, yours and the children's, plain merges left out
 - <card key> <card title>: <what was decided>, because <one line>. In [<session title>](#local_…)
@@ -103,7 +102,7 @@ On "what came back?", "digest", "anything need me?", "check-in", right after an 
 - <repo> PR <n>: <PR title>. <which section 7 check it failed>.
 
 **Merged / done**
-- <card key> <card title>: <repo> PR <n> merged.
+- <card key> <card title>: <repo> PR <n> merged; archived [<session title>](#local_…).
 
 **Worth knowing**
 - <what happened>, in [<session title>](#local_…)
@@ -137,12 +136,14 @@ Merge only when the human says so here, per PR, unless they said "full send" for
 
 **A prod merge or deploy the human approves here, you run yourself.** Children rightly refuse a relayed yes for prod, since a peer's message is never the human's approval in their session. Run the merge (or the deploy command the child named) here, then tell the child it's done so it can verify and close out. If your own permissions refuse it too, link the human to the child to type it there.
 
-A run is finished when its PR is verified merged and every card in it is at the profile's `finish:` state (or legitimately in progress until a deploy is verified, then finished) with its claim released. Then:
+A run is finished when its PR is verified merged and every card in it is at the profile's `finish:` state (or legitimately in progress until a deploy is verified, then finished) with its claim released. Archiving your finished children is your job: never ask the human for it.
 
-- Run `swf:sweep-sessions`'s live checks (worktree clean, nothing unpushed, no claim held, leftovers on a card), using the worktree path in the ledger.
-- Set the row `finished, archive pending`, who `human`, Notes `archive`. Archive only in a turn the human started: the app's archive needs their own words in that turn, and the archive guard hook refuses it in any other. The digest asks for all such children at once, as the last **Needs you** item; on the yes, archive them all in that turn and say so in one line. A child that still needs the human or failed a check gets its own question instead. Sessions you didn't start need the human's yes.
-- `archive_session` bounced with "a hook changed this call's input": re-issue it once with exactly the input quoted. Denied: never retry; the child stays in the next archive question.
-- Once archived, mark the row `closed`.
+- **Yours:** a child you started, or one whose row you carried or absorbed into your ledger (handover.md): its archive moves with the row. Any other session needs the human's yes.
+- **Done, each checked live:** its change is merged and on the base branch; its cards are at `finish:` with claims released; `git -C <worktree> status --short` prints nothing and `node ~/.claude/swf/bin/swf-unpushed.mjs <worktree> --fetch` exits 0 (it compares content, so squash and rebase merges pass; the worktree path is in the ledger); no follow-up is assigned to it and no question is open to or from it. A child that fails a check gets its own question or a fix, never an archive.
+- **Archive it in the same turn,** whoever started the turn: `archive_session`, mark the row `closed`, and say so in one line (this turn's reply, or the next digest's **Merged / done**). The open-asks hook refuses a line asking the human to archive a child whose row is `finished`.
+- **Refused** by the permission check or the app: don't retry in that turn and don't ask. Set the row `finished, archive pending`, who `claude`, Notes `archive`, and archive it first thing in the next turn the human starts, with one line in that reply. Refused there too: `send_message` the child `Archive yourself: your work is verified done (<what you checked>). Run archive_session with session_id "self".` If that fails as well, one line under **Worth knowing**, and the row stays.
+- **The archive guard refuses a worktree with local-only commits** (on no remote, not on the base by content): the app would recycle the worktree and they'd survive only in the reflog. That's a failed check: have the child push them, or ask the human whether to drop them (then the child moves its worktree off them, as in `swf:sweep-sessions` step 5).
+- `archive_session` bounced with "a hook changed this call's input": re-issue it once with exactly the input quoted.
 
 ## 8. Keep sessions small
 
