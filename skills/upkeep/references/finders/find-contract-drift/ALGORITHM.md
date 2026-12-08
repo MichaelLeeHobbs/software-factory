@@ -123,8 +123,8 @@ has no `shape` record is `unknown_shape`. A second `field` with the same `shape`
 Semantic checks, in this order per record: a second `shape` with the same `id`, a second `eff` for one
 shape, a second `field` with the same `shape` and `name`, a second `field` in one shape with the same
 `wire`, a second `group` with the same `id`, and a second `accept` with the same `a_field`, `m_field`
-and `kind` whose `anchor` and `member` either resolve (CONTRACT.md, Place) to the same two shapes or,
-when either resolves to none, are written the same, are `duplicate`. An `eff`, `field` or `binding`
+and `kind` and the same `anchor` and `member` are `duplicate`, where each of `anchor` and `member` is
+compared by the shape it resolves to (CONTRACT.md, Place), or by its text when it resolves to none. An `eff`, `field` or `binding`
 naming no shape is `unknown_shape`, and so is a `group` with a member that has no `shape` record or no
 `eff` record. An `accept` whose `anchor` or `member` resolves to none is not an error: it is stale.
 
@@ -248,9 +248,11 @@ resolve to, with the same `a_field`, `m_field` and `kind`. When its
 as accepted. Otherwise the cell is printed followed by a `reopened` record.
 
 An accept that matches no cell is **stale**: reason `no_shape` when its `anchor` or `member` resolves
-to none (the shape was renamed, deleted or moved to another file), else `no_cell` (the difference is
-gone). After the last group, print one `stale` record per stale accept in input order, with `anchor`,
-`member`, `a_field`, `m_field` and `kind` as written, and `reason`.
+to none (no single shape has that id or place: renamed, deleted, moved to another file, or a place two
+shapes share), else `no_cell` (it no longer matches a cell: the difference is gone, the two shapes are
+no longer grouped together, or their anchor and member roles swapped). After the last group, print one
+`stale` record per stale accept in input order, with `anchor`, `member`, `a_field`, `m_field` and
+`kind` as written, and `reason`.
 
 For a MISSING cell `a_field` is `""`; for an EXTRA cell `m_field` is `""`. Within a group, sort cells by
 member id, `a_field`, `m_field`, then kind in this order: `MISSING`, `EXTRA`, `PRESENCE`,
@@ -261,8 +263,8 @@ member id, then `a_field`.
 string), `hints`, and `judge`: true when the group printed a BREAKING or DISAGREE cell, an UNRESOLVED
 cell with cause `local`, or a rename.
 
-`summary`: `groups`, `cells` (printed), a count per dir, `renames`, `accepted`, `reopened`, `judge`
-(groups with `judge` true).
+`summary`: `groups`, `cells` (printed), a count per dir, `renames`, `accepted`, `reopened`, `stale`
+(`stale` records), `judge` (groups with `judge` true).
 
 ## verify --check rows
 

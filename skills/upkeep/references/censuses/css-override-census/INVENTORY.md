@@ -17,9 +17,10 @@ regular expression.
 Out of scope, and counted by reason in the report: vendored and build output, `node_modules` and its
 equivalents, generated files, test fixtures and stories, and minified files.
 
-A `style` key in a plain object (`createElement`, `h()`, a render function) is not read either: no text
-search tells it from other `style` keys, such as `Intl.NumberFormat`'s `{ style: 'currency' }`, so the
-coverage walk could not count those files and the two stages would disagree.
+A `style` key in a plain object (`createElement`, `h()`, a render function, props spread into JSX) is
+not read either. The walk has no dependable marker for it: `style:` also matches `Intl.NumberFormat`'s
+`{ style: 'currency' }`, and a marker for an object-literal value depends on formatting. Reading it in
+one stage only would fail coverage.
 
 ## Flattening
 

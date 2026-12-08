@@ -14,4 +14,4 @@
 {"t":"rename","group":"G0001","member":"c/user.ts:1:UserDto","a_field":"flag","m_field":"activeFlag","shared":1}
 {"t":"rename","group":"G0001","member":"c/user.ts:1:UserDto","a_field":"phoneNumber","m_field":"phone","shared":1}
 {"t":"rename","group":"G0001","member":"c/user.ts:1:UserDto","a_field":"score","m_field":"points","shared":0}
-{"t":"summary","groups":1,"cells":12,"BREAKING":5,"LATENT":0,"LOOSE":7,"DISAGREE":0,"UNRESOLVED":0,"renames":3,"accepted":0,"reopened":0,"judge":1}
+{"t":"summary","groups":1,"cells":12,"BREAKING":5,"LATENT":0,"LOOSE":7,"DISAGREE":0,"UNRESOLVED":0,"renames":3,"accepted":0,"reopened":0,"stale":0,"judge":1}

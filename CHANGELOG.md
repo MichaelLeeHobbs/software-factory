@@ -4,8 +4,8 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.29.2 (2026-12-08)
 
-- **find-contract-drift no longer stops on a stale accept.** An accept whose shape was renamed, deleted or moved to another file made `diff` exit 2 with `unknown_shape`, so routine refactoring halted every later run. `diff` now prints it as a `stale` record (reason `no_shape`), and an accept whose difference is gone as `stale` with reason `no_cell`; the report lists both as lines to delete from `accepted.jsonl`. The catalog notes say to re-accept a reopened cell by replacing its line, since two lines for one cell are `duplicate`.
-- **css-override-census states that a `style` key in a plain object is not read.** The scope listed `style` among object styles, which covered `h('div', { style: … })`, but the coverage walk can't find those files without also counting `Intl.NumberFormat`'s `{ style: 'currency' }`. The scope now reads `style` only as a JSX prop, so both stages agree.
+- **find-contract-drift no longer stops on a stale accept.** An accept whose shape was renamed, deleted or moved to another file made `diff` exit 2 with `unknown_shape`, so routine refactoring halted every later run. `diff` now prints it as a `stale` record (reason `no_shape`), and an accept that no longer matches a cell as `stale` with reason `no_cell`; the `diff` summary counts them, and the report's appendix lists each as a line to delete from `accepted.jsonl`. The appendix also gives a ready-to-paste accept line per cell (a copied cell line was never a valid accept), and says a re-accepted cell's new line replaces the old one, since two lines for one cell are `duplicate`.
+- **css-override-census states that a `style` key in a plain object is not read.** The scope listed `style` among object styles, which covered `h('div', { style: … })`, but the coverage walk has no dependable marker for them (`style:` also matches `Intl.NumberFormat`'s `{ style: 'currency' }`). The scope now reads `style` only as a JSX prop, so both stages agree; z-index and `!important` inside `h()` style objects are no longer counted.
 
 By hand: nothing.
 

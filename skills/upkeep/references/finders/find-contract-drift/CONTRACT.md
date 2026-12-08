@@ -183,13 +183,14 @@ Output, per group in id order: one `gdiff` record, then its `cell` records (each
 `reopened` record when an accept no longer matches), then its `rename` records. Then one `stale`
 record per accept that matched no cell, in input order, then `summary`:
 `{"t":"stale","anchor":id,"member":id,"a_field":str,"m_field":str,"kind":word,"reason":word}`, `reason`
-`no_shape` (its `anchor` or `member` resolves to no shape) or `no_cell` (the difference is gone).
+`no_shape` (its `anchor` or `member` resolves to no single shape) or `no_cell` (it no longer matches a
+cell).
 ```
 {"t":"gdiff","group":"G0001","mode":"directional","anchor":"s/U.kt:3:UserResponse","members":[{"id":"c/user.ts:1:UserDto","hash":"h2","eff":"naming=unknown;inclusion=unknown;unknown_properties=unknown;unknown_enum=unknown;date_write=unknown"},{"id":"s/U.kt:3:UserResponse","hash":"h1","eff":"naming=snake;inclusion=always;unknown_properties=unknown;unknown_enum=unknown;date_write=iso"}],"hints":0,"judge":true}
 {"t":"cell","group":"G0001","anchor":"s/U.kt:3:UserResponse","member":"c/user.ts:1:UserDto","a_field":"role","m_field":"role","kind":"ENUM_VALUES","dir":"BREAKING","cause":""}
 {"t":"reopened","group":"G0001","member":"c/user.ts:1:UserDto","a_field":"role","m_field":"role","kind":"ENUM_VALUES"}
 {"t":"rename","group":"G0001","member":"c/user.ts:1:UserDto","a_field":"postalCode","m_field":"zip","shared":0}
-{"t":"summary","groups":1,"cells":1,"BREAKING":1,"LATENT":0,"LOOSE":0,"DISAGREE":0,"UNRESOLVED":0,"renames":1,"accepted":0,"reopened":1,"judge":1}
+{"t":"summary","groups":1,"cells":1,"BREAKING":1,"LATENT":0,"LOOSE":0,"DISAGREE":0,"UNRESOLVED":0,"renames":1,"accepted":0,"reopened":1,"stale":0,"judge":1}
 ```
 
 ### verify --check rows

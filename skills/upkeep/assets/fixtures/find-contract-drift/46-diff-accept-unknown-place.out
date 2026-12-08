@@ -1,2 +1,2 @@
 {"t":"stale","anchor":"s/U.kt:3:UserResponse","member":"c/old.ts:1:UserDto","a_field":"legacy","m_field":"","kind":"EXTRA","reason":"no_shape"}
-{"t":"summary","groups":0,"cells":0,"BREAKING":0,"LATENT":0,"LOOSE":0,"DISAGREE":0,"UNRESOLVED":0,"renames":0,"accepted":0,"reopened":0,"judge":0}
+{"t":"summary","groups":0,"cells":0,"BREAKING":0,"LATENT":0,"LOOSE":0,"DISAGREE":0,"UNRESOLVED":0,"renames":0,"accepted":0,"reopened":0,"stale":1,"judge":0}

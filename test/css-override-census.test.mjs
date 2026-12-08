@@ -29,9 +29,12 @@ test('the coverage walk does not count a script with no style prop or CSS-in-JS 
   assert.equal(counted('export const add = (a, b) => a + b;'), false);
 });
 
-test('a style key in a plain object is out of scope for both stages, since text search cannot tell it from Intl options (#92)', () => {
+test('the parser scope reads style only as a JSX prop, matching a walk that counts neither h() style keys nor Intl options (#92)', () => {
   for (const source of ["h('div', { style: { zIndex: 3 } });", "new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' });"]) {
     assert.equal(counted(source), false, `walk counts: ${source}`);
   }
-  assert.match(inventory, /A `style` key in a plain object \(`createElement`, `h\(\)`, a render function\) is not read/);
+  const objectStyles = inventory.split('\n').find((line) => line.startsWith('| Object styles'));
+  assert.ok(objectStyles, 'the Scope table has an Object styles row');
+  assert.match(objectStyles, /`style` JSX prop/);
+  assert.doesNotMatch(objectStyles, /\(`sx`, `style`,/, 'a bare `style` in the row would put style keys in plain objects in scope');
 });
