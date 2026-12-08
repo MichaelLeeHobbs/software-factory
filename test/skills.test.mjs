@@ -138,3 +138,35 @@ test('the /swf:help list names every skill once, and only real ones, with who st
     .map((r) => `${r.name}: "${r.startedBy}"`);
   assert.deepEqual(wrong, [], 'a "Started by" cell disagrees with the skill\'s disable-model-invocation');
 });
+
+function doc(path) {
+  return readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
+}
+
+test('mechanical work runs on sonnet however many files it touches, in the run brief and the builder brief fallback', () => {
+  const rule = doc('skills/shape-plan/references/run-brief.md').match(/^## Model rule\n([\s\S]*?)\n## /m)?.[1] ?? '';
+  const fast = rule.match(/^- The fast model \(`sonnet`\):.*$/m)?.[0] ?? '';
+  const strong = rule.match(/^- The strongest model \(`opus`\):.*$/m)?.[0] ?? '';
+  for (const word of [/mechanical/, /many files/, /lint/, /codemod/]) assert.match(fast, word);
+  assert.doesNotMatch(strong, /many files/, 'file count alone must not put a slice on opus');
+  const fallback = doc('skills/run-plan/references/builder-brief.md').match(/^.*A batch card without a run brief.*$/m)?.[0] ?? '';
+  const split = fallback.lastIndexOf('`opus` for');
+  assert.ok(split > 0, 'the fallback names what goes to `opus` for a batch card without a run brief');
+  for (const word of [/`sonnet`/, /mechanical/, /many files/, /lint/, /codemod/]) assert.match(fallback.slice(0, split), word);
+  assert.doesNotMatch(fallback.slice(split), /many files/);
+});
+
+test('the builder brief tells mechanical slices to autofix, run one codemod over the slice, then hand-edit the rest', () => {
+  const item = doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*Mechanical work\*\*.*$/m)?.[0] ?? '';
+  for (const word of [/autofix first/, /one codemod/, /whole slice/, /[Hh]and-edit only what's left/]) assert.match(item, word);
+});
+
+test('the builder brief numbers its items without a gap, and every "builder-brief.md item N" reference names a real item', () => {
+  const brief = doc('skills/run-plan/references/builder-brief.md');
+  const numbers = [...brief.matchAll(/^(\d+)\. \*\*/gm)].map(([, n]) => Number(n));
+  assert.deepEqual(numbers, numbers.map((_, i) => i + 1));
+  const refs = markdownFiles(skills).flatMap((f) => [...doc(relative(root, f)).matchAll(/builder-brief\.md\)? item (\d+)/g)].map(([, n]) => `${relative(root, f)}: item ${n}`));
+  assert.deepEqual(refs.filter((r) => !numbers.includes(Number(r.split('item ')[1]))), []);
+  const slowCi = Number(doc('skills/run-plan/references/slow-ci-mode.md').match(/\(builder-brief\.md\) item (\d+)/)?.[1]);
+  assert.ok(brief.split('\n').some((l) => l.startsWith(`${slowCi}. **Tests:**`)), 'slow-CI mode points at the tests item');
+});

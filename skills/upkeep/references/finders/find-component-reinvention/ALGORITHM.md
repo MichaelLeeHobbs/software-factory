@@ -258,7 +258,7 @@ Semantic checks: a second `count` with the same `path` is `duplicate`. An `adjus
 ## tally
 
 Semantic checks: a second `cap` record is `duplicate`. A second `family` with the same `group` and
-`member` is `duplicate`.
+`member` is `duplicate`. A second `residual` with the same `group` is `duplicate`.
 
 Print, in this order:
 1. `rows`: `total` row records; `eligible`, those whose `widget` is in the eligible list; `by_widget` and
@@ -266,15 +266,19 @@ Print, in this order:
 2. `excluded`: `total` is the sum of `count`; `by_reason` sums `count` per `reason`, keys sorted.
 3. `slices`: counts of `done` and `blocked`.
 4. `verdicts`: counts of `SAME`, `VARIANT`, `DIFFERENT`, always all three keys.
-5. `evidence`: counts of `CONFIRMED`, `REFUTED`, `BLOCKED`, always all three keys.
-6. `cells`: counts of each outcome (`ok`, `unreachable`, `unstable`, `blank`, `blocked`), always all five
+5. `residuals`: `formed` is the number of `residual` records; `judged`, those whose `group` is the `group`
+   of at least one `verdict` record; `left` is the sum, over those groups with two or more `DIFFERENT`
+   verdict records, of that count. `verdict` records of a group no `residual` record names count toward
+   none of the three.
+6. `evidence`: counts of `CONFIRMED`, `REFUTED`, `BLOCKED`, always all three keys.
+7. `cells`: counts of each outcome (`ok`, `unreachable`, `unstable`, `blank`, `blocked`), always all five
    keys, then `by_reason` counting `blocked` outcomes per `reason`, keys sorted.
-7. One `family` per distinct `group` of `family` records, sorted by group: `copies` (records with role
+8. One `family` per distinct `group` of `family` records, sorted by group: `copies` (records with role
    `copy`), `wrappers` (role `wrapper`), `sites` (sum of `importers` over role `copy`).
-8. `reinvented`: `groups` is the number of distinct `group` values of `verdict` records with at least one
+9. `reinvented`: `groups` is the number of distinct `group` values of `verdict` records with at least one
    `SAME` or `VARIANT`.
-9. `spend`: `total_cents` is the sum of `usd_cents`; `cap_cents` is the cap or 0 if there is none;
-   `over_cap` is true when the cap is above 0 and the total exceeds it; `by_phase` sums per `phase`, keys
-   sorted.
+10. `spend`: `total_cents` is the sum of `usd_cents`; `cap_cents` is the cap or 0 if there is none;
+    `over_cap` is true when the cap is above 0 and the total exceeds it; `by_phase` sums per `phase`, keys
+    sorted.
 
 An object with no keys prints as `{}`. Exit 0.

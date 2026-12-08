@@ -1,6 +1,6 @@
 pins
-{"t":"app","app":"web","root":"web@1.0.0","tooling":false}
-{"t":"app","app":"admin","root":"admin@1.0.0","tooling":false}
+{"t":"app","app":"web","root":"web@1.0.0","kind":"bundle"}
+{"t":"app","app":"admin","root":"admin@1.0.0","kind":"bundle"}
 {"t":"local","id":"web@1.0.0"}
 {"t":"local","id":"admin@1.0.0"}
 {"t":"local","id":"ui@1.0.0"}

@@ -2,7 +2,7 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.29.0 (2026-12-08)
+## 0.32.0 (2026-12-08)
 
 - **A manager archives its own finished children without asking.** Once a child's change is merged and on the base branch, its cards are final, its worktree is clean with nothing local-only, and nothing is open to or from it, the manager archives it in that turn and says so in one line. The batched archive question is gone from the digest, and the open-asks hook now refuses a line asking the human to archive a child whose row is `finished`. Where the permission check refuses an archive in a turn the human didn't start, the row waits as `finished, archive pending` (who `claude`) and is archived at the start of their next turn. A child carried or absorbed from another manager's ledger counts as the manager's own (#107).
 - **The archive guard no longer refuses every archive in a turn the human didn't start.** It refuses only a manager archiving a session that is neither its child nor in its ledger in such a turn, and still refuses archiving a manager whose ledger has open rows (#107).
@@ -10,6 +10,55 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 - **The nightly worktree prune removes orphans it can prove safe.** An `agent-*` or hand-named worktree under `.claude/worktrees` that no session owns is removed when git doesn't list it locked, nothing touched it in the last day, and it passes the other conditions. Every removal now also needs no ignored files beyond dependency and build output, since `worktree remove` deletes them. Once a week the prune also lists, without changing anything, local branches and detached checkouts anywhere in the repo that hold local-only commits (#109).
 
 By hand: nothing.
+
+## 0.31.0 (2026-12-08)
+
+- **A hook delivers the on-demand rules.** Agents almost never read `~/.claude/swf/on-demand/*.md` on their own, so a new hook (`hooks/swf-on-demand.mjs`) adds the rule's text to the context when a tool call reaches its moment: a UI file written (`ui`), a dependency added, removed or bumped or a manifest edited (`deps`), a repo's `.claude/` settings, `.gitignore` or `.mcp.json` changed or a plugin installed (`repo-config`), a GitHub issue closed or filed, a PR merged, a Jira card filed, or a Jira transition twg reports as a finish status (`leftovers`). Each rule comes once per session and once per subagent, and again after a compaction. The text arrives with that call's result. `rules.md`'s "Read first" list shrinks to a note for the moments no tool call marks.
+- **The rules scan counts a hook delivery as a read,** and shares its triggers with the hook (`bin/swf-rule-triggers.mjs`). Commands are matched on their parsed words, so text inside a quoted message no longer counts, and wrappers (`timeout`, `npx`, `node .../pnpm.cjs`, PowerShell's `&`) no longer hide one. Leftovers now also counts a merged GitHub PR and a filed card. A card read still doesn't count.
+
+By hand: nothing.
+
+## 0.30.0 (2026-12-08)
+
+- **Mechanical slices run on `sonnet` however many files they touch.** The run brief's model rule gave `opus` to any slice touching many files, so every lint wave ran on it. Lint fixes, codemods, renames and type tightening by pattern now go to `sonnet`; `opus` keeps complex logic, security, data integrity, database work and CI/CD. The builder brief's fallback for a batch card without a run brief follows the same rule, and a stuck `sonnet` builder still escalates to `opus` (#116).
+- **The builder brief carries the lint-fix order to mechanical slices:** autofix first, one codemod run over the whole slice rather than one per file, then hand-edit only what's left. Its items are renumbered without the gap at 8, and slow-CI mode's reference to the tests item points at it again.
+- **write-tests: a gate or state machine gets a table test of every state × input,** asserting the exact outcome, refusals included, with the expected table written from the spec (#105, part 2).
+
+By hand: nothing.
+
+## 0.29.4 (2026-12-08)
+
+- **find-component-reinvention judges one residual level, like find-reinvention.** Members judged DIFFERENT from a residual's anchor no longer form another group; they stay unjudged by design. The judge gives `tally` a `residual` record for each residual it forms with two or more real members, and `tally` prints `residuals` (`formed`, `judged`, `left`), which the report's Groups line now shows as `residuals judged <residuals judged> of <formed>, <left> left unjudged (one level)`. The re-estimate after grouping shows `residual_bound`, the most that level can add, and asks again when the estimate plus the bound passes the cap (#101).
+
+By hand: nothing.
+
+## 0.29.3 (2026-12-08)
+
+- **find-dependency-overlap counts installed optional dependencies in install cost.** A backend's platform binaries (`@esbuild/<platform>`, `@img/sharp-<platform>`) hang off `optional` edges, which `pins` never followed, so dropping esbuild or sharp understated the saving. The `app` record's `tooling` flag is replaced by a required `kind`: `bundle` for a built front end (optional edges still not followed), `install` for a backend (installed optional dependencies count) and `tooling` for the repo's development tooling (measured as `install`). `peer_optional` edges are never followed. The tool is rebuilt from ALGORITHM.md on each run, so nothing to migrate (#89).
+- **The update check no longer loses the version it found.** The session-start hook started the background fetch and then saved its own state, so a fetch that finished first had its result overwritten. The hook now saves first and starts the fetch last (#99).
+
+By hand: nothing.
+
+## 0.29.2 (2026-12-08)
+
+- **find-contract-drift no longer stops on a stale accept.** An accept whose shape was renamed, deleted or moved to another file made `diff` exit 2 with `unknown_shape`, so routine refactoring halted every later run. `diff` now prints it as a `stale` record (reason `no_shape`), and an accept that no longer matches a cell as `stale` with reason `no_cell`; the `diff` summary counts them, and the report's appendix lists each as a line to delete from `accepted.jsonl`. The appendix also gives a ready-to-paste accept line per cell (a copied cell line was never a valid accept), and says a re-accepted cell's new line replaces the old one, since two lines for one cell are `duplicate`.
+- **css-override-census states that a `style` key in a plain object is not read.** The scope listed `style` among object styles, which covered `h('div', { style: … })`, but the coverage walk has no dependable marker for them (`style:` also matches `Intl.NumberFormat`'s `{ style: 'currency' }`). The scope now reads `style` only as a JSX prop, so both stages agree; z-index and `!important` inside `h()` style objects are no longer counted.
+
+By hand: nothing.
+
+## 0.29.1 (2026-12-08)
+
+- **find-reinvention sees wrappers written with `call`, `apply`, static members and `require`.** A row's `calls` now include `fmt.call(...)` and `fmt.apply(...)` as calls to `fmt`, `Format.bytes(...)` as a call to the class's static `bytes` (in its file or imported, never an instance method of the same name), and functions bound by a top-level `require`: destructured, the whole module, or `require('./m').fn`. A wrapper in any of these forms is now told apart from a copy. A top-level `require` also counts as an importer.
+- **CommonJS exports are read.** `module.exports = f` and `module.exports = function f() {}` are a file's default export; `module.exports = { a, b: c }` and `exports.x = f` are named exports. Those functions now show as exported and count their importers.
+- **The inventory no longer crashes on some CommonJS modules.** A destructuring `require` with a rest element, or an `import` of a module that assigns `module.exports`, made TypeScript throw while resolving names, and the run stopped with an internal error.
+
+By hand: nothing.
+
+## 0.29.0 (2026-12-08)
+
+- **find-reinvention stops counting a function and its own wrapper as a job implemented twice.** A member that calls another member of its group, directly or through the functions it calls (the inventory's `calls` field), is a wrapper: layering, not a copy. It is never the anchor. A SAME or VARIANT verdict on a pair holding it stays out of `verdicts.jsonl` and `units.jsonl`, so it no longer reaches `Jobs implemented 2+ times`, and `runs` never plans it as evidence. `judge` lists wrappers in `wrappers.jsonl`; `finish` counts them as `wrappers`, and the report lists them in its appendix. Expect `Jobs implemented 2+ times` to drop on the first run after upgrading: that is the wrappers leaving the count, not code getting cleaner.
+
+By hand: after the next find-reinvention run, delete each `accepted.jsonl` line you wrote for a wrapper (the report shows it as unmatched), and write again without the wrapper any line that listed one beside real copies (it shows as reopened).
 
 ## 0.28.0 (2026-12-08)
 

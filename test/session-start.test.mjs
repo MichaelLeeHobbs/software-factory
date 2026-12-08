@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { byHandSince, compareVersions, mayTell, pluginRepo } from '../hooks/lib/update-check.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,8 +48,8 @@ function env(extra = {}) {
 }
 
 // The text the person sees, or null when the hook printed nothing.
-function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' })) {
-  const r = spawnSync(process.execPath, [HOOK], { input: stdin, encoding: 'utf8', env: env(extra) });
+function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), nodeArgs = []) {
+  const r = spawnSync(process.execPath, [...nodeArgs, HOOK], { input: stdin, encoding: 'utf8', env: env(extra) });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout) return null;
   const out = JSON.parse(r.stdout);
@@ -58,8 +58,12 @@ function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart
   return out.systemMessage;
 }
 
+// The fake records its parent, the fetch, so a test can wait for that process to end.
 function fakeGh(body, status = 0) {
-  writeFileSync(join(work, 'fake-gh.mjs'), `process.stdout.write(${JSON.stringify(body)}); process.stderr.write('gh: bad'); process.exit(${status});\n`);
+  writeFileSync(
+    join(work, 'fake-gh.mjs'),
+    `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(work, 'fetch.pid'))}, String(process.ppid));\nprocess.stdout.write(${JSON.stringify(body)}); process.stderr.write('gh: bad'); process.exit(${status});\n`,
+  );
 }
 
 beforeEach(() => {
@@ -179,22 +183,56 @@ for (const [label, extra, config] of [
   });
 }
 
-function waitFor(cond, ms = 10000) {
-  const end = Date.now() + ms;
-  while (!cond()) {
-    if (Date.now() > end) return false;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
   }
-  return true;
-}
+};
 
-test('a due check runs gh in the background once, and the next session start tells of the release it found', () => {
+// Waits for the detached fetch to exit, then reads what it left. No deadline of its own: a busy machine only
+// makes the fetch later (#99), and the test's timeout catches one that never ends. `signal` stops the loop then.
+async function fetchResult(signal) {
+  for (;;) {
+    signal.throwIfAborted();
+    let pid = 0;
+    try {
+      pid = Number(readFileSync(join(work, 'fetch.pid'), 'utf8'));
+    } catch {}
+    if (pid && !alive(pid)) return state();
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+const FETCH_WAIT = { timeout: 120000 };
+
+test('a due check runs gh in the background once, and the next session start tells of the release it found', FETCH_WAIT, async (t) => {
   stamp('1.0.0');
   setState({ checkedAt: '2000-01-01T00:00:00Z' });
   assert.equal(run(), null);
-  assert.ok(waitFor(() => state().latest === '9.9.9'), JSON.stringify(state()));
-  assert.equal(state().error, null);
+  const s = await fetchResult(t.signal);
+  assert.equal(s.latest, '9.9.9', JSON.stringify(s));
+  assert.equal(s.error, null);
   assert.match(run(), /^swf 9\.9\.9 is out \(you have 1\.0\.0\)/);
+});
+
+test('the background check starts only once the session start has saved, so it never loses what either wrote (#99)', FETCH_WAIT, async (t) => {
+  stamp('1.0.0');
+  setState({ latest: '2.0.0', checkedAt: '2000-01-01T00:00:00Z' });
+  // Copies the state file at the instant the hook spawns the fetch, so the order is checked, not the timing.
+  const seen = join(work, 'seen.json');
+  const preload = join(work, 'snapshot-at-spawn.mjs');
+  writeFileSync(
+    preload,
+    `import cp from 'node:child_process';\nimport { copyFileSync } from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst spawn = cp.spawn;\ncp.spawn = (...args) => {\n  copyFileSync(${JSON.stringify(join(dataDir, 'update-check.json'))}, ${JSON.stringify(seen)});\n  return spawn(...args);\n};\nsyncBuiltinESMExports();\n`,
+  );
+  assert.match(run({}, undefined, ['--import', pathToFileURL(preload).href]), /^swf 2\.0\.0 is out/);
+  const s = await fetchResult(t.signal);
+  const before = JSON.parse(readFileSync(seen, 'utf8'));
+  assert.notEqual(before.checkedAt, '2000-01-01T00:00:00Z', 'the fetch started before the claim was saved');
+  assert.deepEqual([before.toldVersion, before.toldCount], ['2.0.0', 1], 'the fetch started before the notice count was saved');
+  assert.deepEqual([s.latest, s.error, s.toldVersion, s.toldCount], ['9.9.9', null, '2.0.0', 1]);
 });
 
 test('a failed check keeps the last version found, saves the error, and is not retried until tomorrow', () => {
@@ -221,19 +259,13 @@ test('the fetch refuses a repo that is not owner/name', () => {
   assert.match(state().error, /usage/);
 });
 
-test('bad input, a broken state file or a broken config says nothing beyond what it can, and exits 0', () => {
+test('bad input, a broken state file or a broken config says nothing beyond what it can, and exits 0', FETCH_WAIT, async (t) => {
   stamp('1.0.0');
   assert.equal(run({}, 'not json'), null);
   writeFileSync(join(dataDir, 'update-check.json'), '{broken');
   writeFileSync(join(work, 'config.json'), '{broken');
   assert.equal(run(), null);
-  assert.ok(waitFor(() => {
-    try {
-      return state().latest === '9.9.9';
-    } catch {
-      return false;
-    }
-  }));
+  assert.equal((await fetchResult(t.signal)).latest, '9.9.9');
   stamp('0.9.0');
   assert.match(run(), /shared files/);
 });
@@ -257,9 +289,10 @@ test('a subagent says nothing', () => {
 
 test('hooks.json runs the session-start notice on a new conversation (startup or /clear), through the plugin root', () => {
   const { hooks } = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks', 'hooks.json'), 'utf8'));
-  assert.deepEqual(hooks.SessionStart, [
-    { matcher: 'startup|clear', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs"', timeout: 10 }] },
-  ]);
+  assert.deepEqual(
+    hooks.SessionStart.filter((h) => h.hooks.some((x) => x.command.includes('session-start.mjs'))),
+    [{ matcher: 'startup|clear', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs"', timeout: 10 }] }],
+  );
 });
 
 test('the changelog leads with plugin.json\'s version, and every release has exactly one By hand line', () => {

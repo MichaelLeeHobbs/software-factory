@@ -82,6 +82,8 @@ const SLOTS = {
   contextWith: ['count', 'list of words', 'number', 'returns 0', 'counts it anyway', 'none', 'pure'],
   write: ['count', 'list of words', 'number', 'returns the depth', 'counts it anyway', 'none', 'pure'],
   wordCount: ['count', 'list of words', 'number', 'returns 0', 'counts it anyway', 'none', 'pure'],
+  bytesText: ['format', 'byte count', 'text', 'returns an empty string for null', 'returns "NaN B"', 'bytes, no rounding', 'pure'],
+  bytesLabel: ['format', 'byte count', 'text', 'returns an empty string for null', 'returns "NaN B"', 'bytes, no rounding', 'pure'],
 };
 const KEYS = ['verb', 'domain_in', 'domain_out', 'empty', 'invalid', 'zone_or_units', 'effects'];
 
@@ -856,6 +858,34 @@ describe('upkeep-run judge', () => {
     assert.deepEqual([after.status, after.summary.calls, after.summary.residual_bound], [0, 0, 0]);
   });
 
+  it('lists a function and its wrappers apart, never anchors or runs a wrapper, and never counts one as a copy', () => {
+    // bytesText calls toBytes; bytesLabel calls bytesText, so it reaches toBytes too. Asked to pick, the judge would take bytesLabel.
+    const paths = setup();
+    const label = "import { toBytes } from './format';\n\nexport function bytesText(size: number | null): string {\n  return toBytes(size);\n}\n\nexport function bytesLabel(size: number | null): string {\n  return bytesText(size);\n}\n";
+    writeFileSync(join(paths.root, 'src', 'label.ts'), label);
+    git(paths.root, 'add', '-A');
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work]).status, 0);
+    answer(paths.work);
+    for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+    writeTier(paths.catalog, 'opus');
+    judgeAnswers(paths.work, { ...RULES, pick: ['bytesLabel'] });
+    const [text, label2, bytes] = ['bytesText', 'bytesLabel', 'toBytes'].map((n) => rowId(paths.work, n));
+    assert.deepEqual([rowsOf(paths.work).find((r) => r.id === text).calls, rowsOf(paths.work).find((r) => r.id === label2).calls], [[bytes], [text]]);
+    const r = judgeRun(paths.work, writeCalibration(paths.work));
+    assert.equal(r.status, 0, r.stderr);
+    const g1 = jsonl(join(paths.work, 'judged.jsonl')).find((j) => j.job === 'G0001');
+    assert.deepEqual([g1.anchor, g1.verdicts[text], g1.verdicts[label2], g1.wrappers], [bytes, 'SAME', 'SAME', [text, label2]]);
+    assert.deepEqual(jsonl(join(paths.work, 'wrappers.jsonl')), [
+      { job: 'G0001', wrapper: text, wraps: [bytes], verdict: 'SAME' },
+      { job: 'G0001', wrapper: label2, wraps: [bytes, text], verdict: 'SAME' },
+    ]);
+    assert.equal(r.summary.wrappers, 2);
+    assert.ok(!jsonl(join(paths.work, 'verdicts.jsonl')).some((v) => [text, label2].includes(v.member)));
+    assert.deepEqual(jsonl(join(paths.work, 'units.jsonl')).find((u) => u.job === 'G0001').members, ['src/format.ts:13:toBytes', 'src/format.ts:3:formatBytes', 'src/size.ts:1:humanSize']);
+    assert.equal(stage(['runs', '--work', paths.work]).status, 0);
+    assert.deepEqual(planPairs(paths.work).filter((x) => [x.anchor, x.member].some((id) => [text, label2].includes(id))), [], 'a wrapper pair was planned to run');
+  });
+
   it('a cap stop exits 4 and the rerun asks only the rest', () => {
     // Each call costs 50,000: calibration's two calls fit under 125,000, and the first judge call would not.
     const { work, cal } = grouped({ tier: 'opus' });
@@ -1398,9 +1428,10 @@ describe('upkeep-run finish', () => {
   });
 
   it('counts a top group whose only other member is an inner closure as not runnable, not as one that did not run', () => {
-    // contextWith's only copy is its own inner recursion step, which RUN.md never runs; wordCount can run but is judged
-    // DIFFERENT, so running it beside contextWith shows no duplicate. Every other group is closed.
-    const ctxFile = 'export function contextWith(path: string[]): number {\n  function write(current: string[], depth: number): number {\n    return depth >= current.length ? depth : write(current, depth + 1);\n  }\n  return write(path, 0);\n}\n\nexport function wordCount(words: string[]): number {\n  return words.length;\n}\n';
+    // contextWith's only copy is an inner closure it hands to reduce rather than calls, so the pair is no wrapper, and
+    // RUN.md never runs a closure. wordCount can run but is judged DIFFERENT, so running it beside contextWith shows no
+    // duplicate. Every other group is closed.
+    const ctxFile = 'export function contextWith(path: string[]): number {\n  function write(depth: number, segment: string): number {\n    return segment ? depth + 1 : depth;\n  }\n  return path.reduce(write, 0);\n}\n\nexport function wordCount(words: string[]): number {\n  return words.length;\n}\n';
     const rules = { ...CANARY_RULES, verdicts: { ...CANARY_RULES.verdicts, wordCount: 'DIFFERENT' } };
     const { work, entry } = judgedRun({ rules, files: { 'src/ctx.ts': ctxFile } });
     const shared = jsonl(join(work, 'judged.jsonl')).find((j) => j.anchor === 'src/ctx.ts:1:contextWith');

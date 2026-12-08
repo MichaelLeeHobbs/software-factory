@@ -1,0 +1,9 @@
+{"t":"rows","total":0,"eligible":0,"by_widget":{},"by_relation":{}}
+{"t":"excluded","total":0,"by_reason":{}}
+{"t":"slices","done":0,"blocked":0}
+{"t":"verdicts","SAME":2,"VARIANT":1,"DIFFERENT":13}
+{"t":"residuals","formed":4,"judged":3,"left":5}
+{"t":"evidence","CONFIRMED":0,"REFUTED":0,"BLOCKED":0}
+{"t":"cells","ok":0,"unreachable":0,"unstable":0,"blank":0,"blocked":0,"by_reason":{}}
+{"t":"reinvented","groups":3}
+{"t":"spend","total_cents":0,"cap_cents":0,"over_cap":false,"by_phase":{}}
