@@ -11,13 +11,12 @@ import { basename } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isMain } from './swf-cli.mjs';
 import { readConfig } from './swf-config.mjs';
-import { busyPercent, cpuTimes, loadProfilesPath, readStore, repoLoad, runningDir, runningSteps } from './swf-load.mjs';
+import { busyPercent, cpuTimes, loadProfilesPath, readStore, repoLoad, round1, runningDir, runningSteps } from './swf-load.mjs';
 import { runningSessions } from './swf-sessions.mjs';
 
 export const EXIT_NO_ROOM = 3;
 const GB = 1024 ** 3;
 
-const round1 = (n) => Math.round(n * 10) / 10;
 
 export function limits(config, { cores, totalBytes }) {
   const c = config.capacity ?? {};
@@ -188,11 +187,13 @@ export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, pro
       plain: `${workingOthers} other sessions are already working`,
     });
   }
+  const machineFull = checks.length > 0;
   const loadOthers = load ? { ...load, working: (load.working ?? []).filter((w) => w.sessionId !== self?.sessionId) } : null;
   checks.push(...loadChecks(loadOthers, lim));
   const reasons = checks.map((c) => c.reason);
   return {
     room: reasons.length === 0,
+    machineFull,
     reasons,
     summary: checks.map((c) => c.plain).join(' and '),
     ...(loadOthers && { load: loadSummary(loadOthers) }),
@@ -221,31 +222,37 @@ function loadSummary({ candidate: c, working, warning }) {
 
 // Each working session's repo is looked up only when the candidate has a cap to check, since each lookup runs git.
 // A session running a measured step counts even while idle: a suite run in the background leaves it waiting.
+// A load lookup that fails never blocks a start: the class caps are skipped or that repo counts as light, with a warning.
 export function gatherLoad(repo, sessions, env = process.env, alive = undefined) {
-  let store = { repos: {} };
-  let warning;
-  try {
-    store = readStore(loadProfilesPath(env));
-  } catch (err) {
-    warning = `load profiles unreadable, every repo counts as light: ${err.message}`;
-  }
-  const candidate = repoLoad(repo, store);
-  if (candidate.class === 'light' && !candidate.maxParallel) return { candidate, working: [], warning };
+  const warnings = [];
+  const attempt = (what, fn, fallback) => {
+    try {
+      return fn();
+    } catch (err) {
+      warnings.push(`${what}: ${err.message}`);
+      return fallback;
+    }
+  };
+  const store = attempt('load profiles unreadable, every repo counts as light', () => readStore(loadProfilesPath(env)), { repos: {} });
+  const lightAt = (dir) => ({ key: dir, name: basename(dir), class: 'light', source: 'unmeasured', maxParallel: null });
+  const candidate = attempt(`couldn't read ${repo}'s load, it counts as light`, () => repoLoad(repo, store), lightAt(repo));
+  const done = (working) => ({ candidate, working, ...(warnings.length && { warning: warnings.join('; ') }) });
+  if (candidate.class === 'light' && !candidate.maxParallel) return done([]);
   const byCwd = new Map();
   const working = sessions
     .filter((s) => s.status === 'busy' && s.cwd)
     .map((s) => {
-      if (!byCwd.has(s.cwd)) byCwd.set(s.cwd, repoLoad(s.cwd, store));
+      if (!byCwd.has(s.cwd)) byCwd.set(s.cwd, attempt(`couldn't read ${s.cwd}'s load, it counts as light`, () => repoLoad(s.cwd, store), lightAt(s.cwd)));
       const { key, name, class: loadClass } = byCwd.get(s.cwd);
       return { sessionId: s.sessionId, key, name, class: loadClass };
     });
   const counted = new Set(working.map((w) => w.sessionId));
-  for (const step of runningSteps(runningDir(env), alive)) {
+  for (const step of attempt('suites in progress unreadable', () => runningSteps(runningDir(env), alive), [])) {
     if (step.sessionId && counted.has(step.sessionId)) continue;
     if (step.sessionId) counted.add(step.sessionId);
     working.push({ sessionId: step.sessionId ?? null, key: step.key, name: step.name, class: step.class });
   }
-  return { candidate, working, warning };
+  return done(working);
 }
 
 // SWF_CAPACITY_SNAPSHOT names a JSON file of measurements (cpuPercent, freeBytes, totalBytes, cores, processes,

@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 // What a repo's verify step costs this machine, learned from its runs.
-//   node swf-load.mjs run [--repo <dir>] -- <command...>   run the command, sample load while it runs, record the peak
+//   node swf-load.mjs run [--repo <dir>] -- "<command>"    run the command, sample load while it runs, record the peak
 //   node swf-load.mjs show [--repo <dir>]                  print the repo's load class and its recorded runs
-// `run` runs the command through the system shell (cmd.exe on Windows) and exits with its code; recording never
-// changes it. Profiles live in load-profiles.json
-// beside ~/.claude/swf/config.json (or beside the file SWF_CONFIG names).
+// `run` takes the command as one quoted argument (`-- "npm ci && npm test"`), so the calling shell can't split it,
+// runs it through $SHELL when that is bash, zsh or sh (Git Bash on Windows) and the system shell otherwise, and
+// exits with its code; recording never changes it. Profiles live in load-profiles.json beside
+// ~/.claude/swf/config.json (or beside the file SWF_CONFIG names).
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { cpus, freemem, totalmem } from 'node:os';
+import { constants, cpus, freemem, totalmem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isMain } from './swf-cli.mjs';
 import { configPath } from './swf-config.mjs';
-import { readProfile } from './swf-profile.mjs';
-import { isAlive } from './swf-sessions.mjs';
+import { git, readProfile } from './swf-profile.mjs';
+import { isAlive, readJson } from './swf-sessions.mjs';
 
 export const CLASSES = ['light', 'heavy', 'very heavy'];
 const GB = 1024 ** 3;
@@ -27,7 +28,10 @@ const THRESHOLDS = {
   heavy: { cpuPercent: 25, memoryShare: 0.1 },
 };
 
-const round1 = (n) => Math.round(n * 10) / 10;
+// A step file this old is from a wrapper killed before it could clean up, whose pid another process now holds.
+const MAX_STEP_HOURS = 12;
+
+export const round1 = (n) => Math.round(n * 10) / 10;
 
 export const cpuTimes = () =>
   cpus().reduce(
@@ -96,20 +100,13 @@ export const loadProfilesPath = (env = process.env) => join(dirname(configPath(e
 // counts these as well as the working sessions.
 export const runningDir = (env = process.env) => join(dirname(configPath(env)), 'load-running');
 
-const readJson = (file) => {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-};
-
-export function runningSteps(dir, alive = isAlive) {
+export function runningSteps(dir, alive = isAlive, now = Date.now()) {
   if (!existsSync(dir)) return [];
+  const fresh = (s) => !(Date.parse(s.startedAt) < now - MAX_STEP_HOURS * 3600_000);
   return readdirSync(dir)
     .filter((f) => f.endsWith('.json'))
     .map((f) => readJson(join(dir, f)))
-    .filter((s) => s && Number.isInteger(s.pid) && alive(s.pid));
+    .filter((s) => s && Number.isInteger(s.pid) && fresh(s) && alive(s.pid));
 }
 
 function registerStep(dir, step) {
@@ -154,62 +151,80 @@ export function writeStore(path, store) {
   renameSync(tmp, path);
 }
 
-const git = (dir, args) => {
-  try {
-    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
-  } catch {
-    return null;
-  }
-};
-
 // Every worktree of a checkout shares the main checkout's key, so runs in any of them teach the same profile.
-export function keyFromCommonDir(commonDir, fallback, platform = process.platform) {
-  const main = commonDir ? commonDir.replace(/[\\/]+$/, '').replace(/[\\/]\.git$/i, '') : resolve(fallback);
-  const slashed = main.replace(/\\/g, '/');
-  return platform === 'win32' ? slashed.toLowerCase() : slashed;
+export function identityFromCommonDir(commonDir, fallback, platform = process.platform) {
+  const main = (commonDir ? commonDir.replace(/[\\/]+$/, '').replace(/[\\/]\.git$/i, '') : resolve(fallback)).replace(/\\/g, '/');
+  return { key: platform === 'win32' ? main.toLowerCase() : main, name: main.split('/').pop() };
 }
 
-export const repoKey = (dir) => keyFromCommonDir(git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']), dir);
+export const repoIdentity = (dir) => identityFromCommonDir(git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']), dir);
+export const repoKey = (dir) => repoIdentity(dir).key;
 
 // The repo profile's `load:` line wins over what was measured; a repo never measured counts as light.
 export function repoLoad(dir, store) {
-  const key = repoKey(dir);
+  const { key, name } = repoIdentity(dir);
   const profile = readProfile(dir);
   const override = profile.ok ? profile.profile : {};
   const measured = learnedClass(store?.repos?.[key]);
   const loadClass = override.load ?? measured ?? 'light';
   return {
     key,
-    name: basename(key),
+    name,
     class: loadClass,
     source: override.load ? 'profile' : measured ? 'measured' : 'unmeasured',
     maxParallel: override.maxParallel ?? null,
   };
 }
 
-const quoteArg = (a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
-export const commandLine = (args) => (args.length === 1 ? args[0] : args.map(quoteArg).join(' '));
+const SAFE_ARG = /^[\w@%+=:,./-]+$/;
+const quotePosix = (a) => (SAFE_ARG.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+const quoteCmd = (a) => (SAFE_ARG.test(a) ? a : `"${a.replace(/"/g, '""')}"`);
 
-export async function runMeasured(command, { sampler = machineSampler(), intervalMs = INTERVAL_MS, baselineMs = BASELINE_MS, totalBytes = totalmem(), now = Date.now } = {}) {
+// One argument is already a command line; several are words the calling shell split, quoted again for the shell that runs them.
+export const commandLine = (args, shell = pickShell()) =>
+  args.length === 1 ? args[0] : args.map(shell === true ? quoteCmd : quotePosix).join(' ');
+
+// Agents write suite commands for bash (Git Bash on Windows), which cmd.exe would misread.
+export function pickShell(env = process.env, platform = process.platform) {
+  const sh = env.SHELL;
+  if (sh && /^(bash|zsh|sh)(\.exe)?$/i.test(basename(sh)) && existsSync(sh)) return sh;
+  return platform === 'win32' ? true : '/bin/sh';
+}
+
+// The shell won't pass a signal on to the suite, so the whole tree goes: its process group on POSIX, taskkill /T on Windows.
+function killTree(child, signal, platform = process.platform) {
+  try {
+    if (platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    else process.kill(-child.pid, signal);
+  } catch {
+    child.kill(signal);
+  }
+}
+
+export const exitCodeOf = (exit, signal) => exit ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 0);
+
+export async function runMeasured(command, { sampler = machineSampler(), intervalMs = INTERVAL_MS, baselineMs = BASELINE_MS, totalBytes = totalmem(), now = Date.now, shell = pickShell() } = {}) {
   await sleep(baselineMs);
   const baseline = sampler.read();
   const samples = [];
   const started = now();
-  const child = spawn(command, { shell: true, stdio: 'inherit', windowsHide: true });
-  const forward = (signal) => child.kill(signal);
+  const child = spawn(command, { shell, stdio: 'inherit', windowsHide: true, detached: process.platform !== 'win32' });
+  const forward = (signal) => killTree(child, signal);
   process.on('SIGINT', forward);
   process.on('SIGTERM', forward);
+  process.on('SIGHUP', forward);
   const timer = setInterval(() => samples.push(sampler.read()), intervalMs);
   const code = await new Promise((done) => {
     child.on('error', (err) => {
       process.stderr.write(`swf-load: couldn't start the command: ${err.message}\n`);
       done(127);
     });
-    child.on('close', (exit, signal) => done(exit ?? (signal ? 1 : 0)));
+    child.on('close', (exit, signal) => done(exitCodeOf(exit, signal)));
   });
   clearInterval(timer);
   process.off('SIGINT', forward);
   process.off('SIGTERM', forward);
+  process.off('SIGHUP', forward);
   samples.push(sampler.read());
   const observed = summarize({ baseline, samples, totalBytes, wallSeconds: (now() - started) / 1000 });
   return { code, observed: { ...observed, class: classify(observed) } };
@@ -265,7 +280,8 @@ async function main(argv, env = process.env) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
-  const command = commandLine(opts.command);
+  const shell = pickShell(env);
+  const command = commandLine(opts.command, shell);
   let load;
   try {
     load = repoLoad(opts.repo, readStore(path));
@@ -292,6 +308,7 @@ async function main(argv, env = process.env) {
       sampler: samplerFrom(env),
       intervalMs: Number(env.SWF_LOAD_INTERVAL_MS) || INTERVAL_MS,
       baselineMs: env.SWF_LOAD_READINGS ? 0 : BASELINE_MS,
+      shell,
     });
   } finally {
     if (stepFile) rmSync(stepFile, { force: true });

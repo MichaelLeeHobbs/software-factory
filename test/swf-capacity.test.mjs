@@ -245,6 +245,7 @@ test('the asking session never counts against its own class cap, and the summary
 
   const busyMachine = assess(machine({ cpuPercent: 90, load: { candidate: repo('x', 'heavy'), working: [at('a', 'heavy'), at('b', 'heavy')] } }));
   assert.equal(busyMachine.room, false);
+  assert.equal(busyMachine.machineFull, true);
   assert.equal(busyMachine.summary, 'the machine is busy (CPU 90%) and 2 sessions are already working in heavy repos (a, b)');
   assert.equal(assess(machine()).summary, '');
 });
@@ -271,6 +272,7 @@ test('the CLI with --repo refuses a heavy start beside two heavy working session
   assert.equal(refused.status, EXIT_NO_ROOM, refused.stderr);
   const out = JSON.parse(refused.stdout);
   assert.deepEqual(out.reasons, ['api is heavy and 2 heavy or very heavy sessions are working (limit 2): api, web']);
+  assert.equal(out.machineFull, false, 'a class refusal leaves the machine open to a light start');
   assert.deepEqual(out.load.working, { heavy: 1, veryHeavy: 1, sameRepo: 1 });
   assert.equal(out.load.repo.source, 'profile');
 
@@ -310,6 +312,17 @@ test("a busy session's own running step is counted once", () => {
   writeFileSync(join(config, 'load-running', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 's1', key: 'k/web', name: 'web', class: 'very heavy' }));
   const load = gatherLoad(web, [{ ...busy(1), sessionId: 's1', cwd: web }], { ...process.env, SWF_CONFIG: join(config, 'config.json') });
   assert.equal(load.working.length, 1);
+});
+
+test("an unreadable record of suites in progress doesn't block a start; it warns", () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
+  const api = profiledRepo(root, 'api', ['load: heavy']);
+  const config = join(root, 'swf');
+  mkdirSync(config);
+  writeFileSync(join(config, 'load-running'), 'a file where a folder should be');
+  const load = gatherLoad(api, [], { ...process.env, SWF_CONFIG: join(config, 'config.json') });
+  assert.deepEqual(load.working, []);
+  assert.match(load.warning, /suites in progress unreadable/);
 });
 
 test('the CLI refuses an argument it does not know', () => {

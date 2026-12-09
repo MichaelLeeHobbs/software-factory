@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 import {
   classify,
   commandLine,
-  keyFromCommonDir,
+  exitCodeOf,
+  identityFromCommonDir,
   learnedClass,
+  pickShell,
   recordRun,
   repoKey,
   repoLoad,
@@ -91,12 +93,30 @@ test('recording keeps the last five runs and updates the class', () => {
   assert.equal(entry.name, 'app');
 });
 
-test("worktrees share their main checkout's key, lower-cased on Windows only", () => {
-  assert.equal(keyFromCommonDir('C:/src/App/.git', 'C:/elsewhere', 'win32'), 'c:/src/app');
-  assert.equal(keyFromCommonDir('C:\\src\\App\\.git\\', 'C:/elsewhere', 'win32'), 'c:/src/app');
-  assert.equal(keyFromCommonDir('/srv/App/.git', '/elsewhere', 'linux'), '/srv/App');
-  const outsideGit = keyFromCommonDir(null, join(tmpdir(), 'Plain'), process.platform);
-  assert.match(outsideGit, /^[^\\]*\/plain$/i);
+test("worktrees share their main checkout's key, lower-cased on Windows only; the name keeps its case", () => {
+  assert.deepEqual(identityFromCommonDir('C:/src/App/.git', 'C:/elsewhere', 'win32'), { key: 'c:/src/app', name: 'App' });
+  assert.deepEqual(identityFromCommonDir('C:\\src\\App\\.git\\', 'C:/elsewhere', 'win32'), { key: 'c:/src/app', name: 'App' });
+  assert.deepEqual(identityFromCommonDir('/srv/App/.git', '/elsewhere', 'linux'), { key: '/srv/App', name: 'App' });
+  const outsideGit = identityFromCommonDir(null, join(tmpdir(), 'Plain'), process.platform);
+  assert.match(outsideGit.key, /^[^\\]*\/plain$/i);
+  assert.equal(outsideGit.name, 'Plain');
+});
+
+test('suites run through a bash-like $SHELL, else the system shell', () => {
+  assert.equal(pickShell({ SHELL: '/no/such/bash' }, 'linux'), '/bin/sh');
+  assert.equal(pickShell({}, 'win32'), true);
+  assert.equal(pickShell({ SHELL: '/usr/bin/fish' }, 'linux'), '/bin/sh');
+  const dir = tempDir('swf-load-shell-');
+  const fake = join(dir, 'bash.exe');
+  writeFileSync(fake, '');
+  assert.equal(pickShell({ SHELL: fake }, 'win32'), fake);
+});
+
+test('a suite killed by a signal exits 128 plus the signal number', () => {
+  assert.equal(exitCodeOf(null, 'SIGINT'), 130);
+  assert.equal(exitCodeOf(null, 'SIGTERM'), 143);
+  assert.equal(exitCodeOf(2, null), 2);
+  assert.equal(exitCodeOf(0, null), 0);
 });
 
 test('a real worktree resolves to the same key as its main checkout', () => {
@@ -129,8 +149,9 @@ test("the profile's load line wins over the measured class; an unmeasured repo i
 });
 
 test('a command given as several words is joined, quoting the ones with spaces', () => {
-  assert.equal(commandLine(['npm ci && npm test']), 'npm ci && npm test');
-  assert.equal(commandLine(['node', 'a b.mjs', '--x']), 'node "a b.mjs" --x');
+  assert.equal(commandLine(['npm ci && npm test'], '/bin/bash'), 'npm ci && npm test');
+  assert.equal(commandLine(['node', 'a b.mjs', '--x', "it's"], '/bin/bash'), `node 'a b.mjs' --x 'it'\\''s'`);
+  assert.equal(commandLine(['C:\\n\\node.exe', '-e', 'f("x")'], true), '"C:\\n\\node.exe" -e "f(""x"")"');
 });
 
 test('a measured run returns the command exit code and the peak from the readings', async () => {
@@ -197,6 +218,20 @@ test('only steps whose process is alive count as running', () => {
   writeFileSync(join(dir, 'half.json'), '{"pid": 3');
   assert.deepEqual(runningSteps(dir, (pid) => pid === 2).map((s) => s.key), ['b']);
   assert.deepEqual(runningSteps(join(dir, 'missing')), []);
+});
+
+test('a step file older than twelve hours never counts, even if its pid was reused', () => {
+  const dir = tempDir('swf-load-running-');
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  writeFileSync(join(dir, '1.json'), JSON.stringify({ pid: 1, key: 'old', startedAt: '2026-12-08T23:59:00Z' }));
+  writeFileSync(join(dir, '2.json'), JSON.stringify({ pid: 2, key: 'new', startedAt: '2026-12-09T00:01:00Z' }));
+  assert.deepEqual(runningSteps(dir, () => true, now).map((s) => s.key), ['new']);
+});
+
+test('a compound command passed as one argument runs whole under the wrapper', () => {
+  const node = process.execPath.replace(/\\/g, '/');
+  const res = runCli(['run', '--repo', profiled([]), '--', `"${node}" -e 0 && "${node}" -e "process.exit(5)"`]);
+  assert.equal(res.status, 5, res.stderr);
 });
 
 test('the CLI passes a failing exit code through and records nothing', () => {
