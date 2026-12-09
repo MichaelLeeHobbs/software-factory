@@ -46,12 +46,12 @@ describe('docs/profile.md examples', () => {
     assert.equal(examples.length, 5);
   });
 
-  for (const [i, block] of examples.entries()) {
-    test(`example ${i + 1} parses`, () => ok(parseProfile(doc(block))));
+  for (const i of [0, 2]) {
+    test(`example ${i + 1} parses`, () => ok(parseProfile(doc(examples[i]))));
   }
 
   test('Jira and Bitbucket example maps every key', () => {
-    assert.deepEqual(ok(parseBlock(examples[1])), {
+    assert.deepEqual(ok(parseProfile(doc(examples[1]))), {
       tracker: { kind: 'jira', project: 'APP', adapter: 'swf:jira' },
       host: { kind: 'bitbucket', repo: 'acme/app', adapter: 'swf:bitbucket' },
       finish: 'done',
@@ -70,7 +70,7 @@ describe('docs/profile.md examples', () => {
   });
 
   test('GitHub issues example takes defaults and leaves the repo to gh', () => {
-    const p = ok(parseBlock(examples[3]));
+    const p = ok(parseProfile(doc(examples[3])));
     assert.deepEqual(p.tracker, { kind: 'github-issues', adapter: 'swf:github-issues' });
     assert.deepEqual(p.host, { kind: 'github', repo: null, adapter: 'swf:github' });
     assert.equal(p.finish, 'closed');
@@ -84,15 +84,16 @@ describe('docs/profile.md examples', () => {
   });
 
   test('Jira on GitHub example defaults finish to done', () => {
-    const p = ok(parseBlock(examples[4]));
+    const p = ok(parseProfile(doc(examples[4])));
     assert.equal(p.finish, 'done');
     assert.equal(p.host.repo, 'acme/web');
     assert.equal(p.mainDeploys, 'staging');
   });
 
-  test("this repo's own CLAUDE.md profile parses", () => {
+  test("this repo's own CLAUDE.md profile parses, and says no CI while the test workflow is disabled (#125)", () => {
     const p = ok(parseProfile(readFileSync(join(REPO_ROOT, 'CLAUDE.md'), 'utf8')));
     assert.equal(p.tracker.kind, 'github-issues');
+    assert.equal(p.ciWait, 'none', 'once `gh workflow enable test` turns CI back on, drop `ci wait: none` from CLAUDE.md and this assertion');
   });
 });
 
@@ -121,11 +122,6 @@ describe('defaults', () => {
       assert.match(r.proposal, /^ci wait: none$/m);
     });
   }
-
-  test('this repo\'s own profile says no CI while the test workflow is disabled (#125)', () => {
-    const p = ok(parseProfile(readFileSync(join(REPO_ROOT, 'CLAUDE.md'), 'utf8')));
-    assert.equal(p.ciWait, 'none', 'once `gh workflow enable test` turns CI back on, drop `ci wait: none` from CLAUDE.md and this test');
-  });
 
   test('a value keeps colons after the first', () => {
     assert.equal(ok(parseBlock('tracker: github-issues\nhost: github\nverify: open http://localhost:3000')).verify,

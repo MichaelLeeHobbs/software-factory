@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { deliveryHeader, isDependencyCommand, isRepoConfigPath, RULES } from '../bin/swf-rule-triggers.mjs';
+import { deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, RULES } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -141,6 +141,13 @@ test('repo config paths: repo or worktree settings, .gitignore or .mcp.json; not
   assert.equal(isRepoConfigPath('D:/src/app/src/a.ts', HOME), false);
 });
 
+test('test paths by stack convention; a name that only contains "test" is not one', () => {
+  for (const p of ['D:\\src\\app\\web\\page.test.tsx', 'src/a.spec.ts', 'pkg/parse_test.go', 'tests/test_parse.py', 'app/parse_test.py', 'spec/user_spec.rb', 'src/ParserTest.java', 'src/ParserTests.cs', 'src/ParserIT.kt', 'src/__tests__/parse.js'])
+    assert.equal(isTestPath(p), true, p);
+  for (const p of ['src/Latest.java', 'src/contest.py', 'src/attest.ts', 'test/fixtures/growth.mjs', 'docs/testing.md', ''])
+    assert.equal(isTestPath(p), false, p);
+});
+
 test('a rule read before its first trigger is read-first; after it, read-late; never, missed', async () => {
   transcript('p/first.jsonl', [readRule('deps'), bash('pnpm add zod')]);
   transcript('p/late.jsonl', [bash('pnpm add zod'), readRule('deps')]);
@@ -152,9 +159,11 @@ test('a rule read before its first trigger is read-first; after it, read-late; n
   assert.deepEqual(result.rules.deps, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 1, missed: 0 });
   assert.deepEqual(result.rules.ui, { triggered: 1, sessions: 1, 'read-first': 0, 'read-late': 0, missed: 1 });
   assert.deepEqual(result.rules.leftovers, { triggered: 1, sessions: 1, 'read-first': 1, 'read-late': 0, missed: 0 });
+  assert.deepEqual(result.rules.tests, { triggered: 1, sessions: 1, 'read-first': 0, 'read-late': 0, missed: 1 });
   assert.equal(result.rules['repo-config'].triggered, 0);
-  assert.equal(result.misses.length, 2);
+  assert.equal(result.misses.length, 3);
   assert.deepEqual(result.misses.find((m) => m.rule === 'ui').trigger, 'Edit page.tsx');
+  assert.deepEqual(result.misses.find((m) => m.rule === 'tests').trigger, 'Edit page.test.tsx');
 });
 
 test('a read through Bash counts, and a subagent is checked on its own but reported under its session', async () => {

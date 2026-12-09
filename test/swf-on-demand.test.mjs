@@ -71,9 +71,9 @@ test('leftovers: a card read gets nothing, a close, merge or filing does, a Jira
   }
 });
 
-test('one call matching two rules gets both; test files, other tools and bad input get nothing', () => {
+test('one call matching two rules gets both; a test file gets the tests rule, not ui; other tools and bad input get nothing', () => {
   assert.deepEqual(rulesIn(bash('pnpm add zod && gh pr merge 3', { session_id: 's4' })).sort(), ['deps', 'leftovers']);
-  assert.equal(run('Write', { file_path: 'D:/src/app/page.test.tsx' }), null);
+  assert.deepEqual(rulesIn(run('Write', { file_path: 'D:/src/app/page.test.tsx' }, { session_id: 's5' })), ['tests']);
   assert.equal(run('Read', { file_path: 'D:/src/app/page.tsx' }), null);
   assert.equal(run('Bash', { command: ['pnpm', 'add'] }), null);
   assert.equal(run('Write', { file_path: 42 }), null);
@@ -87,6 +87,7 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
     deps: ['Bash', { command: 'npm i zod' }],
     'repo-config': ['Edit', { file_path: 'D:/r/.claude/settings.json' }],
     leftovers: ['Bash', { command: 'gh issue close 3' }],
+    tests: ['Edit', { file_path: 'D:/r/test/a.test.mjs' }],
   };
   for (const file of readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md'))) {
     const rule = file.slice(0, -3);
