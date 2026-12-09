@@ -42,7 +42,7 @@ Every test is paid for on every run and again whenever the behaviour it pins cha
    test('rejects names over 64 characters', () => assert.equal(validName('x'.repeat(65)), false));
    // Passes: the case joins that table
    for (const [name, ok] of [['ada', true], ['', false], ['x'.repeat(65), false]])
-     test(`validName(${JSON.stringify(name).slice(0, 12)}) is ${ok}`, () => assert.equal(validName(name), ok));
+     test(`a name of ${name.length} characters is ${ok ? 'valid' : 'invalid'}`, () => assert.equal(validName(name), ok));
    ```
 
 2. **Pin a rule once, at the lowest layer that can prove it.** The rule's cases go against the function that decides it. The CLI, hook, route or screen above it gets one test per outcome its wiring produces (allowed, refused, error shown), not the rule's cases again. When a higher test finds a bug no lower test caught, add the lower test. A bug in the wiring itself is proved at the wiring (trap 6).

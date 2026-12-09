@@ -4,8 +4,9 @@
 //
 //   node ~/.claude/swf/bin/swf-test-delta.mjs [<dir>] [--base <branch or ref>] [--json]
 //
-// The base defaults to origin's default branch. Cases are counted by their declaration line, so the count is
-// an estimate for suites that generate cases in a loop. Exit 1: it couldn't count (not a repo, no base).
+// The base defaults to origin's default branch; the whole repo is counted from any folder in it. Cases are
+// counted by their declaration line, so the count is an estimate for suites that generate cases in a loop,
+// and a test-named fixture counts as a test file. Exit 1: it couldn't count (not a repo, no base).
 import { execFileSync } from 'node:child_process';
 import { isMain } from './swf-cli.mjs';
 import { isTestPath } from './swf-rule-triggers.mjs';
@@ -51,34 +52,41 @@ function resolveBase(git, base) {
   throw new DeltaError(base ? `base ${base} not found.` : 'no base branch found; pass --base.');
 }
 
-// Test cases in the tree at `rev`, read in one batch.
-function suiteAt(git, dir, rev) {
-  const paths = git('ls-tree', '-r', '--name-only', '-z', rev).split('\0').filter((p) => p && isTestPath(p));
-  if (!paths.length) return { files: 0, cases: 0 };
-  const out = execFileSync('git', ['-C', dir, 'cat-file', '--batch'], {
-    input: paths.map((p) => `${rev}:${p}`).join('\n') + '\n',
-    maxBuffer: 1 << 30,
-    windowsHide: true,
-  });
+// Test cases in the whole tree at `rev` (blobs only: a submodule named like a test is not one), read in one
+// batch by object id, so a path's spelling never reaches cat-file.
+function suiteAt(git, top, rev) {
+  const blobs = git('ls-tree', '-r', '--full-tree', '-z', rev)
+    .split('\0')
+    .map((entry) => /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(entry))
+    .filter((m) => m && isTestPath(m[2]))
+    .map((m) => m[1]);
+  if (!blobs.length) return { files: 0, cases: 0 };
+  const out = execFileSync('git', ['-C', top, 'cat-file', '--batch'], { input: blobs.join('\n') + '\n', maxBuffer: 1 << 30, windowsHide: true });
   let cases = 0;
   let at = 0;
   while (at < out.length) {
     const eol = out.indexOf(10, at);
-    const size = Number(out.subarray(at, eol).toString('latin1').split(' ')[2]);
-    cases += countCases(out.subarray(eol + 1, eol + 1 + size).toString('utf8'));
-    at = eol + 1 + size + 1;
+    if (eol < 0) break;
+    const [, type, size] = out.subarray(at, eol).toString('latin1').split(' ');
+    if (type !== 'blob') {
+      at = eol + 1;
+      continue;
+    }
+    cases += countCases(out.subarray(eol + 1, eol + 1 + Number(size)).toString('utf8'));
+    at = eol + 1 + Number(size) + 1;
   }
-  return { files: paths.length, cases };
+  return { files: blobs.length, cases };
 }
 
 // Case names on the diff's added and removed lines. A name on both sides (moved, reworded around, re-indented)
-// is an edit, not an add plus a remove.
+// is an edit, not an add plus a remove. An unnamed case (`@Test`) never pairs, so those count raw.
 export function diffCases(diff) {
   const added = new Map();
   const removed = new Map();
   let inTest = false;
   let inHunk = false;
-  const filePath = (line, side) => line.slice(4).replace(new RegExp(`^"?${side}/`), '').replace(/"$/, '');
+  // Git ends a header with a tab when the name has a space, and quotes a name with special characters.
+  const filePath = (line, side) => line.slice(4).replace(/\t$/, '').replace(new RegExp(`^"?${side}/`), '').replace(/"$/, '');
   for (const line of diff.split(/\r?\n/)) {
     if (line.startsWith('diff --git ')) [inTest, inHunk] = [false, false];
     else if (line.startsWith('@@')) inHunk = true;
@@ -93,7 +101,7 @@ export function diffCases(diff) {
   }
   let edited = 0;
   for (const [name, n] of added) {
-    const both = Math.min(n, removed.get(name) ?? 0);
+    const both = name === '' ? 0 : Math.min(n, removed.get(name) ?? 0);
     edited += both;
     added.set(name, n - both);
     removed.set(name, (removed.get(name) ?? 0) - both);
@@ -102,25 +110,39 @@ export function diffCases(diff) {
   return { added: sum(added), removed: sum(removed), edited };
 }
 
+// `git diff --raw -z -M`: `:<old mode> <new mode> <old id> <new id> <status>`, then one path, or two for a
+// rename or copy. A submodule (mode 160000) is never a test file, whatever its name.
+function changedFiles(text) {
+  const fields = text.split('\0');
+  const out = [];
+  for (let i = 0; i < fields.length - 1; ) {
+    const [oldMode, newMode, , , status] = fields[i].slice(1).split(' ');
+    const two = /^[RC]/.test(status);
+    if (oldMode !== '160000' && newMode !== '160000') out.push({ status: status[0], path: fields[i + (two ? 2 : 1)] });
+    i += two ? 3 : 2;
+  }
+  return out;
+}
+
 export function testDelta(dir = process.cwd(), { base } = {}) {
-  const git = run(dir);
-  if (tryRun(git, 'rev-parse', '--is-inside-work-tree') !== 'true') throw new DeltaError(`${dir} is not a git repo.`);
+  const top = tryRun(run(dir), 'rev-parse', '--show-toplevel');
+  if (!top) throw new DeltaError(`${dir} is not a git repo.`);
+  const git = run(top);
   const { ref, sha } = resolveBase(git, base);
   const from = tryRun(git, 'merge-base', sha, 'HEAD');
   if (!from) throw new DeltaError(`HEAD shares no history with ${ref}.`);
-  const diff = git('diff', '--no-color', '--no-ext-diff', '--unified=0', '--find-renames', from, 'HEAD');
-  const files = git('diff', '--name-status', '--no-renames', from, 'HEAD').split('\n').filter(Boolean).map((l) => l.split('\t'));
-  const touched = files.filter(([, path]) => isTestPath(path));
+  const diff = git('diff', '--no-color', '--no-ext-diff', '--unified=0', '-M', from, 'HEAD');
+  const touched = changedFiles(git('diff', '--raw', '-z', '-M', from, 'HEAD')).filter(({ path }) => isTestPath(path));
   return {
     base: ref,
     mergeBase: from.slice(0, 12),
     files: {
-      added: touched.filter(([s]) => s === 'A').length,
-      deleted: touched.filter(([s]) => s === 'D').length,
-      changed: touched.filter(([s]) => s !== 'A' && s !== 'D').length,
+      added: touched.filter(({ status }) => status === 'A' || status === 'C').length,
+      deleted: touched.filter(({ status }) => status === 'D').length,
+      changed: touched.filter(({ status }) => !'ACD'.includes(status)).length,
     },
     cases: diffCases(diff),
-    suite: { before: suiteAt(git, dir, from), after: suiteAt(git, dir, 'HEAD') },
+    suite: { before: suiteAt(git, top, from), after: suiteAt(git, top, 'HEAD') },
   };
 }
 
@@ -139,12 +161,14 @@ export function deltaLine(d) {
 export function main(argv = process.argv.slice(2)) {
   const opts = { base: undefined, json: false, dir: process.cwd() };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--base') opts.base = argv[++i];
+    if (argv[i] === '--base') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('-')) throw new DeltaError('--base needs a branch or ref.');
+      opts.base = argv[++i];
+    }
     else if (argv[i] === '--json') opts.json = true;
     else if (!argv[i].startsWith('-')) opts.dir = argv[i];
     else throw new DeltaError(`unknown option ${argv[i]}.`);
   }
-  if (opts.base === undefined && argv.includes('--base')) throw new DeltaError('--base needs a branch or ref.');
   const d = testDelta(opts.dir, { base: opts.base });
   return opts.json ? JSON.stringify(d, null, 2) : deltaLine(d);
 }

@@ -4,7 +4,14 @@ import { basename } from 'node:path';
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 const UI_EXT = /\.(html?|css|scss|sass|less|jsx|tsx|vue|svelte|astro)$/i;
-const TEST_PATHS = [/\.(test|spec)\.[a-z]+$/i, /_(test|spec)\.[a-z]+$/, /(^|\/)test_[^/]+\.py$/, /[a-z0-9](Test|Tests|IT)\.(java|kt|cs|scala)$/, /(^|\/)__tests__\//];
+const CODE_EXT = '(?:[cm]?[jt]sx?|py|rb|go|rs|php|java|kt|cs|scala|swift|dart|exs?|vue|svelte)';
+const TEST_PATHS = [
+  new RegExp(`[.](test|spec)[.]${CODE_EXT}$`),
+  new RegExp(`_(test|spec)[.]${CODE_EXT}$`),
+  /(^|\/)test_[^/]+\.py$/,
+  /[a-z0-9](Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/,
+  new RegExp(`(^|/)__tests__/.+[.]${CODE_EXT}$`),
+];
 const FINISH_NAME = '(?:Done|Review|In Review|Closed|Resolved)';
 const FINISH_STATUS = new RegExp(`Transitioned\\s+\\S+\\s+(?:→|->)\\s+${FINISH_NAME}\\b|"(?:toName|status|name)"\\s*:\\s*"${FINISH_NAME}"`, 'i');
 export const slash = (p) => p.replace(/\\/g, '/');

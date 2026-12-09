@@ -142,9 +142,9 @@ test('repo config paths: repo or worktree settings, .gitignore or .mcp.json; not
 });
 
 test('test paths by stack convention; a name that only contains "test" is not one', () => {
-  for (const p of ['D:\\src\\app\\web\\page.test.tsx', 'src/a.spec.ts', 'pkg/parse_test.go', 'tests/test_parse.py', 'app/parse_test.py', 'spec/user_spec.rb', 'src/ParserTest.java', 'src/ParserTests.cs', 'src/ParserIT.kt', 'src/__tests__/parse.js'])
+  for (const p of ['D:\\src\\app\\web\\page.test.tsx', 'src/a.spec.ts', 'test/a.test.mjs', 'pkg/parse_test.go', 'tests/test_parse.py', 'app/parse_test.py', 'spec/user_spec.rb', 'src/ParserTest.java', 'src/ParserTests.cs', 'src/ParserIT.kt', 'tests/ParserTest.php', 'Tests/ParserTests.swift', 'src/__tests__/parse.js'])
     assert.equal(isTestPath(p), true, p);
-  for (const p of ['src/Latest.java', 'src/contest.py', 'src/attest.ts', 'test/fixtures/growth.mjs', 'docs/testing.md', ''])
+  for (const p of ['src/Latest.java', 'src/contest.py', 'src/attest.ts', 'test/fixtures/growth.mjs', 'docs/testing.md', 'tsconfig.spec.json', 'appsettings.Test.json', '.env.test.local', 'docker-compose.test.yml', 'src/__tests__/__snapshots__/a.snap', ''])
     assert.equal(isTestPath(p), false, p);
 });
 
