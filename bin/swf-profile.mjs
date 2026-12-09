@@ -24,6 +24,8 @@ const KEYS = {
   verify: 'verify',
   'seed data': 'seedData',
   benches: 'benches',
+  load: 'load',
+  'max parallel': 'maxParallel',
 };
 
 const PLACEHOLDER = {
@@ -63,6 +65,7 @@ function parseHost(value) {
 const FINISH = { jira: ['done', 'review'], 'github-issues': ['closed'] };
 const DEPLOYS = ['prod', 'staging', 'none'];
 const MERGE = ['open', 'gated'];
+const LOAD = ['light', 'heavy', 'very heavy'];
 
 function findBlock(lines) {
   let fence = null;
@@ -267,6 +270,25 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
     else if (!seen.has(key)) profile[KEYS[key]] = null;
   }
 
+  profile.load = null;
+  if (values.load) {
+    if (LOAD.includes(values.load.value)) profile.load = values.load.value;
+    else {
+      errors.push({ line: values.load.line, key: 'load', message: '`load` must be `light`, `heavy` or `very heavy`' });
+      fixes.set('load', null);
+    }
+  }
+
+  profile.maxParallel = null;
+  if (values['max parallel']) {
+    const v = values['max parallel'].value;
+    if (/^[1-9]\d*$/.test(v)) profile.maxParallel = Number(v);
+    else {
+      errors.push({ line: values['max parallel'].line, key: 'max parallel', message: '`max parallel` must be a whole number, 1 or more' });
+      fixes.set('max parallel', null);
+    }
+  }
+
   if (errors.length) {
     return { ok: false, errors, proposal: buildProposal(kept, fixes) };
   }
@@ -338,9 +360,9 @@ export function parseProfile(text, { remoteUrl = null, fileName = 'CLAUDE.md' } 
   return parseBlock(lines.slice(block.start, block.end), { firstLine: block.start + 1, remoteUrl });
 }
 
-function git(dir, args) {
+export function git(dir, args) {
   try {
-    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
   } catch {
     return null;
   }

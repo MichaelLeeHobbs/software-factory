@@ -39,7 +39,7 @@ This skill needs the Claude desktop app's session tools: `list_sessions`, `get_s
 - **Catch, verify, hold, digest:** a report is a claim, not proof. Check it live with the verbs, set the row from what you saw, interrupt only for a real blocker: sections 4-5.
 - **Help decide and relay answers:** section 6. **Merge and close out:** section 7.
 - **Scope:** before taking new work, check `list_sessions` for running scoped managers. Work inside a running scoped manager's scope is theirs: say so with a link and, on the human's yes, pass the request on with `send_message` in their own words. A scoped manager points out-of-scope work to the general manager the same way.
-- **End and hand over:** [references/handover.md](references/handover.md). A manager whose ledger still has open rows is never archived until a general manager has absorbed them.
+- **End and hand over:** [references/handover.md](references/handover.md). A manager whose ledger still has open rows is never archived until a general manager has absorbed them. **Replaced** by a newer manager: hand over and archive yourself, no question to the human ([Replaced](references/handover.md#replaced-hand-over-and-archive-yourself)).
 
 ## Tracker and host
 

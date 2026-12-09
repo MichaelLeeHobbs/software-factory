@@ -38,8 +38,12 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 | `verify` | a command or a path to a skill or doc, or `none` | no | not declared | How an agent runs the app or the end-to-end tests to see a change working. |
 | `seed data` | a command or a path to a skill or doc, or `none` | no | not declared | How to get realistic data that holds no real personal, health or customer records (PHI- and PII-safe). |
 | `benches` | a command or a path to a skill or doc, or `none` | no | not declared | Which benchmarks exist and how to run them. |
+| `load` | `light`, `heavy` or `very heavy` | no | learned | How hard the repo's verify step works this machine. Left out, the factory learns it from the runs `swf-load.mjs run` measures (light until one is measured). Set it only when you know better than the measurement. |
+| `max parallel` | a whole number, 1 or more | no | no cap | At most this many Claude Code sessions working in this repo at once, whatever its load class. |
 
 `verify`, `seed data` and `benches` are read by run-plan, explore mode and where-we-stand instead of guessing. `none` says the repo has none; a line that isn't declared means nobody has said. A skill that needs one of these and finds it not declared asks and offers to add the line (the flow below); it never guesses a command.
+
+`load` and `max parallel` are read by the manager's room check (`swf-capacity.mjs --repo <dir>`) before it starts a session in the repo. A heavy or very heavy repo counts against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps (README, Configuration), and its sessions are told to run the full suite once, at the end.
 
 ## When the block is missing or broken
 
@@ -68,6 +72,8 @@ review: .claude/skills/review/SKILL.md
 verify: pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)
 seed data: pnpm db:seed --synthetic (generated customers, never a prod copy)
 benches: pnpm bench:api, pnpm bench:ingest
+load: very heavy
+max parallel: 2
 ```
 
 A library on a board where finished cards stop in Review:

@@ -13,7 +13,7 @@ export const isAlive = (pid) => {
   }
 };
 
-const readJson = (file) => {
+export const readJson = (file) => {
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
   } catch {

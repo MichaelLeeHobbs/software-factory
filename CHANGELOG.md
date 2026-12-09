@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.39.0 (2026-12-09)
+
+- **Managers learn which repos are heavy and cap them.** The new `bin/swf-load.mjs run -- <command>` runs a suite, reads machine CPU and free memory every 5 seconds while it runs (no watcher outlives it), and on a pass records the rise over the reading taken just before, the wall time and a class (light, heavy, very heavy) in `~/.claude/swf/load-profiles.json`, per repo and shared by its worktrees. A repo's class is the upper median of its last five runs, or its profile's new `load:` line; a new `max parallel:` line caps sessions in one repo. `swf-capacity.mjs --repo <dir>` refuses a heavy or very heavy start past the new `capacity.maxHeavy` (default 2) and `capacity.maxVeryHeavy` (default 1) caps, counting working sessions and suites still running in the background, and prints a plain `summary`. Child briefs run the full suite through the wrapper; in a heavy repo they run it once, at the end, and tell the manager just before. The first time work queues in a session the manager tells the human in one line what's queued and why (#143).
+- **A replaced manager hands over its rows and archives itself.** A new manager that takes over tells the old one so; the old one hands over, confirms the rows landed, and archives itself once `can-archive` exits 0, without a question to the human, who sees one line in the new manager's digest (#140).
+
+By hand: nothing.
+
 ## 0.38.1 (2026-12-08)
 
 - **The manager hooks stop refusing when they can't count their refusals.** `takeBlock`, the per-turn cap every refusing hook shares, now grants a refusal only once it has saved the count and read it back. When the state folder (`SWF_HOOK_STATE_DIR`, or `swf-manager-hooks` under the temp folder) can't be written, the child-sweep, open-asks, timer-guard and work-budget hooks let the stop or call through instead of refusing it on every try. The end-of-turn report check's own read-back moved into the shared guard (#136).

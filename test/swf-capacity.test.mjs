@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ancestors, assess, countProcesses, EXIT_NO_ROOM, limits, parsePs, parseVmStat, settleCpu } from '../bin/swf-capacity.mjs';
+import { ancestors, assess, countProcesses, EXIT_NO_ROOM, gatherLoad, limits, loadChecks, parsePs, parseVmStat, settleCpu } from '../bin/swf-capacity.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-capacity.mjs');
 const GB = 1024 ** 3;
 
-const LIMITS = { maxCpuPercent: 75, minFreeMemoryGB: 8, maxWorkingSessions: 3, sampleSeconds: 2 };
+const LIMITS = { maxCpuPercent: 75, minFreeMemoryGB: 8, maxWorkingSessions: 3, sampleSeconds: 2, maxHeavy: 2, maxVeryHeavy: 1 };
 const machine = (over = {}) => ({
   cpuPercent: 40,
   freeBytes: 20 * GB,
@@ -25,8 +25,15 @@ const machine = (over = {}) => ({
 const busy = (pid) => ({ pid, sessionId: `s${pid}`, status: 'busy' });
 const idle = (pid) => ({ pid, sessionId: `s${pid}`, status: 'idle' });
 
-test('limits default to 75% CPU, 8 GB free and two cores held back from working sessions', () => {
-  assert.deepEqual(limits({}, { cores: 8, totalBytes: 64 * GB }), { maxCpuPercent: 75, minFreeMemoryGB: 8, maxWorkingSessions: 6, sampleSeconds: 2 });
+test('limits default to 75% CPU, 8 GB free, two cores held back, two heavy and one very heavy session', () => {
+  assert.deepEqual(limits({}, { cores: 8, totalBytes: 64 * GB }), {
+    maxCpuPercent: 75,
+    minFreeMemoryGB: 8,
+    maxWorkingSessions: 6,
+    sampleSeconds: 2,
+    maxHeavy: 2,
+    maxVeryHeavy: 1,
+  });
 });
 
 test('the default free-memory floor is a fifth of memory on a small machine, and the session floor is two', () => {
@@ -36,7 +43,7 @@ test('the default free-memory floor is a fifth of memory on a small machine, and
 });
 
 test('configured limits win over the defaults', () => {
-  const config = { capacity: { maxCpuPercent: 60, minFreeMemoryGB: 12, maxWorkingSessions: 3, sampleSeconds: 5 } };
+  const config = { capacity: { maxCpuPercent: 60, minFreeMemoryGB: 12, maxWorkingSessions: 3, sampleSeconds: 5, maxHeavy: 3, maxVeryHeavy: 2 } };
   assert.deepEqual(limits(config, { cores: 8, totalBytes: 64 * GB }), config.capacity);
 });
 
@@ -157,14 +164,14 @@ test('a parent loop in the process list ends the ancestor walk', () => {
   assert.deepEqual([...ancestors(1, processes)].sort(), [1, 2]);
 });
 
-const runCli = ({ snapshot, sessions = [], config = {} }) => {
+const runCli = ({ snapshot, sessions = [], config = {}, args = [] }) => {
   const root = mkdtempSync(join(tmpdir(), 'swf-capacity-'));
   const sessionsDir = join(root, 'sessions');
   mkdirSync(sessionsDir);
   sessions.forEach((s) => writeFileSync(join(sessionsDir, `${s.pid}.json`), JSON.stringify(s)));
   writeFileSync(join(root, 'snapshot.json'), JSON.stringify(snapshot));
   writeFileSync(join(root, 'config.json'), JSON.stringify(config));
-  return spawnSync(process.execPath, [CLI], {
+  return spawnSync(process.execPath, [CLI, ...args], {
     env: {
       ...process.env,
       SWF_CONFIG: join(root, 'config.json'),
@@ -196,4 +203,128 @@ test('the CLI exits 1 on a bad limit and names it', () => {
   const res = runCli({ snapshot: SNAPSHOT, config: { capacity: { minFreeMemoryGB: 'lots' } } });
   assert.equal(res.status, 1);
   assert.match(res.stderr, /capacity\.minFreeMemoryGB/);
+});
+
+const repo = (name, cls, extra = {}) => ({ key: `c:/src/${name}`, name, class: cls, source: 'measured', maxParallel: null, ...extra });
+const at = (name, cls, sessionId = `s-${name}-${Math.random()}`) => ({ sessionId, key: `c:/src/${name}`, name, class: cls });
+const reasonsFor = (candidate, working) => loadChecks({ candidate, working }, LIMITS).map((c) => c.reason);
+
+test('the class caps, as a table of candidate class against what is working', () => {
+  const table = [
+    ['light', [at('a', 'very heavy'), at('b', 'very heavy'), at('c', 'heavy')], []],
+    ['heavy', [at('a', 'heavy')], []],
+    ['heavy', [at('a', 'heavy'), at('b', 'light'), at('c', 'light')], []],
+    ['heavy', [at('a', 'heavy'), at('b', 'very heavy')], ['x is heavy and 2 heavy or very heavy sessions are working (limit 2): a, b']],
+    ['heavy', [at('a', 'heavy'), at('b', 'heavy')], ['x is heavy and 2 heavy or very heavy sessions are working (limit 2): a, b']],
+    ['very heavy', [at('a', 'heavy')], []],
+    ['very heavy', [at('a', 'very heavy')], ['x is very heavy and 1 very heavy session is working (limit 1): a']],
+    ['very heavy', [at('a', 'heavy'), at('b', 'heavy')], ['x is very heavy and 2 heavy or very heavy sessions are working (limit 2): a, b']],
+    ['very heavy', [at('a', 'light'), at('b', 'light'), at('c', 'light')], []],
+  ];
+  for (const [cls, working, expected] of table) {
+    assert.deepEqual(reasonsFor(repo('x', cls), working), expected, `${cls} beside ${working.map((w) => w.class).join(', ')}`);
+  }
+});
+
+test("a profile's max parallel caps sessions in that repo, whatever its class", () => {
+  const candidate = repo('x', 'light', { maxParallel: 1 });
+  assert.deepEqual(reasonsFor(candidate, [at('x', 'light')]), ["1 session working in x (its profile's max parallel is 1)"]);
+  assert.deepEqual(reasonsFor(candidate, [at('y', 'light')]), []);
+});
+
+test('the asking session never counts against its own class cap, and the summary is one plain line', () => {
+  const processes = [
+    { pid: 999, ppid: 3, name: 'node.exe', cmd: 'node swf-capacity.mjs' },
+    { pid: 3, ppid: 1, name: 'claude.exe', cmd: 'claude' },
+  ];
+  const sessions = [{ ...busy(3), sessionId: 'me' }, busy(4)];
+  const load = { candidate: repo('x', 'very heavy'), working: [at('mgr', 'very heavy', 'me')] };
+  const mine = assess(machine({ sessions, processes, load }));
+  assert.equal(mine.room, true);
+  assert.deepEqual(mine.load.working, { heavy: 0, veryHeavy: 0, sameRepo: 0 });
+
+  const busyMachine = assess(machine({ cpuPercent: 90, load: { candidate: repo('x', 'heavy'), working: [at('a', 'heavy'), at('b', 'heavy')] } }));
+  assert.equal(busyMachine.room, false);
+  assert.equal(busyMachine.machineFull, true);
+  assert.equal(busyMachine.summary, 'the machine is busy (CPU 90%) and 2 sessions are already working in heavy repos (a, b)');
+  assert.equal(assess(machine()).summary, '');
+});
+
+const profiledRepo = (root, name, lines) => {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'CLAUDE.md'), ['## Factory profile', '', '```', 'tracker: github-issues', 'host: github', ...lines, '```', ''].join('\n'));
+  return dir;
+};
+
+test('the CLI with --repo refuses a heavy start beside two heavy working sessions, from their working folders', () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
+  const api = profiledRepo(root, 'api', ['load: heavy']);
+  const web = profiledRepo(root, 'web', ['load: very heavy']);
+  const docs = profiledRepo(root, 'docs', []);
+  const sessions = [
+    { ...busy(1), cwd: api },
+    { ...busy(2), cwd: web },
+    { ...busy(3), cwd: docs },
+    { ...idle(4), cwd: api },
+  ];
+  const refused = runCli({ snapshot: SNAPSHOT, sessions, args: ['--repo', api], config: { capacity: { maxWorkingSessions: 10 } } });
+  assert.equal(refused.status, EXIT_NO_ROOM, refused.stderr);
+  const out = JSON.parse(refused.stdout);
+  assert.deepEqual(out.reasons, ['api is heavy and 2 heavy or very heavy sessions are working (limit 2): api, web']);
+  assert.equal(out.machineFull, false, 'a class refusal leaves the machine open to a light start');
+  assert.deepEqual(out.load.working, { heavy: 1, veryHeavy: 1, sameRepo: 1 });
+  assert.equal(out.load.repo.source, 'profile');
+
+  const light = runCli({ snapshot: SNAPSHOT, sessions, args: ['--repo', docs], config: { capacity: { maxWorkingSessions: 10 } } });
+  assert.equal(light.status, 0, light.stderr);
+  assert.equal(JSON.parse(light.stdout).load.repo.class, 'light');
+});
+
+test("a suite running in an idle session's background counts against the cap; a dead step's file doesn't", () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
+  const api = profiledRepo(root, 'api', ['load: heavy']);
+  const web = profiledRepo(root, 'web', ['load: very heavy']);
+  const config = join(root, 'swf');
+  mkdirSync(join(config, 'load-running'), { recursive: true });
+  const step = (pid, sessionId, name, cls) =>
+    writeFileSync(join(config, 'load-running', `${pid}.json`), JSON.stringify({ pid, sessionId, key: `k/${name}`, name, class: cls }));
+  const dead = spawnSync(process.execPath, ['-e', '0']).pid;
+  step(process.pid, 's1', 'web', 'very heavy');
+  step(dead, 's2', 'web', 'very heavy');
+  const sessions = [
+    { ...idle(1), sessionId: 's1', cwd: web },
+    { ...busy(5), sessionId: 's5', cwd: api },
+  ];
+  const load = gatherLoad(api, sessions, { ...process.env, SWF_CONFIG: join(config, 'config.json') });
+  assert.deepEqual(
+    load.working.map((w) => `${w.sessionId} ${w.name} ${w.class}`),
+    ['s5 api heavy', 's1 web very heavy'],
+  );
+  assert.deepEqual(loadChecks(load, LIMITS).map((c) => c.reason), ['api is heavy and 2 heavy or very heavy sessions are working (limit 2): api, web']);
+});
+
+test("a busy session's own running step is counted once", () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
+  const web = profiledRepo(root, 'web', ['load: very heavy']);
+  const config = join(root, 'swf');
+  mkdirSync(join(config, 'load-running'), { recursive: true });
+  writeFileSync(join(config, 'load-running', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 's1', key: 'k/web', name: 'web', class: 'very heavy' }));
+  const load = gatherLoad(web, [{ ...busy(1), sessionId: 's1', cwd: web }], { ...process.env, SWF_CONFIG: join(config, 'config.json') });
+  assert.equal(load.working.length, 1);
+});
+
+test("an unreadable record of suites in progress doesn't block a start; it warns", () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
+  const api = profiledRepo(root, 'api', ['load: heavy']);
+  const config = join(root, 'swf');
+  mkdirSync(config);
+  writeFileSync(join(config, 'load-running'), 'a file where a folder should be');
+  const load = gatherLoad(api, [], { ...process.env, SWF_CONFIG: join(config, 'config.json') });
+  assert.deepEqual(load.working, []);
+  assert.match(load.warning, /suites in progress unreadable/);
+});
+
+test('the CLI refuses an argument it does not know', () => {
+  assert.equal(runCli({ snapshot: SNAPSHOT, args: ['--rep', 'x'] }).status, 2);
 });
