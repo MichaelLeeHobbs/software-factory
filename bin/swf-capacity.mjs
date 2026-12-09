@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Is there room on this machine for one more session or worker?
-//   node swf-capacity.mjs
-// Prints JSON (room, reasons, what it measured, the limits) and exits 0 when there is room, 3 when not,
-// 1 on bad config. Limits come from `capacity` in ~/.claude/swf/config.json (README, Configuration).
+//   node swf-capacity.mjs [--repo <dir>]
+// Prints JSON (room, reasons, a plain summary, what it measured, the limits) and exits 0 when there is room,
+// 3 when not, 1 on bad config. With --repo it also caps sessions by the repo's load class (swf-load.mjs).
+// Limits come from `capacity` in ~/.claude/swf/config.json (README, Configuration).
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cpus, freemem, totalmem } from 'node:os';
@@ -10,6 +11,7 @@ import { basename } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isMain } from './swf-cli.mjs';
 import { readConfig } from './swf-config.mjs';
+import { busyPercent, cpuTimes, loadProfilesPath, readStore, repoLoad, runningDir, runningSteps } from './swf-load.mjs';
 import { runningSessions } from './swf-sessions.mjs';
 
 export const EXIT_NO_ROOM = 3;
@@ -32,22 +34,16 @@ export function limits(config, { cores, totalBytes }) {
     minFreeMemoryGB: pick('minFreeMemoryGB', round1(Math.min(8, (totalBytes / GB) * 0.2))),
     maxWorkingSessions: pick('maxWorkingSessions', Math.max(2, cores - 2)),
     sampleSeconds: pick('sampleSeconds', 2),
+    maxHeavy: pick('maxHeavy', 2),
+    maxVeryHeavy: pick('maxVeryHeavy', 1),
   };
 }
-
-const cpuTimes = () =>
-  cpus().reduce(
-    (acc, { times: t }) => ({ idle: acc.idle + t.idle, total: acc.total + t.user + t.nice + t.sys + t.idle + t.irq }),
-    { idle: 0, total: 0 },
-  );
 
 // os.loadavg() is always zero on Windows, so measure busy time across every core instead.
 export async function sampleCpu(seconds) {
   const a = cpuTimes();
   await sleep(seconds * 1000);
-  const b = cpuTimes();
-  const total = b.total - a.total;
-  return total > 0 ? Math.round(100 * (1 - (b.idle - a.idle) / total)) : 0;
+  return busyPercent(a, cpuTimes());
 }
 
 // A test run elsewhere can spike one sample; refuse on CPU only when a second sample agrees.
@@ -141,22 +137,65 @@ export function ancestors(pid, processes) {
   return seen;
 }
 
+const plural = (n, one, many) => (n === 1 ? one : many);
+const names = (list) => [...new Set(list.map((w) => w.name))].join(', ');
+
+// `load.candidate` is the repo about to get a session; `load.working` the repos of the other working sessions.
+export function loadChecks(load, lim) {
+  if (!load?.candidate) return [];
+  const { candidate: c, working } = load;
+  const out = [];
+  const veryHeavy = working.filter((w) => w.class === 'very heavy');
+  const heavy = working.filter((w) => w.class === 'heavy' || w.class === 'very heavy');
+  if (c.class === 'very heavy' && veryHeavy.length >= lim.maxVeryHeavy) {
+    out.push({
+      reason: `${c.name} is very heavy and ${veryHeavy.length} very heavy ${plural(veryHeavy.length, 'session is', 'sessions are')} working (limit ${lim.maxVeryHeavy}): ${names(veryHeavy)}`,
+      plain: `${veryHeavy.length === 1 ? 'a session is' : `${veryHeavy.length} sessions are`} already working in a very heavy repo (${names(veryHeavy)})`,
+    });
+  } else if (c.class !== 'light' && heavy.length >= lim.maxHeavy) {
+    out.push({
+      reason: `${c.name} is ${c.class} and ${heavy.length} heavy or very heavy ${plural(heavy.length, 'session is', 'sessions are')} working (limit ${lim.maxHeavy}): ${names(heavy)}`,
+      plain: `${heavy.length === 1 ? 'a session is' : `${heavy.length} sessions are`} already working in heavy repos (${names(heavy)})`,
+    });
+  }
+  const same = working.filter((w) => w.key === c.key);
+  if (c.maxParallel && same.length >= c.maxParallel) {
+    out.push({
+      reason: `${same.length} ${plural(same.length, 'session', 'sessions')} working in ${c.name} (its profile's max parallel is ${c.maxParallel})`,
+      plain: `${c.name} already has ${same.length} ${plural(same.length, 'session', 'sessions')} working, its limit`,
+    });
+  }
+  return out;
+}
+
 // A session file's status is `busy` while it works on a turn and `idle` while it waits.
-export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid, limits: lim }) {
+export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid, limits: lim, load = null }) {
   const above = ancestors(selfPid, processes);
   const self = sessions.find((s) => above.has(s.pid)) ?? null;
   const working = sessions.filter((s) => s.status === 'busy');
   const workingOthers = working.filter((s) => s !== self).length;
   const freeMemoryGB = round1(freeBytes / GB);
-  const reasons = [];
-  if (cpuPercent > lim.maxCpuPercent) reasons.push(`CPU at ${cpuPercent}% over ${lim.sampleSeconds}s (limit ${lim.maxCpuPercent}%)`);
-  if (freeMemoryGB < lim.minFreeMemoryGB) reasons.push(`${freeMemoryGB} GB memory free (needs ${lim.minFreeMemoryGB} GB)`);
-  if (workingOthers >= lim.maxWorkingSessions) {
-    reasons.push(`${workingOthers} other Claude Code sessions working (limit ${lim.maxWorkingSessions})`);
+  const checks = [];
+  if (cpuPercent > lim.maxCpuPercent) {
+    checks.push({ reason: `CPU at ${cpuPercent}% over ${lim.sampleSeconds}s (limit ${lim.maxCpuPercent}%)`, plain: `the machine is busy (CPU ${cpuPercent}%)` });
   }
+  if (freeMemoryGB < lim.minFreeMemoryGB) {
+    checks.push({ reason: `${freeMemoryGB} GB memory free (needs ${lim.minFreeMemoryGB} GB)`, plain: `memory is low (${freeMemoryGB} GB free)` });
+  }
+  if (workingOthers >= lim.maxWorkingSessions) {
+    checks.push({
+      reason: `${workingOthers} other Claude Code sessions working (limit ${lim.maxWorkingSessions})`,
+      plain: `${workingOthers} other sessions are already working`,
+    });
+  }
+  const loadOthers = load ? { ...load, working: (load.working ?? []).filter((w) => w.sessionId !== self?.sessionId) } : null;
+  checks.push(...loadChecks(loadOthers, lim));
+  const reasons = checks.map((c) => c.reason);
   return {
     room: reasons.length === 0,
     reasons,
+    summary: checks.map((c) => c.plain).join(' and '),
+    ...(loadOthers && { load: loadSummary(loadOthers) }),
     cpuPercent,
     cores,
     freeMemoryGB,
@@ -167,13 +206,57 @@ export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, pro
   };
 }
 
+function loadSummary({ candidate: c, working, warning }) {
+  const count = (test) => working.filter(test).length;
+  return {
+    repo: { name: c.name, key: c.key, class: c.class, source: c.source, maxParallel: c.maxParallel },
+    working: {
+      heavy: count((w) => w.class === 'heavy'),
+      veryHeavy: count((w) => w.class === 'very heavy'),
+      sameRepo: count((w) => w.key === c.key),
+    },
+    ...(warning && { warning }),
+  };
+}
+
+// Each working session's repo is looked up only when the candidate has a cap to check, since each lookup runs git.
+// A session running a measured step counts even while idle: a suite run in the background leaves it waiting.
+export function gatherLoad(repo, sessions, env = process.env, alive = undefined) {
+  let store = { repos: {} };
+  let warning;
+  try {
+    store = readStore(loadProfilesPath(env));
+  } catch (err) {
+    warning = `load profiles unreadable, every repo counts as light: ${err.message}`;
+  }
+  const candidate = repoLoad(repo, store);
+  if (candidate.class === 'light' && !candidate.maxParallel) return { candidate, working: [], warning };
+  const byCwd = new Map();
+  const working = sessions
+    .filter((s) => s.status === 'busy' && s.cwd)
+    .map((s) => {
+      if (!byCwd.has(s.cwd)) byCwd.set(s.cwd, repoLoad(s.cwd, store));
+      const { key, name, class: loadClass } = byCwd.get(s.cwd);
+      return { sessionId: s.sessionId, key, name, class: loadClass };
+    });
+  const counted = new Set(working.map((w) => w.sessionId));
+  for (const step of runningSteps(runningDir(env), alive)) {
+    if (step.sessionId && counted.has(step.sessionId)) continue;
+    if (step.sessionId) counted.add(step.sessionId);
+    working.push({ sessionId: step.sessionId ?? null, key: step.key, name: step.name, class: step.class });
+  }
+  return { candidate, working, warning };
+}
+
 // SWF_CAPACITY_SNAPSHOT names a JSON file of measurements (cpuPercent, freeBytes, totalBytes, cores, processes,
 // selfPid) to use instead of the live machine: for tests and for replaying a capture.
-export async function measure(env = process.env) {
+export async function measure(env = process.env, { repo = null } = {}) {
   const config = readConfig();
+  const sessions = runningSessions(env);
+  const load = () => (repo ? gatherLoad(repo, sessions, env) : null);
   if (env.SWF_CAPACITY_SNAPSHOT) {
     const snap = JSON.parse(readFileSync(env.SWF_CAPACITY_SNAPSHOT, 'utf8'));
-    return assess({ ...snap, sessions: runningSessions(env), limits: limits(config, snap) });
+    return assess({ ...snap, sessions, limits: limits(config, snap), load: load() });
   }
   const cores = cpus().length;
   const totalBytes = totalmem();
@@ -183,16 +266,25 @@ export async function measure(env = process.env) {
   const cpuPercent = await settleCpu(() => sampleCpu(lim.sampleSeconds), lim.maxCpuPercent);
   const vmStat = process.platform === 'darwin' ? await run('vm_stat', []) : null;
   const freeBytes = (vmStat && parseVmStat(vmStat)) || freemem();
-  return assess({ cpuPercent, freeBytes, totalBytes, cores, sessions: runningSessions(env), processes, selfPid: process.pid, limits: lim });
+  return assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid: process.pid, limits: lim, load: load() });
 }
 
+const USAGE = 'usage: swf-capacity.mjs [--repo <dir>]';
+
 if (isMain(import.meta.url)) {
-  try {
-    const result = await measure();
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-    process.exitCode = result.room ? 0 : EXIT_NO_ROOM;
-  } catch (err) {
-    process.stderr.write(`swf-capacity: ${err.message}\n`);
-    process.exitCode = 1;
+  const argv = process.argv.slice(2);
+  const repo = argv[0] === '--repo' && argv[1] ? argv[1] : null;
+  if (argv.length && !(repo && argv.length === 2)) {
+    process.stderr.write(`swf-capacity: ${USAGE}\n`);
+    process.exitCode = 2;
+  } else {
+    try {
+      const result = await measure(process.env, { repo });
+      process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+      process.exitCode = result.room ? 0 : EXIT_NO_ROOM;
+    } catch (err) {
+      process.stderr.write(`swf-capacity: ${err.message}\n`);
+      process.exitCode = 1;
+    }
   }
 }

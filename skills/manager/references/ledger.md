@@ -27,6 +27,8 @@ type: general
 
 ## Queue
 
+told 11:30
+
 1. APP-1010 Add export button, in [app-1010](#local_…). Queued 11:30: 6 other Claude Code sessions working (limit 6).
 
 ## Decided

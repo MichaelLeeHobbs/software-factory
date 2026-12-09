@@ -24,6 +24,8 @@ const KEYS = {
   verify: 'verify',
   'seed data': 'seedData',
   benches: 'benches',
+  load: 'load',
+  'max parallel': 'maxParallel',
 };
 
 const PLACEHOLDER = {
@@ -63,6 +65,7 @@ function parseHost(value) {
 const FINISH = { jira: ['done', 'review'], 'github-issues': ['closed'] };
 const DEPLOYS = ['prod', 'staging', 'none'];
 const MERGE = ['open', 'gated'];
+const LOAD = ['light', 'heavy', 'very heavy'];
 
 function findBlock(lines) {
   let fence = null;
@@ -265,6 +268,25 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
   for (const key of ['verify', 'seed data', 'benches']) {
     if (values[key]) profile[KEYS[key]] = values[key].value;
     else if (!seen.has(key)) profile[KEYS[key]] = null;
+  }
+
+  profile.load = null;
+  if (values.load) {
+    if (LOAD.includes(values.load.value)) profile.load = values.load.value;
+    else {
+      errors.push({ line: values.load.line, key: 'load', message: '`load` must be `light`, `heavy` or `very heavy`' });
+      fixes.set('load', null);
+    }
+  }
+
+  profile.maxParallel = null;
+  if (values['max parallel']) {
+    const v = values['max parallel'].value;
+    if (/^[1-9]\d*$/.test(v)) profile.maxParallel = Number(v);
+    else {
+      errors.push({ line: values['max parallel'].line, key: 'max parallel', message: '`max parallel` must be a whole number, 1 or more' });
+      fixes.set('max parallel', null);
+    }
   }
 
   if (errors.length) {

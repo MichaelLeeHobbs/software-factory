@@ -62,6 +62,8 @@ describe('docs/profile.md examples', () => {
       verify: 'pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)',
       seedData: 'pnpm db:seed --synthetic (generated customers, never a prod copy)',
       benches: 'pnpm bench:api, pnpm bench:ingest',
+      load: 'very heavy',
+      maxParallel: 2,
       defaulted: [],
       notes: [],
     });
@@ -100,6 +102,12 @@ describe('defaults', () => {
     assert.equal(p.verify, null);
     assert.equal(p.seedData, null);
     assert.equal(p.benches, 'none');
+  });
+
+  test('without load or max parallel lines the factory learns the class and caps nothing', () => {
+    const p = ok(parseBlock('tracker: github-issues\nhost: github'));
+    assert.equal(p.load, null);
+    assert.equal(p.maxParallel, null);
   });
 
   test('ci wait none means no CI', () => {
@@ -150,6 +158,10 @@ describe('errors', () => {
     ['finish closed on jira', 'tracker: jira APP\nhost: github\nfinish: closed', ['finish'], /`done` or `review`/],
     ['bad main deploys', 'tracker: github-issues\nhost: github\nmain deploys: yes', ['main deploys'], /prod/],
     ['bad merge', 'tracker: github-issues\nhost: github\nmerge: never', ['merge'], /`open` or `gated`/],
+    ['bad load', 'tracker: github-issues\nhost: github\nload: huge', ['load'], /`light`, `heavy` or `very heavy`/],
+    ['max parallel zero', 'tracker: github-issues\nhost: github\nmax parallel: 0', ['max parallel'], /whole number/],
+    ['max parallel fraction', 'tracker: github-issues\nhost: github\nmax parallel: 1.5', ['max parallel'], /whole number/],
+    ['max parallel dashed', 'tracker: github-issues\nhost: github\nmax-parallel: 1', ['max-parallel'], /did you mean `max parallel`/],
     ['github-issues on bitbucket', 'tracker: github-issues\nhost: bitbucket acme/app\nci wait: none', ['tracker'], /needs `host: github`/],
     ['unknown key', 'tracker: github-issues\nhost: github\ncolour: blue', ['colour'], /unknown key/],
     ['repeated key', 'tracker: github-issues\nhost: github\nhost: github acme/app', ['host'], /repeats line 2/],
