@@ -4,7 +4,7 @@
 // per-workstream sections in place of the labels). A message with no block is not read further.
 // Any error or missing data lets the turn end: this hook runs in every session.
 import { existsSync, readFileSync } from 'node:fs';
-import { hookState, lastAssistantText, log, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
+import { lastAssistantText, log, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
 import { shapeProblems } from './lib/report-shape.mjs';
 
 const HOOK = 'end-of-turn-shape';
@@ -39,9 +39,7 @@ try {
     result = decide(input);
   }
   if (result) {
-    const session = input.session_id ?? 'unknown';
-    // A refusal that could not be counted would repeat on every stop, so it is not made.
-    if (takeBlock(HOOK, session, result.turn, {}, BLOCKS_PER_TURN) && hookState(HOOK, session).state.turn === result.turn) {
+    if (takeBlock(HOOK, input.session_id ?? 'unknown', result.turn, {}, BLOCKS_PER_TURN)) {
       process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
     } else {
       log(HOOK, `allowed stop after the per-turn block cap: ${result.reason.replace(/\n/g, ' | ')}`);

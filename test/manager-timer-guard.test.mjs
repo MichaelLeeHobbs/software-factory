@@ -235,6 +235,13 @@ test('a stop continued by another hook is still checked', () => {
   assert.equal(run({ transcript: [MANAGER_START], children: [busy], stopHookActive: true })?.decision, 'block');
 });
 
+test('with no state folder to count blocks in, a stop that would be refused is allowed', () => {
+  const stateDir = join(mkdtempSync(join(tmpdir(), 'mtg-state-')), 'state');
+  writeFileSync(stateDir, 'a file where the state folder should be');
+  assert.equal(run({ transcript: [MANAGER_START], children: [busy] })?.decision, 'block', 'the same stop is refused where the count can be saved');
+  for (let i = 0; i < 4; i++) assert.equal(run({ transcript: [MANAGER_START], children: [busy], stateDir }), null);
+});
+
 test('after three blocks in one turn the stop is allowed', () => {
   const stateDir = mkdtempSync(join(tmpdir(), 'mtg-state-'));
   for (let i = 0; i < 3; i++) assert.equal(run({ transcript: [MANAGER_START], children: [busy], stateDir })?.decision, 'block');
