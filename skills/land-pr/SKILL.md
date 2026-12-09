@@ -35,7 +35,7 @@ Don't, in the hand-off or the run:
 
 ## 2. Review it
 
-Use the profile's `review:` path if it names one. Otherwise one fresh-context reviewer on the strongest model reviews the diff once, adversarially, given the diff, the goal and the repo's CLAUDE.md (not your reading of the change), with a scratch folder of its own: correctness, missed criteria, broken rules, security and data handling, missing or vacuous tests (`swf:write-tests`). If you can't start a fresh reviewer, review in a separate pass from those inputs alone and say in the final PR comment that the review wasn't independent.
+Use the profile's `review:` path if it names one. Otherwise one fresh-context reviewer on the strongest model reviews the diff once, adversarially, given the diff, its test delta (`node ~/.claude/swf/bin/swf-test-delta.mjs`), the goal and the repo's CLAUDE.md (not your reading of the change), with a scratch folder of its own: correctness, missed criteria, broken rules, security and data handling, missing, vacuous or duplicate tests (`swf:write-tests`). If you can't start a fresh reviewer, review in a separate pass from those inputs alone and say in the final PR comment that the review wasn't independent.
 
 Check each finding against the code and sort it: **fix** or **dismiss** (with the reason).
 

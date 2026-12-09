@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { caseName, deltaLine, diffCases, testDelta } from '../bin/swf-test-delta.mjs';
+import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-test-delta.mjs');
+
+let dir;
+let wt;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'swf-test-delta-'));
+  ({ wt } = cloneWithOrigin(dir));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const commitFiles = (files, message) => {
+  for (const [path, text] of Object.entries(files)) {
+    if (text === null) git(wt, 'rm', '--quiet', path);
+    else {
+      mkdirSync(dirname(join(wt, path)), { recursive: true });
+      writeFileSync(join(wt, path), text);
+      git(wt, 'add', path);
+    }
+  }
+  git(wt, 'commit', '--quiet', '-m', message);
+};
+
+test('a declaration line names its case in each stack; other lines are not cases', () => {
+  for (const [line, name] of [
+    ["test('parses a date', () => {", 'parses a date'],
+    ['  it("rejects an empty name", async () => {', 'rejects an empty name'],
+    ['  test.skip(`skipped ${x}`, () => {});', 'skipped ${x}'],
+    ["  await t.test('a subtest', () => {});", 'a subtest'],
+    ["  it 'adds two numbers' do", 'adds two numbers'],
+    ['    def test_parse(self):', 'test_parse'],
+    ['async def test_fetch():', 'test_fetch'],
+    ['func TestParse(t *testing.T) {', 'TestParse'],
+    ['    @Test', ''],
+    ['    [Fact]', ''],
+  ]) assert.equal(caseName(line), name, line);
+  for (const line of ["describe('dates', () => {", 'const test = makeTest();', '// test(\'old\')', 'def helper_test(x):', 'assert.ok(test)'])
+    assert.equal(caseName(line), null, line);
+});
+
+test('a deleted test file counts as removals, a "---" or "+++" line inside a hunk is content, not a header, and unnamed cases never pair', () => {
+  const diff = [
+    'diff --git a/test/old.test.mjs b/test/old.test.mjs',
+    'deleted file mode 100644',
+    '--- a/test/old.test.mjs',
+    '+++ /dev/null',
+    '@@ -1,2 +0,0 @@',
+    "-test('one', () => {});",
+    "-test('two', () => {});",
+    'diff --git a/src/a.mjs b/src/a.mjs',
+    '--- a/src/a.mjs',
+    '+++ b/src/a.mjs',
+    '@@ -1,2 +1,2 @@',
+    "--- a/test/fake.test.mjs",
+    "-test('not in a test file', () => {});",
+    "+++ b/test/fake.test.mjs",
+    "+test('still not in a test file', () => {});",
+    'diff --git a/test/J.java b/test/ParserTest.java',
+    '--- a/test/ParserTest.java',
+    '+++ b/test/ParserTest.java',
+    '@@ -1 +1 @@',
+    '-    @Test',
+    '+    @Test',
+  ].join('\n');
+  assert.deepEqual(diffCases(diff), { added: 1, removed: 3, edited: 0 });
+});
+
+test('the delta counts the branch since it left its base, from any folder: adds, removes, moves, renames, odd names and the suite at both ends', () => {
+  commitFiles(
+    {
+      'test/a.test.mjs': "test('keeps', () => {});\ntest('moves', () => {});\ntest('goes', () => {});\n",
+      'test/gone.test.mjs': "test('old one', () => {});\n",
+      'tests/test_util.py': 'def test_util():\n    pass\n',
+      'test/old name.test.mjs': "test('travels', () => {});\ntest('stays put', () => {});\n",
+      'src/keep.mjs': 'export const x = 1;\n',
+    },
+    'suite'
+  );
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', '-c', 'work');
+  git(wt, 'update-index', '--add', '--cacheinfo', `160000,${git(wt, 'rev-parse', 'HEAD')},test/0sub.test.mjs`);
+  commitFiles(
+    {
+      'test/a.test.mjs': "test('keeps', () => {});\ntest('new case', () => {});\n",
+      'test/b.test.mjs': "test('moves', () => {});\nit('added in a new file', () => {});\n",
+      'test/gone.test.mjs': null,
+      'test/old name.test.mjs': null,
+      'test/new.test.mjs': "test('travels', () => {});\ntest('stays put', () => {});\ntest('joined on the move', () => {});\n",
+      'test/my file.test.mjs': "test('spaced case', () => {});\n",
+      'test/é.test.mjs': "test('accented case', () => {});\n",
+      'src/lib.mjs': "export const test = (name) => name;\ntest('a call in a non-test file');\n",
+    },
+    'work'
+  );
+  git(wt, 'switch', '--quiet', 'main');
+  commitFiles({ 'test/later.test.mjs': "test('landed on main after the branch was cut', () => {});\n" }, 'later');
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', 'work');
+
+  const expected = {
+    base: 'origin/main',
+    mergeBase: undefined,
+    files: { added: 3, deleted: 1, changed: 2 },
+    cases: { added: 5, removed: 2, edited: 1 },
+    suite: { before: { files: 4, cases: 7 }, after: { files: 6, cases: 10 } },
+  };
+  const d = testDelta(wt);
+  assert.deepEqual({ ...d, mergeBase: undefined }, expected);
+  assert.deepEqual({ ...testDelta(join(wt, 'src')), mergeBase: undefined }, expected);
+  assert.equal(
+    deltaLine(d),
+    'Test delta vs origin/main: cases +5 added, -2 removed, 1 edited (net +3); files +3 new, -1 deleted, 2 changed; suite 7 -> 10 cases in 4 -> 6 files.'
+  );
+  const r = spawnSync(process.execPath, [CLI, wt, '--base', 'main'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^Test delta vs main: cases \+5 added, -2 removed/);
+});
+
+test('the CLI exits 1 with the reason outside a repo, for an unknown base and for an unknown option', () => {
+  const outside = mkdtempSync(join(tmpdir(), 'swf-test-delta-norepo-'));
+  try {
+    for (const [args, reason] of [
+      [[outside], /is not a git repo/],
+      [[wt, '--base', 'nope'], /base nope not found/],
+      [[wt, '--base'], /--base needs a branch or ref/],
+      [[wt, '--base', '--json'], /--base needs a branch or ref/],
+      [[wt, '--since'], /unknown option --since/],
+    ]) {
+      const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+      assert.equal(r.status, 1, args.join(' '));
+      assert.match(r.stderr, reason, args.join(' '));
+    }
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+});

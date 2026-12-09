@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.40.0 (2026-12-09)
+
+- **Test suites stop growing at write time.** `write-tests` has three new rules, each with a failing and a passing example: a new case of a tested behaviour extends that test; a rule is pinned once, at the lowest layer that can prove it, with one test per wiring outcome above it; and a change deletes the tests it makes redundant, with the surviving test and the break that turns it red in the PR body. A new on-demand rule, `tests`, delivers them the first time a session writes a test file (`isTestPath` in `bin/swf-rule-triggers.mjs` knows the usual test-file names across stacks). The research behind them, and the ideas dropped (test impact analysis cuts run cost, not size), is in `skills/write-tests/references/suite-growth.md` (#142).
+- **The pre-PR review sees the test delta.** `node ~/.claude/swf/bin/swf-test-delta.mjs [<dir>] [--base <ref>] [--json]` counts the test cases a branch added, removed and edited since it left its base, and the suite's size at both ends. The fresh-context reviewer gets it in its brief (rules.md, `land-pr`, `run-plan`) and it goes in the PR body; it is a number to challenge, not a limit.
+
+By hand: nothing.
+
 ## 0.39.0 (2026-12-09)
 
 - **Managers learn which repos are heavy and cap them.** The new `bin/swf-load.mjs run -- <command>` runs a suite, reads machine CPU and free memory every 5 seconds while it runs (no watcher outlives it), and on a pass records the rise over the reading taken just before, the wall time and a class (light, heavy, very heavy) in `~/.claude/swf/load-profiles.json`, per repo and shared by its worktrees. A repo's class is the upper median of its last five runs, or its profile's new `load:` line; a new `max parallel:` line caps sessions in one repo. `swf-capacity.mjs --repo <dir>` refuses a heavy or very heavy start past the new `capacity.maxHeavy` (default 2) and `capacity.maxVeryHeavy` (default 1) caps, counting working sessions and suites still running in the background, and prints a plain `summary`. Child briefs run the full suite through the wrapper; in a heavy repo they run it once, at the end, and tell the manager just before. The first time work queues in a session the manager tells the human in one line what's queued and why (#143).

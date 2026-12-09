@@ -106,22 +106,14 @@ test('a copy inside the allowed paths, and the canonical file itself, pass', () 
   assert.equal(check(repo).code, 0);
 });
 
-test('every declaration shape the matcher knows is caught in a change', () => {
+test('a copy is reported at the line the declaration is on; the shapes are pinned by the declaredNames unit tests', () => {
   const repo = fixture();
-  const shapes = {
-    'src/s-params.ts': 'export function formatDate(\n  d: Date,\n  pattern = "iso",\n): string {\n  return "";\n}\n',
-    'src/s-fnexpr.ts': 'export const formatDate = function (d) {\n  return "";\n};\n',
-    'src/s-generic.ts': 'export const formatDate = <T extends Date>(d: T): string => "";\n',
-    'src/s-class.ts': 'export class Dates {\n  static formatDate(d: Date): string {\n    return "";\n  }\n}\n',
-    'src/s-object.ts': 'export const dates = {\n  formatDate(d) {\n    return "";\n  },\n};\n',
-    'src/s-export-as.ts': 'function fmt(d) {\n  return "";\n}\nexport { fmt as formatDate };\n',
-  };
-  for (const [rel, text] of Object.entries(shapes)) write(repo, rel, text);
+  write(repo, 'src/s-class.ts', 'export class Dates {\n  static formatDate(d: Date): string {\n    return "";\n  }\n}\n');
   commit(repo, 'shapes');
   const r = check(repo);
   assert.equal(r.code, 1);
   const hits = r.out.split('\n').filter((l) => /canonical home/.test(l)).map((l) => l.split(':').slice(0, 2).join(':'));
-  assert.deepEqual(hits.sort(), ['src/s-class.ts:2', 'src/s-export-as.ts:4', 'src/s-fnexpr.ts:1', 'src/s-generic.ts:1', 'src/s-object.ts:2', 'src/s-params.ts:1']);
+  assert.deepEqual(hits, ['src/s-class.ts:2']);
 });
 
 test("a copy allowed only by the change's own widening of the rule needs the owner's yes", () => {

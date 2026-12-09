@@ -31,6 +31,36 @@ Do it for every test that guards something load-bearing: the specific test, not 
 2. **Ask what the code branches on.** The fixture must make those two things different. If you can swap them and the test still passes, the test isn't about them.
 3. **Ask which level the bug lives at.** If the fix was "add a middleware", a unit test of the handler proves nothing. Test where the wiring is.
 
+## Before you add a test: does it need to exist?
+
+Every test is paid for on every run and again whenever the behaviour it pins changes; a rule pinned in five places breaks five tests. Nothing prunes a suite at write time unless you do. Why these three, and what was dropped: [references/suite-growth.md](references/suite-growth.md).
+
+1. **A new case of a tested behaviour extends that test.** Search the test files for the function, route or error text first. A new behaviour gets its own test, named for it.
+
+   ```js
+   // Fails: a second test for a case of a behaviour a table already drives
+   test('rejects names over 64 characters', () => assert.equal(validName('x'.repeat(65)), false));
+   // Passes: the case joins that table
+   for (const [name, ok] of [['ada', true], ['', false], ['x'.repeat(65), false]])
+     test(`a name of ${name.length} characters is ${ok ? 'valid' : 'invalid'}`, () => assert.equal(validName(name), ok));
+   ```
+
+2. **Pin a rule once, at the lowest layer that can prove it.** The rule's cases go against the function that decides it. The CLI, hook, route or screen above it gets one test per outcome its wiring produces (allowed, refused, error shown), not the rule's cases again. When a higher test finds a bug no lower test caught, add the lower test. A bug in the wiring itself is proved at the wiring (trap 6).
+
+   ```js
+   // Fails: the CLI is spawned once per declaration shape the declaredNames unit tests already cover
+   for (const shape of ['function', 'arrow', 'generic arrow', 'static method', 'object method']) test(`check catches a ${shape}`, () => spawnCheck(shape));
+   // Passes: one spawn proves the CLI reports what declaredNames finds, at its file and line; the shapes stay in the unit tests
+   test('check reports a copy at its file and line and exits 1', () => spawnCheck('static method'));
+   ```
+
+3. **Delete what your change makes redundant, in the same PR,** with the proof in the PR body: the surviving test that makes each of its assertions, and the break that turns that test red.
+
+   ```text
+   Fails: the PR moves parsing from parseV1 to parse and adds parse tests; parseV1's tests stay, run through a shim.
+   Passes: it deletes them; the PR body says "parse.test 'rejects a missing key' goes red when the key check in parse is removed, the break the deleted parseV1 test was named after."
+   ```
+
 ## The traps, by shape
 
 Full catalogue with worked examples in [references/traps.md](references/traps.md):
@@ -63,6 +93,7 @@ A test that fails and then passes on a rerun with no code change gets its own ca
 - [ ] **Confirm it passed via the path you meant:** put a temporary failure inside the branch you think runs. If the test still passes, it isn't running there.
 - [ ] **Read the file-and-test split, not just the test count.** A file that failed to load reports zero failures.
 - [ ] **Run the slow suite too** if there is one: layout, real events and focus order live there.
+- [ ] **Read the test delta** (`node ~/.claude/swf/bin/swf-test-delta.mjs`). For each added case, name why no existing test could take it; for net growth with no new behaviour, find the duplicate. Reviewing, ask the same.
 - [ ] **Search your diff for the tells:** an assertion that holds with the feature removed, an unscoped lookup, a fixture literal where a factory exists, a fixture whose two names are the same string, a sleep, a hardcoded port, an exact count, a new "must" with no test behind it, a claim about a real browser or database asserted against a simulation.
 
 ## Check

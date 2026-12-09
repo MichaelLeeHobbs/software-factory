@@ -4,10 +4,18 @@ import { basename } from 'node:path';
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 const UI_EXT = /\.(html?|css|scss|sass|less|jsx|tsx|vue|svelte|astro)$/i;
-const TEST_FILE = /\.(test|spec)\.[a-z]+$/i;
+const CODE_EXT = '(?:[cm]?[jt]sx?|py|rb|go|rs|php|java|kt|cs|scala|swift|dart|exs?|vue|svelte)';
+const TEST_PATHS = [
+  new RegExp(`[.](test|spec)[.]${CODE_EXT}$`),
+  new RegExp(`_(test|spec)[.]${CODE_EXT}$`),
+  /(^|\/)test_[^/]+\.py$/,
+  /[a-z0-9](Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/,
+  new RegExp(`(^|/)__tests__/.+[.]${CODE_EXT}$`),
+];
 const FINISH_NAME = '(?:Done|Review|In Review|Closed|Resolved)';
 const FINISH_STATUS = new RegExp(`Transitioned\\s+\\S+\\s+(?:→|->)\\s+${FINISH_NAME}\\b|"(?:toName|status|name)"\\s*:\\s*"${FINISH_NAME}"`, 'i');
 export const slash = (p) => p.replace(/\\/g, '/');
+export const isTestPath = (p) => Boolean(p) && TEST_PATHS.some((re) => re.test(slash(p)));
 
 // Words of each simple command. Quotes are honoured, so an operator inside a quoted string doesn't split it,
 // and redirects (`2>&1`, `> out.txt`) are dropped so they never read as arguments.
@@ -131,7 +139,8 @@ export const RULES = {
       return dependencySegment(shellCommand(c))?.slice(0, 3).join(' ') ?? null;
     },
   },
-  ui: { call: (c) => (UI_EXT.test(editedPath(c)) && !TEST_FILE.test(editedPath(c)) ? fileLabel(c) : null) },
+  ui: { call: (c) => (UI_EXT.test(editedPath(c)) && !isTestPath(editedPath(c)) ? fileLabel(c) : null) },
+  tests: { call: (c) => (isTestPath(editedPath(c)) ? fileLabel(c) : null) },
   'repo-config': {
     call: (c, home) => {
       if (isRepoConfigPath(editedPath(c), home)) return fileLabel(c);
