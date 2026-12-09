@@ -44,4 +44,9 @@ Rules 2 and 3 were applied to a sample of ten test files (about 258 cases) chose
 - **Removed:** three `example N parses` cases in `swf-profile` (the detailed test for each example now parses through the same path), one duplicate parse of this repo's own profile (merged into the #125 test), and five of the six declaration shapes the `swf-guard` CLI test re-asserted over the `declaredNames` unit tests (one shape stays, proving the CLI reports the declaration's line).
 - **Kept, and why:** the hook and CLI tests of the write guard look like the same decisions twice, but `ruleAllows` and `parseRules` have no unit tests, so each layer is the only proof of its own path. Exporting and unit-testing them would let each layer shrink to one allow and one deny; that belongs to the next change there, not to a sweep.
 
-Numbers are in the pull request for #142.
+| Full `npm test`, serial host, 2026-12-09 | Files | Cases run | Declared cases (`swf-test-delta`) | Duration |
+|---|---|---|---|---|
+| Before (`75ac2d1`) | 41 | 937 | 829 | 295.0 s |
+| After the sample (`4c23228`) | 42 | 938 | 833 | 295.6 s |
+
+The sample removed 4 cases and 5 CLI spawns' worth of assertions (that test went from 2.5 s to 1.9 s); the new `swf-test-delta` and test-path tests added 5 cases and a file. The runtime change is inside run-to-run noise: a 2% redundancy rate cannot move a suite whose time is setup in one file. Prevention's value is in the slope, not a one-off cut: the suite went from 15 to 829 declared cases in three days.
