@@ -1,7 +1,7 @@
 // Stop hook: a manager session may not end a turn until its final message lists,
-// under **Needs you**, every question a child in its ledger's open rows has open
-// for the human, no 🟠 line names a question already answered in the child, every
-// line the human acts from links each child it names, none quotes a cut-off fragment, and none asks
+// under **Needs you** (or anywhere, once it links its open asks), every question a child in its ledger's open
+// rows has open for the human and not yet shown them, no 🟠 line names a question already answered in the
+// child, every line the human acts from links each child it names, none quotes a cut-off fragment, and none asks
 // them to archive a child whose row is verified finished (the manager archives those itself).
 // The app relays only a child's recap and last message (400 chars), so a wrap_up
 // ask without blocked: true, or an AskUserQuestion, never reaches the manager.
@@ -10,6 +10,7 @@ import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { appRecord, blocks, clip, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { OPEN_ASKS } from './lib/report-shape.mjs';
 
 const HOOK = 'open-asks';
 const TAIL_BYTES = 1024 * 1024;
@@ -191,15 +192,18 @@ const decide = (input) => {
       ? input.last_assistant_message
       : lastAssistantText(entries);
   const section = needsYouSection(message);
-  const listed = (c) => section.includes(`(#${c.localId})`);
+  // With the open asks linked (the asks page or the ledger, runs.md section 5), each ask is said once: a new one
+  // may sit in a woken turn's change line rather than under Needs you, and one already shown is not repeated.
+  const linksAsks = OPEN_ASKS.test(message);
+  const listed = (c) => (linksAsks ? message : section).includes(`(#${c.localId})`);
 
   // A wake from a child, timer or event need not repeat asks the human has already
-  // been shown; a turn they started, or a new ask, gets the full list.
+  // been shown; a turn they started gets the full list unless the message links it.
   const start = turnStart(entries);
   const turn = turnKey(start);
   const { state, save } = hookState(HOOK, input.session_id ?? 'unknown');
   const shown = new Set(state.shown ?? []);
-  const fullList = humanStarted(start);
+  const fullList = humanStarted(start) && !linksAsks;
   const missing = open.filter((c) => !listed(c) && (fullList || !shown.has(askKey(c))));
   const orangeLines = message.split('\n').filter((l) => l.includes('🟠'));
   const stale = answered.filter((c) => orangeLines.some((l) => l.includes(`(#${c.localId})`)));

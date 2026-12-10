@@ -23,7 +23,7 @@ When the human ends a manager (or asks to archive one) and its ledger has open r
 
 1. **Find a running general manager** in `list_sessions` (a session titled `Manager <date>`, not this one). None running: tell the human, and offer to start one (`start_session`, `cwd` the ledger home, prompt `manager`). If they'd rather wait, the rows stay open here and tomorrow's general manager carries them; this session must not be archived meanwhile.
 2. **Hand over:** `send_message` the general manager one message: `Handover from <date>/<slug>: absorb its open rows. Ledger: <absolute path>.` It reads your ledger, copies every open row and pending decision into its own with `from <date>/<slug>`, verifies each live, and replies when done.
-3. **On its reply:** read its ledger to confirm the rows are there, then mark each of yours `handed over`, Notes `to <date>/<its slug>`, and list them under **Handed over**. `can-archive` (below) now passes.
+3. **On its reply:** read its ledger to confirm the rows are there, then mark each of yours `handed over`, Notes `to <date>/<its slug>`, and list them under **Handed over**. Mark your asks-page tab ended ([asks-page.md](asks-page.md), Your tab). `can-archive` (below) now passes.
 4. **Before archiving,** the absorbing manager records every finished child of yours: archiving a parent also archives its finished children, and their reports still go to you, not to it.
 
 ## Replaced: hand over and archive yourself

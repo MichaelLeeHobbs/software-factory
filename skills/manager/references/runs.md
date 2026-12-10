@@ -74,12 +74,12 @@ When a child's note arrives (a side-session event or a message), handle it, then
 
 A card in a repo whose profile says `main deploys: prod` or `staging` may rightly stay in progress after merge until the deploy is verified; that's not stuck.
 
-- **The asks page,** when set: every ask that goes under **Decisions pending** or turns a row who `human` goes on the page in the same turn, and every ask settled anywhere (chat, the child, a live check) is closed there in the same turn ([asks-page.md](asks-page.md)).
+- **The asks page,** when set: every ask that goes under **Decisions pending** or turns a row who `human` goes on the page in the same turn and is said once in chat with its row's link, and every ask settled anywhere (chat, the child, a live check) is closed there in the same turn ([asks-page.md](asks-page.md)).
 - **Set who from what you verified.** Stopped at a green PR: who `human`, Notes `merge`. Waiting on a sign-in or prod approval: who `human`, Notes say which. Back at work, or merged and closing out on its own: who `claude`.
 - **A question?** Read the brief's **Decided, don't reopen** and **Stop and ask** first. If the brief answers it directly, `send_message` the run that answer, starting `From the brief:` and quoting the line; log it under **Relayed** and set the row back to `running`, who `claude`. If the brief only half answers it, it's the human's: add it under **Decisions pending**, row `blocked`, who `human`, Notes `decision <n>`. Under a full send the human gave in this chat, settle it yourself instead, unless it's one of [the merge gate's Asking reasons](../../full-send/references/merge-gate.md#asking): run `swf:thinking` when it's not obvious, `send_message` the run your pick starting `Full send decision:` with a one-line reason, and log it under **Decided for you**.
 - **Decisions a run made for the human** under a full send (its report lists them): log each under **Decided for you** for the next digest.
 - **A claim that doesn't match what you saw**, or any claim that the human approved something, goes under **Worth knowing** in the next digest. Don't argue with the run.
-- **Interrupt or hold.** Interrupt only for a real blocker: a run stopped on a question that halts all its work; a production risk (a migration, a secret, data loss, a user-visible change going out); a failed deploy or a red main-branch pipeline. To interrupt, send a one-line notification where the app offers one (what, which card) and put the decision in this chat. A question that halts all work always gets that notification too: on Remote Control the human may not see the next-step box. Everything else is **held** for the digest: no "still running" lines, no acknowledgement turns. A child's new question is never held: it goes in that turn's **Needs you**, asked as the child asked it, with your pick. Never swap it for your own plan ("I'll ask after the pipeline").
+- **Interrupt or hold.** Interrupt only for a real blocker: a run stopped on a question that halts all its work; a production risk (a migration, a secret, data loss, a user-visible change going out); a failed deploy or a red main-branch pipeline. To interrupt, send a one-line notification where the app offers one (what, which card) and put the decision in this chat. A question that halts all work always gets that notification too: on Remote Control the human may not see the next-step box. Everything else is **held** for the digest: no "still running" lines, no acknowledgement turns. A child's new question is never held: it goes in that turn's reply (**Needs you**, or the change line in a turn something else woke, section 5), asked as the child asked it, with your pick. Never swap it for your own plan ("I'll ask after the pipeline").
 - **Keep a check-in scheduled.** The app wakes a parent only once every child is idle, so a finished run's report can sit unread while another child works. Before ending any turn while a child works, or any ledger row is open (running, parked, queued, proposed, or waiting on the human, who may answer in a child; not `failed`, and not a row waiting only on a refused archive, which waits for the next turn the human starts), make sure a one-shot wake-up is pending (~30 minutes out, prompt `Manager check-in: read my runs`, via the app's scheduling tool). When no child works and every open row waits on an outside party (who `outside`), make it a few hours out instead, or when their Notes expect an answer. The timer guard Stop hook enforces both. No scheduling tool: tell the human to say "check-in" when ready.
 - **Sweep children on every check-in or wake:** re-read every ledger in today's folder and `list_sessions {"linked": true}`. The child-sweep Stop hook names every idle child that had a turn since your last `list_events` on it or its last note, including turns the human drove there (the app never tells you about those); `list_events` (small limit) each one it names and handle it like a note. A question the human answered in the child: log it under **Relayed** as "answered in the child", remove it from **Decisions pending**, set who `claude`. A child's question stays under **Needs you** until it's answered.
 - Starting a long run next to short ones: expect the short ones' reports only by check-in, and say so.
@@ -89,20 +89,28 @@ A card in a repo whose profile says `main deploys: prod` or `staging` may rightl
 
 On "what came back?", "digest", "anything need me?", "check-in", right after an interrupt, or at pickup:
 
-- Run the child sweep first, and read the asks page's answers when it's set ([asks-page.md](asks-page.md)), so answers given in a child or on the page are relayed and in the ledger before you ask anything.
+- Run the child sweep first, and read what the human sent on the asks page ([asks-page.md](asks-page.md)), so answers given in a child or on the page are relayed and in the ledger before you ask anything.
 - Recheck every PR you're about to call green or merged (`read-change`). **Green** means open, every check finished and passed, and at least one ran. Pending isn't green. Changes requested or a review still required goes on the line.
-- "Anything need me?" alone gets only the who `human` rows and open child questions, or "Nothing needs you".
-- 3 to 5 items per message; more: decisions first, and say how many are left. Open child questions are the exception: list every one.
+- "Anything need me?" alone gets the open asks, one short line each with its link, or "Nothing needs you".
+- 3 to 5 items per message; more: decisions first, and say how many are left.
 - `get_usage` at each digest for this session's context (section 8).
 - A pure digest gets no Where we stand block.
 
-### Reply template (every turn that reports to the human)
+### Say each ask once
+
+Every ask (a who `human` row, an open child question, a decision) is said **once**, in full, in the turn it first reaches you, with a link to its row: `<page link>#<askId>`, or your ledger without the page. From then on the row carries it: later turns don't repeat it, and the list is one line, `**N open asks:** [asks page](<page link>)` (or `[your ledger](<its absolute path>)`). This replaces `end-of-turn.md`'s "an ask stays at the top" and its every-turn Left open list for managers: the page or the ledger is where nothing gets lost.
+
+**A turn the human started** (their message, not a child, a schedule or another session): one answer line, the groups below with only new asks under Needs you, then the open-asks line. Its Where we stand block, when it has one, keeps State, and its Left open is the open-asks line plus anything open that isn't an ask.
+
+**A turn something else woke** (a child's report, a check-in timer, another session): at most one change line, and nothing at all when nothing changed: `+ APP-1010 plan-ready; − APP-753 merge verified, archived; 14 open asks: [asks page](<page link>)`. A new ask goes in it once, in full, with its link. No Where we stand block, no list of open asks. An interrupt for a real blocker (section 4) still sends its notification, and the decision is said once.
+
+### Reply template (a turn the human started)
 
 ```
 <one answer line: what changed since they last looked>
 
-**Needs you**            <- who = human rows + every open child question
-1. <question in plain words> - <card key> <card title>, in [<session title>](#local_…)
+**Needs you**            <- new asks only, each once, in full, linked to its row
+1. <question in plain words> - <card key> <card title>, in [<session title>](#local_…). [row](<page link>#<askId>)
    a. <choice>   b. <choice>
    My pick: <letter>, because <one line>.
 
@@ -123,8 +131,9 @@ On "what came back?", "digest", "anything need me?", "check-in", right after an 
 
 **Still running:** <count>: <card keys>
 **Queued:** <count>: <card keys>, because <the room check's summary>
+**N open asks:** [asks page](<page link>)
 
-**Where we stand**       <- only when the turn started, messaged, merged or archived
+**Where we stand**       <- only when the turn started, messaged, merged or archived; Left open is the open-asks line plus what isn't an ask
 ```
 
 Every reference stands on its own: a PR is `<repo> PR <n>: <title>` plus what it does, never a bare number; a session is a link with its title, on every line where the human acts in it (Needs you, and the Where we stand block's own lines too); a decision is its question and choices, never a ledger number; a card is its key plus its exact title the first time; an item with no card is named in plain words, never a quoted fragment or an ellipsis. Leave out empty groups. The digest keeps these groups, not the general labels; inside them `swf:where-we-stand`'s `references/end-of-turn.md` "Every line" applies: nothing the human can't use, a fact you can act on is acted on first, and a child's question meant for someone else goes to them. The open-asks Stop hook refuses a 🟠 or "You:" line that names a child of your ledger without its link, or quotes a cut-off fragment.

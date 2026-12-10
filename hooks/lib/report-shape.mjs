@@ -123,6 +123,10 @@ const hasLabel = (lines, words) =>
     const label = (labelOf(l) ?? '').replace(/[\s:.!?]+$/, '').replace(/\s*\(\d+\)$/, '');
     return words.test(label) && (words === SHAPE_WORDS || !/nothing needs? you$/i.test(label));
   });
+// A manager keeps its asks on the asks page or its ledger and links them on one line ("**14 open asks:** [asks page](…)",
+// swf:manager runs.md section 5), so that line stands in for the label.
+export const OPEN_ASKS = /\b\d+ open asks?\b[^\n]*?\]\([^)\s]+\)/i;
+
 // "**1. shared-config PR #25**" or "## 2. Cards": a title inside the bold. "**1.** Merge PR 12?" is a numbered ask.
 const NUMBERED_SECTION = new RegExp(`^\\s{0,3}(?:#{1,6}\\s+(?:${BOLD})?|${BOLD})\\s*\\d{1,2}[.)]\\s+[^*_\\s]`);
 
@@ -152,7 +156,8 @@ export const shapeProblems = (message, { today = localDate().slice(5) } = {}) =>
   }
 
   const waits = entries.length > 0 || WAITING_ON_YOU.test(state);
-  if (waits && !hasLabel(above, ASK_WORDS)) {
+  const linksAsks = lines.some((l) => l.kind !== 'code' && OPEN_ASKS.test(l.text));
+  if (waits && !linksAsks && !hasLabel(above, ASK_WORDS)) {
     problems.push({
       check: 'no-ask-label',
       fix:

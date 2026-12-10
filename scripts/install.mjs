@@ -16,6 +16,8 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../bin/swf-cli.mjs';
+import { readConfig } from '../bin/swf-config.mjs';
+import { stalePages } from '../bin/swf-pages.mjs';
 import { byHandSince, readChangelog } from '../hooks/lib/update-check.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -60,6 +62,13 @@ export function plannedFiles({ sourceDir, claudeDir, platform }) {
     for (const name of readdirSync(binDir).sort()) {
       const src = join(binDir, name);
       if (statSync(src).isFile()) swf(src, `bin/${name}`);
+    }
+  }
+  const pagesDir = join(sourceDir, 'pages');
+  if (existsSync(pagesDir)) {
+    for (const name of readdirSync(pagesDir).sort()) {
+      const src = join(pagesDir, name, 'index.html');
+      if (existsSync(src)) swf(src, `pages/${name}/index.html`);
     }
   }
   swf(join(sourceDir, 'skills', 'manager', 'assets', 'global-CLAUDE.md'), 'global/CLAUDE.md', { optional: true });
@@ -289,7 +298,13 @@ export function install({
   );
   const previousPlugin = state.plugin ?? null;
   const byHand = upgrade && plugin && previousPlugin !== plugin ? byHandSince(readChangelog(sourceDir), previousPlugin, plugin) : [];
-  return { swfDir, claudeDir, results, notices, imports, needsAttention, plugin, previousPlugin, byHand };
+  let republish = [];
+  try {
+    republish = stalePages({ dir: join(swfDir, 'pages'), config: readConfig(join(swfDir, 'config.json')) });
+  } catch (err) {
+    notices.push(`published pages not checked: ${err.message}`);
+  }
+  return { swfDir, claudeDir, results, notices, imports, needsAttention, plugin, previousPlugin, byHand, republish };
 }
 
 function parseArgs(argv) {
@@ -361,7 +376,7 @@ if (isMain(import.meta.url)) {
     console.log(USAGE);
   } else {
     try {
-      const { swfDir, claudeDir, results, notices, imports, needsAttention, byHand } = install(opts);
+      const { swfDir, claudeDir, results, notices, imports, needsAttention, byHand, republish } = install(opts);
       console.log(`Software factory files in ${swfDir}`);
       for (const n of notices) console.log(`  NOTE       ${n}`);
       for (const r of results.filter((x) => x.root === 'swf')) console.log(`  ${MESSAGES[r.action](r)}`);
@@ -379,6 +394,9 @@ if (isMain(import.meta.url)) {
       if (byHand.length) {
         console.log('Steps by hand from the releases this install brought in (CHANGELOG.md):');
         for (const s of byHand) console.log(`  BY HAND    ${s.version}: ${s.step}`);
+      }
+      if (republish.length) {
+        console.log(`  REPUBLISH  ${republish.join(', ')}: your published copy is older than this install. Say "publish my swf pages" in any Claude session.`);
       }
       if (needsAttention) {
         console.log('Something needs your attention (see IMPORT, REGISTER, KEPT or BLOCKED above).');

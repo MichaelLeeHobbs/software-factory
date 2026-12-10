@@ -191,6 +191,17 @@ test('no-ask-label: a state that is not waiting on the human, and a label below 
   assert.deepEqual(checks(report({ state: 'Waiting on you: the merge.', after: '\n**Needs you:** merge PR 12?' })), ['no-ask-label']);
 });
 
+test("no-ask-label: a manager's linked open-asks line stands in for the label, in the block or above it", () => {
+  const link = '**14 open asks:** [asks page](https://claude.ai/artifact/0f3c9a1e)';
+  const waiting = { state: 'Waiting on you: the asks on the page.' };
+  assert.deepEqual(checks(report({ ...waiting, top: `PR 12 merged.\n\n${link}` })), []);
+  assert.deepEqual(checks(report({ ...waiting, leftOpen: link })), []);
+  assert.deepEqual(checks(report({ ...waiting, leftOpen: '3 open asks: [your ledger](C:/ledgers/2026-12-10/general.md)' })), []);
+  assert.deepEqual(checks(report({ ...waiting, leftOpen: '**14 open asks** on the asks page.' })), ['no-ask-label'], 'a count with no link');
+  assert.deepEqual(checks(report({ ...waiting, top: `\`\`\`\n${link}\n\`\`\`` })), ['no-ask-label'], 'a quoted example');
+  assert.deepEqual(checks(report({ state: 'Waiting on you.', leftOpen: `${link}\n  - You: PR 12 merge.` })), ['undated'], 'a You: entry still needs its date');
+});
+
 test('numbered-sections: two or more numbered titles and none of the labels, while something waits on the human', () => {
   const body = (top, state = 'Waiting on you: the merge.') => checks(report({ top, state }));
   const both = ['no-ask-label', 'numbered-sections'];
@@ -255,6 +266,16 @@ test('the hook says nothing for a good report, a message with no block, or a tur
   assert.equal(run(dir, { lastMessage: '' }), null);
   assert.equal(run(dir, {}), null);
   assert.deepEqual(readdirSync(dir).filter((f) => f === 'state'), [], 'nothing was written for them');
+});
+
+test('in a manager session only a turn the human started is checked', () => {
+  const dir = scratch();
+  const loads = { type: 'assistant', timestamp: '2026-12-08T14:00:00.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 's-1', name: 'Skill', input: { skill: 'swf:manager' } }] } };
+  const woke = (uuid, origin) => ({ type: 'user', uuid, isMeta: true, timestamp: '2026-12-08T15:00:00.000Z', origin, message: { role: 'user', content: 'Manager check-in: read my runs' } });
+  assert.equal(run(dir, { lastMessage: BAD, transcript: [TURN('u-0'), loads, woke('t-1', { kind: 'scheduled' })] }), null, 'a timer');
+  assert.equal(run(dir, { lastMessage: BAD, transcript: [TURN('u-0'), loads, woke('p-1', { kind: 'peer', from: 'local_child' })] }), null, "a child's message");
+  assert.equal(run(dir, { lastMessage: BAD, transcript: [TURN('u-0'), loads, TURN('u-1')] })?.decision, 'block', 'the human');
+  assert.equal(run(dir, { lastMessage: BAD, transcript: [TURN('u-0'), woke('t-2', { kind: 'scheduled' })] })?.decision, 'block', 'not a manager');
 });
 
 test('with no last message in the input, the hook reads the final text from the transcript', () => {

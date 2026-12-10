@@ -115,7 +115,7 @@ test('errors and missing data allow the call', () => {
   assert.equal(run({ action: 'batch', url: URL, writes: [null, 7] }), null);
 });
 
-const page = readFileSync(join(root, 'skills', 'manager', 'assets', 'asks-page.html'), 'utf8');
+const page = readFileSync(join(root, 'pages', 'asks', 'index.html'), 'utf8');
 
 test('the asks page declares owner-only db rules and the user capability, nothing more', () => {
   const block = page.match(/<script type="application\/json" id="swf-capabilities">([^<]*)<\/script>/);

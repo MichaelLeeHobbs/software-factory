@@ -8,6 +8,8 @@ Research for [#141](https://github.com/MichaelLeeHobbs/software-factory/issues/1
 
 The design is filed as [#147 Manager: let the human answer open decisions on a private asks page (artifact + db), read back at check-in](https://github.com/MichaelLeeHobbs/software-factory/issues/147), plan-ready. Later steps (every session's `You:` entries, merge approvals, team pages) wait until that has been used.
 
+**Update, [#159](https://github.com/MichaelLeeHobbs/software-factory/issues/159):** the shortening came next. Each ask is now said once in chat and kept as a row; managers' turns link the page (`N open asks: <link>`) instead of re-listing it, a turn something else woke is one change line or nothing, the page has a tab per manager, and a ticked to-do is a request the manager checks before it closes the row. Go-aheads, archives included, stay chat-only.
+
 ## What the db can and can't do
 
 These facts come from the capability's own documentation: the `artifact-capabilities` skill, runtime contract 0.2.109, its `db.d.ts`, `room.d.ts` and `comments.d.ts`, and the `ArtifactData` tool's description. Nothing was tested on a live page for this write-up; what follows is the documented contract.

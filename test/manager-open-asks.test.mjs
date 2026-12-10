@@ -398,3 +398,12 @@ test('a wake turn must list an ask not shown before', () => {
   const env = setup([{ transcript: fixture('wrapup-blocked') }]);
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_WAKE_TURN], lastMessage: 'Relayed.' })?.decision, 'block');
 });
+
+test('with the open asks linked, an ask is said once: a turn the human starts need not repeat one already shown', () => {
+  const env = setup([{ transcript: fixture('wrapup-blocked') }]);
+  const link = '**3 open asks:** [asks page](https://claude.ai/artifact/0f3c9a1e)';
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `PR 12 merged.\n\n${link}` })?.decision, 'block', 'never shown');
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_WAKE_TURN], lastMessage: `+ deploy app-auth? in [child](#${localId(1)}); ${link}` }), null, "a woken turn's change line says it");
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `PR 12 merged.\n\n${link}` }), null, 'shown, and linked');
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: 'PR 12 merged.' })?.decision, 'block', 'shown, but nothing links the list');
+});

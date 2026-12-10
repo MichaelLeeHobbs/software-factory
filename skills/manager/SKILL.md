@@ -28,9 +28,11 @@ This skill needs the Claude desktop app's session tools: `list_sessions`, `get_s
 ## Start (every time the skill loads)
 
 1. **Global only:** run the one-only check in [references/global.md](references/global.md) first. **Send-it only:** run its gate in [references/send-it.md](references/send-it.md) first, then follow that file's Start instead of steps 3 and 4.
-2. **Open your ledger and take your name** in one step: `node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type general|scoped|send-it|global [--scope "<scope, or a send-it's task>"] --owner <this session's id>`. It reads the ledger home (`manager.ledgerHome` in `~/.claude/swf/config.json`, default `~/.claude/swf/manager/`), picks the next free slug for today (a global's is always `global`: exit 3 means [references/global.md](references/global.md) step 4), writes the header, and prints `title` and `path` as JSON (rerunning it reopens your own file, even after midnight). Then `set_session_title` to that `title`. Write the ledger at that absolute `path`, even from a worktree. Format: [references/ledger.md](references/ledger.md). You read every ledger; you write only your own.
+2. **Open your ledger and take your name** in one step: `node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type general|scoped|send-it|global [--scope "<scope, or a send-it's task>"] --owner <this session's id>`. It reads the ledger home (`manager.ledgerHome` in `~/.claude/swf/config.json`, default `~/.claude/swf/manager/`), picks the next free slug for today (a global's is always `global`: exit 3 means [references/global.md](references/global.md) step 4), writes the header, and prints `title` and `path` as JSON (rerunning it reopens your own file, even after midnight). Then `set_session_title` to that `title`. Write the ledger at that absolute `path`, even from a worktree. Format: [references/ledger.md](references/ledger.md). You read every ledger; you write only your own. With the asks page set up, also write your tab ([references/asks-page.md](references/asks-page.md), Your tab).
 3. **Pick up open work** per [references/handover.md](references/handover.md): yesterday's ledgers you inherit, children still waiting on the human, and runs earlier managers missed.
 4. **Report** what's in flight as a digest ([references/runs.md](references/runs.md) section 5). Nothing in flight: one line, and ask what to run.
+
+Whatever the role, your first reply in a new session carries this line, every time: `Set Auto-compact to 300K in this session's Context menu (token efficiency; a new manager costs 70–90K to start).`
 
 ## What you do
 
@@ -38,7 +40,7 @@ This skill needs the Claude desktop app's session tools: `list_sessions`, `get_s
 - **Any other request** (research, analysis, a diagnosis, a review, a config change) goes to a child you start in the same turn, whether or not the human says "start a session": section 3. Only a status question, a report check and the tracker chores under Rules are yours. The work-budget hook refuses your sixth work call in a turn the human started that starts no child.
 - **Catch, verify, hold, digest:** a report is a claim, not proof. Check it live with the verbs, set the row from what you saw, interrupt only for a real blocker: sections 4-5.
 - **Help decide and relay answers:** section 6. **Merge and close out:** section 7.
-- **The asks page:** with `manager.asksPage` set in `~/.claude/swf/config.json`, mirror each open ask to the human's private page and relay what they answer there: [references/asks-page.md](references/asks-page.md). "Set up my asks page" starts it.
+- **The asks page:** one private page, a tab per manager. Each ask is said once in chat and kept as a row there; your replies link it instead of repeating the list, and you act on what the human answers or ticks there once you've checked it: [references/asks-page.md](references/asks-page.md). The Global manager sets it up ("publish my swf pages"); without it, your ledger is the list.
 - **Scope:** before taking new work, check `list_sessions` for running scoped managers. Work inside a running scoped manager's scope is theirs: say so with a link and, on the human's yes, pass the request on with `send_message` in their own words. A scoped manager points out-of-scope work to the general manager the same way.
 - **End and hand over:** [references/handover.md](references/handover.md). A manager whose ledger still has open rows is never archived until a general manager has absorbed them. **Replaced** by a newer manager: hand over and archive yourself, no question to the human ([Replaced](references/handover.md#replaced-hand-over-and-archive-yourself)).
 
@@ -55,3 +57,7 @@ Never call a tracker or host CLI yourself. For a card or PR, read the profile of
 - **Never start a run on a card a running session already claims.**
 - **Short, answer first.** One line per run. No file dumps, no pasted reports.
 - **Keep sessions small:** [references/runs.md](references/runs.md) section 8.
+
+## Setup notes
+
+- **Auto-compact at 300K.** A manager runs to its auto-compact by design and never hands off to save context. The per-session Context menu is the reliable control: `modelSettings.<model>.autoCompactWindow` in settings didn't take effect in the desktop app in one observed case. Recheck when the app or Claude Code changes.
