@@ -70,7 +70,7 @@ test('an asks page set up before pages had their own key is stale, and recording
 test('record refuses a page that does not exist and a link that is not a claude.ai artifact', () => {
   assert.throws(() => recordPage({ name: 'nope', url: URL_A, dir, path: cfg }), /no page named/);
   for (const url of ['http://claude.ai/artifact/x', 'https://evil.example/artifact/x', 'https://claude.ai/chat/x', undefined]) {
-    assert.throws(() => recordPage({ name: 'asks', url, dir, path: cfg }), /not a claude\.ai artifact link/, String(url));
+    assert.throws(() => recordPage({ name: 'asks', url, dir, path: cfg }), /is not an artifact link/, String(url));
   }
   assert.doesNotThrow(() => recordPage({ name: 'asks', url: 'https://claude.ai/code/artifact/abc-123', dir, path: cfg }));
 });

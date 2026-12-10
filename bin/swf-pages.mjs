@@ -67,7 +67,7 @@ const ARTIFACT_URL = /^https:\/\/claude\.ai\/(?:code\/)?artifact\/[\w-]+\/?$/;
 
 export function recordPage({ name, url, dir = defaultPagesDir(), path = configPath(), now = new Date() }) {
   if (!listPages(dir).includes(name)) throw new Error(`no page named "${name}" in ${dir}`);
-  if (!ARTIFACT_URL.test(String(url ?? ''))) throw new Error(`"${url}" is not a claude.ai artifact link (https://claude.ai/artifact/<id>)`);
+  if (!ARTIFACT_URL.test(String(url ?? ''))) throw new Error(`"${url}" is not an artifact link (https://claude.ai/artifact/<id>)`);
   const config = readConfig(path);
   const { hash } = readPage(dir, name);
   const entry = { url, hash, publishedAt: now.toISOString() };
