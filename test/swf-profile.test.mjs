@@ -157,6 +157,15 @@ describe('defaults', () => {
     assert.equal(matchesGenerated('lint/xjson', g), null);
   });
 
+  test('matchesGenerated: a repeated **/ glob misses a deep path at once instead of backtracking for seconds', () => {
+    const g = [{ path: `src/${'**/'.repeat(8)}x.ts`, command: 'g' }];
+    const deep = `src/${Array.from({ length: 30 }, (_, i) => `d${i}`).join('/')}`;
+    const started = performance.now();
+    assert.equal(matchesGenerated(`${deep}/y.ts`, g), null);
+    assert.ok(performance.now() - started < 500, `took ${Math.round(performance.now() - started)} ms`);
+    assert.equal(matchesGenerated(`${deep}/x.ts`, g)?.command, 'g');
+  });
+
   test('a generated line in Windows form matches the paths git prints', () => {
     const p = ok(parseBlock('tracker: github-issues\nhost: github\ngenerated: test\\__snapshots__\\** -> npm test -- -u'));
     assert.equal(matchesGenerated('test/__snapshots__/a.snap', p.generated)?.command, 'npm test -- -u');

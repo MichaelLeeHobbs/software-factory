@@ -2,12 +2,20 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.50.0 (2026-12-10)
+## 0.51.0 (2026-12-10)
 
 - **A `pace` line in the repo profile** (#161). `pace: fast` makes the profile a standing yes: run-plan and full-send merge each change of their task once the merge gate passes, with no "full send" or yes per change. The gate, the review and every other ask are unchanged, a production deploy (`main deploys: prod`) still needs your yes, "full stop" still never merges, and `merge: gated` with `pace: fast` is a profile error. Left out, `pace` is `careful`: what you have today.
 - **Two rules lifted from repos into swf** (#161): check the branch, `git status` and `git worktree list` before every commit, since other sessions share checkouts; and every wait (CI, deploy, test stack, task) uses a wait tool or a background command, never a polling loop.
-- **Reversible tracker fields are made, not asked for** (#167). Priority, labels, due date, sprint, estimate and component changes are made and reported as old → new ("APP-12 priority Medium → Low"); transitions, reassigning, comments as you, deletes and the like still ask first. A new `set` verb covers planning fields (Jira fields, a GitHub milestone), so a manager makes them itself.
+- **Reversible tracker fields are made, not asked for** (#167). Priority, due date, sprint, estimate, component and label changes (not status labels like `plan-ready`) are made and reported as old → new ("APP-12 priority Medium → Low"); transitions, reassigning, comments as you, deletes and the like still ask first. A new `set` verb covers planning fields (Jira fields, a GitHub milestone), so a manager makes them itself.
 - **The first session a session starts gets a worktree and the relay rules** (#180). The sessions rule arrived after the first `start_session` brief was already sent; now that first call is refused once per session with the rule as the reason, and the retry carries it.
+
+By hand: nothing
+
+## 0.50.0 (2026-12-10)
+
+- **The UI-line check takes a no** (#165). A repo that isn't front-end, or that decided against the UI line, records it with one line starting `No UI line:` and the reason in its root CLAUDE.md or AGENTS.md (a list item or heading is fine; a fenced example or a nested package's file doesn't count). `swf-ui-line.mjs` then reports `declined` and exits 0, so `/swf:start setup`, the pattern census and the nightly adoption check stop proposing it. HTML files alone no longer make a repo front-end, since they are as often docs, reports or templates; component files, stylesheets or a front-end framework dependency still do. A server-rendered app whose screens are only HTML templates now needs the line added by hand.
+- **Workspace and `generated:` globs use the one shared matcher** (#171). A profile's `generated:` glob with repeated `**/` no longer backtracks for seconds on a deep path. upkeep's workspace detection matches each glob as `<glob>/package.json`, the way pnpm and npm expand it, so `libs/**` still takes `libs` itself; a bare `*` no longer takes the root package, which counts only when listed.
+- **One `readJson`** (#164): the hooks and the upkeep probe import the shared one.
 
 By hand: nothing
 
