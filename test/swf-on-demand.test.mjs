@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DELIVERED } from '../bin/swf-rule-triggers.mjs';
+import { DELIVERED, REFUSED } from '../bin/swf-rule-triggers.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(ROOT, 'hooks', 'swf-on-demand.mjs');
@@ -16,16 +16,28 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(stateDir, { recursive: true, force: true }));
 
-function hook(input) {
+function hookOutput(input) {
   const r = spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout) return null;
   const out = JSON.parse(r.stdout).hookSpecificOutput;
   assert.equal(out.hookEventName, JSON.parse(input).hook_event_name);
-  assert.equal(out.permissionDecision, undefined);
-  return out.additionalContext;
+  return out;
 }
-const run = (tool_name, tool_input, extra = {}) => hook(JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's1', tool_name, tool_input, ...extra }));
+function hook(input) {
+  const out = hookOutput(input);
+  assert.equal(out?.permissionDecision, undefined);
+  return out?.additionalContext ?? null;
+}
+const preInput = (tool_name, tool_input, extra = {}) => JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's1', tool_name, tool_input, ...extra });
+const run = (...args) => hook(preInput(...args));
+// The refusal's reason, asserting the call was refused with no context added.
+function refused(...args) {
+  const out = hookOutput(preInput(...args));
+  assert.equal(out?.permissionDecision, 'deny');
+  assert.equal(out.additionalContext, undefined);
+  return out.permissionDecisionReason;
+}
 const after = (command, tool_response, extra = {}) =>
   hook(JSON.stringify({ hook_event_name: 'PostToolUse', session_id: 's1', tool_name: 'Bash', tool_input: { command }, tool_response, ...extra }));
 const rulesIn = (text) => [...(text ?? '').matchAll(DELIVERED)].map((m) => m[1]);
@@ -71,9 +83,25 @@ test('leftovers: a card read gets nothing, a close, merge or filing does, a Jira
   }
 });
 
-test('sessions: starting a session gets the rule once; reading or messaging sessions does not', () => {
-  assert.deepEqual(rulesIn(run('mcp__ccd_session__start_session', { title: 'x' })), ['sessions']);
-  assert.equal(run('mcp__ccd_session__start_session', { title: 'y' }), null);
+test('sessions: the first start_session is refused once with the rule as the reason, so its brief can follow it (#180)', () => {
+  const reason = refused('mcp__ccd_session__start_session', { title: 'x' });
+  assert.deepEqual([...reason.matchAll(REFUSED)].map((m) => m[1]), ['sessions']);
+  assert.match(reason, /send it again, rewritten to follow it/);
+  assert.match(reason, /use_worktree: true/);
+  assert.equal(run('mcp__ccd_session__start_session', { title: 'x' }), null);
+  assert.equal(refused('mcp__ccd_session__start_session', { title: 'x' }, { agent_id: 'a1' }).includes('use_worktree'), true);
+  assert.equal(hook(JSON.stringify({ hook_event_name: 'SessionStart', source: 'compact', session_id: 's1' })), null);
+  assert.match(refused('mcp__ccd_session__start_session', { title: 'z' }), /use_worktree/);
+});
+
+test('sessions: with nowhere to save that it refused, the hook lets start_session through rather than refuse every retry', () => {
+  const notADir = join(stateDir, 'file');
+  writeFileSync(notADir, 'x');
+  const r = spawnSync(process.execPath, [HOOK], { input: preInput('mcp__ccd_session__start_session', { title: 'x' }), encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: notADir } });
+  assert.deepEqual([r.status, r.stdout], [0, '']);
+});
+
+test('sessions: reading or messaging sessions gets nothing', () => {
   assert.equal(run('mcp__ccd_session_mgmt__list_sessions', {}, { session_id: 'q' }), null);
   assert.equal(run('SendMessage', { to: 'local_1' }, { session_id: 'q' }), null);
 });
@@ -100,7 +128,8 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
   for (const file of readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md'))) {
     const rule = file.slice(0, -3);
     assert.ok(triggers[rule], `no trigger in this test for ${rule}`);
-    const text = run(...triggers[rule], { session_id: `whole-${rule}` });
+    const out = hookOutput(preInput(...triggers[rule], { session_id: `whole-${rule}` }));
+    const text = out.additionalContext ?? out.permissionDecisionReason;
     const source = readFileSync(join(ROOT, 'rules', 'on-demand', file), 'utf8').split(/\r?\n/);
     assert.ok(source.some((l) => /^Read before\b/.test(l)), `${file} has no "Read before" line to strip`);
     for (const line of source.filter((l) => l.trim() && !/^Read before\b/.test(l))) assert.ok(text.includes(line), `${rule} lost: ${line}`);

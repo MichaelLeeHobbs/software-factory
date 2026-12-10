@@ -19,6 +19,7 @@ const KEYS = {
   finish: 'finish',
   'main deploys': 'mainDeploys',
   merge: 'merge',
+  pace: 'pace',
   'ci wait': 'ciWait',
   review: 'review',
   verify: 'verify',
@@ -72,6 +73,7 @@ function parseHost(value) {
 const FINISH = { jira: ['done', 'review'], 'github-issues': ['closed'] };
 const DEPLOYS = ['prod', 'staging', 'none'];
 const MERGE = ['open', 'gated'];
+const PACE = ['careful', 'fast'];
 const LOAD = ['light', 'heavy', 'very heavy'];
 const BUILDERS = ['isolated', 'shared'];
 
@@ -296,6 +298,20 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
   } else {
     profile.merge = 'open';
     defaulted.push('merge');
+  }
+
+  if (values.pace) {
+    const v = values.pace.value;
+    if (!PACE.includes(v)) {
+      errors.push({ line: values.pace.line, key: 'pace', message: '`pace` must be `careful` or `fast`' });
+      fixes.set('pace', 'pace: careful');
+    } else if (v === 'fast' && profile.merge === 'gated') {
+      errors.push({ line: values.pace.line, key: 'pace', message: '`pace: fast` merges without a yes per change, which `merge: gated` forbids; keep one' });
+      fixes.set('pace', 'pace: careful');
+    } else profile.pace = v;
+  } else {
+    profile.pace = 'careful';
+    defaulted.push('pace');
   }
 
   if (values['ci wait']) {

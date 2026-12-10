@@ -29,6 +29,7 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 | `read` | `TJ jira workitem get <KEY> --comments`; a custom field with `--field <id>` | None |
 | `file` | `twg jira workitem create --space <BOARD> --type Task --summary ... --assignee me --description-file <f> --description-format markdown [--parent <KEY>] [--labels a,b]` | `read` the new key |
 | `edit` | `twg jira workitem update --id <KEY> --summary ... / --description-file <f> --description-format markdown` | `read` |
+| `set` | Priority: `update --id <KEY> --priority <name>`, alone. Other fields: their id from `update-metadata`, then `update --id <KEY> --field <id>=<value>`. A field `update-metadata` doesn't list can't be set: say so | the field, with `--field <id>` |
 | `comment` | `twg jira workitem comment create --issue-id <KEY> --body "$(cat <f>)" --body-format markdown` | last comment in `read` |
 | `label` / `unlabel` | `update --id <KEY> --add-labels a,b` / `--remove-labels a,b`, one call each | `labels` |
 | `assign` | `update --id <KEY> --assignee <accountId>` (`twg user search <name>`; ask if it matches more than one person) | `assignee` |

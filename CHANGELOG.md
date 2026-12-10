@@ -2,6 +2,15 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.50.0 (2026-12-10)
+
+- **A `pace` line in the repo profile** (#161). `pace: fast` makes the profile a standing yes: run-plan and full-send merge each change of their task once the merge gate passes, with no "full send" or yes per change. The gate, the review and every other ask are unchanged, a production deploy (`main deploys: prod`) still needs your yes, "full stop" still never merges, and `merge: gated` with `pace: fast` is a profile error. Left out, `pace` is `careful`: what you have today.
+- **Two rules lifted from repos into swf** (#161): check the branch, `git status` and `git worktree list` before every commit, since other sessions share checkouts; and every wait (CI, deploy, test stack, task) uses a wait tool or a background command, never a polling loop.
+- **Reversible tracker fields are made, not asked for** (#167). Priority, labels, due date, sprint, estimate and component changes are made and reported as old → new ("APP-12 priority Medium → Low"); transitions, reassigning, comments as you, deletes and the like still ask first. A new `set` verb covers planning fields (Jira fields, a GitHub milestone), so a manager makes them itself.
+- **The first session a session starts gets a worktree and the relay rules** (#180). The sessions rule arrived after the first `start_session` brief was already sent; now that first call is refused once per session with the rule as the reason, and the retry carries it.
+
+By hand: nothing
+
 ## 0.49.0 (2026-12-10)
 
 - **Ideas live in a repo, where their links open** (#176). form-idea writes an idea's `idea.md` and `brainstorming.md` to `docs/ideas/<slug>/` in the repo the idea is about, or to `ideas/<slug>/` in your ideas repo (new `formIdea.ideasRepo`) when it spans repos. It works on an `idea/<slug>` branch in the session's own worktree, commits and pushes after each loop, and opens a docs-only change when the idea is formed. The systems map moves beside the ideas. shape-plan copies an idea from another repo into its own, so its links open too. Ideas left in `~/.claude/swf/ideas/` are offered for a move the next time form-idea lists or opens them; nothing deletes the old folder.

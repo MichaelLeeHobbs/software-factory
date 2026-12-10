@@ -48,7 +48,7 @@ Ask what exists only in that session:
 - **Habits the human taught it** (a long-lived session kept "because it knows how I like it"): improve or create the repo's skill from its transcript, by PR, in a session in that repo. Archive the old one only after that PR merges.
 - **Real follow-up work:** a card, through a session in the right repo running `swf:open-card`.
 - **Something to discuss:** a line in the human's todo list (ask where it lives the first time).
-- **Card claims it still holds:** `release` them, and hand the cards to whichever session now owns the work. Tracker writes need the human's yes in this chat.
+- **Card claims it still holds:** `release` them, and hand the cards to whichever session now owns the work. Removing a finished session's marks is yours (swf:verbs "Claims"); any other tracker write follows rules.md's "Tracker writes".
 
 When a helper session reports back, verify its result yourself: the commit is on the base branch and the files are right. Scan a docs diff for credential-like strings when secrets were involved.
 
