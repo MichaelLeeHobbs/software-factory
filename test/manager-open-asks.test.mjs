@@ -348,6 +348,12 @@ test("the manager's nudge does not answer the ask; its relay of the human's answ
   assert.equal(run(relay, { lastMessage: 'All quiet.' }), null);
 });
 
+test("the manager's relay of an asks-page answer answers the ask", () => {
+  const line = `Human's answer: (asks page, 14:05) "b. drop the old URL" with the note "bookmarks are gone"`;
+  const env = setup([{ transcript: withLines('wrapup-not-blocked', userLine(line, PARENT)) }]);
+  assert.equal(run(env, { lastMessage: 'All quiet.' }), null);
+});
+
 test("the manager's decision under a full send answers the ask", () => {
   const env = setup([{ transcript: withLines('wrapup-not-blocked', userLine('Full send decision: keep the column, because two reports read it.', PARENT)) }]);
   assert.equal(run(env, { lastMessage: 'All quiet.' }), null);

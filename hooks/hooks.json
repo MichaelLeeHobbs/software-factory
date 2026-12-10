@@ -1,5 +1,5 @@
 {
-  "description": "swf hooks: the session-start update notice (a newer release is out, or the shared files in ~/.claude/swf lag the plugin; it never installs anything), the swf:manager guards (keep a check-in timer while children work or ledger rows are open, list children's open asks, link the children a line names and never ask the human to archive a verified finished child, read every child that had a turn since the manager last looked, refuse a manager's sixth work call in a turn the human started that starts no child, refuse to archive a manager whose ledger has open rows, a session whose worktree holds commits on no remote and no branch that aren't on its base branch, or, in a turn the human didn't start, a session that is neither the manager's child nor in its ledger), the end-of-turn report check in every session (refuse once per turn a final message whose Where we stand block has a You: entry with no date, or something waiting on the human with no ask label above it), the write guard on every Write and Edit (refuse a new copy of a function a rule in the repo's rules file names) and the on-demand rules (add a rule from rules/on-demand to the context, once per session, when a UI file, a test file, a dependency, repo .claude config or a card's close, merge or filing comes up).",
+  "description": "swf hooks: the session-start update notice (a newer release is out, or the shared files in ~/.claude/swf lag the plugin; it never installs anything), the swf:manager guards (keep a check-in timer while children work or ledger rows are open, list children's open asks, link the children a line names and never ask the human to archive a verified finished child, read every child that had a turn since the manager last looked, refuse a manager's sixth work call in a turn the human started that starts no child, refuse to archive a manager whose ledger has open rows, a session whose worktree holds commits on no remote and no branch that aren't on its base branch, or, in a turn the human didn't start, a session that is neither the manager's child nor in its ledger), the asks-page answers guard (refuse a session's set, update or str_replace, alone or in a batch, to an artifact's human-answers collection: only the human's click on the page writes an answer), the end-of-turn report check in every session (refuse once per turn a final message whose Where we stand block has a You: entry with no date, or something waiting on the human with no ask label above it), the write guard on every Write and Edit (refuse a new copy of a function a rule in the repo's rules file names) and the on-demand rules (add a rule from rules/on-demand to the context, once per session, when a UI file, a test file, a dependency, repo .claude config or a card's close, merge or filing comes up).",
   "hooks": {
     "SessionStart": [
       {
@@ -27,6 +27,10 @@
       {
         "matcher": "^mcp__.*__archive_session$",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/manager-archive-guard.mjs\"", "timeout": 30 }]
+      },
+      {
+        "matcher": "^(ArtifactData|Artifact)$|__(ArtifactData|Artifact)$",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/asks-guard.mjs\"", "timeout": 5 }]
       },
       {
         "matcher": "^(Read|Grep|Glob|Bash|PowerShell|Agent|Task|WebFetch|WebSearch|Write|Edit|MultiEdit|NotebookEdit)$|__(search_session_transcripts|export_transcript)$",

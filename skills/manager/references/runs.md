@@ -74,6 +74,7 @@ When a child's note arrives (a side-session event or a message), handle it, then
 
 A card in a repo whose profile says `main deploys: prod` or `staging` may rightly stay in progress after merge until the deploy is verified; that's not stuck.
 
+- **The asks page,** when set: every ask that goes under **Decisions pending** or turns a row who `human` goes on the page in the same turn, and every ask settled anywhere (chat, the child, a live check) is closed there in the same turn ([asks-page.md](asks-page.md)).
 - **Set who from what you verified.** Stopped at a green PR: who `human`, Notes `merge`. Waiting on a sign-in or prod approval: who `human`, Notes say which. Back at work, or merged and closing out on its own: who `claude`.
 - **A question?** Read the brief's **Decided, don't reopen** and **Stop and ask** first. If the brief answers it directly, `send_message` the run that answer, starting `From the brief:` and quoting the line; log it under **Relayed** and set the row back to `running`, who `claude`. If the brief only half answers it, it's the human's: add it under **Decisions pending**, row `blocked`, who `human`, Notes `decision <n>`. Under a full send the human gave in this chat, settle it yourself instead, unless it's one of [the merge gate's Asking reasons](../../full-send/references/merge-gate.md#asking): run `swf:thinking` when it's not obvious, `send_message` the run your pick starting `Full send decision:` with a one-line reason, and log it under **Decided for you**.
 - **Decisions a run made for the human** under a full send (its report lists them): log each under **Decided for you** for the next digest.
@@ -88,7 +89,7 @@ A card in a repo whose profile says `main deploys: prod` or `staging` may rightl
 
 On "what came back?", "digest", "anything need me?", "check-in", right after an interrupt, or at pickup:
 
-- Run the child sweep first, so answers given in a child are in the ledger before you ask anything.
+- Run the child sweep first, and read the asks page's answers when it's set ([asks-page.md](asks-page.md)), so answers given in a child or on the page are relayed and in the ledger before you ask anything.
 - Recheck every PR you're about to call green or merged (`read-change`). **Green** means open, every check finished and passed, and at least one ran. Pending isn't green. Changes requested or a review still required goes on the line.
 - "Anything need me?" alone gets only the who `human` rows and open child questions, or "Nothing needs you".
 - 3 to 5 items per message; more: decisions first, and say how many are left. Open child questions are the exception: list every one.
@@ -140,7 +141,7 @@ Every reference stands on its own: a PR is `<repo> PR <n>: <title>` plus what it
 
 Number decisions so each can be answered with a word ("1 a"). Route a review to the card's owner, not the human, unless they take it.
 
-When the human answers, `send_message` that run's `local_…` id, starting `Human's answer:` with their words quoted, all of one run's answers in one message. Log it under **Relayed** with the time, remove it from **Decisions pending**, and set the row back to `running`, who `claude` (unless it still waits on another answer). A produces `decision` row closes only once the answer is relayed and the child has acted on it or has nothing left to do.
+When the human answers, `send_message` that run's `local_…` id, starting `Human's answer:` with their words quoted, all of one run's answers in one message. An answer on the asks page, once the ledger check in [asks-page.md](asks-page.md) accepts it, starts `Human's answer: (asks page, <local HH:MM>) "<option label>"`, with any note quoted after it. Log it under **Relayed** with the time, remove it from **Decisions pending**, and set the row back to `running`, who `claude` (unless it still waits on another answer). A produces `decision` row closes only once the answer is relayed and the child has acted on it or has nothing left to do.
 
 ## 7. Merge and close out
 
