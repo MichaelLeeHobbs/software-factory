@@ -1,0 +1,339 @@
+<title>Manager Asks</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<script type="application/json" id="swf-capabilities">{"db":{"rules":[{"path":"","read":"owner","write":"owner"}]},"user":{}}</script>
+<style>
+  /* One column of ask cards, phone first; a tab strip switches waiting and answered. */
+  :root {
+    --bg: #f4f6f9;
+    --surface: #ffffff;
+    --ink: #18202b;
+    --muted: #5a6575;
+    --line: #d9dfe7;
+    --accent: #2753c9;
+    --accent-ink: #ffffff;
+    --pick: #9a5b00;
+    --pick-bg: #fbefdc;
+    --err: #b3261e;
+    --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #11151b; --surface: #19202a; --ink: #e5e9ef; --muted: #98a3b2; --line: #2b3440;
+      --accent: #8aa8ff; --accent-ink: #0d1320; --pick: #f0b45a; --pick-bg: #33281a; --err: #ff8a80;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #11151b; --surface: #19202a; --ink: #e5e9ef; --muted: #98a3b2; --line: #2b3440;
+    --accent: #8aa8ff; --accent-ink: #0d1320; --pick: #f0b45a; --pick-bg: #33281a; --err: #ff8a80;
+    color-scheme: dark;
+  }
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 1rem; line-height: 1.5; }
+  .wrap {
+    max-width: 40rem; margin: 0 auto;
+    padding-block: 1.25rem 2.5rem;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: grid; gap: 1rem;
+  }
+  h1 { font-size: 1.375rem; font-weight: 600; margin: 0; text-wrap: balance; }
+  .sub { margin: 0.125rem 0 0; color: var(--muted); font-size: 0.875rem; }
+  .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--line); }
+  .tabs button {
+    font: inherit; font-weight: 500; background: none; border: 0; color: var(--muted);
+    padding: 0.625rem 0.75rem; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer;
+  }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .count { font-family: var(--font-mono); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+  .note { margin: 0; padding: 0.75rem 0.875rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--muted); }
+  #list { display: grid; gap: 0.75rem; }
+  .ask { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.875rem; display: grid; gap: 0.5rem; min-width: 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; font-size: 0.8125rem; color: var(--muted); }
+  .kind { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.6875rem; font-weight: 600; border: 1px solid var(--line); border-radius: 999px; padding: 0.0625rem 0.5rem; }
+  .date, .ref { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .q { font-size: 1.0625rem; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+  .ctx { margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; font-size: 0.875rem; color: var(--muted); overflow-wrap: anywhere; }
+  .ctx a { color: var(--accent); }
+  .why { margin: 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
+  .why strong { color: var(--pick); font-weight: 600; }
+  .choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .choices button {
+    font: inherit; font-weight: 500; min-height: 2.75rem; padding: 0.5rem 0.875rem; border-radius: 8px; cursor: pointer;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; max-width: 100%;
+  }
+  .choices button.is-pick { border-color: var(--pick); background: var(--pick-bg); }
+  .choices button .tag { margin-left: 0.5rem; font-size: 0.75rem; color: var(--pick); font-weight: 600; }
+  .choices button:hover:not(:disabled) { border-color: var(--accent); }
+  .choices button:disabled { opacity: 0.55; cursor: default; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .note-field { font: inherit; font-size: 0.9375rem; width: 100%; box-sizing: border-box; padding: 0.5rem 0.625rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+  .chat { margin: 0; font-size: 0.9375rem; color: var(--muted); border-left: 3px solid var(--line); padding-left: 0.625rem; }
+  .sent { margin: 0; display: grid; gap: 0.25rem; font-size: 0.9375rem; border-left: 3px solid var(--accent); padding-left: 0.625rem; overflow-wrap: anywhere; }
+  .sent .small { color: var(--muted); font-size: 0.8125rem; }
+  .err { margin: 0; color: var(--err); font-size: 0.875rem; }
+  .empty { margin: 0; padding: 1.5rem 0.5rem; text-align: center; color: var(--muted); }
+  .foot { color: var(--muted); font-size: 0.8125rem; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<main class="wrap">
+  <header>
+    <h1>Manager asks</h1>
+    <p class="sub" id="status">Connecting to your asks…</p>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Asks">
+    <button id="tab-open" role="tab" aria-selected="true" aria-controls="list">Waiting on you <span class="count" id="count-open"></span></button>
+    <button id="tab-done" role="tab" aria-selected="false" aria-controls="list">Answered <span class="count" id="count-done"></span></button>
+  </nav>
+  <p class="note" id="note" hidden></p>
+  <section id="list" aria-live="polite"></section>
+  <p class="foot">Your manager reads answers at its next check-in, about every 30 minutes, or as soon as you say "check-in" in its chat. Merges, deploys and other go-aheads are answered in the manager chat.</p>
+</main>
+
+<script>
+(() => {
+  const DAY_MS = 864e5;
+  const KEEP_DAYS = 14;
+  const LOAD_LIMIT_MS = 10000;
+  const KIND_LABEL = { choice: 'Choice', yesno: 'Yes or no', todo: 'To do', chat: 'In chat' };
+  const ANSWERED_HERE = new Set(['choice', 'yesno', 'todo']);
+
+  const $ = (id) => document.getElementById(id);
+  const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v));
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = str(text);
+    return node;
+  };
+
+  const state = {
+    db: null, uid: null, readOnly: false, tab: 'open',
+    asks: new Map(), answers: new Map(),
+    loaded: { asks: false, 'human-answers': false }, failed: null, slow: false,
+    sending: new Set(), errors: new Map(), notes: new Map(),
+  };
+
+  const optionsFor = (ask) => {
+    if (ask.kind === 'yesno') return [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }];
+    if (ask.kind === 'todo') return [{ id: 'done', label: 'Done' }];
+    if (ask.kind !== 'choice' || !Array.isArray(ask.options)) return [];
+    return ask.options
+      .filter((o) => o && typeof o.id === 'string' && o.id)
+      .map((o) => ({ id: o.id, label: str(o.label) || o.id }));
+  };
+  const labelOf = (ask, optionId) => optionsFor(ask).find((o) => o.id === optionId)?.label || str(optionId);
+  const recent = (iso) => {
+    const t = Date.parse(str(iso));
+    return Number.isNaN(t) || Date.now() - t <= KEEP_DAYS * DAY_MS;
+  };
+  const day = (iso) => str(iso).slice(0, 10);
+
+  const setNote = (text) => {
+    $('note').hidden = !text;
+    $('note').textContent = text || '';
+  };
+
+  const context = (ask) => {
+    const ctx = el('p', 'ctx');
+    if (ask.card && typeof ask.card === 'object') {
+      const label = [str(ask.card.key), str(ask.card.title)].filter(Boolean).join(' ');
+      const url = str(ask.card.url);
+      if (label && url.startsWith('https://')) {
+        const link = el('a', null, label);
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        ctx.append(link);
+      } else if (label) {
+        ctx.append(el('span', null, label));
+      }
+    }
+    if (ask.session) ctx.append(el('span', null, `in ${str(ask.session)}`));
+    if (ask.ledger) ctx.append(el('span', 'ref', str(ask.ledger)));
+    return ctx.childNodes.length ? ctx : null;
+  };
+
+  const head = (ask, dateText) => {
+    const meta = el('div', 'meta');
+    meta.append(el('span', 'kind', KIND_LABEL[ask.kind] || 'In chat'));
+    if (dateText) meta.append(el('span', 'date', dateText));
+    return [meta, el('h2', 'q', str(ask.question) || 'A question with no text')];
+  };
+
+  const send = async (ask, option) => {
+    if (!state.db || state.sending.has(ask.id)) return;
+    state.sending.add(ask.id);
+    state.errors.delete(ask.id);
+    render();
+    try {
+      const note = str(state.notes.get(ask.id)).trim().slice(0, 2000);
+      await state.db.collection('human-answers').doc(ask.id).set({ option: option.id, note, at: new Date().toISOString(), by: state.uid });
+      state.notes.delete(ask.id);
+    } catch (e) {
+      state.errors.set(ask.id, `Not sent (${str(e?.code) || 'error'}). Try again, or answer in the manager chat.`);
+    } finally {
+      state.sending.delete(ask.id);
+      render();
+    }
+  };
+
+  const openCard = (ask) => {
+    const card = el('article', 'ask');
+    card.append(...head(ask, ask.askedOn ? `asked ${day(ask.askedOn)}` : ''));
+    const ctx = context(ask);
+    if (ctx) card.append(ctx);
+    const options = optionsFor(ask);
+    if (ask.pick || ask.why) {
+      const why = el('p', 'why');
+      if (ask.pick) why.append(el('strong', null, `My pick: ${labelOf(ask, str(ask.pick))}. `));
+      if (ask.why) why.append(document.createTextNode(str(ask.why)));
+      card.append(why);
+    }
+    const answer = state.answers.get(ask.id);
+    if (!ANSWERED_HERE.has(ask.kind) || !options.length) {
+      card.append(el('p', 'chat', 'Answer in the manager chat.'));
+    } else if (answer) {
+      const sent = el('div', 'sent');
+      sent.append(el('span', null, `Sent: ${labelOf(ask, str(answer.option))}`));
+      if (answer.note) sent.append(el('span', null, `Note: ${str(answer.note)}`));
+      sent.append(el('span', 'small', 'Your manager relays it at its next check-in. To change it, tell the manager in its chat.'));
+      card.append(sent);
+    } else if (state.readOnly) {
+      card.append(el('p', 'chat', 'Answer in the manager chat.'));
+    } else {
+      const field = el('input', 'note-field');
+      field.type = 'text';
+      field.id = `note-${ask.id}`;
+      field.placeholder = 'Note for the manager (optional)';
+      field.maxLength = 2000;
+      field.value = str(state.notes.get(ask.id));
+      field.setAttribute('aria-label', 'Note for the manager');
+      field.addEventListener('input', () => state.notes.set(ask.id, field.value));
+      const row = el('div', 'choices');
+      for (const option of options) {
+        const button = el('button', option.id === ask.pick ? 'is-pick' : null, option.label);
+        button.type = 'button';
+        button.disabled = state.sending.has(ask.id);
+        if (option.id === ask.pick) button.append(el('span', 'tag', 'pick'));
+        button.addEventListener('click', () => send(ask, option));
+        row.append(button);
+      }
+      card.append(row, field);
+    }
+    if (state.errors.has(ask.id)) card.append(el('p', 'err', state.errors.get(ask.id)));
+    return card;
+  };
+
+  const doneCard = (ask) => {
+    const card = el('article', 'ask');
+    const closed = ask.closedAt ? day(ask.closedAt) : '';
+    card.append(...head(ask, ask.state === 'withdrawn' ? `withdrawn ${closed}` : `answered ${closed}`));
+    const ctx = context(ask);
+    if (ctx) card.append(ctx);
+    const given = ask.answeredWith;
+    const sent = el('div', 'sent');
+    if (ask.state === 'withdrawn') sent.append(el('span', null, 'No longer needed.'));
+    else if (given && typeof given === 'object') {
+      sent.append(el('span', null, `Answer: ${str(given.label) || 'given'}`));
+      if (given.note) sent.append(el('span', null, `Note: ${str(given.note)}`));
+    } else sent.append(el('span', null, given ? `Answer: ${str(given)}` : 'Answered.'));
+    card.append(sent);
+    return card;
+  };
+
+  const loading = () => !state.failed && (!state.loaded.asks || !state.loaded['human-answers']);
+
+  const render = () => {
+    const focused = document.activeElement?.id;
+    const caret = document.activeElement?.selectionStart;
+    const all = [...state.asks.values()];
+    const open = all
+      .filter((a) => a.state === 'open')
+      .sort((a, b) => str(a.askedOn).localeCompare(str(b.askedOn)) || a.id.localeCompare(b.id));
+    const done = all
+      .filter((a) => (a.state === 'answered' || a.state === 'withdrawn') && recent(a.closedAt))
+      .sort((a, b) => str(b.closedAt).localeCompare(str(a.closedAt)));
+    $('count-open').textContent = state.db ? String(open.length) : '';
+    $('count-done').textContent = state.db ? String(done.length) : '';
+    $('tab-open').setAttribute('aria-selected', String(state.tab === 'open'));
+    $('tab-done').setAttribute('aria-selected', String(state.tab === 'done'));
+
+    if (state.failed) $('status').textContent = `Can't read your asks (${state.failed}). Reload later; your manager's chat has every ask.`;
+    else if (loading()) $('status').textContent = state.slow ? "Can't reach your asks yet. They'll appear when the connection answers." : 'Loading your asks…';
+    else $('status').textContent = open.length ? `${open.length} waiting on you` : 'Nothing waiting on you';
+
+    const rows = state.tab === 'open' ? open : done;
+    const list = $('list');
+    list.replaceChildren();
+    if (!state.db) return;
+    if (!rows.length && !loading()) {
+      list.append(el('p', 'empty', state.tab === 'open'
+        ? 'Nothing waiting on you. When your manager has a decision for you, it appears here.'
+        : `Nothing answered in the last ${KEEP_DAYS} days.`));
+    }
+    for (const ask of rows) list.append(state.tab === 'open' ? openCard(ask) : doneCard(ask));
+    if (focused) {
+      const again = $(focused);
+      if (again) {
+        again.focus();
+        if (typeof caret === 'number' && again.setSelectionRange) again.setSelectionRange(caret, caret);
+      }
+    }
+  };
+
+  const watch = (name, into) =>
+    state.db.collection(name).onSnapshot(
+      (snap) => {
+        into.clear();
+        for (const doc of snap.docs) into.set(doc.id, { ...doc.data(), id: doc.id });
+        if (!snap.metadata.fromCache) state.loaded[name] = true;
+        render();
+      },
+      (err) => {
+        state.failed = str(err?.code) || 'error';
+        render();
+      },
+    );
+
+  $('tab-open').addEventListener('click', () => { state.tab = 'open'; render(); });
+  $('tab-done').addEventListener('click', () => { state.tab = 'done'; render(); });
+
+  const boot = async () => {
+    const timer = setTimeout(() => { state.slow = true; render(); }, LOAD_LIMIT_MS);
+    const use = window.claude && typeof window.claude.use === 'function' ? (name) => window.claude.use(name) : null;
+    const db = use ? await use('db').catch(() => null) : null;
+    if (!db) {
+      clearTimeout(timer);
+      $('status').textContent = '';
+      setNote("This page can't reach your asks here. Open it on claude.ai, signed in as its owner. Until then your manager's chat has every ask.");
+      render();
+      return;
+    }
+    const user = await use('user').catch(() => null);
+    state.uid = user ? await user.id().catch(() => null) : null;
+    const owner = user ? await user.isOwner().catch(() => null) : null;
+    if (owner === false) {
+      state.readOnly = true;
+      setNote('This page is private to its owner. Nothing on it is shared with you.');
+    }
+    state.db = db;
+    watch('asks', state.asks);
+    watch('human-answers', state.answers);
+    const settle = setInterval(() => {
+      if (!loading()) { clearTimeout(timer); clearInterval(settle); state.slow = false; render(); }
+    }, 250);
+    render();
+  };
+
+  boot().catch(() => {
+    $('status').textContent = '';
+    setNote("This page couldn't start. Your manager's chat has every ask.");
+  });
+})();
+</script>

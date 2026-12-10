@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.41.0 (2026-12-09)
+
+- **Answer a manager's decisions from your phone, on a private asks page.** Tell a manager "set up my asks page" and it publishes a private claude.ai page (an artifact with a database only you can read or write) and saves its link as `manager.asksPage`. From then on every decision, yes/no question and to-do it holds for you is also a row on the page, with one button per choice and its pick marked; you tap an answer, add a note if you like, and the manager relays it to the child at its next check-in as `Human's answer: (asks page, <time>) "<choice>"`. It accepts an answer only for an ask still open in its own ledger, with the options the ledger holds. Merges, deploys, production changes, deletions, archives and outward-facing steps are listed with no buttons: those stay in the manager chat. Chat digests and the ledger are unchanged, and without the key or the artifact database tool a manager works exactly as before (#147).
+- **A new hook keeps sessions from forging page answers.** The asks-page answers guard refuses any session's write to an artifact's `human-answers` collection, alone or in a batch, since the database tool writes as you; deleting a handled answer is allowed.
+
+By hand: optional: tell a manager "set up my asks page".
+
 ## 0.40.0 (2026-12-09)
 
 - **Test suites stop growing at write time.** `write-tests` has three new rules, each with a failing and a passing example: a new case of a tested behaviour extends that test; a rule is pinned once, at the lowest layer that can prove it, with one test per wiring outcome above it; and a change deletes the tests it makes redundant, with the surviving test and the break that turns it red in the PR body. A new on-demand rule, `tests`, delivers them the first time a session writes a test file (`isTestPath` in `bin/swf-rule-triggers.mjs` knows the usual test-file names across stacks). The research behind them, and the ideas dropped (test impact analysis cuts run cost, not size), is in `skills/write-tests/references/suite-growth.md` (#142).
