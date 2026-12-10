@@ -104,8 +104,8 @@ The human answers with numbers ("build 1-4, 7 with defaults, triage 12, close 19
 ## 5. Hand off
 
 - **Easy and answered cards** are built together by the project's rule for several cards, otherwise with
-  `swf:run-plan` in its batch mode (one card is a batch of one), with the keys and the human's answers.
-  This session made no claims, so run-plan claims each card itself. Ask whether to build here or in
+  `swf:batch` (one card is a batch of one), with the keys and the human's answers.
+  This session made no claims, so the batch claims each card itself. Ask whether to build here or in
   a new session. If your app can start sessions, start it in the project folder with the keys and answers
   in the prompt.
 - **Risky** cards go to `swf:triage-card`, **Plan it** cards to `swf:shape-plan`, here or in a new

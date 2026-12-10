@@ -22,7 +22,7 @@ capture → shape (idea → formed → plan) / intake → triage → pick → bu
 - **shape:** work an idea into a plan with the human, in short loops, with an agent debate when the design needs one. Work that arrives from elsewhere (a bug report, a teammate's card) comes in through **intake** instead.
 - **triage:** is this card still valid, what is it really about, how big is it.
 - **pick:** find the next card worth doing.
-- **build:** run the plan wave by wave with parallel subagents; slow-CI repos batch several cards into one PR.
+- **build:** run the plan wave by wave with parallel subagents; a pile of small cards ships as one batch PR (`swf:batch`).
 - **review:** one fresh-context adversarial review of the diff before the PR.
 - **merge/deploy:** the developer picks per task: "full send" merges once the one merge gate passes, "full stop" hands off at it. A repo that must keep a human gate says `merge: gated` in its profile.
 - **verify:** check live state (PR, main, pipeline, deploy, card) against what the work set out to do.

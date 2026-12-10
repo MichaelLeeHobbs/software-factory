@@ -251,14 +251,24 @@
  {
   "name": "run-plan",
   "group": "Building",
-  "summary": "Build a plan-ready card or epic wave by wave and open the PRs, or a batch of small cards together",
+  "summary": "Build a plan-ready card or epic wave by wave and open the PRs",
   "startedBy": "you or Claude",
   "cost": false,
   "examples": [
    "/swf:run-plan APP-123",
    "build epic APP-40",
+   "run the plan on APP-12"
+  ]
+ },
+ {
+  "name": "batch",
+  "group": "Building",
+  "summary": "Propose a batch of small cards from the board, stop for your pick, build each on a cheap builder, ship them as one PR with per-card evidence",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
    "batch these up",
-   "do these five cards"
+   "do these small cards"
   ]
  },
  {

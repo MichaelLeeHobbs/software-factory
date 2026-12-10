@@ -15,7 +15,7 @@ export const GROUPS = ['Start here', 'Managers', 'Planning', 'Building', 'Cards 
 const ORDER = [
   'start', 'help', 'publish-pages', 'manager',
   'form-idea', 'thinking', 'shape-plan', 'debate-plan', 'explore',
-  'run-plan', 'write-tests', 'full-send', 'full-stop',
+  'run-plan', 'batch', 'write-tests', 'full-send', 'full-stop',
   'find-work', 'triage-card', 'open-card', 'sweep-backlog', 'land-pr',
   'where-we-stand', 'sweep-sessions', 'upkeep', 'maintenance',
   'verbs', 'jira', 'github-issues', 'bitbucket', 'github',

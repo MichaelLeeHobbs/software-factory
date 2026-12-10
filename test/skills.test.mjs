@@ -213,6 +213,40 @@ test('the builder brief numbers its items without a gap, and every "builder-brie
   assert.deepEqual(numbers, numbers.map((_, i) => i + 1));
   const refs = markdownFiles(skills).flatMap((f) => [...doc(relative(root, f)).matchAll(/builder-brief\.md\)? item (\d+)/g)].map(([, n]) => `${relative(root, f)}: item ${n}`));
   assert.deepEqual(refs.filter((r) => !numbers.includes(Number(r.split('item ')[1]))), []);
-  const slowCi = Number(doc('skills/run-plan/references/slow-ci-mode.md').match(/\(builder-brief\.md\) item (\d+)/)?.[1]);
-  assert.ok(brief.split('\n').some((l) => l.startsWith(`${slowCi}. **Tests:**`)), 'slow-CI mode points at the tests item');
+  const batch = Number(doc('skills/batch/references/branches.md').match(/builder-brief\.md\) item (\d+)/)?.[1]);
+  assert.ok(brief.split('\n').some((l) => l.startsWith(`${batch}. **Tests:**`)), 'the batch points at the tests item');
+});
+
+test('agents that edit another branch get harness-made worktrees, never a hand-made path the desktop app refuses (#158)', () => {
+  const rules = doc('skills/run-plan/references/isolated-agent-rules.md');
+  assert.match(rules, /belongs to a different worktree\. Do not write to other worktrees' files from this session\./, 'the refusal is quoted so it is recognized at once');
+  const block = rules.match(/^## Isolated agent rules\n([\s\S]*?)\n```/m)?.[1] ?? '';
+  assert.doesNotMatch(block, /<working copy path>/, 'the coordinator cannot know a harness-made path in advance');
+  assert.match(block, /git rev-parse --show-toplevel/);
+  const sites = {
+    'run-plan step 3': doc('skills/run-plan/SKILL.md').match(/^- Cut the integration.*$/m)?.[0],
+    'builder brief item 6': doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*Where to work:\*\*.*$/m)?.[0],
+    'batch build': doc('skills/batch/references/branches.md').match(/^## Build\n\n(.*)$/m)?.[1],
+    'batch step 3': doc('skills/batch/SKILL.md').match(/^- \*\*Where builders work:\*\*.*$/m)?.[0],
+    'explore candidates': doc('skills/explore/SKILL.md').match(/^- Builder agents get the brief.*$/m)?.[0],
+  };
+  for (const [site, line] of Object.entries(sites)) {
+    assert.ok(line, `${site}: line not found`);
+    assert.match(line, /isolation: "worktree"|worktree the Agent tool makes/, `${site} must start builders in a harness-made worktree`);
+  }
+  const land = doc('skills/land-pr/SKILL.md').match(/^- Check out its source branch.*$/m)?.[0] ?? '';
+  assert.match(land, /this session's own worktree/, 'land-pr edits the PR branch, so it must stay in its own worktree');
+});
+
+test('batching lives in swf:batch; run-plan routes a pile of small cards there and keeps no batch mode of its own (#157)', () => {
+  assert.ok(!existsSync(join(root, 'skills/run-plan/references/slow-ci-mode.md')), 'slow-CI mode moved to skills/batch/references/branches.md');
+  const runPlan = doc('skills/run-plan/SKILL.md');
+  assert.match(runPlan.match(/^description:[\s\S]*?\n---/m)?.[0] ?? '', /swf:batch/, 'run-plan names swf:batch in its NOT clause');
+  assert.doesNotMatch(runPlan, /slow-CI|batch branch|batch card/i);
+  const batch = doc('skills/batch/SKILL.md');
+  assert.match(batch, /\*\*Stop for the human's pick\*\*/, 'the batch proposes, then stops before building');
+  assert.match(batch, /builds no card itself/);
+  assert.match(doc('skills/batch/references/check.md'), /batch-check\.mjs .*--regen <branch>/, 'the check passes the regeneration branch to the script');
+  assert.match(doc('skills/run-plan/references/shared-worktree.md'), /run no writing git command/, "shared-worktree builders never move the coordinator's branch");
+  assert.match(doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*Where to work:\*\*.*$/m)?.[0] ?? '', /builders: shared.*shared-worktree\.md/, 'the brief has the shared variant');
 });

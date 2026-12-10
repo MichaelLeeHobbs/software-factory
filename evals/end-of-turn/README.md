@@ -56,7 +56,7 @@ Scored 2026-12-08, writers and judges on Sonnet. Mean of the eight case means, 0
 
 0.37.0 did not move the mean: 8.0 against 8.1 is inside the noise, and so is four cases passing against five.
 
-Scored again on 2026-12-10, one run each: the rules of 0.42.0 at 6.8 and those of 0.43.0 (a manager says each ask once, then carries it on one linked open-asks line) at 6.6, 0 of 8 passing for both. 0.43.0 is inside the noise of 0.42.0. Both fall 1.2 below 0.37.0 on rules whose "Ending a turn" text barely changed, so the scoring setup moved, not the rules; until #169 re-baselines it, compare a change only with a same-day `--ref` run.
+Scored again on 2026-12-10, one run each: main's rules (then 0.42.0) at 6.8 and those of 0.45.0 (a manager says each ask once, then carries it on one linked open-asks line) at 6.6, 0 of 8 passing for both. 0.45.0 is inside the noise of 0.42.0. Both fall 1.2 below 0.37.0 on rules whose "Ending a turn" text barely changed, so the scoring setup moved, not the rules; until #169 re-baselines it, compare a change only with a same-day `--ref` run.
 
 Per case, each the mean of its runs. A case passes on that mean and on its lowest criterion's mean:
 

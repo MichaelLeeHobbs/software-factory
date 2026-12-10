@@ -51,7 +51,7 @@ Freeze with the human before round 1: the **target number** (e.g. "p95 reopen un
 - Branch `explore-<key>-<slug>` from the base: the key lowercased, without `#` (`explore-app-123-reopen`, `explore-42-payload`). Keep it flat: some tools reject a slash. Push it, but open no PR for it, and put `DO NOT MERGE` in the first commit's message.
 - **Exempt here:** the pre-PR review and the leftovers rule (`~/.claude/swf/on-demand/leftovers.md`). Every other rule still applies, and nothing deploys.
 - Each round: one idea, run the bench, keep it only if it beats the best by more than the noise floor and no guardrail broke; otherwise revert. Commit each kept step as `explore r<n>: <change> (<old> -> <new>)`.
-- Builder agents get the brief, the bench command, the current best and the line "The pre-PR review and leftovers rules don't apply on this branch." Parallel candidates each work in their own worktree.
+- Builder agents get the brief, the bench command, the current best and the line "The pre-PR review and leftovers rules don't apply on this branch." Parallel candidates each work in their own worktree, made by the Agent tool's `isolation: "worktree"`, never by `git worktree add` ([why](../run-plan/references/isolated-agent-rules.md#builder-worktrees)); each one's first command is `git -C <its worktree> switch -c <explore branch>-c<n> <current best's commit>`, so it starts from the current best.
 - When progress stalls, try another model or another angle before stopping. A switch doesn't reset the stop rule's count: only a round with a gain does.
 - Post the score line in chat every few rounds (`baseline 8.5 MB: 6.1, 4.0, 2.2`) so the human can stop you.
 

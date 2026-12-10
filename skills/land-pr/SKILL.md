@@ -32,7 +32,7 @@ Don't, in the hand-off or the run:
 - Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for the PR's repo. You use `finish`, `main deploys`, `merge`, `ci wait`, `review`, `verify`, `seed data`.
 - `read-change` it: description, author, branches, checks, conflicts, commits, diff. Closed, merged or a draft: report that and stop.
 - A teammate's queue: `search-changes` for their open PRs in the named repo. Land them one at a time, each after those it depends on (stacked on its branch, or "merge after #12"), otherwise oldest first. Independent ones can run side by side.
-- Check out its source branch in a separate worktree (`git fetch origin <branch>`, then a worktree off `origin/<branch>`), so no other work is touched.
+- Check out its source branch in this session's own worktree (`git fetch origin <branch>`, then `git switch -c land-<n> origin/<branch>`, pushing with `git push origin HEAD:<branch>`), never a second worktree: the desktop app refuses edits outside the session's own ([builder worktrees](../run-plan/references/isolated-agent-rules.md#builder-worktrees)).
 - `read` its card for the goal and acceptance criteria, then `claim <key> mark-only`: the card stays the author's. Name the card to the human with its key and title. No card: take the goal from the description, skip the card steps, and say so.
 - Read the repo's CLAUDE.md and contributor rules; find its pre-merge checks (build, typecheck, lint, format, tests, snapshots or baselines).
 
@@ -77,7 +77,7 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 - `comment-change` on the PR: what you fixed (with commits), what you dismissed and why, how it was deployed and verified.
 - Move the card as far as the profile allows: `finish: review` → `review`; `finish: done` or `closed` → `close`, but where main deploys, only after the deploy is verified and an evidence `comment` is on the card (until then it stays in progress, named under **Left open**). Read it back, then `release` it.
 - Leftovers follow `~/.claude/swf/on-demand/leftovers.md`: fix what can be fixed now; the rest goes on at most one follow-up (`file`, `assign` to the human, `link` to this card).
-- Remove the worktree you made and any local branch for a merged PR.
+- Move your worktree off the landed branch (`git switch --detach origin/<base>`) and delete its local `land-<n>` branch once the PR is merged.
 
 ## When to stop for the human
 
