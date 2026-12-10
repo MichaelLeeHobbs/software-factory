@@ -65,7 +65,7 @@ Report the grouping before any code is written.
 
 ## Build
 
-Cut the batch from a freshly fetched base and each card branch from the batch, each in its own worktree. Builders write tests but don't run them ([builder-brief.md](builder-brief.md) item 7). For a new security, access or scope guard, break the fix during the batch's test run, watch its test go red, then restore it.
+Cut the batch from a freshly fetched base in your own session worktree. Each card's builder cuts its card branch from the batch in a worktree the Agent tool makes ([builder worktrees](isolated-agent-rules.md#builder-worktrees)). Builders write tests but don't run them ([builder-brief.md](builder-brief.md) item 7). For a new security, access or scope guard, break the fix during the batch's test run, watch its test go red, then restore it.
 
 ## Integrate
 
@@ -118,4 +118,4 @@ After a merged batch breaks in production, each card is still its own merge comm
 
 ## Clean up
 
-After the merge: fetch the base, remove every card and batch worktree, and delete the merged card branches and the batch, locally and on the remote. Keep dropped cards' branches.
+After the merge: fetch the base, remove every builder worktree and its `worktree-agent-<id>` branch, move your own worktree off the batch (`git switch --detach <base>`), and delete the merged card branches and the batch, locally and on the remote. Keep dropped cards' branches.

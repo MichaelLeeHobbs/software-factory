@@ -34,7 +34,7 @@ The run brief is the plan: follow it, don't redesign it. Where it contradicts an
 
 - `claim` every card you'll work (the epic and each child, or every batch card). A card a running session holds is skipped and reported; anything that needs it waits.
 - `start` the epic now, and each child when its wave starts.
-- Cut branches from a freshly fetched base, each in its own worktree. Work in another repo gets its own branch and PR there.
+- Cut the integration (or batch) branch from a freshly fetched base and check it out in this session's own worktree; slice branches are cut from it by their builders, each in a worktree the Agent tool makes ([builder worktrees](references/isolated-agent-rules.md#builder-worktrees): never hand a builder a `git worktree add` path, which the desktop app refuses to edit). Work in another repo gets its own branch and PR there.
 
 ## 4. Run the waves
 
@@ -44,7 +44,7 @@ A wave is the set of slices whose `Needs` are all merged into the integration (o
 2. **Run the wave's builders in parallel**, one slice each. Split a large slice only along file lines that don't overlap. Without parallel agents, build the slices one at a time in wave order with the same brief as your checklist.
 3. **Wait idle.** An interim notice that a builder is still running gets no turn of work: no status block, no re-check.
 4. **Integrate each result as it lands:** read the diff against the acceptance criteria and the sheet, then merge the slice branch (`--no-ff`). A wrong slice goes back to its builder. Don't rerun a builder's tests yourself: its report plus the review is the check, CI the backstop. The coordinator writes no slice's code; it owns claims, cards, merges, the review, the test run and the PRs.
-5. **Escalate a stuck builder** (the same error after two honest tries, or it asks for help; rule out a flaky or pre-existing failure first): it commits and hands off, and the next model up (`sonnet` → `opus`, then `opus` at effort `high`) continues on the same branch from its handoff. A fast-model scope stop is answered from the brief or the human first. Note each override or escalation for the report.
+5. **Escalate a stuck builder** (the same error after two honest tries, or it asks for help; rule out a flaky or pre-existing failure first): it commits and hands off, you remove its worktree, and the next model up (`sonnet` → `opus`, then `opus` at effort `high`) continues on the same branch from its handoff. A fast-model scope stop is answered from the brief or the human first. Note each override or escalation for the report.
 6. **Keep the cards true:** `comment` on a card when its slice lands; a plan change goes into the brief with `edit`, dated, with the reason.
 7. **Check the whole screen.** When a screen spans slices, after each wave that touches it a fresh agent renders it as each role, runs the UI skill's checks and the sign-off tasks that should work by now, and keeps screenshots for the review. At the first wave after which the screen works end to end, stop and ask the human to try the **Sign-off** tasks; later waves don't build on it until they have.
 
