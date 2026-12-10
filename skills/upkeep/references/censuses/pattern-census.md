@@ -33,7 +33,9 @@ R5, from [ALGORITHM.md](pattern-census/ALGORITHM.md) and [CONTRACT.md](pattern-c
 ## 1. Conventions and jobs
 
 R6. Read the convention sources and write quoted records with allow and deny keys, as
-[CONVENTIONS.md](pattern-census/CONVENTIONS.md) says. Pick the jobs as [JOBS.md](pattern-census/JOBS.md)
+[CONVENTIONS.md](pattern-census/CONVENTIONS.md) says. Run `node ~/.claude/swf/bin/swf-ui-line.mjs --repo
+<repo>`: exit 1 means a front-end repo whose context files lack the UI line, a decision-list item
+([REPORT.md](pattern-census/REPORT.md)). Pick the jobs as [JOBS.md](pattern-census/JOBS.md)
 says: those a source names, at most 5, plus any the user names.
 
 ## 2. Sinks and markers

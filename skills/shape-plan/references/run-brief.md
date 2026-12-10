@@ -24,7 +24,7 @@ Write it so that a fresh session with no memory of the planning can build the wo
 - What this plan will not build, and the card that holds it, if there is one.
 
 ### Conventions
-- The conventions sheet in short: for each area, the owning skill or doc and the pattern to copy. For example: "UI: the UI skill and the grid skill, copy `src/pages/orders/OrderGrid.tsx`."
+- The conventions sheet in short: for each area, the owning skill or doc and the pattern to copy. For example: "UI: the UI line (`~/.claude/swf/on-demand/ui.md`, word for word); the UI skill and the grid skill, copy `src/pages/orders/OrderGrid.tsx`."
 
 ### Slices
 | Wave | Card | Repo | Owns (files/areas) | Skills | Model | Needs |

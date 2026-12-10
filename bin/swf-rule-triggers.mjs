@@ -16,6 +16,7 @@ const FINISH_NAME = '(?:Done|Review|In Review|Closed|Resolved)';
 const FINISH_STATUS = new RegExp(`Transitioned\\s+\\S+\\s+(?:→|->)\\s+${FINISH_NAME}\\b|"(?:toName|status|name)"\\s*:\\s*"${FINISH_NAME}"`, 'i');
 export const slash = (p) => p.replace(/\\/g, '/');
 export const isTestPath = (p) => Boolean(p) && TEST_PATHS.some((re) => re.test(slash(p)));
+export const isUiPath = (p) => Boolean(p) && UI_EXT.test(p) && !isTestPath(p);
 
 // Words of each simple command. Quotes are honoured, so an operator inside a quoted string doesn't split it,
 // and redirects (`2>&1`, `> out.txt`) are dropped so they never read as arguments.
@@ -139,7 +140,7 @@ export const RULES = {
       return dependencySegment(shellCommand(c))?.slice(0, 3).join(' ') ?? null;
     },
   },
-  ui: { call: (c) => (UI_EXT.test(editedPath(c)) && !isTestPath(editedPath(c)) ? fileLabel(c) : null) },
+  ui: { call: (c) => (isUiPath(editedPath(c)) ? fileLabel(c) : null) },
   tests: { call: (c) => (isTestPath(editedPath(c)) ? fileLabel(c) : null) },
   'repo-config': {
     call: (c, home) => {

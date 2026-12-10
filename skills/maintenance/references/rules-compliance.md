@@ -10,6 +10,8 @@ node ~/.claude/swf/bin/swf-rules-scan.mjs --hours 168 --out <home>/rules
 
 It prints one row per rule over the last 7 days: transcripts and sessions where the rule's moment came up, how many read the file first, late or never, and the newest misses. The full JSON is in `<home>/rules/<date>.json`. A rule's moment is matched from tool calls (a dependency command, a UI file edit, a repo config change, a card moved to its finish state, a PR merged or a card filed), so treat the rates as a signal, not proof. Main and subagent transcripts are checked separately.
 
+It also prints the UI skill adoption line: of the transcripts that edited a UI file, how many loaded `modern-web-guidance` or a repo's `create-ui`/`refactor-ui` (a `Skill` call), how many before the first UI edit, subagents apart, and the top repos (`uiSkill` in the JSON). Typing a skill's slash command isn't a `Skill` call, so the count runs low.
+
 ## 2. Judge
 
 - **A rule read first in under 80% of its transcripts, across at least 3 sessions:** the hook isn't delivering. Look at two or three of its misses in the JSON: was the session on a plugin version without the hook, did the hook fail (its log is `swf-on-demand.log` in the OS temp folder's `swf-manager-hooks/`), or did the trigger match something that isn't the rule's moment? Propose one fix:
@@ -17,6 +19,7 @@ It prints one row per rule over the last 7 days: transcripts and sessions where 
   - narrow the trigger in `bin/swf-rule-triggers.mjs` if it was a false match.
 - **Read late:** the agent found the file after acting, so the hook missed the call. Same fix as a miss.
 - **Fewer than 3 sessions for a rule over 7 days:** too few to judge; say so.
+- **UI skill adoption:** no bar; it tracks whether the UI line in repos' CLAUDE.md and UI briefs works. Compare it with last week's JSON. A repo with many UI-editing transcripts and few loads: check its CLAUDE.md with `node ~/.claude/swf/bin/swf-ui-line.mjs --repo <repo>` and propose the line if it's missing.
 
 Don't edit `rules.md` or the scan from here; proposals go to the human.
 
@@ -26,4 +29,4 @@ Run the scan, show the table and the misses, and walk through the judgment with 
 
 ## Unattended run (nightly)
 
-Report in at most 6 lines: a headline with each rule's read-first rate (`deps 4/5, ui 0/3, ...`), then a "For the human" line per rule below the bar with its proposed fix in one sentence. "For the human: nothing" when every rule with enough transcripts passes.
+Report in at most 6 lines: a headline with each rule's read-first rate (`deps 4/5, ui 0/3, ...`) and the UI skill adoption (`UI skill 10/41, last week 7/38`), then a "For the human" line per rule below the bar with its proposed fix in one sentence. "For the human: nothing" when every rule with enough transcripts passes.

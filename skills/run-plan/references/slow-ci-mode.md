@@ -98,7 +98,8 @@ Cut the batch from a freshly fetched base and each card branch from the batch, e
 - <the profile's verify step, what it showed per card, or "verify: none">
 
 ## Review
-- Fresh-context review over the batch diff: <n> findings, each fixed on its owning card's branch.
+- Fresh-context review over the batch diff: <n> must-change findings, each fixed on its owning card's branch.
+- Couldn't check: <the reviewer's line, verbatim>.
 ```
 
 Every Evidence line names something another person can recheck: a test name and the run it passed in, a command and its output, a file and line, a screenshot path. "Works" or "verified" alone fails.
