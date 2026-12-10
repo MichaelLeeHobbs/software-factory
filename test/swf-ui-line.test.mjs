@@ -80,6 +80,7 @@ test('HTML files alone do not make a repo front-end; a stylesheet does', () => {
 });
 
 test('this repo is not front-end: its pages are self-contained HTML', () => {
+  assert.match(git(ROOT, 'ls-files', 'pages'), /\.html$/m);
   assert.equal(uiCoverage(ROOT).frontEnd, false);
 });
 
@@ -88,6 +89,19 @@ test('a `No UI line:` line in a context file records the decline; the CLI exits 
   const r = uiCoverage(repo);
   assert.deepEqual({ frontEnd: r.frontEnd, covered: r.covered, declined: r.declined, declinedBy: r.declinedBy }, { frontEnd: true, covered: false, declined: true, declinedBy: 'CLAUDE.md' });
   assert.equal(spawnSync(process.execPath, [SCRIPT, '--repo', repo], { encoding: 'utf8' }).status, 0);
+});
+
+for (const form of ['7. No UI line: backend only', '+ No UI line: backend only', '## No UI line: backend only', '- [x] No UI line: backend only', 'no UI Line : backend only', '> **No UI line**: backend only']) {
+  test(`a decline written as \`${form}\` counts`, () => {
+    track({ 'src/App.tsx': '', 'CLAUDE.md': `# app\n\n${form}\n` });
+    assert.equal(uiCoverage(repo).declined, true);
+  });
+}
+
+test('a decline inside a fenced example, or in a nested package\'s context file, does not silence the repo', () => {
+  track({ 'apps/web/src/App.tsx': '', 'CLAUDE.md': '# app\n\nWrite it like this:\n\n```md\nNo UI line: backend only\n```\n', 'services/api/CLAUDE.md': '- No UI line: this service is backend only\n' });
+  assert.deepEqual({ declined: uiCoverage(repo).declined, declinedBy: uiCoverage(repo).declinedBy }, { declined: false, declinedBy: null });
+  assert.equal(spawnSync(process.execPath, [SCRIPT, '--repo', repo], { encoding: 'utf8' }).status, 1);
 });
 
 test('prose that merely mentions the phrase is not a decline', () => {

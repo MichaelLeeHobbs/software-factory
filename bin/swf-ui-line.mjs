@@ -15,7 +15,8 @@ const NOT_SOURCE = /(^|\/)(node_modules|vendor|dist|build|coverage|fixtures|__fi
 // HTML alone is as often docs, reports, templates or vendored pages as a screen.
 const HTML = /\.html?$/i;
 const COVERED = /modern-web-guidance|\b(create|refactor)-ui(?![\w-])/;
-const DECLINE = /^[ \t>*_-]*No UI line[*_]*:/m;
+const DECLINE = /^[ \t>*_+#-]*(?:\d+[.)][ \t]+)?(?:\[[ xX]\][ \t]+)?[*_]*No UI line[*_]*[ \t]*:/im;
+const FENCED = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[^\n]*$/gm;
 
 export function uiCoverage(repoDir = process.cwd()) {
   const dir = resolve(repoDir);
@@ -33,7 +34,8 @@ export function uiCoverage(repoDir = process.cwd()) {
     .filter((p) => SOURCES.includes(basename(p)) && !NOT_SOURCE.test(p) && existsSync(join(root, p)))
     .map((p) => ({ p, text: readFileSync(join(root, p), 'utf8') }));
   const coveredBy = contexts.find(({ text }) => COVERED.test(text.split('\n').filter((l) => !DECLINE.test(l)).join('\n')))?.p ?? null;
-  const declinedBy = contexts.find(({ text }) => DECLINE.test(text))?.p ?? null;
+  // A nested package's decline speaks for that package only; the root file is the one setup writes the line to.
+  const declinedBy = contexts.find(({ p, text }) => !p.includes('/') && DECLINE.test(text.replace(FENCED, '')))?.p ?? null;
   const source = SOURCES.find((name) => existsSync(join(root, name))) ?? 'CLAUDE.md';
   return {
     root,

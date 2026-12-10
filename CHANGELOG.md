@@ -4,8 +4,8 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.50.0 (2026-12-10)
 
-- **The UI-line check takes a no** (#165). A repo that isn't front-end, or that decided against the UI line, records it with one line in its CLAUDE.md or AGENTS.md starting `No UI line:` and the reason; `swf-ui-line.mjs` then reports `declined` and exits 0, so `/swf:start setup` and the pattern census stop proposing it. HTML files alone no longer make a repo front-end, since they are as often docs, reports or templates; component files, stylesheets or a front-end framework dependency still do.
-- **Workspace and `generated:` globs use the one shared matcher** (#171). A profile's `generated:` glob with repeated `**/` no longer backtracks for seconds on a deep path. upkeep's workspace detection matches globs against each `package.json` path as pnpm does, so a bare `*` no longer takes the root package.
+- **The UI-line check takes a no** (#165). A repo that isn't front-end, or that decided against the UI line, records it with one line starting `No UI line:` and the reason in its root CLAUDE.md or AGENTS.md (a list item or heading is fine; a fenced example or a nested package's file doesn't count). `swf-ui-line.mjs` then reports `declined` and exits 0, so `/swf:start setup`, the pattern census and the nightly adoption check stop proposing it. HTML files alone no longer make a repo front-end, since they are as often docs, reports or templates; component files, stylesheets or a front-end framework dependency still do. A server-rendered app whose screens are only HTML templates now needs the line added by hand.
+- **Workspace and `generated:` globs use the one shared matcher** (#171). A profile's `generated:` glob with repeated `**/` no longer backtracks for seconds on a deep path. upkeep's workspace detection matches each glob as `<glob>/package.json`, the way pnpm and npm expand it, so `libs/**` still takes `libs` itself; a bare `*` no longer takes the root package, which counts only when listed.
 - **One `readJson`** (#164): the hooks and the upkeep probe import the shared one.
 
 By hand: nothing
