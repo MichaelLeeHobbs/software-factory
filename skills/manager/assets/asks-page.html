@@ -319,8 +319,10 @@
     state.uid = user ? await user.id().catch(() => null) : null;
     const owner = user ? await user.isOwner().catch(() => null) : null;
     if (owner === false) {
-      state.readOnly = true;
+      clearTimeout(timer);
+      $('status').textContent = '';
       setNote('This page is private to its owner. Nothing on it is shared with you.');
+      return;
     }
     state.db = db;
     watch('asks', state.asks);

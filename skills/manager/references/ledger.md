@@ -37,8 +37,8 @@ told 11:30
 
 ## Decisions pending
 
-1. APP-990: keep the old upload URL as a redirect, or drop it? a. redirect, b. drop. My pick: a, external bookmarks exist. Unblocks the APP-990 run. [ask a7f3c1 choice a,b]
-2. APP-1001: keep the card, or won't do? a. keep, b. won't do. My pick: b, the jobs stopped running in October. Unblocks the APP-1001 triage. [ask 9e02bd choice a,b]
+1. APP-990: keep the old upload URL as a redirect, or drop it? a. redirect, b. drop. My pick: a, external bookmarks exist. Unblocks the APP-990 run. [ask a7f3c1 choice a,b v1]
+2. APP-1001: keep the card? yes or no. My pick: no, the jobs stopped running in October. Unblocks the APP-1001 triage. [ask 9e02bd yesno yes,no v1]
 
 ## Decided for you
 
@@ -47,7 +47,7 @@ told 11:30
 ## Relayed
 
 - 11:20 to [app-990](#local_…): Human's answer: "redirect it for 90 days"
-- 11:40 to [app-1001](#local_…) (asks page): Human's answer: (asks page, 11:32) "won't do"
+- 11:40 to [app-1001](#local_…) (asks page): Human's answer: (asks page, 11:32) "no"
 - 11:25 to [app-753](#local_…), from the brief: "Facility scope applies to order desk only."
 
 ## Held for the digest
@@ -65,7 +65,7 @@ told 11:30
 
 `swf-manager-ledger.mjs create` writes the title line, the header and the empty Runs table; add the other sections as you need them. Its `open` and `can-archive` commands read the Runs table by its header row, so keep the `State` column and the table under `## Runs`. The header's four `key: value` lines are what other managers read to tell whose file it is: `owner` is your own session id (from `list_sessions` or `get_session`), `type` is `general`, `scoped`, `send-it` or `global`. Leave out empty sections.
 
-An `[ask <id> <kind> <option ids>]` tag on a pending decision (or in a who `human` row's Notes, after the reason) ties it to its asks-page document ([asks-page.md](asks-page.md)); it moves with the line when the row is carried, and it is what the page's answers are checked against. Card titles are the tracker's titles, unparaphrased. Session links use the real `local_…` id from `start_session` or `list_sessions`. Record the worktree path from `get_session` when you first see it; the archive checks need it. A row carried from another ledger ends its Notes with `from <date>/<slug>`.
+An `[ask <id> <kind> <option ids> v<version>]` tag on a pending decision (or in a who `human` row's Notes, after the reason) ties it to its asks-page document ([asks-page.md](asks-page.md)); it moves with the line when the row is carried, and it is what the page's answers are checked against. Card titles are the tracker's titles, unparaphrased. Session links use the real `local_…` id from `start_session` or `list_sessions`. Record the worktree path from `get_session` when you first see it; the archive checks need it. A row carried from another ledger ends its Notes with `from <date>/<slug>`.
 
 ## Who and Produces
 

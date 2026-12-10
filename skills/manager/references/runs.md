@@ -141,7 +141,7 @@ Every reference stands on its own: a PR is `<repo> PR <n>: <title>` plus what it
 
 Number decisions so each can be answered with a word ("1 a"). Route a review to the card's owner, not the human, unless they take it.
 
-When the human answers, `send_message` that run's `local_…` id, starting `Human's answer:` with their words quoted, all of one run's answers in one message. An answer on the asks page, once the ledger check in [asks-page.md](asks-page.md) accepts it, starts `Human's answer: (asks page, <HH:MM>) "<option label>"`, with any note quoted after it. Log it under **Relayed** with the time, remove it from **Decisions pending**, and set the row back to `running`, who `claude` (unless it still waits on another answer). A produces `decision` row closes only once the answer is relayed and the child has acted on it or has nothing left to do.
+When the human answers, `send_message` that run's `local_…` id, starting `Human's answer:` with their words quoted, all of one run's answers in one message. An answer on the asks page, once the ledger check in [asks-page.md](asks-page.md) accepts it, starts `Human's answer: (asks page, <local HH:MM>) "<option label>"`, with any note quoted after it. Log it under **Relayed** with the time, remove it from **Decisions pending**, and set the row back to `running`, who `claude` (unless it still waits on another answer). A produces `decision` row closes only once the answer is relayed and the child has acted on it or has nothing left to do.
 
 ## 7. Merge and close out
 

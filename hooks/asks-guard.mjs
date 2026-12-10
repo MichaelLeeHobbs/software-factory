@@ -5,14 +5,14 @@
 // answers it has handled, and a delete can't forge one.
 // Any error or missing data allows the call: this hook must never trap a session.
 import { readFileSync } from 'node:fs';
-import { log } from './lib/manager-session.mjs';
+import { isTool, log } from './lib/manager-session.mjs';
 
 const HOOK = 'asks-guard';
 const ANSWERS = 'human-answers';
 const WRITES = new Set(['set', 'update', 'str_replace']);
 
 // Some sessions spell the db tool as the Artifact tool's read_db/write_db actions with a db_op.
-const isDbTool = (name) => /(?:^|__)(?:ArtifactData|Artifact)$/.test(String(name ?? ''));
+const isDbTool = (name) => isTool(name, 'ArtifactData') || isTool(name, 'Artifact');
 
 const inAnswers = (collection) => {
   const first = String(collection ?? '').trim().split('/').find((s) => s.trim() !== '');
@@ -35,7 +35,7 @@ const forged = (input) => {
   if (WRITES.has(op)) return inAnswers(input.collection) ? [op] : [];
   if (op === 'batch') {
     return parseWrites(input.writes)
-      .filter((w) => WRITES.has(String(w?.op ?? '').trim()) && inAnswers(w?.collection))
+      .filter((w) => WRITES.has(String(w?.op ?? '').trim()) && inAnswers(w?.collection ?? input.collection))
       .map((w) => `batch ${String(w.op).trim()}`);
   }
   return [];

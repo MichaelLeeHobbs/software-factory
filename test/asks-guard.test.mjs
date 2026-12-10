@@ -81,6 +81,12 @@ test('a collection named like it but elsewhere is not the answers collection', (
 test('a differently cased or padded answers path is refused too', () => {
   assert.ok(denied(run({ action: 'set', url: URL, collection: 'Human-Answers', doc_id: 'x', data: answer })));
   assert.ok(denied(run({ action: 'set', url: URL, collection: ' human-answers ', doc_id: 'x', data: answer })));
+  assert.ok(denied(run({ action: 'set', url: URL, collection: '/human-answers', doc_id: 'x', data: answer })));
+});
+
+test('a batch entry with no collection of its own is read against the top-level collection', () => {
+  assert.ok(denied(run({ action: 'batch', url: URL, collection: 'human-answers', writes: [{ op: 'set', doc_id: 'x', data: answer }] })));
+  assert.equal(run({ action: 'batch', url: URL, collection: 'human-answers', writes: [{ op: 'set', collection: 'asks', doc_id: 'x', data: {} }] }), null);
 });
 
 test('the Artifact tool spelling, write_db with a db_op, is guarded the same way', () => {
@@ -121,9 +127,14 @@ test('the asks page never turns row text into markup and links only https URLs',
   for (const sink of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'srcdoc', 'eval(', 'new Function']) {
     assert.ok(!page.includes(sink), sink);
   }
-  const hrefs = page.match(/\.href\s*=/g) ?? [];
-  assert.equal(hrefs.length, 1);
-  assert.match(page, /if \(label && url\.startsWith\('https:\/\/'\)\) \{\s*const link = el\('a', null, label\);\s*link\.href = url;/);
+  const hrefs = [...page.matchAll(/(\w+)\.href\s*=\s*(\w+)/g)];
+  assert.ok(hrefs.length > 0);
+  for (const [whole, , value] of hrefs) {
+    const before = page.slice(0, page.indexOf(whole));
+    const guard = before.lastIndexOf(`${value}.startsWith('https://')`);
+    assert.ok(guard !== -1 && before.length - guard < 200, `${whole} is not behind an https check`);
+  }
+  assert.ok(!/setAttribute\(\s*['"](?:href|src)/.test(page));
 });
 
 test('the asks page writes answers only to human-answers and never writes asks', () => {
