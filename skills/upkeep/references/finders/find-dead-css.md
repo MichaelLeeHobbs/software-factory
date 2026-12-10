@@ -45,7 +45,7 @@ R5, from [ALGORITHM.md](find-dead-css/ALGORITHM.md) and [CONTRACT.md](find-dead-
 
 ## 1. Inventory
 
-R6. Build with the user's command in a detached checkout in the work folder, with source maps on. Parse
+R6. Build with the user's command in a clone in the work folder (R1), with source maps on. Parse
 every built stylesheet with a real CSS parser, flattening nesting, and write one `rule` record per style
 rule with its sheet, source file and line (from the source map; `""` and 0 when unmapped). Count what is
 out of scope by reason: at-rules other than style rules, runtime CSS-in-JS, sheets the user names as

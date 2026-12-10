@@ -236,6 +236,26 @@ test('agents that edit another branch get harness-made worktrees, never a hand-m
   assert.match(land, /this session's own worktree/, 'land-pr edits the PR branch, so it must stay in its own worktree');
 });
 
+test('upkeep edits a branch only through a harness-made branch agent, and mutates only a clone, never a worktree the desktop app refuses (#162)', () => {
+  const r1 = doc('skills/upkeep/SKILL.md').match(/^\*\*Where an entry edits\.\*\*[\s\S]*?\n\n/m)?.[0] ?? '';
+  assert.ok(r1, 'R1 says where an entry edits');
+  assert.match(r1, /isolation: "worktree"/, 'the branch agent is harness-made');
+  assert.match(r1, /isolated-agent-rules\.md#builder-worktrees/, 'R1 points at the run-plan rule instead of restating it');
+  assert.match(r1, /switch -c <branch> <recorded commit>/, 'the branch starts at the pinned commit (R6)');
+  assert.match(r1, /git clone[\s\S]*never a worktree/, 'a throwaway mutation copy is a clone');
+  assert.match(r1, /stop before the first edit/, 'with no isolated agent available, the run stops instead of falling back to a refused worktree');
+  assert.match(r1, /git worktree remove --force/, 'the branch agent\'s worktree is cleaned up');
+  assert.doesNotMatch(doc('skills/upkeep/SKILL.md'), /detached checkout/, 'R6 reads through the clone, not a registered worktree');
+  for (const gardener of ['test-purge', 'guardrails']) {
+    assert.match(doc(`skills/upkeep/references/gardeners/${gardener}.md`), /R1's branch agent/, `${gardener} edits through the branch agent`);
+  }
+  for (const file of markdownFiles(join(skills, 'upkeep', 'references'))) {
+    const text = readFileSync(file, 'utf8');
+    const where = relative(root, file);
+    assert.doesNotMatch(text, /worktree in the work folder|detached (copy|checkout)|git worktree add/i, `${where}: edits there are refused in a worktree session`);
+  }
+});
+
 test('batching lives in swf:batch; run-plan routes a pile of small cards there and keeps no batch mode of its own (#157)', () => {
   assert.ok(!existsSync(join(root, 'skills/run-plan/references/slow-ci-mode.md')), 'slow-CI mode moved to skills/batch/references/branches.md');
   const runPlan = doc('skills/run-plan/SKILL.md');

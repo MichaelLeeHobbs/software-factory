@@ -52,7 +52,7 @@ lane runs.
 
 ## 2. Canaries and budget
 
-Plant the canaries for the chosen lanes in a detached copy of the repo in the work folder, as
+Plant the canaries for the chosen lanes in a clone of the repo in the work folder (R1), as
 [CANARIES.md](test-garden/CANARIES.md) describes (R7).
 
 R8 from real numbers: reports to download, local runs times suite time, weak candidates times measured
