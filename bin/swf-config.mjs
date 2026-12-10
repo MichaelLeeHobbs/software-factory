@@ -21,6 +21,11 @@ export function expandHome(path) {
   return isAbsolute(path) ? path : resolve(path);
 }
 
+export function maintenanceHome(env = process.env) {
+  const home = readConfig(configPath(env)).maintenance?.home;
+  return home ? expandHome(home) : join(homedir(), '.claude', 'swf', 'maintenance');
+}
+
 // Where swf-model.mjs appends each model call's usage, and upkeep-spend.mjs reads it.
 export function usageLogPath(config, env = process.env) {
   return config.model?.usageLog ? expandHome(config.model.usageLog) : join(dirname(configPath(env)), 'model', 'usage.jsonl');

@@ -1,24 +1,26 @@
 ---
 name: maintenance
 description: >-
-  Machine housekeeping: the nightly run (token review, rules compliance, stray processes, worktree
-  prune) or one step on demand. Use for "run maintenance", "where did my tokens go?", "we have stray
-  processes", "what's PID 1234?", "prune worktrees". NOT for one session's cleanup or usage chart.
+  Machine housekeeping: the nightly run (tokens, rules, stray processes, worktree and branch prune,
+  model fit) or one step on demand. Use for "run maintenance", "where did my tokens go?", "stray
+  processes", "prune worktrees", "prune branches", "which model fits?". NOT for one session's
+  cleanup.
 metadata:
   group: "Upkeep"
-  summary: "Nightly token-efficiency review, stray-process cleanup and worktree prune"
+  summary: "Nightly token review, stray-process cleanup, worktree and branch prune, and model fit"
 ---
 
 # Maintenance
 
-Four steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
+Five steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
 
 | Step | Reference | Acts on |
 |---|---|---|
 | Token efficiency review | [references/token-efficiency.md](references/token-efficiency.md) | writes a report only |
 | Rules compliance | [references/rules-compliance.md](references/rules-compliance.md) | writes a report only |
 | Stray-process cleanup | [references/stray-processes.md](references/stray-processes.md) | kills orphaned dev process trees (Windows) |
-| Worktree prune | [references/worktree-prune.md](references/worktree-prune.md) | removes finished Claude worktrees |
+| Worktree prune | [references/worktree-prune.md](references/worktree-prune.md) | removes finished Claude worktrees, then deletes local branches whose work is on the base branch |
+| Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` only |
 
 ## Settings
 
@@ -26,11 +28,13 @@ Read `~/.claude/swf/config.json` (`SWF_CONFIG` overrides the path; a missing fil
 
 | Key | Default | Meaning |
 |---|---|---|
-| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`) and rules scans (`rules/`) |
+| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`), rules scans (`rules/`), branch prune recovery files (`branches/`), the model-fit reference (`model-fit.md`) and the open items (`open-items.json`) |
 | `maintenance.repoRoots` | `[]` | Extra folders whose git repos (up to 3 levels down) the worktree prune checks, besides repos found from session folders |
 | `maintenance.watchRepos` | `[]` | Repos whose agent-facing changes (CLAUDE.md, AGENTS.md, `.claude/skills`, `skills/`) the efficiency review measures before and after |
 | `maintenance.contextCeiling` | `200000` | Context size (tokens) the efficiency review treats as too high for one session |
 | `maintenance.strayNames` | `[]` | Extra executable names (no `.exe`) the stray scan treats as dev processes |
+| `maintenance.disposableIgnored` | `[]` | Extra git-ignore patterns (`tmp/`, `*.bak`) whose files the worktree prune may delete with a worktree, besides generated output |
+| `maintenance.keepBranches` | `[]` | Branch name patterns (`release/*`, `backup/**`) the branch prune never deletes |
 
 Always use absolute paths for the home, even from a worktree.
 
@@ -50,12 +54,13 @@ Started by the `swf-nightly-maintenance` scheduled task, or by the human ("run t
 
 ### Steps
 
-Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for." (plus the DRY RUN line when it applies).
+Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `processes`, `worktrees` (which also uses `branches`) and `model-fit`.
 
 1. `token-efficiency`
 2. `rules-compliance`
 3. `stray-processes` (skip it on a non-Windows host and say so in the report)
 4. `worktree-prune`
+5. `model-fit-review` (after the token efficiency step, whose usage scan it reads)
 
 One step failing must not stop the later ones. If a subagent errors, times out or returns nothing useful, record `failed: <reason in a few words>` for that step and go on.
 
@@ -70,13 +75,17 @@ Write `<home>/<date>.md`, at most about 30 lines, plain English, each line leadi
 - Token efficiency: <its headline line>; report: efficiency/<date>.md
 - Rules compliance: <its headline line>
 - Stray processes: <1-2 lines>
-- Worktree prune: <removed and kept counts, 1-2 lines>
+- Worktree prune: <removed and kept counts, branches deleted, 1-3 lines>
 
-## For the human
-<only items that need the human's yes or decision, one line each, from the steps' "For the human" lines and any step that failed. "Nothing." if none.>
+## Model fit
+<the model fit step's report: counts, changes to model-fit.md, top mismatches>
+
+<the open items tool's output>
 ```
 
-End the run with the report's two sections as your final message.
+The last two sections come from `swf-open-items.mjs`, which keeps every open item in the report each night until it's gone, in full the night it's raised and as one short line after that. Write the steps' `- [<label>] ...` items to `<home>/open-items/<date>.txt`, adding `- [<prefix>: step failed] <reason in a few words>` for each step that failed. Then run `node ~/.claude/swf/bin/swf-open-items.mjs --date <date> --home <home> < <that file>`, with `--carry <prefix>:` for each failed step's prefixes (so its earlier items stay open rather than clearing) and `--dry-run` in a dry run (whose file goes under `<home>/dry-run/`). Paste its output as is: `## For the human` holds tonight's new items, `## Still open` the older ones with the night each was raised.
+
+End the run with the report's last three sections as your final message.
 
 ### Hard limits
 

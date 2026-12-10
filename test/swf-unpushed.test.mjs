@@ -18,7 +18,11 @@ beforeEach(() => {
   ({ wt, commit } = cloneWithOrigin(dir));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
-const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+const cli = (...args) => {
+  const config = join(dir, 'swf-config.json');
+  writeFileSync(config, JSON.stringify({ maintenance: { home: join(dir, 'maintenance') } }));
+  return spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, SWF_CONFIG: config } });
+};
 
 // The app archives a session by detaching its worktree's HEAD; the branch work sits on no branch.
 const branchOf = (name, ...files) => {

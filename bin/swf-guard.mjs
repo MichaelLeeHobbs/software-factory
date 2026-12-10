@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isMain } from './swf-cli.mjs';
+import { globToRegExp, isMain } from './swf-cli.mjs';
 import { CatalogHomeError, catalogCandidates, catalogHome } from './upkeep-lib.mjs';
 
 const BOM = String.fromCharCode(0xfeff);
@@ -237,25 +237,6 @@ function parseRules(source) {
       rules.push(r.rule);
     });
   return { rules, skipped };
-}
-
-export function globToRegExp(glob) {
-  // Repeated `**/` would nest optional groups that backtrack for seconds on a deep path.
-  const g = glob.replace(/(?:\*\*\/)+/g, '**/');
-  let re = '';
-  for (let i = 0; i < g.length; i++) {
-    const c = g[i];
-    if (c === '*' && g[i + 1] === '*') {
-      i++;
-      if (g[i + 1] === '/') {
-        i++;
-        re += '(?:.*/)?';
-      } else re += '.*';
-    } else if (c === '*') re += '[^/]*';
-    else if (c === '?') re += '[^/]';
-    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${re}$`);
 }
 
 const ruleAllows = (rule, rel) => rule.path === rel || rule.allow.some((g) => globToRegExp(g).test(rel));

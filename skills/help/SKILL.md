@@ -42,7 +42,7 @@ A skill started by "you or Claude" also runs when you ask for it in plain words;
 | `swf:where-we-stand` | Sessions | you or Claude | Check a session's work against live state; the end-of-turn "Where we stand" block |
 | `swf:sweep-sessions` | Sessions | you or Claude | Is a session finished; save what's worth keeping; archive it on your yes |
 | `swf:upkeep` | Upkeep | you or Claude | On-demand code health: finders, censuses and gardeners (never scheduled) (costly) |
-| `swf:maintenance` | Upkeep | you or Claude | Nightly token-efficiency review, stray-process cleanup and worktree prune |
+| `swf:maintenance` | Upkeep | you or Claude | Nightly token review, stray-process cleanup, worktree and branch prune, and model fit |
 | `swf:verbs` | Adapters | you or Claude | The verb contract every skill uses for cards and PRs |
 | `swf:jira` | Adapters | you or Claude | Tracker adapter for Jira |
 | `swf:github-issues` | Adapters | you or Claude | Tracker adapter for GitHub issues |

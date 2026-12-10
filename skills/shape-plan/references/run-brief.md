@@ -50,6 +50,8 @@ Each child card holds its own acceptance criteria. Size each slice so one builde
 
 The **Model** cell is the model the builder runs on, passed straight to it, optionally followed by an effort level.
 
+Read the model-fit reference first: `model-fit.md` in the maintenance home (default `~/.claude/swf/maintenance/`), which nightly maintenance keeps from counted outcomes. The row for the slice's job gives the Default model and the brief style that worked (a tight brief or an open goal); its owner notes win. Without the file, or with no row that fits:
+
 - The fast model (`sonnet`): a small change touching a few files, and mechanical work however many files it touches: lint fixes, codemods, renames, type tightening by pattern.
 - The strongest model (`opus`): complex logic, security, data integrity or database work, CI/CD.
 
