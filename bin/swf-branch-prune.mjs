@@ -25,7 +25,7 @@ export const KEEP_PRUNED_DAYS = 30;
 export const MIN_AGE_HOURS = 24;
 const DELETE_CHUNK = 40;
 const DELETE_MS = 60000;
-const FORMAT = '%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track)%00%(worktreepath)';
+const FORMAT = '%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track)%00%(worktreepath)%00%(committerdate:unix)';
 
 const lines = (s) => s.split('\n').map((l) => l.replace(/\r$/, '')).filter((l) => l.trim());
 
@@ -33,8 +33,8 @@ function readRefs(run) {
   const heads = [];
   const pruned = [];
   for (const l of lines(run(['for-each-ref', `--format=${FORMAT}`, 'refs/heads', PRUNED]))) {
-    const [ref, sha, upstream, track, worktree] = l.split('\0');
-    if (ref.startsWith('refs/heads/')) heads.push({ name: ref.slice(11), sha, upstream, track, worktree });
+    const [ref, sha, upstream, track, worktree, committed] = l.split('\0');
+    if (ref.startsWith('refs/heads/')) heads.push({ name: ref.slice(11), sha, upstream, track, worktree, committed: Number(committed) * 1000 || null });
     else pruned.push({ ref, sha, date: ref.split('/')[2], name: ref.split('/').slice(3).join('/') });
   }
   return { heads, pruned };
@@ -49,16 +49,19 @@ const ownLiveUpstream = (h) => {
 };
 
 // The newest entry of the branch's reflog. A missing reflog (reflogs off, another ref backend) counts as recent, so
-// nothing whose age can't be read is pruned.
-export function lastTouched(commonDir, name) {
+// nothing whose age can't be read is pruned. gc empties the reflog of a branch untouched for 90 days but keeps the
+// file: that branch is old, and `fallback` (its tip's commit time) stands in.
+export function lastTouched(commonDir, name, fallback = null) {
+  let text;
   try {
-    const text = readFileSync(join(commonDir, 'logs', 'refs', 'heads', ...name.split('/')), 'utf8');
-    const last = text.trimEnd().split('\n').pop() ?? '';
-    const m = /> (\d+) [+-]\d{4}\t/.exec(last) ?? /> (\d+) [+-]\d{4}$/.exec(last);
-    return m ? Number(m[1]) * 1000 : null;
+    text = readFileSync(join(commonDir, 'logs', 'refs', 'heads', ...name.split('/')), 'utf8');
   } catch {
     return null;
   }
+  const last = text.trimEnd().split('\n').pop() ?? '';
+  const m = /> (\d+) [+-]\d{4}\t/.exec(last) ?? /> (\d+) [+-]\d{4}$/.exec(last);
+  if (m) return Number(m[1]) * 1000;
+  return text.trim() ? null : fallback;
 }
 
 const baseNames = (baseRef) => new Set(['main', 'master', baseRef.replace(/^origin\//, '').replace(/^refs\/(heads|remotes\/[^/]+)\//, '')]);
@@ -76,7 +79,7 @@ export function candidates({ heads, pruned }, { baseRef, keep = [], commonDir, n
     else if (ownLiveUpstream(h)) skipped.liveUpstream++;
     else if (restored.has(`${h.name}\0${h.sha}`)) skipped.restored.push(h.name);
     else {
-      const touched = lastTouched(commonDir, h.name);
+      const touched = lastTouched(commonDir, h.name, h.committed);
       if (touched === null || now - touched < minAgeHours * 3600_000) skipped.recent++;
       else out.push({ name: h.name, sha: h.sha, upstream: h.upstream ? (h.track === '[gone]' ? 'gone' : `tracks ${h.upstream.replace(/^refs\/remotes\//, '')}`) : 'none' });
     }
@@ -89,9 +92,11 @@ const daysBefore = (date, days) => {
   return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
 };
 
-function expirePruned(run, pruned, date) {
+// A recovery ref whose branch was restored at the same commit stays: it is what keeps the branch from being pruned again.
+function expirePruned(run, { heads, pruned }, date) {
   const from = daysBefore(date, KEEP_PRUNED_DAYS);
-  const old = pruned.filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.date < from);
+  const restored = new Set(heads.map((h) => `${h.name}\0${h.sha}`));
+  const old = pruned.filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.date < from && !restored.has(`${p.name}\0${p.sha}`));
   if (!old.length) return 0;
   return run(['update-ref', '--stdin'], { input: old.map((p) => `delete ${p.ref} ${p.sha}\n`).join(''), partial: true }).complete ? old.length : 0;
 }
@@ -121,22 +126,22 @@ function deleteBranches(run, repo, verdicts, { date, recoveryFile, baseRef, base
   for (let i = 0; i < go.length; i += DELETE_CHUNK) {
     const chunk = go.slice(i, i + DELETE_CHUNK).map((v) => v.name);
     const r = run(['branch', '-D', '--', ...chunk], { partial: true });
-    const done = new Set();
+    const was = new Map();
     for (const l of lines(r.out)) {
       const m = DELETED.exec(l.trim());
-      if (!m) continue;
-      done.add(m[1]);
-      if (expected.get(m[1])?.startsWith(m[2])) report.deleted.push(m[1]);
-      else {
-        const full = run(['rev-parse', '--verify', `${m[2]}^{commit}`]).trim();
-        run(['branch', '--', m[1], full]);
-        report.moved.push(m[1]);
-      }
+      if (m) was.set(m[1], m[2]);
     }
+    // What is gone decides, not git's message: only a branch still there was refused, and only its recovery ref goes.
+    const left = new Set(lines(run(['for-each-ref', '--format=%(refname)', ...chunk.map((n) => `refs/heads/${n}`)])));
     for (const name of chunk) {
-      if (done.has(name)) continue;
-      report.refused.push(name);
-      run(['update-ref', '-d', `${PRUNED}/${date}/${name}`, expected.get(name)], { partial: true });
+      if (left.has(`refs/heads/${name}`)) {
+        report.refused.push(name);
+        run(['update-ref', '-d', `${PRUNED}/${date}/${name}`, expected.get(name)], { partial: true });
+      } else if (was.has(name) && !expected.get(name).startsWith(was.get(name))) {
+        const full = run(['rev-parse', '--verify', `${was.get(name)}^{commit}`]).trim();
+        run(['branch', '--', name, full]);
+        report.moved.push(name);
+      } else report.deleted.push(name);
     }
   }
   return report;
@@ -163,7 +168,7 @@ export function branchPrune({ dir, base, fetch = false, mergedHeads = [], keep =
   const { list, skipped } = candidates(refs, { baseRef, keep, commonDir, now, minAgeHours });
   const cacheFile = stateDir ? patchIdCacheFile(stateDir, repoKey(dir)) : null;
   const cache = loadCache(cacheFile);
-  const { base: baseSha, results } = branchWork({ run, baseRef, tips: list, mergedHeads: new Set(mergedHeads), cache });
+  const { base: baseSha, results, patchIds } = branchWork({ run, baseRef, tips: list, mergedHeads: new Set(mergedHeads), cache });
   saveCache(cacheFile, cache);
   const verdicts = list.map((c) => ({ ...c, ...results.get(c.name) }));
   const clear = verdicts.filter((v) => v.verdict === 'clear');
@@ -181,13 +186,14 @@ export function branchPrune({ dir, base, fetch = false, mergedHeads = [], keep =
     unmerged,
     unchecked: verdicts.filter((v) => v.verdict === 'unchecked').length,
     skipped,
+    ...(patchIds ? {} : { patchIds: 'not used: git older than 2.39' }),
   };
   if (!del) return { ...result, wouldDelete: clear.map((v) => v.name) };
   if (!stateDir) throw new CheckError('--delete needs a state folder for the recovery file.');
   const recoveryFile = join(stateDir, `${date}.txt`);
   // Deleting gets its own minute: once started, it should finish rather than stop half way.
   const finish = gitRunner(dir, Date.now() + DELETE_MS);
-  const expired = expirePruned(finish, refs.pruned, date);
+  const expired = expirePruned(finish, readRefs(finish), date);
   return { ...result, ...deleteBranches(finish, dir, clear, { date, recoveryFile, baseRef, baseSha }), expiredRecoveryRefs: expired, recovery: recoveryFile };
 }
 

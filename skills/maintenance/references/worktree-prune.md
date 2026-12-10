@@ -35,12 +35,12 @@ Run each git command as its own Bash call with literal paths (no `&&`, `;`, loop
 
 After the removals, for each repo from step 2, delete local branches whose work is already on the base branch. `swf-branch-prune.mjs` does it in a fixed number of git calls however many branches there are. A branch is a candidate only when it's checked out in no worktree, isn't the base, matches no `maintenance.keepBranches` pattern, wasn't touched in the last day, and has no live upstream of its own name (no upstream, a deleted one, or one tracking another branch such as `origin/main`, which is what `git switch -c x origin/main` sets). It is deleted only when its tip is on the base branch, is the head of a change merged into it, has every commit's patch id there (squash and rebase merges), or merges into it without changing anything. Before deleting it appends `name sha` to `<home>/branches/<date>.txt` and keeps each commit under `refs/swf-pruned/<date>/<name>` for 30 days; `git branch -D` then refuses any branch checked out, rebasing or bisecting anywhere.
 
-1. With the verbs, `search-changes` for changes merged into the base branch (the repo's profile names the host; skip this for a repo with no profile or no remote). Write their head commit shas, one per line, to `<home>/branches/merged-<repo name>.txt`. A squash merge whose files main later changed again is found only this way.
+1. With the verbs, `search-changes` for changes in the merged state into the base branch, asking for each one's head commit (the repo's profile names the host). Only merged: a change closed without merging never reached the base, and its head here would delete its branch's work. Write the head commit shas, one per line, to `<home>/branches/merged-<repo name>.txt`. A squash merge whose files main later changed again is found only this way. Where the adapter gives no head commits, or the repo has no profile or no remote, leave out `--merged-heads`.
 2. `node ~/.claude/swf/bin/swf-branch-prune.mjs <repo> --fetch --merged-heads <that file> --delete --date <date>`. Interactively, or in a dry run, leave out `--delete` (in a dry run also pass `--state <home>/dry-run/branches`) and show what it would delete.
 
 It prints JSON: `deleted` (or `wouldDelete`), `how` (counts by reason), `unmerged` (branches holding work that isn't on the base, with commit counts), `unchecked` (branches the time limit cut off; they're checked again tomorrow, and the patch-id cache makes that faster), `refused`, `moved` and `skipped`. Exit 1 means it couldn't check the repo: report it and go on. Never delete a branch any other way.
 
-`unmerged` isn't a decision for tonight: those branches are listed by the weekly section below, not every night.
+It needs git 2.39 or later to trust patch ids (before that, any two binary changes to one file share one) and a git whose `merge-tree` takes `--stdin` for the content check. On an older git the output says `patchIds: not used`, or every branch with work comes out `unchecked`; only reachable and merged-change branches go, and the rest wait for a newer git.
 
 To bring one back: `git branch <name> <sha>` with the line from the recovery file, or `git branch <name> refs/swf-pruned/<date>/<name>`. A restored branch at the same commit is never pruned again.
 
@@ -75,6 +75,8 @@ Then the items for the human, one line each as `- [<label>] <one line>`. The nig
 - The kept-worktree chore from condition 5, for a kept worktree that passes every other condition.
 - `- [worktrees: no profile <repo>] <n> worktrees kept: the repo has no factory profile, so their PRs can't be checked.`
 - `- [branches: unmerged <repo>] <n> branches hold work that isn't on <base>, such as <up to three names>: push, merge or delete them.` from the branch prune's `unmerged`.
+
+- `- [branches: old git <repo>] only branches already reachable from <base> or merged as a change are pruned until git is 2.39 or later.` when the output has `patchIds`, or when every branch with work comes out `unchecked` two nights running.
 
 Nothing else is an item: counts, refusals and unchecked branches settle themselves on a later night.
 

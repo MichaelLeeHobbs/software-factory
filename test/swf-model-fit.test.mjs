@@ -7,6 +7,7 @@ import {
   factsFromScan,
   family,
   initReference,
+  readLedger,
   main,
   mergeRecords,
   parseReference,
@@ -179,4 +180,14 @@ test('the CLI runs facts then record end to end', () => {
   const errs = [];
   assert.equal(main(['record', '--facts', factsFile], () => {}, (s) => errs.push(s)), 1);
   assert.match(errs[0], /needs --facts, --in and --date/);
+});
+
+test('rerunning record for the same night replaces its outcomes instead of counting them twice', () => {
+  const night = { home, facts: [unitFor('a', 'opus', 2)], classified: [{ id: 'a', job: 'feature', outcome: 'unknown' }] };
+  record({ ...night, date: '2026-12-09' });
+  record({ ...night, date: '2026-12-10' });
+  record({ ...night, classified: [{ id: 'a', job: 'feature', outcome: 'success' }], date: '2026-12-10' });
+  const ledger = readLedger(home);
+  assert.deepEqual(ledger.map((r) => [r.date, r.outcome]), [['2026-12-09', 'unknown'], ['2026-12-10', 'success']]);
+  assert.equal(mergeRecords(ledger)[0].dollars, 4);
 });

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { branchPrune, main } from '../bin/swf-branch-prune.mjs';
 import { globToRegExp } from '../bin/swf-cli.mjs';
-import { parseMergeTree } from '../bin/swf-branch-work.mjs';
+import { branchWork, gitRunner, parseMergeTree } from '../bin/swf-branch-work.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
 
 let dir;
@@ -187,4 +187,42 @@ test('the CLI prints JSON, needs a date to delete, and exits 1 on a folder that 
   const plain = mkdtempSync(join(dir, 'plain-'));
   assert.equal(main([plain], () => {}, (s) => err.push(s), env), 1);
   assert.match(err.at(-1), /not a git checkout/);
+});
+
+test('a branch whose reflog gc emptied is aged by its commit; one with no reflog file still counts as recent', () => {
+  git(wt, 'branch', '--quiet', 'old', 'main');
+  git(wt, 'branch', '--quiet', 'unlogged', 'main');
+  const logs = join(git(wt, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'logs', 'refs', 'heads');
+  writeFileSync(join(logs, 'old'), '');
+  rmSync(join(logs, 'unlogged'));
+  const res = prune();
+  assert.deepEqual(res.wouldDelete, ['old']);
+  assert.equal(res.skipped.recent, 1);
+});
+
+test('a restored branch keeps its recovery ref past 30 days, so it is never pruned again', () => {
+  const tip = branch('squashed', ['s.txt', 's\n']);
+  squash('squashed');
+  pushMain();
+  prune({ del: true, date: '2026-12-10' });
+  git(wt, 'branch', 'squashed', tip);
+  assert.equal(prune({ del: true, date: '2027-01-20' }).expiredRecoveryRefs, 0);
+  const res = prune({ del: true, date: '2027-01-21' });
+  assert.deepEqual(res.deleted, []);
+  assert.equal(git(wt, 'rev-parse', 'squashed'), tip);
+});
+
+test('on git older than 2.39 patch ids clear nothing, since any two binary changes to one path share one', () => {
+  const tip = branch('rebased', ['r.txt', 'r1\n']);
+  commit('other.txt', 'o\n', 'main moves on');
+  git(wt, 'cherry-pick', tip);
+  commit('r.txt', 'changed on main\n', 'main moves r.txt on');
+  pushMain();
+  const real = gitRunner(wt, Date.now() + 60000);
+  const tips = [{ name: 'rebased', sha: tip }];
+  assert.equal(branchWork({ run: real, baseRef: 'main', tips }).results.get('rebased').how, 'patch-id');
+  const old = (args, o) => (args[0] === 'version' ? 'git version 2.34.1\n' : real(args, o));
+  const { results, patchIds } = branchWork({ run: old, baseRef: 'main', tips });
+  assert.equal(patchIds, false);
+  assert.equal(results.get('rebased').verdict, 'work');
 });

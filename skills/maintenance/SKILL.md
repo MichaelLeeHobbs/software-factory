@@ -51,7 +51,7 @@ Started by the `swf-nightly-maintenance` scheduled task, or by the human ("run t
 
 ### Steps
 
-Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: `." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `processes`, `worktrees` (which also uses `branches`) and `model-fit`.
+Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `processes`, `worktrees` (which also uses `branches`) and `model-fit`.
 
 1. `token-efficiency`
 2. `rules-compliance`

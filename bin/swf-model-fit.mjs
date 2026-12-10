@@ -142,7 +142,7 @@ export function renderReference(rows) {
   return [
     '# Model fit',
     '',
-    'Which model to give which job. `swf:maintenance` keeps the Evidence column from outcomes it counts each night. Edit Default, Brief style and Owner notes by hand, with no `|` inside a cell. Owner notes win over the numbers: the nightly run changes a Default only on a row with no owner note, and otherwise reports what the evidence suggests.',
+    'Which model to give which job. `swf:maintenance` keeps the Evidence column from outcomes it counts each night. Edit Default, Brief style and Owner notes by hand, with no `|` inside a cell; the nightly run rewrites everything outside the table. Owner notes win over the numbers: the nightly run changes a Default only on a row with no owner note, and otherwise reports what the evidence suggests.',
     '',
     'Models by price and strength: `haiku` < `sonnet` < `opus` < `fable`. Brief style is what worked: a tight brief (exact steps, limits) or an open goal with few restrictions.',
     '',
@@ -361,12 +361,15 @@ export function updateRows(rows, records, date) {
 export function record({ home, facts, classified, date, dryRun = false, top = 3 }) {
   const ref = referencePath(home);
   const rows = existsSync(ref) ? parseReference(readFileSync(ref, 'utf8')) : seedRows();
-  const history = readLedger(home);
+  // A rerun for the same night replaces that night's outcomes rather than counting them twice.
+  const all = readLedger(home);
+  const history = all.filter((r) => r.date !== date);
   const fresh = newRecords(classified, facts, date, history);
   const { rows: next, changes } = updateRows(rows, [...history, ...fresh], date);
   if (!dryRun) {
     mkdirSync(dirname(ledgerPath(home)), { recursive: true });
-    if (fresh.length) appendFileSync(ledgerPath(home), fresh.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    if (history.length < all.length) writeFileSync(ledgerPath(home), [...history, ...fresh].map((r) => JSON.stringify(r) + '\n').join(''));
+    else if (fresh.length) appendFileSync(ledgerPath(home), fresh.map((r) => JSON.stringify(r) + '\n').join(''));
     writeFileSync(ref, renderReference(next));
   }
   const by = (o) => fresh.filter((r) => r.outcome === o).length;

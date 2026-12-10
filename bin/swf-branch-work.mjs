@@ -12,7 +12,11 @@ export class OutOfTime extends WorkError {}
 
 // A fetch must never open a sign-in prompt or window: nightly runs have nobody to answer it.
 export const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+// Callers read git's messages, which are translated otherwise.
+const ENGLISH = { LC_ALL: 'C', LANGUAGE: 'C' };
 const MAX_BUFFER = 1024 * 1024 * 1024;
+// Before 2.39 patch-id ignores a binary diff's index line, so any two binary changes to one path get the same id.
+export const PATCH_ID_MIN = [2, 39];
 const CHUNK = 100;
 
 // One deadline for a whole run. With `partial`, a call that fails or runs out of time returns what it printed so
@@ -30,7 +34,7 @@ export function gitRunner(dir, deadline) {
       timeout: left,
       maxBuffer: MAX_BUFFER,
       windowsHide: true,
-      env: { ...process.env, ...NO_PROMPT },
+      env: { ...process.env, ...NO_PROMPT, ...ENGLISH },
     });
     if (partial) return { out: r.stdout ?? '', complete: !r.error && r.status === 0 };
     if (r.error?.code === 'ETIMEDOUT') throw new OutOfTime(`ran out of time in ${dir}.`);
@@ -142,11 +146,19 @@ function contentOnBase(run, baseSha, baseTree, tips) {
 
 // tips: [{ name, sha }]. exclude: commits counted as already safe besides base (remote tips, for local-only work).
 // Each name gets { verdict: 'clear' | 'work' | 'unchecked', how, left, unique }: `left` are the commits nothing cleared.
+export function gitVersion(run) {
+  const m = /(\d+)\.(\d+)/.exec(run(['version']));
+  return m ? [Number(m[1]), Number(m[2])] : [0, 0];
+}
+
+const atLeast = ([a, b], [x, y]) => a > x || (a === x && b >= y);
+
 export function branchWork({ run, baseRef, tips, exclude = [], mergedHeads = new Set(), cache = new Map() }) {
+  const patchIds = atLeast(gitVersion(run), PATCH_ID_MIN);
   const baseSha = run(['rev-parse', '--verify', `${baseRef}^{commit}`]).trim();
   const baseTree = run(['rev-parse', '--verify', `${baseRef}^{tree}`]).trim();
   const results = new Map();
-  if (!tips.length) return { base: baseSha, results };
+  if (!tips.length) return { base: baseSha, results, patchIds };
   const parents = graph(run, tips.map((t) => t.sha), [baseSha, ...exclude]);
   const open = [];
   for (const t of tips) {
@@ -158,18 +170,20 @@ export function branchWork({ run, baseRef, tips, exclude = [], mergedHeads = new
   const isMerge = (s) => parents.get(s).length > 1;
   let idsDone = true;
   let basePids = new Set();
-  try {
-    idsDone = fillPatchIds(run, [...new Set(open.flatMap((o) => o.unique.filter((s) => !isMerge(s))))], cache);
-    const forks = [...new Set(open.flatMap((o) => [...o.fork]))];
-    if (idsDone && forks.length) {
-      const from = oldest(run, forks);
-      const onBase = lines(run(['rev-list', '--no-merges', baseSha, `^${from}`]));
-      idsDone = fillPatchIds(run, onBase, cache);
-      basePids = new Set(onBase.map((s) => cache.get(s)).filter(Boolean));
+  if (patchIds) {
+    try {
+      idsDone = fillPatchIds(run, [...new Set(open.flatMap((o) => o.unique.filter((s) => !isMerge(s))))], cache);
+      const forks = [...new Set(open.flatMap((o) => [...o.fork]))];
+      if (idsDone && forks.length) {
+        const from = oldest(run, forks);
+        const onBase = lines(run(['rev-list', '--no-merges', baseSha, `^${from}`]));
+        idsDone = fillPatchIds(run, onBase, cache);
+        basePids = new Set(onBase.map((s) => cache.get(s)).filter(Boolean));
+      }
+    } catch (e) {
+      if (!(e instanceof OutOfTime)) throw e;
+      idsDone = false;
     }
-  } catch (e) {
-    if (!(e instanceof OutOfTime)) throw e;
-    idsDone = false;
   }
   for (const o of open) {
     o.left = o.unique.filter((s) => isMerge(s) || !basePids.has(cache.get(s) || '-'));
@@ -184,7 +198,7 @@ export function branchWork({ run, baseRef, tips, exclude = [], mergedHeads = new
     else if (idsDone && (c === false || !o.fork.size)) results.set(o.name, { verdict: 'work', left: o.left, unique: o.unique.length });
     else results.set(o.name, { verdict: 'unchecked', left: o.left, unique: o.unique.length });
   }
-  return { base: baseSha, results };
+  return { base: baseSha, results, patchIds };
 }
 
 // Patch ids never change for a commit, so each repo's are kept between nights and only new commits are diffed.
