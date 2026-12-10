@@ -362,13 +362,13 @@ export function parseProfile(text, { remoteUrl = null, fileName = 'CLAUDE.md' } 
 
 export function git(dir, args) {
   try {
-    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
   } catch {
     return null;
   }
 }
 
-const SOURCES = ['CLAUDE.md', 'AGENTS.md'];
+export const SOURCES = ['CLAUDE.md', 'AGENTS.md'];
 
 // Root is the git toplevel of repoDir (repoDir itself outside git). The first of SOURCES holding a
 // `## Factory profile` heading is read; with none, `source` is the file a proposal should go into.

@@ -57,7 +57,8 @@ Give each parallel researcher everything it needs, because it sees nothing else:
 - "Read-only. No tracker writes, no repository changes, no installs."
 - Its own scratch folder for throwaway scripts.
 - Steps 2 to 6 of the skill, the verdict table, and the claim labels.
-- The list of owning patterns from step 0 for the areas its cards touch.
+- The list of owning patterns from step 0 for the areas its cards touch; for UI work, the UI line from
+  `~/.claude/swf/on-demand/ui.md`, word for word.
 - What to return, per card: verdict, size, restatement, each claim with label and `path:line`,
   hypotheses marked unverified, related cards, conflicts, and anything it could not check and why.
 

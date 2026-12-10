@@ -2,7 +2,7 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.42.0 (2026-12-10)
+## 0.43.0 (2026-12-10)
 
 - **Each ask is said once, then lives on the asks page.** The asks page is now one page with a tab per manager. A manager says a new ask once in chat with its row's link; after that its replies carry one `N open asks: [asks page](…)` line instead of repeating the list. A turn something else woke (a check-in, a child's report) ends on one change line, or nothing. A tick on a to-do means "I did my part, please check": the manager verifies before closing it, and a closed row shows who verified it and when. Approvals and go-aheads stay chat-only, and without the page the ledger is the list. The open-asks and end-of-turn Stop hooks accept that shape and hold only a turn you started to the full list (#159).
 - **A Quick Reference page.** `pages/quick-reference/` lists the merge words, the route from idea to archive, and every skill grouped, with example phrases, copy buttons and `$$` on the costly ones. It works in light and dark and on a phone, and opens from disk too. It and the `/swf:help` table are built from each skill's new `metadata` frontmatter by `bin/swf-quickref.mjs`, and a test fails when either is stale (#160).
@@ -10,6 +10,13 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 - **Managers run to a 300K auto-compact.** A new manager's first reply tells you to set Auto-compact to 300K in that session's Context menu, and manager and maintenance text no longer advise handing a manager off sooner. The `autoCompactWindow` setting didn't take effect in the desktop app in one observed case; the per-session menu is the reliable control (#155).
 
 By hand: say "publish my swf pages" once in any Claude session to get the Quick Reference on your claude.ai account (and to move a published asks page to the new layout), and set Auto-compact to 300K in each manager session's Context menu.
+
+## 0.42.0 (2026-12-10)
+
+- **The pre-PR review brief has a fixed shape.** rules.md now says what the brief asks for: the reviewer's reasoning first, then what must change before merge (each with what breaks or misleads), then optional notes; nothing to change is a good result; findings stay inside the diff, with anything outside it in one line; and a last line saying what it couldn't check and where, which the coordinator copies into the PR verbatim. No word cap and no high/medium/low labels, which across 429 past reviews made almost every review report something. `run-plan`, `full-send` and `land-pr` brief their reviewers this way, and only must-change findings block the merge gate (#153).
+- **Front-end repos get a UI line in their CLAUDE.md.** One line, kept in `rules/on-demand/ui.md`, tells agents to use the repo's `create-ui`/`refactor-ui` skill or load `modern-web-guidance` before building or restyling a screen, and that trivial edits (lint fixes, renames) need neither. `node ~/.claude/swf/bin/swf-ui-line.mjs [--repo <dir>]` says whether a repo is front-end (it tracks UI source files or depends on a front-end framework) and whether any CLAUDE.md or AGENTS.md in it names one of those skills; `/swf:start setup` offers to write the line, and the pattern census flags a front-end repo without it. Planning, triage and builder briefs for UI work carry the line through the conventions sheet and the builder brief. The nightly rules-compliance scan adds the adoption count: UI-editing transcripts against those that loaded a UI skill, per repo (#150).
+
+By hand: optional: run `/swf:start setup` in each front-end repo to add the UI line.
 
 ## 0.41.0 (2026-12-09)
 
