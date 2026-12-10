@@ -2,7 +2,7 @@
 
 The human reads many of these a day and acts from them. Write for that reader: what they must do comes first, and nothing is there that they can't use. The log of the work belongs in the change description and the card.
 
-End every turn that did real work (edits, commits, changes, CI, card writes) this way. The message must answer "What do you need from me?", "Status?", "What's next?", "Are we done?" and "Can we archive?" without the human asking.
+End every turn that did real work (edits, commits, changes, CI, card writes) this way. A skill's conversation loop is the exception: form-idea's and shape-plan's loop and decision replies end on their questions, without the block, and the block closes the skill's report. The message must answer "What do you need from me?", "Status?", "What's next?", "Are we done?" and "Can we archive?" without the human asking.
 
 ## The message, top to bottom
 

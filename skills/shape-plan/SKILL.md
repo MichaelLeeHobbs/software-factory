@@ -13,7 +13,7 @@ metadata:
 
 The human brings a problem, a feature or a feeling that something is wrong. Together you turn it into a plan they understand and agree with, then record it as cards a separate session can build without having been in this conversation.
 
-**Change nothing in the repo.** Research is fine: read code and history, search the tracker, write throwaway scripts in your scratchpad. The only writes are to the tracker (step 6), plus the project's decision record and SRS when it keeps them, through its own process (often a docs PR), and the status line of the `idea.md` you started from, if any (step 1).
+**Change nothing in the repo.** Research is fine: read code and history, search the tracker, write throwaway scripts in your scratchpad. The only writes are to the tracker (step 6), plus the project's decision record and SRS when it keeps them, through its own process (often a docs PR), and the idea folder you started from, if any: its status line, and a copy when it came from another repo (step 1). Commit only in a worktree; in the main checkout, make one first (the EnterWorktree tool, or `git worktree add`), never switching the main checkout's branch.
 
 Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI or API directly.
 
@@ -27,7 +27,11 @@ Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI o
 
 Before proposing anything, read what exists in the code and say back, in a few lines: what you understood the human wants, in their terms; what is there today, with file paths, and where it diverges; what you'd need to know to go further.
 
-**From a formed idea:** when started with an `idea.md` from `swf:form-idea`, read it and the `brainstorming.md` beside it first. Its problem, goal, scope, systems and "must stay true" are agreed: build on them, and reopen one only with a reason the human hears. Its "for shape-plan" questions and the brainstorming's **For shape-plan** notes are where you start. Once the cards are filed, set its status line to `handed off <date> to <card key>`.
+**From a formed idea:** when started with an idea from `swf:form-idea` (its slug, and the repo it is in when that is another):
+
+- **Bring its folder where your links open.** In this repo but not yet on base: work on its branch in your worktree (`git switch idea/<slug>`, or `git switch --detach origin/idea/<slug>` when another worktree holds it, pushing with `git push origin HEAD:idea/<slug>`). From another repo or the ideas repo: read its two files from that repo's pushed branch, or its base once merged (`git -C <that checkout> fetch origin`, then `git -C <that checkout> show origin/idea/<slug>:<path>`), write them to `docs/ideas/<slug>/` here, add `Copied from: <repo> <path> at <commit>` under its status line, and commit it with your docs change, or as a docs-only change of its own.
+- **Its homework is done.** Read `idea.md` and the `brainstorming.md` beside it first, and treat the cards, code and research they cite as read. Re-fetch only what changed since its last commit (`git log --since=<that date> -- <paths it cites>`, a card's updated date). Its problem, goal, scope, systems and "must stay true" are agreed: build on them, and reopen one only with a reason the human hears. Its "for shape-plan" questions and the brainstorming's **For shape-plan** notes are where you start.
+- Once the cards are filed, set its status line to `handed off <date> to <card key>`, commit and push.
 
 The human's vision drives the design. When they explain how they see it ("the worker handles the parsing, the app only gets JSON"), restate it as rules and check every later idea against them.
 
@@ -43,12 +47,12 @@ Each reply fits on one screen:
 2. **The shape** you'd suggest now: a few bullets or a small diagram, no field lists.
 3. **At most three questions**, numbered, each with your recommended default, so the human can answer "1 yes, 2 drop".
 
-Keep the details in `<scratchpad>/shape/draft.md` and expand a part when asked ("more on X"). Don't paste the draft into the conversation. Ask about a house convention as soon as the shape depends on one.
+Keep the details in `<scratchpad>/shape/draft.md` and expand a part when asked ("more on X"). Don't paste the draft into the conversation. Ask about a house convention as soon as the shape depends on one. A loop reply is conversation: it ends on its questions, with no **Where we stand** block; that block closes the report.
 
 ## 3. Bring in other skills when they earn it
 
 - **`swf:thinking`** when the option space is open (brainstorm mode) or one either/or is expensive to get wrong (steelman mode).
-- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth. Hand it the vision rules and the conventions sheet word for word. Bring its report back in the short-loop shape; the full report stays in the draft.
+- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the vision rules and the conventions sheet word for word. Bring its report back in the short-loop shape; the full report stays in the draft.
 - **`swf:explore`** when the goal is a number and the path to it is unknown ("cut load time 80%", "halve the test suite"): the plan becomes an explore card, and the distill cards come later. Steps 5 to 7 then take the [explore branch](#explore-card-instead).
 - **Project skills for grounding:** the UI, route, schema or worker skill tells you what is cheap and what is expensive here. Read them before sizing.
 - **`swf:triage-card`** for existing cards the idea touches: fold them in, supersede them or leave them, and say which.
@@ -59,7 +63,7 @@ Research subagents that make no edits run as `Explore` or on the fast model. Whe
 
 Loop until:
 
-- every decision has an answer (the human's, or an accepted default);
+- every decision has an answer (the human's, or an accepted default), asked one per reply from a prewritten list whose premises you checked ([references/decisions.md](references/decisions.md)); debate-plan's decisions join that list;
 - each slice has a clear owner area, so slices in the same wave don't touch the same files;
 - you've re-checked the plan's key facts against the code;
 - a plan with a screen has a **sign-off list** the human agrees to: the tasks they'll do by hand to accept it, in their words, with click counts where they matter. For a replacement it covers every job in the inventory. There is no late "parity" slice.
@@ -96,4 +100,4 @@ Under **Done** (`swf:where-we-stand`'s `references/end-of-turn.md`; an ask the b
 
 ## Check
 
-Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`. For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; an `idea.md` this plan started from reads `handed off` with the epic's or card's key; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.
+Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`. For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; an `idea.md` this plan started from reads `handed off` with the epic's or card's key, committed and pushed; no main checkout's branch was switched; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.

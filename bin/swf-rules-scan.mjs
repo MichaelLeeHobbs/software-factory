@@ -190,7 +190,8 @@ manifest edit (deps),
 an edit to HTML, CSS or a component file, tests aside (ui), a repo config change
 (repo-config: settings, .gitignore, .mcp.json, plugin installs), a card moved to its finish
 state or a follow-up filed (leftovers: a Jira transition twg reports as Done, Review, Closed
-or Resolved, a GitHub issue closed, a GitHub PR merged, a card created). The swf hook's
+or Resolved, a GitHub issue closed, a GitHub PR merged, a card created), a write to a test
+file (tests), or another session started (sessions). The swf hook's
 delivery of a rule counts as reading it. Main and subagent
 transcripts are checked separately; Bash and PowerShell calls both count.
 It also counts the transcripts that edit a UI file and how many of them load a UI skill

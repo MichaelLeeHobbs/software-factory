@@ -24,7 +24,7 @@ failing rows at the top under "Check failures". Never send a report whose check 
 - <item>. Returns when: <trigger>.
 
 ## Decisions
-1. <question> Default: <answer>.
+1. <question> Default: <answer>. Rests on: <fact> (<where>, checked | not verified: <why>).
 ```
 
 ## Round log shape
@@ -44,8 +44,9 @@ R2 skeptic rebuttal -> maintainer: bulk action has no undo, a misclick clears 20
 2. **Every slice names its convention and its files.** Each slice has a non-empty "Follows:" that matches
    a row of the conventions sheet, and a non-empty "Owns:". Two slices owning the same file fail unless
    the later one says it depends on the earlier.
-3. **Every decision has a default.** Each numbered decision has a "Default:" with a concrete answer. "It
-   depends" or "your call" fails.
+3. **Every decision has a default and its premises.** Each numbered decision has a "Default:" with a
+   concrete answer, and a "Rests on:" whose every fact is marked checked (with where) or not verified.
+   "It depends" or "your call" fails.
 4. **Every convention break is a decision.** For each slice, compare what it builds with the pattern in
    its sheet row. Any departure (a new component where the sheet names one, a route that skips the named
    auth pattern, a new table where the sheet says extend) must appear as a numbered decision. A departure
@@ -63,7 +64,9 @@ R2 skeptic rebuttal -> maintainer: bulk action has no undo, a misclick clears 20
    a loop was cut short because the previous round raised nothing new.
 9. **The request survives word for word.** The user's request appears verbatim in the shared brief, and
    every need it states is either in a slice or in a numbered decision proposing to drop it.
-10. **Serial runs say so.** If the panel ran one member at a time, the report says the debate was serial.
+10. **Serial runs and shared revisions say so.** If the panel ran one member at a time, the report says
+    the debate was serial. A revision round one agent played for several builders has its `Round <n>: one
+    agent revised for <builders>.` line; an opening or rebuttal one agent wrote for two builders fails.
 11. **Behaviour decisions name their SRS rows.** Not applicable when the repo has no `docs/srs/`.
     Otherwise every numbered decision that changes what the product does names the requirement IDs it
     adds or changes and the new wording. A decision that changes behaviour with no row, or a line such
