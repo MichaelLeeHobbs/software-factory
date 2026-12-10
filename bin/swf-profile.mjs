@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isMain } from './swf-cli.mjs';
+import { globToRegExp, isMain } from './swf-cli.mjs';
 
 export { BITBUCKET_CI_WAIT_DEFAULT } from './swf-wait-bitbucket-logic.mjs';
 import { BITBUCKET_CI_WAIT_DEFAULT } from './swf-wait-bitbucket-logic.mjs';
@@ -94,27 +94,10 @@ function parseGenerated(value) {
   return problems.length ? { problems, text } : { entry: { path, command }, text };
 }
 
-function globSource(glob) {
-  let out = '';
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === '*' && glob[i + 1] === '*') {
-      i++;
-      if (glob[i + 1] === '/') {
-        i++;
-        out += '(?:.*/)?';
-      } else out += '.*';
-    } else if (c === '*') out += '[^/]*';
-    else if (c === '?') out += '[^/]';
-    else out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return out;
-}
-
 // Paths are repo-relative with forward slashes; `*` and `?` stay inside one folder, `**` crosses folders.
 export function matchesGenerated(path, generated) {
   const p = path.replace(/\\/g, '/').replace(/^\.\//, '');
-  return generated.find((g) => new RegExp(`^${globSource(g.path.replace(/^\.\//, ''))}$`).test(p)) ?? null;
+  return generated.find((g) => globToRegExp(g.path.replace(/^\.\//, '')).test(p)) ?? null;
 }
 
 function findBlock(lines) {

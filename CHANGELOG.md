@@ -2,6 +2,14 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.50.0 (2026-12-10)
+
+- **The UI-line check takes a no** (#165). A repo that isn't front-end, or that decided against the UI line, records it with one line starting `No UI line:` and the reason in its root CLAUDE.md or AGENTS.md (a list item or heading is fine; a fenced example or a nested package's file doesn't count). `swf-ui-line.mjs` then reports `declined` and exits 0, so `/swf:start setup`, the pattern census and the nightly adoption check stop proposing it. HTML files alone no longer make a repo front-end, since they are as often docs, reports or templates; component files, stylesheets or a front-end framework dependency still do. A server-rendered app whose screens are only HTML templates now needs the line added by hand.
+- **Workspace and `generated:` globs use the one shared matcher** (#171). A profile's `generated:` glob with repeated `**/` no longer backtracks for seconds on a deep path. upkeep's workspace detection matches each glob as `<glob>/package.json`, the way pnpm and npm expand it, so `libs/**` still takes `libs` itself; a bare `*` no longer takes the root package, which counts only when listed.
+- **One `readJson`** (#164): the hooks and the upkeep probe import the shared one.
+
+By hand: nothing
+
 ## 0.49.0 (2026-12-10)
 
 - **Ideas live in a repo, where their links open** (#176). form-idea writes an idea's `idea.md` and `brainstorming.md` to `docs/ideas/<slug>/` in the repo the idea is about, or to `ideas/<slug>/` in your ideas repo (new `formIdea.ideasRepo`) when it spans repos. It works on an `idea/<slug>` branch in the session's own worktree, commits and pushes after each loop, and opens a docs-only change when the idea is formed. The systems map moves beside the ideas. shape-plan copies an idea from another repo into its own, so its links open too. Ideas left in `~/.claude/swf/ideas/` are offered for a move the next time form-idea lists or opens them; nothing deletes the old folder.

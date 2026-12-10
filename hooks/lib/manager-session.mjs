@@ -66,14 +66,6 @@ export const takeBlock = (hook, sessionId, turn, extra = {}, max = MAX_BLOCKS_PE
   return saved.turn === turn && saved.count === count + 1;
 };
 
-export const readJson = (file) => {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-};
-
 export const parseLines = (raw) => {
   const entries = [];
   for (const line of raw.split('\n')) {
