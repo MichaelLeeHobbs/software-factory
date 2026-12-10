@@ -185,12 +185,18 @@ path in the work folder included ([builder worktrees](../run-plan/references/iso
 reading and running commands there still work. So an entry that commits hands its branch to one
 **branch agent**, started with the Agent tool's `isolation: "worktree"` from a session in the target
 repo, its brief carrying [the block](../run-plan/references/isolated-agent-rules.md#the-block), its
-first command `git -C <its worktree> switch -c <branch> <recorded commit>`. Every later change to the
-branch goes to it by SendMessage, and its worktree is cleaned up as builder worktrees says. A copy the
-run only mutates and throws away (canaries, mutants) is a local clone in the work folder
-(`git clone --no-checkout <repo> <copy>`, then `git -C <copy> switch --detach <recorded commit>`),
-never a worktree. With no Agent-tool isolation (another agent runtime) there is no such refusal: make
-the branch's worktree in the work folder yourself.
+first command `git -C <its worktree> switch -c <branch> <recorded commit>` (the hash without `+dirty`;
+`<branch>` a name no earlier run left), then a frozen install there. It commits; every later change to
+the branch goes to it by SendMessage. Its worktree and branch outlive the run until the PR is merged or
+dropped: the report lists them as left open. Then, or when the run ends without a PR, remove them:
+`git worktree remove --force <its worktree>`, `git branch -D worktree-agent-<id>`, and without a PR
+`git branch -D <branch>`. If you can't start such an agent in the target repo (you are a subagent, or
+the session runs in another repo), stop before the first edit and say the run needs a top-level
+session there. With no Agent-tool isolation (another agent runtime) there is no such refusal: make the
+branch's worktree in the work folder yourself. A copy the run only mutates and throws away (canaries,
+mutants) is a local clone in the work folder (`git clone --no-checkout <repo> <copy>`, then
+`git -C <copy> switch --detach <recorded commit>`), never a worktree; before each mutant,
+`git -C <copy> diff --quiet HEAD` confirms no earlier one is left.
 
 **R2. Prerequisites.** Every entry needs to run commands and write files. Check the entry's own list
 before any cost and stop naming what is missing. Never install a parser, a dependency or a browser
@@ -231,8 +237,8 @@ tool. A tool built on an earlier run is reused only after every fixture passes a
 compute a distance or check a mapping yourself: the tool does.
 
 **R6. Pin the commit.** Record the commit (with `+dirty` when the tree has changes) and read all source
-at that commit for the whole run: show files at that revision, or a detached checkout in the work
-folder; with no version control, snapshot the tree there first. Then run R12's check of the decisions
+at that commit for the whole run: show files at that revision, or R1's clone in the work folder; with
+no version control, snapshot the tree there first. Then run R12's check of the decisions
 the last run settled.
 
 **R7. Canaries.** Each entry plants known cases (its Check lists them) in the work folder, never in the
