@@ -6,13 +6,15 @@ import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { configPath, readConfig, usageLogPath } from './swf-config.mjs';
 import { forEachEntry, newCall } from './swf-transcripts.mjs';
-import { priceCall } from './swf-usage-scan.mjs';
+import { priceCall, WEIGHTS } from './swf-usage-scan.mjs';
 
 const USAGE = `Usage: node upkeep-spend.mjs --since <ISO time> [--until <ISO time>] [--session <id>]...
        [--brief <text>]... [--agent <id>]... [--work <folder>]... [--usage <file>]... [--projects <dir>]
+       [--usd]
 
-Prices an upkeep run at list price from its own records, and prints one JSON line whose
-"line" is the report's Spend line and whose "cents" goes on the ledger line.
+Measures an upkeep run from its own records, and prints one JSON line whose "line" is the
+report's Spend line, led by weighted tokens ("weighted"), with the list-price dollars beside
+them only with --usd (for an API-key sign-in), and whose "cents" goes on the ledger line.
 
 It counts every assistant call between --since and --until (default now), times written with
 Z or an offset, in:
@@ -140,7 +142,7 @@ const inside = (folder, path) => {
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 };
 
-export async function measureSpend({ files, usageFiles = [], works = [], since, until }) {
+export async function measureSpend({ files, usageFiles = [], works = [], since, until, usd = false }) {
   const byModel = new Map();
   const add = (model, usage) => {
     const m = byModel.get(model) ?? byModel.set(model, { calls: 0, ...Object.fromEntries(KINDS.map((kind) => [kind, 0])), dollars: 0 }).get(model);
@@ -187,7 +189,7 @@ export async function measureSpend({ files, usageFiles = [], works = [], since, 
       lean++;
     }
   }
-  return summarize(byModel, transcripts, lean, badLines);
+  return summarize(byModel, transcripts, lean, badLines, usd);
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -195,13 +197,18 @@ const k = (n) => (n >= 999_500 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math
 const dollars = (cents) => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
 const toCents = (usd) => Math.round(usd * 100);
 
-export function summarize(byModel, transcripts, lean, badLines = 0) {
+const weighOf = (m) =>
+  m.input * WEIGHTS.input + (m.cacheWrite5m + m.cacheWrite1h) * WEIGHTS.cacheWrite + m.cacheRead * WEIGHTS.cacheRead + m.output * WEIGHTS.output;
+
+export function summarize(byModel, transcripts, lean, badLines = 0, usd = false) {
   let total = 0;
   let calls = 0;
+  let weighted = 0;
   const models = [];
   const unpriced = [];
   for (const [model, m] of [...byModel].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     calls += m.calls;
+    weighted += weighOf(m);
     if (m.dollars === null) unpriced.push(model);
     else total += m.dollars;
     const { dollars: own, ...tokens } = m;
@@ -213,8 +220,11 @@ export function summarize(byModel, transcripts, lean, badLines = 0) {
     .map((m) => `${m.model} ${plural(m.calls, 'call')}: in ${k(m.input)}, cache write ${k(m.cacheWrite5m + m.cacheWrite1h)}, cache read ${k(m.cacheRead)}, out ${k(m.output)}`)
     .join('; ');
   const where = `${plural(calls, 'call')} in ${plural(transcripts, 'transcript')}${lean ? ` and ${plural(lean, 'lean model call')}` : ''}`;
-  const missing = unpriced.length ? `; no list price for ${unpriced.join(', ')}, so the total leaves those calls out` : '';
+  const missing = usd && unpriced.length ? `; no list price for ${unpriced.join(', ')}, so the dollar total leaves those calls out` : '';
+  const price = usd ? ` (${cents === null ? 'at least ' : ''}$${dollars(toCents(total))} at list price)` : '';
+  weighted = Math.round(weighted);
   return {
+    weighted,
     usd: cents === null ? null : dollars(cents),
     cents,
     calls,
@@ -223,7 +233,7 @@ export function summarize(byModel, transcripts, lean, badLines = 0) {
     bad_lines: badLines,
     models,
     unpriced,
-    line: `Spend: ${cents === null ? 'at least ' : ''}$${dollars(toCents(total))} at list price, measured from ${where} (${split})${missing}.`,
+    line: `Spend: ${k(weighted)} weighted tokens${price}, measured from ${where} (${split})${missing}.`,
   };
 }
 
@@ -245,6 +255,7 @@ export async function spendCli(argv, env = process.env) {
       work: { type: 'string', multiple: true },
       usage: { type: 'string', multiple: true },
       projects: { type: 'string' },
+      usd: { type: 'boolean' },
     },
   });
   const since = parseTime(values.since, '--since');
@@ -268,7 +279,7 @@ export async function spendCli(argv, env = process.env) {
   if (picked && !files.length) throw new SpendError(`no subagent named by --agent or started in the window with the --brief text, in session ${sessions.join(' or ')}`);
   const works = values.work ?? [];
   const usageFiles = values.usage ?? (works.length ? [usageLogPath(readConfig(configPath(env)), env)] : []);
-  const spend = await measureSpend({ files, usageFiles, works, since, until });
+  const spend = await measureSpend({ files, usageFiles, works, since, until, usd: values.usd === true });
   if (spend.calls === 0) throw new SpendError('no model call in that window: check --since, --session and --brief');
   return spend;
 }

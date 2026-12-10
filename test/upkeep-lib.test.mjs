@@ -10,11 +10,13 @@ import {
   catalogHome,
   CatalogHomeError,
   entryFolder,
+  isIgnored,
   MAX_INT,
   parseToolArgs,
   readToolInput,
   ToolError,
 } from '../bin/upkeep-lib.mjs';
+import { git, isolateGit } from './fixtures/git-sandbox.mjs';
 
 const repo = (...dirs) => {
   const root = mkdtempSync(join(tmpdir(), 'upkeep-lib-'));
@@ -24,18 +26,18 @@ const repo = (...dirs) => {
 
 test('with no catalog yet, the home is clean-code/ in the agent config folder', () => {
   const root = repo();
-  assert.deepEqual(catalogHome(root), { home: join(root, '.claude', 'clean-code'), exists: false });
+  assert.deepEqual(catalogHome(root), { home: join(root, '.claude', 'clean-code'), exists: false, shared: false });
 });
 
 test('an agent with no config folder gets .clean-code/ at the root', () => {
   const root = repo();
-  assert.deepEqual(catalogHome(root, { configDir: null }), { home: join(root, '.clean-code'), exists: false });
+  assert.deepEqual(catalogHome(root, { configDir: null }), { home: join(root, '.clean-code'), exists: false, shared: false });
 });
 
 test('an existing catalog is used wherever it sits at the root', () => {
   for (const dir of [join('.claude', 'clean-code'), '.clean-code', join('tools', 'clean-code')]) {
     const root = repo(dir);
-    assert.deepEqual(catalogHome(root), { home: join(root, dir), exists: true }, dir);
+    assert.deepEqual(catalogHome(root), { home: join(root, dir), exists: true, shared: false }, dir);
   }
 });
 
@@ -58,7 +60,7 @@ test('a catalog inside a symlinked or junctioned root folder is found', (t) => {
     t.skip(`this OS refused to create a directory link (${e.code}), so the linked-folder case cannot be checked here`);
     return;
   }
-  assert.deepEqual(catalogHome(root), { home: join(root, 'linked', 'clean-code'), exists: true });
+  assert.deepEqual(catalogHome(root), { home: join(root, 'linked', 'clean-code'), exists: true, shared: false });
 });
 
 test('an entry folder sits under the home, with the package path added below the entry', () => {
@@ -72,7 +74,50 @@ test('an entry folder sits under the home, with the package path added below the
 test('node_modules and a file named clean-code are not catalogs', () => {
   const root = repo(join('node_modules', 'clean-code'), 'docs');
   writeFileSync(join(root, 'docs', 'clean-code'), 'not a folder');
-  assert.deepEqual(catalogHome(root), { home: join(root, '.claude', 'clean-code'), exists: false });
+  assert.deepEqual(catalogHome(root), { home: join(root, '.claude', 'clean-code'), exists: false, shared: false });
+});
+
+// A main checkout at <dir>/main with one commit holding `ignore` as its .gitignore, and a linked worktree at <dir>/wt.
+function checkouts(ignore) {
+  const dir = mkdtempSync(join(tmpdir(), 'upkeep-lib-wt-'));
+  isolateGit(dir);
+  const main = join(dir, 'main');
+  const wt = join(dir, 'wt');
+  mkdirSync(main);
+  git(main, 'init', '--quiet');
+  writeFileSync(join(main, '.gitignore'), ignore);
+  git(main, 'add', '.gitignore');
+  git(main, 'commit', '--quiet', '-m', 'base');
+  git(main, 'worktree', 'add', '--quiet', wt, '-b', 'wt');
+  return { main, wt };
+}
+
+test('a linked worktree whose catalog folder git ignores uses the main checkout\'s, at the same repo path', () => {
+  const { main, wt } = checkouts('.claude/clean-code/\n');
+  assert.deepEqual(catalogHome(wt), { home: join(main, '.claude', 'clean-code'), exists: false, shared: true });
+  mkdirSync(join(main, '.claude', 'clean-code'), { recursive: true });
+  assert.deepEqual(catalogHome(wt), { home: join(main, '.claude', 'clean-code'), exists: true, shared: true });
+  assert.equal(entryFolder(wt, 'find-reinvention', 'apps/web'), join(main, '.claude', 'clean-code', 'find-reinvention', 'apps', 'web'));
+  assert.deepEqual(catalogHome(main), { home: join(main, '.claude', 'clean-code'), exists: true, shared: false }, 'the main checkout itself is unchanged');
+});
+
+test('an ignored catalog the worktree lacks is found where the main checkout keeps it', () => {
+  const { main, wt } = checkouts('/tools/clean-code\n');
+  mkdirSync(join(main, 'tools', 'clean-code'), { recursive: true });
+  assert.deepEqual(catalogHome(wt), { home: join(main, 'tools', 'clean-code'), exists: true, shared: true });
+});
+
+test('a worktree whose catalog folder is not ignored keeps its own, so it is committed from there', () => {
+  const { wt } = checkouts('node_modules/\n');
+  assert.deepEqual(catalogHome(wt), { home: join(wt, '.claude', 'clean-code'), exists: false, shared: false });
+  mkdirSync(join(wt, 'tools', 'clean-code'), { recursive: true });
+  assert.deepEqual(catalogHome(wt), { home: join(wt, 'tools', 'clean-code'), exists: true, shared: false });
+});
+
+test('a folder-only ignore pattern counts before the folder exists, and an unlisted folder is not ignored', () => {
+  const { main } = checkouts('.claude/clean-code/\n');
+  assert.equal(isIgnored(main, join('.claude', 'clean-code')), true);
+  assert.equal(isIgnored(main, 'tools/clean-code'), false);
 });
 
 const COMMANDS = {

@@ -32,7 +32,7 @@ own name: `exported` when assigned to `module.exports`, otherwise `private` or `
 
 For every row record: `id` (`path:line:name`), `path`, `line`, `end` (last line), `name`, `kind`,
 `visibility`, `signature` (the parameter list and return type as written, whitespace collapsed; step 4
-splits oversize groups by it), `hash` (the content hash below), `importers` (count),
+splits oversize groups by it, as find-reinvention.md "4. Group" says), `hash` (the content hash below), `importers` (count),
 `imported_by` (files) and `calls` (the ids of the other rows its body calls or renders as a JSX tag,
 sorted; `judge` reads a pair where one row calls the other as a wrapper, never a copy).
 

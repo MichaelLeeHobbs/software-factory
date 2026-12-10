@@ -13,6 +13,12 @@ verdict against that anchor, DIFFERENT included, and `runnable` those whose row 
 `utility`, not `inner`, with `effects` `pure`, `clock` or `locale`). A member that cannot run, or needs
 anything from the framework, a closure or an instance, is BLOCKED with the reason.
 
+An `inner` member is in `members` but never in `runnable`, because its row can't tell whether it
+captures anything. You may still run one: its result counts as run only when its copy needs nothing from
+the enclosing scope (no variable, parameter or `this` of the function around it); otherwise it is
+BLOCKED, naming what it captures. Running it never changes the plan: its group stays `not_runnable`
+unless another pair could run.
+
 Results are stored per pair of functions, so the plan leaves out every pair already recorded (BLOCKED
 included) for the current anchor and member hashes, and a re-run does not repeat it.
 
@@ -22,6 +28,11 @@ must hold against every call of the source. If the source takes the changed valu
 fallback text, a separator), a copy that fixes some value is a specialisation: calling the source with
 that value gives the copy's output, and the run shows nothing. Plant the change on a value the source
 fixes, or on behaviour the parameter does not control.
+
+A `beside:` pair may have no judge verdict, when the canary was judged in another group or part than its
+source. It then confirms against the canary's `expect`, written before the run (R7's expected result):
+CONFIRMED when the planted difference shows between the two columns and nothing else differs, REFUTED
+otherwise.
 
 ## How
 

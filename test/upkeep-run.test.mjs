@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, canaryCache, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
+import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, canaryCache, crossPartLinks, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/upkeep-run.mjs', import.meta.url));
@@ -146,6 +146,10 @@ function initAndAnswer(opts = {}) {
 }
 
 const callsSince = (n) => ctx.calls().slice(n);
+const writeConfig = (config) => {
+  mkdirSync(dirname(ctx.env.SWF_CONFIG), { recursive: true });
+  writeFileSync(ctx.env.SWF_CONFIG, JSON.stringify(config));
+};
 const expected = (name) => text(join(FIXTURE, 'expected', name));
 const sameAs = (actualPath, name) => assert.equal(text(actualPath), expected(name), name);
 
@@ -177,15 +181,56 @@ describe('upkeep-run init', () => {
     assert.equal(text(join(catalog, '.gitignore')), 'keep-me\nfind-reinvention/**/rows.jsonl\n', 'the line is added once');
   });
 
-  it('stops on a needs-setup preflight with swf-model\'s exit code and does nothing else', () => {
+  it('keeps a git-ignored catalog in the main checkout, shared by its worktrees, and drafts no union lines for it', () => {
+    temp = mkdtempSync(join(tmpdir(), 'upkeep-run-'));
+    const main = join(temp, 'main');
+    const wt = join(temp, 'wt');
+    cpSync(join(FIXTURE, 'pkg'), main, { recursive: true });
+    writeFileSync(join(main, '.gitignore'), 'node_modules/\n.claude/clean-code/\n');
+    git(main, 'init', '-q');
+    git(main, 'add', '-A');
+    git(main, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'base');
+    git(main, 'worktree', 'add', '-q', wt, '-b', 'wt');
+    for (const root of [main, wt]) {
+      mkdirSync(join(root, 'node_modules'));
+      symlinkSync(TYPESCRIPT, join(root, 'node_modules', 'typescript'), 'junction');
+    }
+    ctx = fakeClaudeEnv({});
+    const catalog = join(main, '.claude', 'clean-code');
+
+    const fromWorktree = stage(['init', '--root', wt, '--work', join(temp, 'work-wt')]);
+    assert.equal(fromWorktree.status, 0, fromWorktree.stderr);
+    assert.deepEqual([fromWorktree.summary.union, fromWorktree.summary.union_lines, fromWorktree.summary.shared_home], ['ignored', undefined, catalog]);
+    assert.match(fromWorktree.summary.commit, /^[0-9a-f]{40}$/, 'a clean worktree pins a clean commit');
+    const run = JSON.parse(text(join(temp, 'work-wt', 'run.json')));
+    assert.deepEqual([run.home, run.shared, run.entry], [catalog, true, join(catalog, 'find-reinvention')]);
+    assert.equal(text(join(catalog, '.gitignore')), 'find-reinvention/**/rows.jsonl\n');
+    assert.equal(existsSync(join(wt, '.claude', 'clean-code')), false, 'nothing is written in the worktree');
+
+    const fromMain = stage(['init', '--root', main, '--work', join(temp, 'work-main')]);
+    assert.equal(fromMain.status, 0, fromMain.stderr);
+    assert.deepEqual([fromMain.summary.union, fromMain.summary.shared_home], ['ignored', undefined], 'the main checkout keeps its own home');
+    assert.equal(JSON.parse(text(join(temp, 'work-main', 'run.json'))).home, catalog);
+  });
+
+  it('on a needs-setup preflight exits with swf-model\'s code, keeps a whole work folder for plans, and refuses any --cap', () => {
     const { root, work, catalog } = setup({ statusFile: 'signed-out-status.json', statusExit: 1 });
     const r = stage(['init', '--root', root, '--work', work]);
     assert.equal(r.status, 11);
     assert.equal(r.stderr, 'needs setup: not signed in. Run `claude auth login`.\n');
-    assert.equal(r.summary.stopped, 'auth');
+    assert.deepEqual([r.summary.stopped, r.summary.preflight, r.summary.rows], ['auth', 'auth', 40]);
     assert.equal(ctx.calls().length, 0);
-    assert.equal(existsSync(work), false, 'no work folder');
-    assert.equal(existsSync(catalog), false, 'no catalog folder');
+    assert.equal(existsSync(catalog), false, 'nothing written into the repo');
+    assert.equal(JSON.parse(text(join(work, 'run.json'))).preflight, 'auth');
+    for (const f of ['inventory.jsonl', 'coverage-check.jsonl', 'scope.jsonl', 'canary-inventory.jsonl']) assert.ok(existsSync(join(work, f)), f);
+
+    const plan = stage(['describe', '--work', work]);
+    assert.deepEqual([plan.status, plan.summary.plan, plan.summary.calls], [0, true, 1]);
+    assert.equal(stage(['estimate', '--work', work]).status, 0);
+    const capped = spawnSync(process.execPath, [CLI, 'describe', '--work', work, '--cap', '100000'], { encoding: 'utf8', env: ctx.env });
+    assert.equal(capped.status, 2, capped.stdout);
+    assert.equal(capped.stderr, "init's sign-in check stopped (auth): sign the command-line tool in, then run init again\n");
+    assert.equal(ctx.calls().length, 0);
   });
 
   it('stops on an accepted.jsonl the tool refuses, before any spend, leaving no run.json from an earlier init', () => {
@@ -293,28 +338,32 @@ describe('upkeep-run describe', () => {
     sameAs(join(work, 'rows.jsonl'), 'rows.jsonl');
   });
 
-  it('counts a row rejected twice as blocked, never dropped, and stores it so an immediate rerun asks nothing', () => {
+  it('counts a row rejected twice as blocked, never dropped or failing, and stores it so an immediate rerun asks nothing', () => {
     const { work } = initAndAnswer({ retryFixes: false });
     const r = stage(['describe', '--work', work, '--cap', '100000']);
-    assert.equal(r.status, 1);
-    assert.deepEqual([r.summary.described, r.summary.blocked, r.summary.failing], [37, 1, ['src/size.ts:1:humanSize']]);
+    assert.equal(r.status, 0, 'BLOCKED alone is an answer, not a failure');
+    assert.deepEqual([r.summary.described, r.summary.blocked, r.summary.left, r.summary.failing], [37, 1, 0, []]);
     assert.deepEqual(jsonl(join(work, 'describe.blocked.jsonl')), [{ id: 'src/size.ts:1:humanSize', problems: ['restates_name'] }]);
     assert.deepEqual(jsonl(join(work, 'judgments.jsonl')).filter((l) => l.path === 'src/size.ts:1:humanSize').map((l) => l.answer), [{ blocked: ['restates_name'] }]);
     assert.ok(!('verb' in jsonl(join(work, 'rows.jsonl')).find((row) => row.name === 'humanSize')));
 
     const before = ctx.calls().length;
     const again = stage(['describe', '--work', work, '--cap', '100000']);
-    assert.deepEqual([again.status, again.summary.asked, again.summary.stored, again.summary.blocked, again.summary.failing], [1, 0, 38, 1, ['src/size.ts:1:humanSize']]);
+    assert.deepEqual([again.status, again.summary.asked, again.summary.stored, again.summary.blocked, again.summary.failing], [0, 0, 38, 1, []]);
     assert.deepEqual(callsSince(before), []);
     assert.deepEqual(jsonl(join(work, 'describe.blocked.jsonl')), [{ id: 'src/size.ts:1:humanSize', problems: ['restates_name'] }]);
     assert.ok(!('verb' in jsonl(join(work, 'rows.jsonl')).find((row) => row.name === 'humanSize')));
   });
 
-  it('a plan with no cost history shows its estimate uncorrected, with its dollars at the model\'s input price', () => {
+  it('a plan with no cost history is corrected by the stage\'s prior ratio, with the wider range, and names no dollars', () => {
     const { work } = initAndAnswer();
     const r = stage(['describe', '--work', work]);
-    assert.deepEqual([r.summary.estimate, r.summary.cost_ratio], [r.summary.raw_estimate, null]);
-    assert.equal(r.summary.estimate_usd, ((r.summary.estimate * 2) / 1e6).toFixed(2), 'Sonnet 5.5 input is $2 per million');
+    const point = Math.round(r.summary.raw_estimate * 2.17);
+    assert.deepEqual(
+      [r.summary.estimate, r.summary.cost_ratio, r.summary.cost_ratio_from, r.summary.range],
+      [point, '2.17', 'prior', [Math.round(point * 0.8), Math.round(point * 1.5)]],
+    );
+    assert.equal(r.summary.estimate_usd, undefined);
   });
 
   // #61: each call cost 40,000 weighted tokens against a far smaller estimate, so later plans and cap checks scale by
@@ -332,14 +381,23 @@ describe('upkeep-run describe', () => {
     assert.equal(stage(['init', '--root', root, '--work', next]).status, 0);
     answer(next, { usage: { input_tokens: 40000 } });
     const plan = stage(['describe', '--work', next]);
-    assert.deepEqual([plan.summary.estimate, plan.summary.cost_ratio], [Math.round(plan.summary.raw_estimate * ratio), ratio.toFixed(2)]);
+    const point = Math.round(plan.summary.raw_estimate * ratio);
+    assert.deepEqual(
+      [plan.summary.estimate, plan.summary.cost_ratio, plan.summary.cost_ratio_from, plan.summary.range],
+      [point, ratio.toFixed(2), 'history', [Math.round(point * 0.9), Math.round(point * 1.25)]],
+    );
+    assert.ok(log.every((l) => Number.isInteger(l.ms) && l.ms >= 0), 'each line keeps the call\'s wall time for the run-time estimate');
 
     const before = ctx.calls().length;
     const capped = stage(['describe', '--work', next, '--cap', String(plan.summary.raw_estimate + 1)]);
     assert.deepEqual([capped.status, capped.summary.stopped, callsSince(before)], [4, 'cap', []], 'a cap that covers only the uncorrected estimate asks nothing');
 
     const map = stage(['map', '--work', work]);
-    assert.deepEqual([map.summary.cost_ratio, map.summary.estimate], [null, map.summary.raw_estimate], 'map borrows nothing from describe');
+    assert.deepEqual(
+      [map.summary.cost_ratio, map.summary.cost_ratio_from, map.summary.estimate],
+      ['2.29', 'prior', Math.round(map.summary.raw_estimate * 2.29)],
+      'map borrows nothing from describe: it keeps its own prior',
+    );
   });
 
   it('counts a billed bad reply in the cost history', () => {
@@ -934,7 +992,72 @@ const CANARIES = [
 const canaryStrings = [...REAL_STRINGS.slice(0, 4), 'size in bytes', ...REAL_STRINGS.slice(4)];
 // Groups with total alone, by its name stem: a unit with one real member.
 const GET_TOTAL = { path: 'src/lib/getTotal.ts', text: 'export function getTotal(range: number[]): number {\n  return Math.min(range[0], range[1]);\n}\n', source: 'src/store.ts:2:total', expect: 'DIFFERENT' };
-const getTotalAnswers = (work) => answer(work, { strings: ['bounded number', ...REAL_STRINGS], review: [{ name: 'bounded value', def: 'A number held within limits.' }, INSTANT] });
+describe('a run cap above model.maxCap', () => {
+  // At maxCap 1 swf-model makes one call per invocation, so every call is its own chunk.
+  it('is spent in chunks under model.maxCap, one cost line per chunk, with the same result as one run', () => {
+    const { work, cal } = grouped();
+    writeConfig({ model: { maxCap: 1 } });
+    const before = ctx.calls().length;
+    const r = judgeRun(work, cal);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([r.summary.tier, r.summary.compared, r.summary.verdicts, r.summary.failing], ['sonnet', 33, 33, []]);
+    const calls = callsSince(before);
+    assert.equal(calls.length, 7, 'calibration twice on each tier, the sample on both, then the rest: as without chunks');
+    const judgeLines = jsonl(join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'costs.jsonl')).filter((l) => l.stage === 'judge');
+    assert.deepEqual(judgeLines.map((l) => l.calls), Array(7).fill(1));
+    assert.equal(judgeLines.reduce((n, l) => n + l.actual, 0), r.summary.weighted);
+  });
+});
+
+describe('upkeep-run estimate', () => {
+  const inScopeBytes = (work) =>
+    [...jsonl(join(work, 'inventory.jsonl')), ...jsonl(join(work, 'canary-inventory.jsonl'))].filter((f) => f.t === 'file').reduce((n, f) => n + f.bytes, 0);
+
+  it('after init, estimates every stage from its plan or rule, adds the one-time tier line, and spends nothing', () => {
+    const { work } = initAndAnswer();
+    const before = ctx.calls().length;
+    const e = stage(['estimate', '--work', work]);
+    assert.equal(e.status, 0, e.stderr);
+    assert.deepEqual(callsSince(before), []);
+    const describePlan = stage(['describe', '--work', work]).summary;
+    assert.deepEqual([e.summary.describe.estimate, e.summary.describe.range, e.summary.describe.calls], [describePlan.estimate, describePlan.range, 1]);
+    assert.deepEqual([e.summary.map.calls, e.summary.map.from], [2, 'prior'], 'one batch of 38 strings and the derive call');
+    assert.deepEqual([e.summary.group.estimate, e.summary.group.range], [0, [0, 0]]);
+    const judgeRaw = Math.ceil(inScopeBytes(work) / 4) + 38 * 200 * 5;
+    assert.deepEqual([e.summary.judge.estimate, e.summary.judge.from], [Math.round(judgeRaw * 2.28), 'prior']);
+    assert.ok(e.summary.tier_once.estimate > 0, 'no judge-tier.jsonl yet');
+    const parts = [e.summary.describe, e.summary.map, e.summary.group, e.summary.judge, e.summary.tier_once];
+    assert.equal(e.summary.total.estimate, parts.reduce((n, p) => n + p.estimate, 0));
+    assert.deepEqual(e.summary.total.range, [0, 1].map((i) => parts.reduce((n, p) => n + p.range[i], 0)));
+    assert.equal(e.summary.run_cap, e.summary.total.range[1], 'the default run cap is the range\'s high end');
+    assert.deepEqual(e.summary.hours, [Math.round(e.summary.total.range[0] / 400000) / 10, Math.round((2 * e.summary.total.estimate) / 400000) / 10]);
+    assert.deepEqual([e.summary.lines, e.summary.usd, e.summary.weekly], [[], undefined, undefined]);
+    assert.deepEqual(JSON.parse(text(join(work, 'plan-start.json'))).tokens, { low: e.summary.total.range[0], point: e.summary.total.estimate, high: e.summary.total.range[1] });
+  });
+
+  it('with a reading and the window\'s size, gives the share of it as a range, what is left, and the reset warning', () => {
+    const { work, catalog } = initAndAnswer();
+    writeConfig({ plan: { weeklyTokens: 10_000_000 } });
+    writeTier(catalog, 'sonnet');
+    const soon = new Date(Date.now() + 5_000).toISOString();
+    const e = stage(['estimate', '--work', work, '--weekly', `40@${soon}`, '--usd']);
+    assert.equal(e.status, 0, e.stderr);
+    assert.equal(e.summary.tier_once, null, 'the repo has a judge tier');
+    const [low, high] = e.summary.total.range;
+    const tenth = (n) => Math.round(n * 10) / 10;
+    const share = [tenth(low / 1e5), tenth(high / 1e5)];
+    assert.ok(share[0] > 0 && share[0] < share[1], `a share worth testing: ${share}`);
+    assert.deepEqual(e.summary.weekly, { share, left: [tenth(60 - share[1]), tenth(60 - share[0])], crosses_reset: true });
+    assert.match(e.summary.lines[0], /^Weekly limit: [\d.]+% to [\d.]+% of it for this run, [\d.]+% to [\d.]+% left after; resets .*\. The run may still be going when it resets\.$/);
+    assert.equal(e.summary.usd.length, 2);
+    assert.ok(Number(e.summary.usd[0]) > 0 && Number(e.summary.usd[0]) < Number(e.summary.usd[1]));
+    const bad = spawnSync(process.execPath, [CLI, 'estimate', '--work', work, '--weekly', '40'], { encoding: 'utf8', env: ctx.env });
+    assert.equal(bad.status, 2, 'no reset given and no plan.weeklyReset');
+    assert.match(bad.stderr, /plan\.weeklyReset/);
+  });
+});
+
+const getTotalAnswers = (work) => answer(work,{ strings: ['bounded number', ...REAL_STRINGS], review: [{ name: 'bounded value', def: 'A number held within limits.' }, INSTANT] });
 
 describe('upkeep-run canaries', () => {
   it('keeps every canary answer in the machine-local cache, and a rerun with the cache asks nothing about them', () => {
@@ -1141,12 +1264,33 @@ describe('normalised signatures', () => {
   });
 });
 
+describe('links across the parts of a split group', () => {
+  const keys = { a1: ['shape:s'], a2: [], b1: ['shape:s', 'job:j'], b2: ['shape:s', 'job:j'], b3: [] };
+  const rows = (canary = []) => new Map(Object.keys(keys).map((id) => [id, { id, canary: canary.includes(id), importers: id === 'a1' ? 9 : 0, domain_out: 'text' }]));
+  const parts = [['a1', 'a2'], ['b1', 'b2', 'b3']];
+
+  it('judges each member sharing a key with another part against that key\'s anchor, in sets that fit, and skips a key one part holds', () => {
+    assert.deepEqual(crossPartLinks(parts, (id) => keys[id], (ids) => ids.length <= 3, rows()), [{ anchor: 'a1', members: ['b1', 'b2'] }]);
+    assert.deepEqual(crossPartLinks(parts, (id) => keys[id], (ids) => ids.length <= 2, rows()), [
+      { anchor: 'a1', members: ['b1'] },
+      { anchor: 'a1', members: ['b2'] },
+    ]);
+  });
+
+  it('anchors a link on a real row, never a canary', () => {
+    assert.deepEqual(crossPartLinks(parts, (id) => keys[id], () => true, rows(['a1'])), [{ anchor: 'b1', members: ['a1'] }]);
+  });
+});
+
 const CANARY_RULES = { ...RULES, verdicts: { ...RULES.verdicts, humanReadableSize: 'VARIANT', bitCount: 'DIFFERENT' } };
 
 // init with the canaries, then every model stage through judge. `files` adds source files to the fixture package.
 function judgedRun({ rules = CANARY_RULES, canaries = CANARIES, files = {} } = {}) {
   const paths = setup();
-  for (const [path, body] of Object.entries(files)) writeFileSync(join(paths.root, path), body);
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(paths.root, path)), { recursive: true });
+    writeFileSync(join(paths.root, path), body);
+  }
   git(paths.root, 'add', '-A');
   const file = join(temp, 'canaries.jsonl');
   writeFileSync(file, canaries.map((c) => JSON.stringify(c)).join('\n'));
@@ -1292,6 +1436,26 @@ describe('canaries never sway a real number', () => {
 });
 
 describe('upkeep-run finish', () => {
+  it('with end readings, measures the run\'s share of a window started in estimate, and says why another was not measured', () => {
+    const paths = judgedRun();
+    writeConfig({ plan: { weeklyTokens: 10_000_000 } });
+    const reset = '2099-01-05T09:00:00Z';
+    assert.equal(stage(['estimate', '--work', paths.work, '--weekly', `10@${reset}`]).status, 0);
+    const estimated = JSON.parse(text(join(paths.work, 'plan-start.json'))).view.weekly.share;
+    assert.equal(stage(['runs', '--work', paths.work]).status, 0);
+    assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]).status, 0);
+    const f = stage(['finish', '--work', paths.work, '--weekly', `14.5@${reset}`, '--session', '50@2099-01-01T05:00:00Z']);
+    assert.ok([0, 1].includes(f.status), f.stderr);
+    assert.equal(
+      f.summary.plan_line,
+      `Weekly limit: 4.5% used by this run (${estimated[0]}% to ${estimated[1]}%), 85.5% left; resets ${reset}. ` +
+        "5-hour window: 50% used, 50% left; resets 2099-01-01T05:00:00Z; this run's share not measured (no start reading from estimate).",
+    );
+    const measured = jsonl(join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'plan.jsonl'));
+    assert.deepEqual(measured.map(({ at, ...m }) => m), [{ window: 'weekly', reset, start: 10, end: 14.5, rise: 4.5, weighted: f.summary.tokens }]);
+    assert.ok(f.summary.tokens > 0);
+  });
+
   it('anchors a group that mixes canaries and real rows on a real row, and counts only real pairs, so reinvented equals the units', () => {
     // The judge, asked to pick, would take the canary: humanReadableSize joins three real rows, sumAll is total's only company.
     const sumAll = { path: 'src/lib/sumAll.ts', text: 'export function sumAll(values: number[]): number {\n  return values.reduce((n, v) => n + v, 0);\n}\n', source: 'src/store.ts:2:total', expect: 'VARIANT' };
@@ -1357,6 +1521,46 @@ describe('upkeep-run finish', () => {
     const again = stage(['finish', '--work', paths.work]);
     assert.equal(again.status, 0);
     assert.deepEqual(text(join(paths.entry, 'judgments.jsonl')).split('\n').filter(Boolean), catalog, 'a second finish changed the judgments');
+  });
+
+  it('judges a renamed copy that infers its return type against its source when a split would part them (issue #149)', () => {
+    // padLeft03 writes `: string`; the copy infers it, so the signatures differ while the shape key is the same.
+    const indent = { path: 'src/lib/indentThree.ts', text: "export const indentThree = (text: string) => '   ' + text;\n", source: 'src/pads.ts:3:padLeft03', expect: 'VARIANT' };
+    const id = 'src/lib/indentThree.ts:1:indentThree';
+    const rules = { ...CANARY_RULES, verdicts: { ...CANARY_RULES.verdicts, indentThree: 'VARIANT' } };
+    const { work, finish } = finishedRun({ rules, canaries: [...CANARIES, indent] });
+    const parts = jsonl(join(work, 'groups.jsonl')).filter((g) => g.t === 'part');
+    assert.ok(parts.some((p) => p.members.includes(id) && p.members.includes(indent.source)), 'the split put the copy and its source in different parts');
+    const result = jsonl(join(work, 'canaries.result.jsonl')).find((c) => c.id === id);
+    assert.deepEqual([result.grouped, result.verdict, result.ok], [true, 'VARIANT', true], result.why.join('; '));
+    assert.deepEqual([finish.status, finish.summary.failing], [0, []]);
+  });
+
+  it('ranks every open job by reach in jobs.ranked.jsonl, and splits reinvented into cross-package, cross-file and same-file', () => {
+    const files = {
+      'packages/ui/package.json': '{ "name": "ui" }\n',
+      'packages/ui/date.ts': "export const formatDate = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString() : '-');\n",
+      'lib/a/use.ts': "import { formatBytes } from '../../src/format';\nexport const a = formatBytes(1);\n",
+      'lib/b/use.ts': "import { formatBytes } from '../../src/format';\nexport const b = formatBytes(2);\n",
+    };
+    const { work, finish } = finishedRun({ files });
+    assert.equal(finish.status, 0, JSON.stringify(finish.summary));
+    const ranked = jsonl(join(work, 'jobs.ranked.jsonl'));
+    assert.deepEqual(
+      ranked.map((j) => [j.rank, j.job, j.scope, j.shared, j.packages]),
+      [
+        [1, 'G0003', 'cross-package', false, ['.', 'packages/ui']],
+        [2, 'G0001', 'cross-file', true, ['.']],
+        [3, 'G0005', 'cross-file', false, ['.']],
+        [4, 'G0002.01', 'same-file', false, ['.']],
+      ],
+    );
+    const bytes = ranked[1].members.find((m) => m.id === 'src/format.ts:3:formatBytes');
+    assert.deepEqual([bytes.shared, bytes.importers, bytes.imported_by], [true, 2, ['lib/a/use.ts', 'lib/b/use.ts']]);
+    assert.ok(ranked[1].members.filter((m) => m.id !== bytes.id).every((m) => !m.shared), 'a copy nothing imports is in a shared module');
+    const s = finish.summary;
+    assert.deepEqual([s.jobs_cross_package, s.jobs_cross_file, s.jobs_cross_file_shared, s.jobs_same_file], [1, 2, 1, 1]);
+    assert.equal(s.jobs_cross_package + s.jobs_cross_file + s.jobs_same_file, s.reinvented);
   });
 
   it('fails the run when no canary was planted, after writing everything', () => {

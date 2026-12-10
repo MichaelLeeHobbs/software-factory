@@ -51,7 +51,18 @@ test('each token kind is priced at its own rate, cache writes by TTL', async () 
   // $4 input + $5 five-minute write + $8 one-hour write + $0.20 read + $2 output.
   assert.equal(s.cents, 1920);
   assert.deepEqual(s.models, [{ model: 'claude-opus-5-5', calls: 1, input: 1_000_000, cacheWrite5m: 1_000_000, cacheWrite1h: 1_000_000, cacheRead: 1_000_000, output: 100_000, usd: '19.20' }]);
-  assert.equal(s.line, 'Spend: $19.20 at list price, measured from 1 call in 1 transcript (claude-opus-5-5 1 call: in 1.0M, cache write 2.0M, cache read 1.0M, out 100k).');
+  // Weighted: 1M input + 2M writes at 1.25 + 1M reads at 0.1 + 100k output at 5.
+  assert.equal(s.weighted, 4_100_000);
+  assert.equal(s.line, 'Spend: 4.1M weighted tokens, measured from 1 call in 1 transcript (claude-opus-5-5 1 call: in 1.0M, cache write 2.0M, cache read 1.0M, out 100k).');
+});
+
+test('the Spend line leads with weighted tokens and names dollars only with --usd', async () => {
+  const dir = projects({ main: [call('m1', '2026-12-08T10:05:00Z', ONE_OF_EACH)] });
+  const plain = await run(dir);
+  assert.doesNotMatch(plain.line, /\$/);
+  const priced = await run(dir, '--usd');
+  assert.equal(priced.line, 'Spend: 4.1M weighted tokens ($19.20 at list price), measured from 1 call in 1 transcript (claude-opus-5-5 1 call: in 1.0M, cache write 2.0M, cache read 1.0M, out 100k).');
+  assert.deepEqual([plain.cents, priced.cents], [1920, 1920], 'the ledger figure is kept either way');
 });
 
 test('fast mode doubles the rate, and a Haiku prompt over 100K tokens takes the long-prompt rate', async () => {
@@ -139,12 +150,14 @@ test('lean model calls count only when their answers went into this run\'s work 
 });
 
 test('a model with no list price is named, and the partial total is a floor, never the ledger figure', async () => {
-  const s = await run(projects({ main: [call('m1', '2026-12-08T10:05:00Z', SMALL), call('m2', '2026-12-08T10:06:00Z', SMALL, 'claude-future-9')] }));
+  const dir = projects({ main: [call('m1', '2026-12-08T10:05:00Z', SMALL), call('m2', '2026-12-08T10:06:00Z', SMALL, 'claude-future-9')] });
+  const s = await run(dir, '--usd');
   assert.equal(s.cents, null);
   assert.equal(s.usd, null);
   assert.deepEqual(s.unpriced, ['claude-future-9']);
-  assert.match(s.line, /^Spend: at least \$20\.00 at list price/);
-  assert.match(s.line, /no list price for claude-future-9, so the total leaves those calls out\.$/);
+  assert.match(s.line, /^Spend: 10\.0M weighted tokens \(at least \$20\.00 at list price\)/, 'the weighted total counts the unpriced calls');
+  assert.match(s.line, /no list price for claude-future-9, so the dollar total leaves those calls out\.$/);
+  assert.match((await run(dir)).line, /^Spend: 10\.0M weighted tokens, measured from 2 calls in 1 transcript \([^)]*\)\.$/);
 });
 
 test('--brief ignores an earlier run with the same brief in the same session', async () => {

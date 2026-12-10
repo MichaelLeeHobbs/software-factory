@@ -82,7 +82,7 @@ asks again.
   source, and names it in every verdict line; later runs keep it (Order and reuse).
 - **Residual**: once a group or part has every verdict, its members judged DIFFERENT from the anchor,
   two or more, form a new group (`<id>.R`), judged the same way in the same invocation, or by the rerun
-  after a new approval when the run cap stopped it. There is one residual level: members DIFFERENT from
+  after a new approval when the approved run cap stopped it. There is one residual level: members DIFFERENT from
   a residual's anchor form no further group, and the summary counts them as `residual_left` (real rows,
   where two or more are left). A plan (`judge` without `--cap`, the tier known) prints `residual_bound`
   beside its `estimate`: the most that level can add once the plan's asks are answered, as if every
@@ -97,7 +97,10 @@ asks again.
   them as `wrappers`.
 - **Parts of a split group**: when the cross-part group (the parts' anchors) finds VARIANT or SAME
   between two parts' anchors, `judge` judges the VARIANT and SAME members of each of those parts against
-  the other part's anchor too, and the two parts count as one job.
+  the other part's anchor too, and the two parts count as one job. A split group's `links` (step 4) are
+  judged in the same invocation: each member against its link's anchor, which is fixed, never picked. Its
+  pairs count with the part that holds the anchor, or as a job of their own (`<id>.L<nn>`) when that part
+  was left alone.
 - **Canonical** (what the report recommends keeping): an existing shared copy if one exists, else the
   member with the most importers, else the most defensive on the tricky inputs, else the one with tests.
   If the repo already depends on a library that does this job, say so next to the canonical copy.

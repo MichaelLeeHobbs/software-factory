@@ -22,6 +22,7 @@ Spend: <tokens> of <run cap> model-weighted tokens (estimate <estimate>)
 Canaries: <ok> of <planted> behaved as planted   PASS | FAIL
 Executed: <executed> of <top> top groups, <not_runnable> with no pair that can run   Network off: yes | no
 Jobs implemented 2+ times: <n> (last run: <n> | first run); <a> accepted, <o> out of scope, reopened <r>
+Jobs by reach: <p> cross-package, <f> cross-file (<s> with a copy in a shared module), <m> same-file
 Wrappers left out: <w>
 ```
 
@@ -32,6 +33,20 @@ which leaves out closed groups and wrappers. Without `accepted.jsonl`, end the l
 `wrappers`: members that call another member of their group (JUDGE.md), listed in the appendix. Wherever
 the report counts copies or members (decision list, top groups, groups 11 to 30), leave wrappers out and
 add `(+<n> wrappers, not counted)`; a wrapper never carries an "if merged" line.
+
+**Jobs by reach** is `finish`'s `jobs_cross_package`, `jobs_cross_file`, `jobs_cross_file_shared` and `jobs_same_file`; the three scopes sum to `<n>`, and `jobs.ranked.jsonl` in the work folder lists each job in that order, with its members' files, packages and importers. A job is cross-package when its members sit under two or more packages (a file's package is the folder of the nearest `package.json` at or above it, the run root when none is), else cross-file when they sit in two or more files, else same-file. A copy is in a shared module when its row is `exported` and files in two or more folders other than its own import it (`imported_by`). The inventory resolves relative imports only, so an import by package name is not counted. `<n>` counts every job alike, and same-file jobs and groups formed on a broad shape are mostly noise, so never read it as the work to do: act on the cross-package and shared-module counts first, and take the decision list and top groups from the top of `jobs.ranked.jsonl`.
+
+`<residual_left>` counts real rows, not groups: rows DIFFERENT from their residual's anchor, which no
+further level judges, so no verdict says whether they copy each other. Compare it with the rows the
+groups held, not with `<units>`. A figure as large as `<units>` or larger is expected when many groups
+formed on a broad shape (per-screen column lists, sibling hooks in one module): their anchors set most
+members aside, and so does the residual level. It is not a failure, but it makes `Jobs implemented 2+
+times` a floor: say so under the header when `<residual_left>` is at least `<units>`. The owner reads the
+decision list as usual; to look further, they run again on one package, where fewer rows share a shape.
+
+The measured spend from `upkeep-spend.mjs` (R8) covers every session of the run: the coordinator and the
+step 6 run workers as well as the stages. That is the run's cost, as R8 means it, not the stages' cost,
+which is `finish`'s `tokens`; never compare the two as one figure.
 
 If any line says FAIL, say first, above the header, that the run failed and which check.
 

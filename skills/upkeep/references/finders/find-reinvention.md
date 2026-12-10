@@ -22,7 +22,10 @@ tools to keep; the inventory uses that one whenever `typescript` is missing or o
 either, `init` prints
 `{"t":"degraded","reason":"parser",...}` and exits 4: the run stops there, and its ledger line records
 `"degraded":"parser"` (CATALOG.md "Run record"). The headless `claude` sign-in must pass swf-model's
-preflight. Running copies uses copied function text only, never the application.
+preflight: before the scope question, run the free check `node ~/.claude/swf/bin/swf-model.mjs check
+--no-probe` (it runs `claude auth status --json` and spends no tokens), inside the desktop app too, since
+the app's sign-in does not necessarily sign in the `claude` CLI. Running copies uses copied function text
+only, never the application.
 
 ## Roles
 
@@ -42,19 +45,20 @@ line: counts, `weighted` spent against `cap`, `out`, `stopped`, and at most five
 goes to files in the work folder.
 
 **R8, once per run.** A model stage (`describe`, `map`, `group`, `judge`) run without `--cap` spends
-nothing: it prints its plan (`calls`, `bytes`, `estimate` in model-weighted tokens) for what is not
-stored yet. After `init` and before spending on `describe`, estimate the whole run once: `describe` from its plan; `map` from the eligible
-rows, one short string each, in batches of 500; `judge` from the source bytes of the in-scope files
-(`file` records in `inventory.jsonl`), since each grouped function's source goes out about once, and once
-more if it lands in a residual (JUDGE.md). When no
-`judge-tier.jsonl` exists, show the tier choice and calibration as a separate, one-time line: the set
-twice on each of `opus` and `sonnet`, and about 60 member verdicts on both. Get one approval and one run
-cap (default 1.25 times the estimate; a `--cap` above `model.maxCap` is refused). Then run each model stage with `--cap <run cap minus spend so
-far>`, spend so far being the sum of `weighted` in the work folder's `spend.jsonl`. A stage's plan is
-for checking before spending, not a new approval: ask the owner again only when a plan needs more than
-is left, `judge`'s plan counting its `estimate` plus its `residual_bound`. A stage stops before a call it cannot afford (the largest call it has seen, or the call's
-estimate: its prompt plus the output its plan counts), so it ends under its cap unless a call is larger
-than that.
+nothing: it prints its plan (`calls`, `bytes`, `estimate` in model-weighted tokens and its `range`) for
+what is not stored yet. The estimate is corrected by what the stage's earlier calls really cost
+(`cost_ratio_from: "history"`), or by its prior ratio before it has any (`"prior"`, a wider range).
+After `init` and before spending on `describe`, estimate the whole run once: run `estimate --work <work
+folder>` with the usage readings (SKILL.md R8). It spends nothing and prints each stage and the total as
+ranges, the one-time tier and calibration line when no `judge-tier.jsonl` exists, `run_cap`, the run
+time in `hours`, the share of each usage window with what is left after it, and `lines`, the approval's
+sentences. Get one approval and one run cap (default `run_cap`, the range's high end). Then run each
+model stage with `--cap <run cap minus spend so far>`, spend so far being the sum of `weighted` in the
+work folder's `spend.jsonl`; any size is fine, since a stage spends a cap above `model.maxCap` in chunks
+under it. A stage's plan is for checking before spending, not a new approval: ask the owner again only
+when a plan needs more than is left, `judge`'s plan counting its `estimate` plus its `residual_bound`. A
+stage stops before a call it cannot afford (the largest call it has seen, or the call's estimate: its
+prompt plus the output its plan counts), so it ends under its cap unless a call is larger than that.
 
 | Exit | Meaning | What you do |
 |---|---|---|
@@ -62,8 +66,8 @@ than that.
 | 1 | a check failed, or ids are still failing | what the step says |
 | 2 | usage or bad input (one line on stderr) | fix the command or the file you wrote, and run it again |
 | 3 | internal error | stop and report it |
-| 4 | the run cap is reached, with work left | stop and report; answers so far are kept, and the run resumes only after a new approval |
-| 10 to 16 | swf-model: needs setup or stopped | stop (No fallback) |
+| 4 | the approved run cap is reached, with work left | stop and report; answers so far are kept, and the run resumes only after a new approval, the one case that needs one |
+| 10 to 16 | swf-model: needs setup or stopped | stop (No fallback); after `init`, its work folder still serves plans and `estimate` |
 
 `init` also exits 4 for `degraded: parser` (Prerequisites).
 
@@ -77,12 +81,15 @@ hand.
 
 R6 and R7. `init --root <repo> [--package <dir>] --work <dir> [--canaries <file>]` finds the catalog,
 pins the commit, runs the inventory ([ROWS.md](find-reinvention/ROWS.md)) and `verify --check coverage`,
-checks `accepted.jsonl` (CATALOG.md "Accepted groups"), and only then runs swf-model's preflight, whose
-probe is its one spend. It writes `run.json`, which every later stage reads.
-Every stage reads the working tree: leave the package unchanged until `finish`. A stage that finds a
-file changed since `init` exits 2 (`the package changed since init`): run `init` again, and the stored
-answers keep what was already asked. A failed `init` removes `run.json`, so no stage runs on its
-half-made work folder.
+checks `accepted.jsonl` (CATALOG.md "Accepted groups"), writes the work folder and the canaries'
+inventory, and last runs swf-model's preflight, whose probe is its one spend. It writes `run.json`, which
+every later stage reads, with `preflight`: `ready`, or why the preflight stopped. A stopped preflight
+still exits with swf-model's code and line (10 to 16), but the work folder is whole, so plans and
+`estimate` work while the owner signs in; a stage given `--cap` refuses (exit 2) until `init` runs again
+and passes. Every stage reads the working tree: leave the package unchanged until `finish`. A stage
+that finds a file changed since `init` exits 2 (`the package changed since init`): run `init` again, and
+the stored answers keep what was already asked. An `init` that exits 1 (coverage, `accepted.jsonl`,
+canaries to replant) removes `run.json`, so no stage runs on its half-made work folder.
 
 Canaries live in a cache on this machine, outside the repo (CATALOG.md "Canaries"), and `init` without
 `--canaries` reuses them. Plant them on a first run, on another machine, and when `init` exits 1 naming
@@ -106,7 +113,7 @@ described; other kinds are never grouped. A row whose hash has a stored `describ
 asked or a higher one is not asked again. The rest go out packed by `slice` (whole files, 60 KB), one call
 per slice with ROWS.md's worker brief, each answer checked with `verify --check ids` and `verify --check
 rows`. Rejected rows go back once in the same invocation, each problem named. Rows still rejected are
-BLOCKED (`describe.blocked.jsonl`), counted and never dropped; exit 1 for them alone is no reason to stop.
+BLOCKED (`describe.blocked.jsonl`), counted in `blocked` and never dropped; they alone leave exit 0.
 A BLOCKED row is stored as such (a `describe` line with answer `{"blocked":[...]}`), so a re-run does
 not ask it again and it stays BLOCKED until its code changes. To have it asked again anyway, delete
 that line from `judgments.jsonl` (the work folder's, and the catalog's once `finish` copied it).
@@ -130,9 +137,13 @@ whose input describe worded otherwise still meets its source) or a name stem, lo
 common to group, and drops duplicate and subset groups. The stage merges two groups sharing two or more members when the union fits 25 members and 150 KB
 of source, once per group, never chaining; overlaps it cannot merge get a `keep` pair. A group over the
 cap splits by normalised signature (nullability and parameter-object wrapping ignored), then by verb,
-then, for a part still over it, by one model call whose answer is stored. Each part's anchor is picked
-from the rows, and one cross-part group holds the parts' anchors (JUDGE.md says what follows when it
-finds a match). Then `verify --check groups`; a problem fails the run.
+then, for a part still over it, by one model call whose answer is stored. Members that share a shape
+split as one (each takes the smallest signature in its shape), so a copy that infers its return type
+stays with the source that writes it. Each part's anchor is picked from the rows, and one cross-part
+group holds the parts' anchors (JUDGE.md says what follows when it finds a match). Members that still
+share a job or shape key, other than the group's own, with a member of another part get `links` on the
+group's record: each is judged against that key's anchor in step 5. Then `verify --check groups`; a
+problem fails the run.
 
 `group` spends nothing unless a split needs the model and no stored answer covers it. A split answer
 that is missing, or does not put every member in a part that fits, fails `group` (exit 1) with no
@@ -143,7 +154,7 @@ cap.
 
 `judge [--cap N] [--calibration <file>]`, as JUDGE.md describes: calibration on each tier it uses, the
 tier chosen once per repo, then every group in priority order, judged per pair of functions from source,
-with one level of residual groups, cross-part checks and conflicts settled in the same invocation. Write the
+with one level of residual groups, cross-part checks, links and conflicts settled in the same invocation. Write the
 calibration set from real functions you read and pass it on a first run; later runs reuse the catalog's.
 Exit 1 with `calibration: failed` stops the run. Exit 1 otherwise names members with no valid verdict
 (`failing` lists real rows, `canary_failing` counts canaries): run `judge` again, and only they are
@@ -158,7 +169,8 @@ and store it with `runs --record <file>`, which plans again.
 
 ## 7. Finish, report and run record
 
-`finish` runs `accepted` and `tally`, writes the catalog (CATALOG.md) and `canaries.result.jsonl`, checks
+`finish` runs `accepted` and `tally`, writes the catalog (CATALOG.md), `canaries.result.jsonl` and
+`jobs.ranked.jsonl` (every open job by reach, REPORT.md "Header"), checks
 this entry's Check, and prints the report's headline numbers and `tokens`: the model-weighted tokens all
 stages of this run spent. Exit 1 means the Check failed; `failing` says how, and the catalog is still
 written. Then R10: the report from [REPORT.md](find-reinvention/REPORT.md), and the run record with
@@ -174,7 +186,10 @@ Plant four canaries at step 1, self-contained, each copied from a real function 
    written as a private top-level const in a component-style file.
 2. A byte formatter rewritten in a different style (a reduce where it loops), named to share no stem with
    any real function (`humanReadableSize`).
-3. An error-message helper, renamed, with one changed fallback text.
+3. An error-message helper, renamed, with one changed fixed value. Change the fallback text only when the
+   source fixes it; when the source takes the fallback as a parameter, a fixed fallback in the copy is a
+   specialisation and the run shows nothing (RUN.md), so change another value the source fixes (its
+   null handling, say) or copy an error helper that has no fallback parameter.
 4. A negative: a function sharing a real helper's vocabulary but doing another job.
 
 If the package has no date, byte or error helper, copy from the largest groups' families instead. Plant

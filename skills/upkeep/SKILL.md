@@ -222,16 +222,28 @@ Keep canary IDs on a separate list: canaries go through every step but stay out 
 catalog, the decision list and every count except the report's Canaries line. A judge never sees the
 canaries during calibration. After the run, confirm no canary is left in the real tree.
 
-**R8. Budget and one approval.** Estimate cost in list-price dollars from the real counts (tokens per
-step times the provider's published price, plus build, render or query time where the entry has them).
-Show it, get one approval and a cap (default 1.25 times the estimate). An entry's own tool may cap in
-its own unit (find-reinvention's `--cap`, in weighted tokens): show the dollar figure beside it (its plan
-prints `estimate_usd`).
+**R8. Budget and one approval.** Estimate cost as a range of weighted tokens from the real counts (plus
+build, render or query time where the entry has them). Lead the approval with the share of the weekly
+usage limit the run takes, as a range, and what is left after it, and the same for the 5-hour window
+when it is listed. Read the usage from the desktop app's `get_usage` ("Weekly · all models"
+`percentUsed` and `resetsAt`, and the 5-hour window when listed); where nothing exposes it, ask the human
+once for the weekly reset and store it as config `plan.weeklyReset` (ISO with `Z`), and ask each run
+for the share used. `node ~/.claude/swf/bin/upkeep-plan.mjs --tokens <low>-<high> --weekly
+<pct>[@<reset>] [--session <pct>@<reset>]` turns the range into the approval's `lines`
+(find-reinvention's `estimate` runs it itself). When the run may still be going at a reset
+(`crosses_reset`), say so and offer a smaller scope or a start just after the reset. When the share is
+unknown (no `plan.weeklyTokens` in config and no measured run yet), say the run will measure it. Put
+the weighted tokens beside the share; dollars only for an API-key sign-in whose owner asks (`--usd`).
+Get one approval and a cap (default the range's high end); an entry's own tool may cap in its own unit
+(find-reinvention's `--cap`, in weighted tokens). At the end, read the usage again and give it to the
+entry's finish (find-reinvention's `finish --weekly`), which measures the run's share for the next
+estimate. A reading includes other sessions' use, so a measured share overstates the run's own: the
+safe direction.
 
 Before the first spend, note in the work folder the start time in UTC (with `Z`) and the session id
 (`$CLAUDE_CODE_SESSION_ID`). Spend is measured, never estimated after the fact:
-`node ~/.claude/swf/bin/upkeep-spend.mjs --since <start> --work <work folder>` prices at list price
-every call of the run from its own records: yours, every nested worker's, and the lean stages' calls
+`node ~/.claude/swf/bin/upkeep-spend.mjs --since <start> --work <work folder>` measures in weighted
+tokens every call of the run from its own records: yours, every nested worker's, and the lean stages' calls
 whose answers went into the work folder. If you are a subagent, add `--brief "<one line of your own
 brief>"` so only your part of the session counts. A resumed run measures all of itself: `--session <id>`
 for each session the work folder notes, and `--brief` for each coordinator that worked on it. Check spend against the cap between steps;
@@ -239,10 +251,12 @@ reaching the cap stops the run cleanly, and it resumes from the work folder. If 
 the Spend line says so; never report a partial count as the spend.
 
 **A run budget is the cap.** When the user set a budget for the run ("until about 50% usage", "until
-the session runs out"), that is the approval: no cap-raise asks inside it. Check a dollar budget with
-the spend tool. A share of subscription usage cannot be read here: in the R8 approval, ask once for the
-dollar figure it stands for and use that as the cap; without one, say the share cannot be enforced and
-the run stops only at the usage limit or the user's word. Before the budget is reached, stop only for a
+the session runs out"), that is the approval: no cap-raise asks inside it. A share of usage becomes a
+weighted-token cap through tokens per percent (`upkeep-plan.mjs`: config `plan.weeklyTokens` or
+`plan.sessionTokens`, or learned from earlier runs), or is checked against the app's usage reading
+between stages; with neither, say the share cannot be enforced and the run stops only at the usage limit
+or the user's word. An API-key user's dollar budget is checked with the spend tool's `--usd`. Before the
+budget is reached, stop only for a
 blocker: an irreversible step, a call only the owner can make, or no unit of work left
 that does not wait on an answer. Answer other questions from best practice where the factory rules
 allow, add the rest to the report's decision list, and keep going. A turn that ends waiting on the user
@@ -259,10 +273,11 @@ A check that could not run has failed. There is no skipped state.
 
 **R10. Report, catalog and run record.** Write the report as the entry's `REPORT.md` lays out, every
 number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists. Its Spend line
-starts with the `line` that R8's `upkeep-spend.mjs` prints when the work is done; this rule replaces any
-other model-spend figure or unit an entry's `REPORT.md` shows (weighted tokens, "estimated from
-tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
-time). Then append the run record, one line in the ledger in the format
+starts with the `line` that R8's `upkeep-spend.mjs` prints when the work is done (weighted tokens, with
+dollars only under `--usd`); this rule replaces any other model-spend figure or unit an entry's
+`REPORT.md` shows ("$<total>", "estimated from tokens"). Keep after it the cap, the share of each usage
+window the run took (find-reinvention's `finish` prints it as `plan_line`), and any costs the tool cannot
+see (queries, bytes scanned, machine time). Then append the run record, one line in the ledger in the format
 [ledger/LEDGER.md](references/ledger/LEDGER.md) "The record" gives, with the entry's own metric and
 `comparable` fields and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
 header and the decision list, each decision as a **Decide** line with its choices, your pick and the why

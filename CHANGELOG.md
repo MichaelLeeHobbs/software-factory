@@ -2,6 +2,23 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.43.0 (2026-12-10)
+
+- **Upkeep approvals speak in your plan's limits, not dollars.** An upkeep run's approval now leads with the share of your weekly limit (and the 5-hour window) it will take, as a range, and what you'll have left. It warns when the run could still be going at a reset, and offers a smaller scope or a later start. Usage and reset times come from the desktop app's usage reading. Where nothing shows them, the skill asks once for your weekly reset (`plan.weeklyReset`). Each run's start and end readings calibrate the next estimate. Weighted tokens stay the unit for caps and calibration. Dollars show only for an API-key sign-in, on request (`--usd`), and the Spend line leads with tokens.
+- **find-reinvention fixes from its first whole-repo run** (#149):
+  - `upkeep-run.mjs estimate` prints the whole-run estimate the coordinator used to work out by hand.
+  - Estimates are recalibrated from that run's measured 2.2× overrun.
+  - A stage keeps going inside the approved run cap instead of stopping at `model.maxCap` (2M) per call.
+  - `init` leaves a usable work folder when the sign-in check fails, so you can still estimate while you fix it.
+  - A copy split into a different part of an oversized group than its source is now judged against it.
+  - `finish` ranks jobs by reach (`jobs.ranked.jsonl`, with cross-package and cross-file counts).
+  - A git-ignored catalog in a worktree is written under the main checkout, so worktree runs share one store.
+  - `describe` exits 0 when the only problems are BLOCKED rows.
+  - The docs now cover pre-refactor catalogs, canary wording, inner rows and residuals.
+- **upkeep's skill description is down to its trigger phrases**, under the 300-character cap (#128).
+
+By hand: optional: if you use upkeep from the plain CLI with no desktop app, add `"plan": {"weeklyReset": "<any past reset, ISO with Z>"}` to `~/.claude/swf/config.json`, or answer the skill's one-time question.
+
 ## 0.42.0 (2026-12-10)
 
 - **The pre-PR review brief has a fixed shape.** rules.md now says what the brief asks for: the reviewer's reasoning first, then what must change before merge (each with what breaks or misleads), then optional notes; nothing to change is a good result; findings stay inside the diff, with anything outside it in one line; and a last line saying what it couldn't check and where, which the coordinator copies into the PR verbatim. No word cap and no high/medium/low labels, which across 429 past reviews made almost every review report something. `run-plan`, `full-send` and `land-pr` brief their reviewers this way, and only must-change findings block the merge gate (#153).
