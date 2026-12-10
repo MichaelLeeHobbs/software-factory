@@ -52,6 +52,11 @@ test("a scoped CLAUDE.md naming the repo's own create-ui skill covers it; the CL
   assert.equal(spawnSync(process.execPath, [SCRIPT, '--repo', repo], { encoding: 'utf8' }).status, 0);
 });
 
+test('a fixture CLAUDE.md, or one naming a different skill, does not cover a front-end repo', () => {
+  track({ 'src/App.tsx': '', 'CLAUDE.md': 'Scaffold with `create-ui-app`.\n', 'test/fixtures/CLAUDE.md': 'Load `modern-web-guidance`.\n' });
+  assert.deepEqual({ frontEnd: uiCoverage(repo).frontEnd, covered: uiCoverage(repo).covered }, { frontEnd: true, covered: false });
+});
+
 test('a front-end framework dependency makes a repo front-end with no UI file tracked', () => {
   track({ 'package.json': JSON.stringify({ dependencies: { react: '^19.0.0', zod: '^3.0.0' } }) });
   assert.deepEqual(uiCoverage(repo).frameworks, ['react']);

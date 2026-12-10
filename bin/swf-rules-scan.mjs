@@ -29,7 +29,6 @@ async function scanFile(file, since, home) {
   const firstTrigger = {};
   const firstRead = {};
   let index = 0;
-  let uiEditAt;
   let uiSkillAt;
   let cwd = null;
   let sessionId = info.sessionId;
@@ -59,7 +58,6 @@ async function scanFile(file, since, home) {
       if (read && firstRead[read] === undefined) firstRead[read] = index;
       if (uiSkillAt === undefined && loadsUiSkill(c)) uiSkillAt = index;
       if (!inWindow) continue;
-      if (uiEditAt === undefined && RULES.ui.call(c, home)) uiEditAt = index;
       for (const [rule, { call, confirm }] of Object.entries(RULES)) {
         if (firstTrigger[rule] !== undefined) continue;
         const label = call(c, home);
@@ -76,7 +74,8 @@ async function scanFile(file, since, home) {
     const status = r === undefined ? 'missed' : r < t.index ? 'read-first' : 'read-late';
     return { rule, status, trigger: t.label, at: t.at };
   });
-  const ui = uiEditAt === undefined ? null : { loaded: uiSkillAt !== undefined, first: uiSkillAt < uiEditAt };
+  const uiEdit = firstTrigger.ui?.index;
+  const ui = uiEdit === undefined ? null : { loaded: uiSkillAt !== undefined, first: uiSkillAt < uiEdit };
   return { ...info, sessionId, cwd, badLines, results, ui };
 }
 

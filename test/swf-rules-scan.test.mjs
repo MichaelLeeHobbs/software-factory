@@ -232,9 +232,9 @@ test('UI skill adoption: transcripts that edit a UI file, how many load a UI ski
   const inWorktree = (entry) => ({ ...entry, cwd: 'C:/work/acme/app/.claude/worktrees/ui-12' });
   transcript('p/first.jsonl', [skill('modern-web-guidance:modern-web-guidance'), call('Edit', { file_path: 'D:/app/src/App.tsx' })]);
   transcript('p/late.jsonl', [inWorktree(call('Edit', { file_path: 'D:/app/src/a.css' })), skill('create-ui')]);
-  transcript('p/never.jsonl', [{ ...call('Write', { file_path: 'D:/site/index.html' }), cwd: 'C:/work/acme/site' }]);
+  transcript('p/never.jsonl', [{ ...call('Write', { file_path: 'D:/site/index.html' }), cwd: 'C:/work/acme/site' }, skill('other-ui'), skill('create-ui-app')]);
   transcript('p/never/subagents/agent-a.jsonl', [call('MultiEdit', { file_path: 'D:/app/src/b.vue' })]);
-  transcript('p/no-ui.jsonl', [skill('modern-web-guidance'), call('Edit', { file_path: 'D:/app/src/App.test.tsx' }), skill('other-ui')]);
+  transcript('p/no-ui.jsonl', [skill('modern-web-guidance'), call('Edit', { file_path: 'D:/app/src/App.test.tsx' })]);
   const r = await scanRules({ projectsDir: projects, home: HOME });
   assert.deepEqual(r.uiSkill, {
     transcripts: 4,

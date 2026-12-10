@@ -4,6 +4,7 @@ import { basename, join, resolve } from 'node:path';
 import { isMain } from './swf-cli.mjs';
 import { git, SOURCES } from './swf-profile.mjs';
 import { isUiPath, slash } from './swf-rule-triggers.mjs';
+import { readJson } from './swf-sessions.mjs';
 
 // rules/on-demand/ui.md quotes this word for word; test/swf-ui-line.test.mjs holds the two together.
 export const UI_LINE =
@@ -11,15 +12,7 @@ export const UI_LINE =
 
 const FRAMEWORKS = new Set(['react', 'vue', 'svelte', '@angular/core', 'solid-js', 'preact', 'astro', 'lit', 'next', 'nuxt', '@sveltejs/kit', '@remix-run/react']);
 const NOT_SOURCE = /(^|\/)(node_modules|vendor|dist|build|coverage|fixtures|__fixtures__|tests?|e2e)\//i;
-const COVERED = /modern-web-guidance|\b(create|refactor)-ui\b/;
-
-function readJson(file) {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-}
+const COVERED = /modern-web-guidance|\b(create|refactor)-ui(?![\w-])/;
 
 export function uiCoverage(repoDir = process.cwd()) {
   const dir = resolve(repoDir);
@@ -33,7 +26,7 @@ export function uiCoverage(repoDir = process.cwd()) {
       for (const name of Object.keys(pkg?.[field] ?? {})) if (FRAMEWORKS.has(name)) frameworks.add(name);
     }
   }
-  const contextFiles = tracked.filter((p) => SOURCES.includes(basename(p)));
+  const contextFiles = tracked.filter((p) => SOURCES.includes(basename(p)) && !NOT_SOURCE.test(p));
   const coveredBy = contextFiles.find((p) => existsSync(join(root, p)) && COVERED.test(readFileSync(join(root, p), 'utf8'))) ?? null;
   const source = SOURCES.find((name) => existsSync(join(root, name))) ?? 'CLAUDE.md';
   return {
