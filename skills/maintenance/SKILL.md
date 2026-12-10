@@ -4,6 +4,9 @@ description: >-
   Machine housekeeping: the nightly run (token review, rules compliance, stray processes, worktree
   prune) or one step on demand. Use for "run maintenance", "where did my tokens go?", "we have stray
   processes", "what's PID 1234?", "prune worktrees". NOT for one session's cleanup or usage chart.
+metadata:
+  group: "Upkeep"
+  summary: "Nightly token-efficiency review, stray-process cleanup and worktree prune"
 ---
 
 # Maintenance

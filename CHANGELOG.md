@@ -2,7 +2,7 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.45.0 (2026-12-10)
+## 0.46.0 (2026-12-10)
 
 - **Upkeep approvals speak in your plan's limits, not dollars.** An upkeep run's approval now leads with the share of your weekly limit (and the 5-hour window) it will take, as a range, and what you'll have left. It warns when the run could still be going at a reset, and offers a smaller scope or a later start. Usage and reset times come from the desktop app's usage reading. Where nothing shows them, the skill asks once for your weekly reset (`plan.weeklyReset`). Each run's start and end readings calibrate the next estimate. Weighted tokens stay the unit for caps and calibration. Dollars show only for an API-key sign-in, on request (`--usd`), and the Spend line leads with tokens.
 - **find-reinvention fixes from its first whole-repo run** (#149):
@@ -18,6 +18,15 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 - **upkeep's skill description is down to its trigger phrases**, under the 300-character cap (#128).
 
 By hand: optional: if you use upkeep from the plain CLI with no desktop app, add `"plan": {"weeklyReset": "<any past reset, ISO with Z>"}` to `~/.claude/swf/config.json`, or answer the skill's one-time question.
+
+## 0.45.0 (2026-12-10)
+
+- **Each ask is said once, then lives on the asks page.** The asks page is now one page with a tab per manager. A manager says a new ask once in chat with its row's link; after that its replies carry one `N open asks: [asks page](…)` line instead of repeating the list. A turn something else woke (a check-in, a child's report) ends on one change line, or nothing. A tick on a to-do means "I did my part, please check": the manager verifies before closing it, and a closed row shows who verified it and when. Approvals and go-aheads stay chat-only, and without the page the ledger is the list. The open-asks and end-of-turn Stop hooks accept that shape and hold only a turn you started to the full list (#159).
+- **A Quick Reference page.** `pages/quick-reference/` lists the merge words, the route from idea to archive, and every skill grouped, with example phrases, copy buttons and `$$` on the costly ones. It works in light and dark and on a phone, and opens from disk too. It and the `/swf:help` table are built from each skill's new `metadata` frontmatter by `bin/swf-quickref.mjs`, and a test fails when either is stale (#160).
+- **One skill publishes both pages.** Say "publish my swf pages" for the Quick Reference, or "set up my asks page" (`swf:publish-pages`): it publishes the page to your own claude.ai account, records its link as `pages.<name>` in your swf config (an older `manager.asksPage` is read as `pages.asks`), and after an upgrade republishes to the same link. The asks page stays opt-in: an unnamed publish leaves it out. Each install prints a REPUBLISH line for every published page older than the copy it installed, and the Global manager republishes those at its next start.
+- **Managers run to a 300K auto-compact.** A new manager's first reply tells you to set Auto-compact to 300K in that session's Context menu, and manager and maintenance text no longer advise handing a manager off sooner. The `autoCompactWindow` setting didn't take effect in the desktop app in one observed case; the per-session menu is the reliable control (#155).
+
+By hand: say "publish my swf pages" once in any Claude session to get the Quick Reference on your claude.ai account (and to move a published asks page to the new layout), and set Auto-compact to 300K in each manager session's Context menu.
 
 ## 0.44.0 (2026-12-10)
 

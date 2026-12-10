@@ -4,6 +4,10 @@ description: >-
   Codebase cleanup on request: "how clean is this repo", "what's due for cleanup", "run the next
   cleanup", or a named job (duplicate helpers, dead code, flaky tests, stale docs). NOT on a schedule
   or from another skill, a diff or PR review (/code-review), fixing its findings, or a security audit.
+metadata:
+  group: "Upkeep"
+  summary: "On-demand code health: finders, censuses and gardeners (never scheduled)"
+  cost: "high"
 ---
 
 # Upkeep

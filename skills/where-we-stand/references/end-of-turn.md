@@ -27,7 +27,7 @@ An ask stays at the top until the human answers it. Every turn puts each open as
 
 Never point at another part of the message ("see Decide", "the decisions above"): put the thing itself there.
 
-A skill may add its own labels after Done (where-we-stand's **Couldn't verify** and **Tidied**). A manager's digest keeps the groups in `swf:manager`'s `references/runs.md` section 5, which its Stop hook reads; "Every line" below applies to it too.
+A skill may add its own labels after Done (where-we-stand's **Couldn't verify** and **Tidied**). A manager's digest keeps the groups in `swf:manager`'s `references/runs.md` section 5, which its Stop hook reads; "Every line" below applies to it too. There a manager says each ask once, then carries it on one linked open-asks line instead of repeating it here or in Left open.
 
 ## Every line
 
