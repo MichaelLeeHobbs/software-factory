@@ -24,8 +24,8 @@ estimate reaches the approved budget (default 60 minutes). The report says how m
 
 ## Work copy
 
-Make one detached copy of the repo at the recorded commit in the work folder and install dependencies
-there. Before each mutant, restore the target file from version control and confirm the copy has no
+Make one clone of the repo at the recorded commit in the work folder (R1 "Where an entry edits") and
+install dependencies there. Before each mutant, restore the target file from version control and confirm the copy has no
 changes. A copy that stays dirty ends the lane: stacked mutants make every result false.
 
 ## Map each test to one target
