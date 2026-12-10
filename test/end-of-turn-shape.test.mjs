@@ -197,7 +197,9 @@ test("no-ask-label: a manager's linked open-asks line stands in for the label, i
   assert.deepEqual(checks(report({ ...waiting, top: `PR 12 merged.\n\n${link}` })), []);
   assert.deepEqual(checks(report({ ...waiting, leftOpen: link })), []);
   assert.deepEqual(checks(report({ ...waiting, leftOpen: '3 open asks: [your ledger](C:/ledgers/2026-12-10/general.md)' })), []);
+  assert.deepEqual(checks(report({ ...waiting, leftOpen: '3 open asks: [your ledger](<C:/Users/Jane Doe/ledgers/general.md>)' })), [], 'a path with a space, in <…>');
   assert.deepEqual(checks(report({ ...waiting, leftOpen: '**14 open asks** on the asks page.' })), ['no-ask-label'], 'a count with no link');
+  assert.deepEqual(checks(report({ ...waiting, leftOpen: '0 open asks: [PR 12](https://github.com/acme/app/pull/12)' })), ['no-ask-label'], 'a link to something else');
   assert.deepEqual(checks(report({ ...waiting, top: `\`\`\`\n${link}\n\`\`\`` })), ['no-ask-label'], 'a quoted example');
   assert.deepEqual(checks(report({ state: 'Waiting on you.', leftOpen: `${link}\n  - You: PR 12 merge.` })), ['undated'], 'a You: entry still needs its date');
 });

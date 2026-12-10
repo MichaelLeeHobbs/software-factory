@@ -300,7 +300,7 @@ export function install({
   const byHand = upgrade && plugin && previousPlugin !== plugin ? byHandSince(readChangelog(sourceDir), previousPlugin, plugin) : [];
   let republish = [];
   try {
-    republish = stalePages({ dir: join(swfDir, 'pages'), config: readConfig(join(swfDir, 'config.json')) });
+    republish = stalePages({ dir: join(swfDir, 'pages'), config: readConfig(process.env.SWF_CONFIG || join(swfDir, 'config.json')) });
   } catch (err) {
     notices.push(`published pages not checked: ${err.message}`);
   }

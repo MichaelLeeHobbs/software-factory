@@ -124,8 +124,8 @@ const hasLabel = (lines, words) =>
     return words.test(label) && (words === SHAPE_WORDS || !/nothing needs? you$/i.test(label));
   });
 // A manager keeps its asks on the asks page or its ledger and links them on one line ("**14 open asks:** [asks page](…)",
-// swf:manager runs.md section 5), so that line stands in for the label.
-export const OPEN_ASKS = /\b\d+ open asks?\b[^\n]*?\]\([^)\s]+\)/i;
+// swf:manager runs.md section 5), so that line stands in for the label. A ledger path with a space is written <…>.
+export const OPEN_ASKS = /\b\d+ open asks?\b[^\n]*?\[[^\]\n]*\b(?:asks|ledger)\b[^\]\n]*\]\((?:<[^>\n]+>|[^)\s]+)\)/i;
 
 // "**1. shared-config PR #25**" or "## 2. Cards": a title inside the bold. "**1.** Merge PR 12?" is a numbered ask.
 const NUMBERED_SECTION = new RegExp(`^\\s{0,3}(?:#{1,6}\\s+(?:${BOLD})?|${BOLD})\\s*\\d{1,2}[.)]\\s+[^*_\\s]`);

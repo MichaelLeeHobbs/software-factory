@@ -31,7 +31,7 @@ Next day, a fresh Global manager runs `node ~/.claude/swf/bin/swf-manager-ledger
 
 ## The swf pages
 
-The asks page ([asks-page.md](asks-page.md)) and the Quick Reference are yours to publish. Right after your Start, run `node ~/.claude/swf/bin/swf-pages.mjs status`: republish every `stale` page with [swf:publish-pages](../../publish-pages/SKILL.md) (an upgrade changed it) and say so in one line. Publish a `new` one only when the human asks ("publish my swf pages", "set up my asks page"). Write your own tab on the asks page like any manager.
+You keep the asks page ([asks-page.md](asks-page.md)) and the Quick Reference current. Right after your Start, run `node ~/.claude/swf/bin/swf-pages.mjs status`: republish every `stale` page with [swf:publish-pages](../../publish-pages/SKILL.md) (an upgrade changed it) and say so in one line. Publish a `new` one only when the human asks ("publish my swf pages", "set up my asks page"). Write your own tab on the asks page like any manager.
 
 ## `/btw` reminder
 

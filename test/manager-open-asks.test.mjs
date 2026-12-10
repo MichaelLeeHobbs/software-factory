@@ -407,3 +407,14 @@ test('with the open asks linked, an ask is said once: a turn the human starts ne
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `PR 12 merged.\n\n${link}` }), null, 'shown, and linked');
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: 'PR 12 merged.' })?.decision, 'block', 'shown, but nothing links the list');
 });
+
+test('a linked open-asks line never says an ask the human has not been shown', () => {
+  const env = setup([{ transcript: fixture('wrapup-blocked') }]);
+  const link = '**3 open asks:** [asks page](https://claude.ai/artifact/0f3c9a1e)';
+  const child = `[child](#${localId(1)})`;
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_WAKE_TURN], lastMessage: `**Still running:** 1: ${child}\n\n${link}` })?.decision, 'block', 'a woken turn naming the child outside a change line');
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `Done: ${child} opened PR 3.\n\n${link}` })?.decision, 'block', 'a human turn naming the child outside Needs you');
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `+ deploy app-auth? in ${child}\n\n${link}` })?.decision, 'block', "a human turn's asks go under Needs you");
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `${needsYou(localId(1))}\n\n${link}` }), null);
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: 'All good.\n\n```\n0 open asks: [asks page](b)\n```' })?.decision, 'block', 'a line in a code fence links nothing');
+});

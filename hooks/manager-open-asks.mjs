@@ -1,6 +1,7 @@
 // Stop hook: a manager session may not end a turn until its final message lists,
-// under **Needs you** (or anywhere, once it links its open asks), every question a child in its ledger's open
-// rows has open for the human and not yet shown them, no 🟠 line names a question already answered in the
+// under **Needs you** (or a woken turn's `+` change line), every question a child in its ledger's open
+// rows has open for the human and not yet shown them (in a turn the human started, every one, unless the message
+// links its open asks), no 🟠 line names a question already answered in the
 // child, every line the human acts from links each child it names, none quotes a cut-off fragment, and none asks
 // them to archive a child whose row is verified finished (the manager archives those itself).
 // The app relays only a child's recap and last message (400 chars), so a wrap_up
@@ -140,6 +141,18 @@ const needsYouSection = (message) => {
 
 const askKey = (c) => `${c.localId}@${c.at}`;
 
+const FENCE = /^\s*(?:```|~~~)/;
+const inFence = (lines, i) => {
+  let open = false;
+  for (let j = 0; j <= i; j++) {
+    if (FENCE.test(lines[j])) {
+      if (j === i) return true;
+      open = !open;
+    }
+  }
+  return open;
+};
+
 const decide = (input) => {
   if (!input.transcript_path || !existsSync(input.transcript_path)) return null;
   const raw = readFileSync(input.transcript_path, 'utf8');
@@ -192,18 +205,21 @@ const decide = (input) => {
       ? input.last_assistant_message
       : lastAssistantText(entries);
   const section = needsYouSection(message);
-  // With the open asks linked (the asks page or the ledger, runs.md section 5), each ask is said once: a new one
-  // may sit in a woken turn's change line rather than under Needs you, and one already shown is not repeated.
-  const linksAsks = OPEN_ASKS.test(message);
-  const listed = (c) => (linksAsks ? message : section).includes(`(#${c.localId})`);
+  const start = turnStart(entries);
+  const turn = turnKey(start);
+  const human = humanStarted(start);
+  // runs.md section 5: an ask is said once, under Needs you, or on a woken turn's `+` change line; after that a
+  // linked open-asks line (the asks page or the ledger) carries it. A link elsewhere (Still running, Done) never says it.
+  const prose = message.split('\n').filter((_, i, all) => !inFence(all, i));
+  const linksAsks = prose.some((l) => OPEN_ASKS.test(l));
+  const changeLines = human ? '' : prose.filter((l) => /^\s*(?:[-*]\s+)?\+\s/.test(l)).join('\n');
+  const listed = (c) => section.includes(`(#${c.localId})`) || changeLines.includes(`(#${c.localId})`);
 
   // A wake from a child, timer or event need not repeat asks the human has already
   // been shown; a turn they started gets the full list unless the message links it.
-  const start = turnStart(entries);
-  const turn = turnKey(start);
   const { state, save } = hookState(HOOK, input.session_id ?? 'unknown');
   const shown = new Set(state.shown ?? []);
-  const fullList = humanStarted(start) && !linksAsks;
+  const fullList = human && !linksAsks;
   const missing = open.filter((c) => !listed(c) && (fullList || !shown.has(askKey(c))));
   const orangeLines = message.split('\n').filter((l) => l.includes('🟠'));
   const stale = answered.filter((c) => orangeLines.some((l) => l.includes(`(#${c.localId})`)));

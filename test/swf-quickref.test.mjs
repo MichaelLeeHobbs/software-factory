@@ -49,6 +49,22 @@ test('example phrases are the quoted ones before the NOT clause', () => {
   assert.deepEqual(examplesOf(undefined), []);
 });
 
+test('an example slash command is the plugin one, and a repeat in another case or with a full stop shows once', () => {
+  assert.deepEqual(examplesOf('Use for "/run-plan APP-1", "/swf:help", "full stop", "Full stop."'), ['/swf:run-plan APP-1', '/swf:help', 'full stop']);
+});
+
+test('metadata written as a block is refused, naming the skill', () => {
+  assert.throws(() => parseFrontmatter('---\nname: x\nmetadata:\n  summary: >-\n    two\n    lines\n---\n'), /metadata\.summary must be one line/);
+  const work = mkdtempSync(join(tmpdir(), 'swf-quickref-'));
+  try {
+    mkdirSync(join(work, 'skills', 'bad'), { recursive: true });
+    writeFileSync(join(work, 'skills', 'bad', 'SKILL.md'), '---\nname: bad\nmetadata:\n  summary: |\n    x\n---\n');
+    assert.throws(() => readSkills(work), /skills\/bad\/SKILL\.md frontmatter/);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test('the page data cannot close its own script tag', () => {
   const page = buildPage('<main><!-- swf-quickref:data --></main>', [{ name: 'x', summary: '</script><b>' }]);
   assert.doesNotMatch(page.split('id="swf-skills">')[1], /<\/script><b>/);

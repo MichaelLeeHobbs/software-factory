@@ -48,7 +48,9 @@ export function parseFrontmatter(text) {
     if (key === 'metadata') {
       for (const line of nested) {
         const kv = /^[ \t]+([\w-]+):[ \t]*(.*)$/.exec(line);
-        if (kv) out.metadata[kv[1]] = scalar(kv[2]);
+        if (!kv) continue;
+        if (/^[>|][-+]?$/.test(kv[2].trim())) throw new Error(`metadata.${kv[1]} must be one line`);
+        out.metadata[kv[1]] = scalar(kv[2]);
       }
     } else if (/^[>|][-+]?$/.test(value.trim())) {
       out[key] = nested.map((l) => l.trim()).join(value.trim().startsWith('|') ? '\n' : ' ').trim();
@@ -59,9 +61,17 @@ export function parseFrontmatter(text) {
   return out;
 }
 
-// The phrases a description quotes as what a person says, before its NOT clause.
-export const examplesOf = (description) =>
-  [...String(description ?? '').split(/\sNOT\s/)[0].matchAll(/"([^"\n]{2,60})"/g)].map((m) => m[1]);
+// The phrases a description quotes as what a person says, before its NOT clause. A slash command is the plugin's
+// (`/swf:<name>`), and a phrase repeated in another case or with a full stop shows once.
+export const examplesOf = (description) => {
+  const seen = new Set();
+  return [...String(description ?? '').split(/\sNOT\s/)[0].matchAll(/"([^"\n]{2,60})"/g)]
+    .map((m) => m[1].replace(/^\/(?!swf:)/, '/swf:'))
+    .filter((x) => {
+      const key = x.toLowerCase().replace(/[.!]+$/, '');
+      return !seen.has(key) && seen.add(key);
+    });
+};
 
 export function readSkills(root = REPO_ROOT) {
   const dir = join(root, 'skills');
@@ -69,14 +79,19 @@ export function readSkills(root = REPO_ROOT) {
   return readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isDirectory() && existsSync(join(dir, e.name, 'SKILL.md')))
     .map((e) => {
-      const fm = parseFrontmatter(readFileSync(join(dir, e.name, 'SKILL.md'), 'utf8')) ?? { metadata: {} };
+      let fm;
+      try {
+        fm = parseFrontmatter(readFileSync(join(dir, e.name, 'SKILL.md'), 'utf8')) ?? { metadata: {} };
+      } catch (err) {
+        throw new Error(`skills/${e.name}/SKILL.md frontmatter: ${err.message}`);
+      }
       return {
         name: e.name,
         group: fm.metadata.group ?? null,
         summary: fm.metadata.summary ?? null,
         startedBy: fm['disable-model-invocation'] === 'true' ? 'you' : 'you or Claude',
         cost: fm.metadata.cost === 'high',
-        examples: examplesOf(fm.description),
+        examples: examplesOf(fm.description).filter((x) => x !== `/swf:${e.name}`),
       };
     })
     .sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
@@ -135,6 +150,7 @@ export function staleFiles(root = REPO_ROOT) {
 
 if (isMain(import.meta.url)) {
   try {
+    if (!existsSync(join(REPO_ROOT, 'skills'))) throw new Error('Run this from the swf repo (node bin/swf-quickref.mjs), not from ~/.claude/swf.');
     if (process.argv.includes('--check')) {
       const stale = staleFiles();
       if (stale.length) {
