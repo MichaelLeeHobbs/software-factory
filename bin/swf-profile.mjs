@@ -26,7 +26,14 @@ const KEYS = {
   benches: 'benches',
   load: 'load',
   'max parallel': 'maxParallel',
+  builders: 'builders',
+  'max builders': 'maxBuilders',
+  generated: 'generated',
+  'batch notes': 'batchNotes',
 };
+
+const REPEATABLE = new Set(['generated']);
+const GENERATED_SEP = ' -> ';
 
 const PLACEHOLDER = {
   tracker: 'tracker: jira <PROJECT>',
@@ -66,6 +73,37 @@ const FINISH = { jira: ['done', 'review'], 'github-issues': ['closed'] };
 const DEPLOYS = ['prod', 'staging', 'none'];
 const MERGE = ['open', 'gated'];
 const LOAD = ['light', 'heavy', 'very heavy'];
+const BUILDERS = ['isolated', 'shared'];
+
+function parseGenerated(value) {
+  const at = value.indexOf(GENERATED_SEP);
+  const path = at < 0 ? '' : value.slice(0, at).trim();
+  const command = at < 0 ? '' : value.slice(at + GENERATED_SEP.length).trim();
+  return path && command ? { path, command } : null;
+}
+
+function globSource(glob) {
+  let out = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      i++;
+      if (glob[i + 1] === '/') {
+        i++;
+        out += '(?:.*/)?';
+      } else out += '.*';
+    } else if (c === '*') out += '[^/]*';
+    else if (c === '?') out += '[^/]';
+    else out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return out;
+}
+
+// Paths are repo-relative with forward slashes; `*` and `?` stay inside one folder, `**` crosses folders.
+export function matchesGenerated(path, generated) {
+  const p = path.replace(/\\/g, '/').replace(/^\.\//, '');
+  return generated.find((g) => new RegExp(`^${globSource(g.path.replace(/^\.\//, ''))}$`).test(p)) ?? null;
+}
 
 function findBlock(lines) {
   let fence = null;
@@ -142,15 +180,22 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
       if (Object.hasOwn(KEYS, guess) && value && !typos.has(guess)) typos.set(guess, `${guess}: ${value}`);
       return;
     }
-    if (seen.has(known)) {
+    if (seen.has(known) && !REPEATABLE.has(known)) {
       errors.push({ line: lineNo, key: known, message: `\`${known}\` repeats line ${seen.get(known)}; keep one` });
       return;
     }
-    seen.set(known, lineNo);
+    if (!seen.has(known)) seen.set(known, lineNo);
     if (!value) {
       errors.push({ line: lineNo, key: known, message: `\`${known}\` has no value` });
       kept.push({ key: known, text: null });
-      fixes.set(known, missingFix(known));
+      if (!REPEATABLE.has(known)) fixes.set(known, missingFix(known));
+      return;
+    }
+    if (REPEATABLE.has(known)) {
+      const entry = parseGenerated(value);
+      if (entry) (values[known] ??= []).push(entry);
+      else errors.push({ line: lineNo, key: known, message: '`generated` must be `<path or glob> -> <command that regenerates it>`' });
+      kept.push({ key: known, text: entry ? `${known}: ${value}` : null });
       return;
     }
     values[known] = { value, line: lineNo };
@@ -289,6 +334,30 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
     }
   }
 
+  if (values.builders) {
+    if (BUILDERS.includes(values.builders.value)) profile.builders = values.builders.value;
+    else {
+      errors.push({ line: values.builders.line, key: 'builders', message: '`builders` must be `isolated` or `shared`' });
+      fixes.set('builders', 'builders: isolated');
+    }
+  } else {
+    profile.builders = 'isolated';
+    defaulted.push('builders');
+  }
+
+  profile.maxBuilders = null;
+  if (values['max builders']) {
+    const v = values['max builders'].value;
+    if (/^[1-9]\d*$/.test(v)) profile.maxBuilders = Number(v);
+    else {
+      errors.push({ line: values['max builders'].line, key: 'max builders', message: '`max builders` must be a whole number, 1 or more' });
+      fixes.set('max builders', null);
+    }
+  }
+
+  profile.generated = values.generated ?? [];
+  profile.batchNotes = values['batch notes']?.value ?? null;
+
   if (errors.length) {
     return { ok: false, errors, proposal: buildProposal(kept, fixes) };
   }
@@ -306,6 +375,10 @@ function buildProposal(kept, fixes) {
     used.add(key);
   }
   for (const k of kept) {
+    if (REPEATABLE.has(k.key) && !fixes.has(k.key)) {
+      if (k.text) out.push(k.text);
+      continue;
+    }
     if (used.has(k.key)) continue;
     used.add(k.key);
     if (fixes.has(k.key)) {

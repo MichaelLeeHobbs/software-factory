@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { isMain } from './swf-cli.mjs';
+import { matchesGenerated, readProfile } from './swf-profile.mjs';
 
-const USAGE = `Usage: batch-check.mjs --base <ref> --batch <ref> --card <KEY>=<branch>... [--dropped-rebuilt <KEY>]... [--dropped-reverted <KEY>]... [--repo <dir>]
+const USAGE = `Usage: batch-check.mjs --base <ref> --batch <ref> --card <KEY>=<branch>... [--regen <branch>] [--dropped-rebuilt <KEY>]... [--dropped-reverted <KEY>]... [--repo <dir>]
 
-Runs run-plan's slow-CI checks 7 to 9 (references/check.md). Prints one line per problem and a pass or
+Runs swf:batch's checks 7 to 10 (skills/batch/references/check.md). Check 10 reads the protected
+generated files from the repo profile's \`generated:\` lines. Prints one line per problem and a pass or
 fail line per check. Exit 0: all pass. Exit 1: a check failed. Exit 2: bad arguments or a git error.`;
 
+export const CHECKS = [7, 8, 9, 10];
+
 export function parseArgs(argv) {
-  const opts = { cards: [], rebuilt: [], reverted: [], repo: process.cwd() };
+  const opts = { cards: [], rebuilt: [], reverted: [], repo: process.cwd(), regen: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const v = argv[i + 1];
@@ -18,6 +22,10 @@ export function parseArgs(argv) {
     if (a === '--base') opts.base = v;
     else if (a === '--batch') opts.batch = v;
     else if (a === '--repo') opts.repo = v;
+    else if (a === '--regen') {
+      if (opts.regen) throw new Error('--regen is given once: regenerate in one branch per batch');
+      opts.regen = v;
+    }
     else if (a === '--dropped-rebuilt') opts.rebuilt.push(v);
     else if (a === '--dropped-reverted') opts.reverted.push(v);
     else if (a === '--card') {
@@ -53,7 +61,11 @@ export function runChecks(opts) {
     return r.status === 0;
   };
   const keys = opts.cards.map((c) => c.key);
-  const out = { 7: [], 8: [], 9: [] };
+  const out = { 7: [], 8: [], 9: [], 10: [] };
+  const regenTip = opts.regen ? resolveBranch(opts.repo, opts.regen) : null;
+  if (opts.regen && !regenTip) out[8].push(`regeneration branch ${opts.regen}: no such branch`);
+  const isRegenMerge = (p2) => regenTip && isAncestor(p2, regenTip) && !opts.cards.some((c) => resolveBranch(opts.repo, c.branch) && isAncestor(p2, c.branch));
+  const regenMerges = [];
 
   const lines = git('log', '--first-parent', '--format=%H %P%x09%s', `${opts.base}..${opts.batch}`).split('\n').filter(Boolean);
   const merged = new Set();
@@ -75,6 +87,13 @@ export function runChecks(opts) {
       continue;
     }
     if (isAncestor(parents[1], opts.base)) continue;
+    if (isRegenMerge(parents[1])) {
+      const stray = unlistedKeys(subject, keys);
+      if (!named.length) out[7].push(`${short} merges the regeneration branch but names no listed card behind it: ${subject}`);
+      if (stray.length) out[7].push(`${short} also names unlisted ${stray.join(', ')}: ${subject}`);
+      regenMerges.push({ short, p1: parents[0], p2: parents[1] });
+      continue;
+    }
     if (named.length !== 1) {
       out[7].push(`${short} names ${named.length ? named.join(', ') : 'no listed key'}, not exactly one: ${subject}`);
       continue;
@@ -101,6 +120,7 @@ export function runChecks(opts) {
       if (ancestor) out[8].push(`${key} (${branch}) was dropped by rebuilding but is still in the batch`);
     } else if (!ancestor) out[8].push(`${key} (${branch}) has commits not merged into the batch (a review fix never merged back?)`);
   }
+  if (regenTip && !isAncestor(regenTip, opts.batch)) out[8].push(`regeneration branch ${opts.regen} has commits not merged into the batch`);
 
   for (const { short, key, p1, p2 } of cardMerges) {
     for (const subject of git('log', '--no-merges', '--format=%s', `${p1}..${p2}`).split('\n').filter(Boolean)) {
@@ -108,12 +128,37 @@ export function runChecks(opts) {
       if (!named.includes(key) || named.length > 1) out[9].push(`merge ${short} (${key}) brings in "${subject}"`);
     }
   }
+  for (const { short, p1, p2 } of regenMerges) {
+    for (const subject of git('log', '--no-merges', '--format=%s', `${p1}..${p2}`).split('\n').filter(Boolean)) {
+      if (!keysIn(subject, keys).length || unlistedKeys(subject, keys).length) out[9].push(`regeneration merge ${short} brings in "${subject}", which must name only listed cards`);
+    }
+  }
+
+  const profile = readProfile(opts.repo);
+  if (!profile.ok) {
+    out[10].push(`can't read the repo profile, so the protected generated files are unknown: ${profile.errors.map((e) => e.message).join('; ')}`);
+    return out;
+  }
+  const generated = profile.profile.generated;
+  if (generated.length) {
+    for (const { short, key, p1, p2 } of cardMerges) {
+      for (const file of git('diff', '--name-only', `${p1}...${p2}`).split('\n').filter(Boolean)) {
+        const hit = matchesGenerated(file, generated);
+        if (hit) out[10].push(`merge ${short} (${key}) changes generated ${file}; builders leave it alone and the batch regenerates it once (${hit.command})`);
+      }
+    }
+  }
   return out;
+}
+
+function resolveBranch(repo, ref) {
+  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : null;
 }
 
 export function format(out) {
   const text = [];
-  for (const n of [7, 8, 9]) {
+  for (const n of CHECKS) {
     for (const p of out[n]) text.push(`${n} fail: ${p}`);
     if (!out[n].length) text.push(`${n} pass`);
   }
