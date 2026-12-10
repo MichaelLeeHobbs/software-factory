@@ -72,10 +72,12 @@ Cut the batch from a freshly fetched base in your own session worktree. Each car
 1. Read the diff and check it against the card's acceptance criteria.
 2. Send wrong work back to its builder. Don't fix it on the batch.
 3. `git merge --no-ff <key>-<slug> -m "<KEY>: <summary> (batch merge)"`. One merge commit per card keeps each card removable.
-4. Resolve conflicts in the batch, and recheck shared behaviour even when git reports none: two cards can each be right and wrong together. A conflict that changes what a card does goes back to that card's branch.
+4. Resolve conflicts in the batch, and recheck shared behaviour even when git reports none: two cards can each be right and wrong together. A conflict that changes what a card does goes back to that card's builder.
 5. When the base moves, merge it into the batch, never into a card branch. That merge's resolution is the only change made directly on the batch.
 
 ## One review, one test run, one PR
+
+Every fix below is made on the owning card's branch by that card's builder, sent by SendMessage ([builder worktrees](isolated-agent-rules.md#builder-worktrees)); you merge the branch in again.
 
 - **Review** the batch diff against the base once (the profile's `review:` step), giving the reviewer each card's acceptance criteria and which merge brought it in, not the build narrative. Tell it to check commit messages' claims against the code. Fix each finding on the owning card's branch and merge that branch in again; a fix committed on the batch lands under no card. A finding that spans cards goes to the card whose change made it true.
 - **Test run:** every test any card wrote or changed, plus typecheck and lint of each touched package, in one run on the batch, redirected to a file with the exit status recorded. Fix a failure on its card's branch, merge again, rerun only what failed.

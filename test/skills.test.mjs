@@ -217,19 +217,22 @@ test('the builder brief numbers its items without a gap, and every "builder-brie
   assert.ok(brief.split('\n').some((l) => l.startsWith(`${slowCi}. **Tests:**`)), 'slow-CI mode points at the tests item');
 });
 
-test('builders get harness-made worktrees: the brief sets isolation, and no skill hands an agent a `git worktree add` path (#158)', () => {
+test('agents that edit another branch get harness-made worktrees, never a hand-made path the desktop app refuses (#158)', () => {
   const rules = doc('skills/run-plan/references/isolated-agent-rules.md');
   assert.match(rules, /belongs to a different worktree\. Do not write to other worktrees' files from this session\./, 'the refusal is quoted so it is recognized at once');
   const block = rules.match(/^## Isolated agent rules\n([\s\S]*?)\n```/m)?.[1] ?? '';
   assert.doesNotMatch(block, /<working copy path>/, 'the coordinator cannot know a harness-made path in advance');
   assert.match(block, /git rev-parse --show-toplevel/);
-  const item = doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*Where to work:\*\*.*$/m)?.[0] ?? '';
-  assert.match(item, /isolation: "worktree"/);
-  const handMade = markdownFiles(skills).flatMap((f) =>
-    doc(relative(root, f))
-      .split('\n')
-      .filter((line) => /git worktree add/.test(line) && !/\bnever\b/i.test(line))
-      .map((line) => `${relative(root, f).split(sep).join('/')}: ${line.slice(0, 80)}`),
-  );
-  assert.deepEqual(handMade, [], 'a line naming `git worktree add` must say never: the desktop app refuses edits in a hand-made worktree');
+  const sites = {
+    'run-plan step 3': doc('skills/run-plan/SKILL.md').match(/^- Cut the integration.*$/m)?.[0],
+    'builder brief item 6': doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*Where to work:\*\*.*$/m)?.[0],
+    'slow-CI build': doc('skills/run-plan/references/slow-ci-mode.md').match(/^## Build\n\n(.*)$/m)?.[1],
+    'explore candidates': doc('skills/explore/SKILL.md').match(/^- Builder agents get the brief.*$/m)?.[0],
+  };
+  for (const [site, line] of Object.entries(sites)) {
+    assert.ok(line, `${site}: line not found`);
+    assert.match(line, /isolation: "worktree"|worktree the Agent tool makes/, `${site} must start builders in a harness-made worktree`);
+  }
+  const land = doc('skills/land-pr/SKILL.md').match(/^- Check out its source branch.*$/m)?.[0] ?? '';
+  assert.match(land, /this session's own worktree/, 'land-pr edits the PR branch, so it must stay in its own worktree');
 });
