@@ -227,6 +227,27 @@ test('the report shows each rule with its rate and the misses, newest first', as
   assert.ok(md.indexOf('repo-config, missed') < md.indexOf('deps, missed'));
 });
 
+test('UI skill adoption: transcripts that edit a UI file, how many load a UI skill and how many before the edit, per repo', async () => {
+  const skill = (name) => call('Skill', { skill: name });
+  const inWorktree = (entry) => ({ ...entry, cwd: 'C:/work/acme/app/.claude/worktrees/ui-12' });
+  transcript('p/first.jsonl', [skill('modern-web-guidance:modern-web-guidance'), call('Edit', { file_path: 'D:/app/src/App.tsx' })]);
+  transcript('p/late.jsonl', [inWorktree(call('Edit', { file_path: 'D:/app/src/a.css' })), skill('create-ui')]);
+  transcript('p/never.jsonl', [{ ...call('Write', { file_path: 'D:/site/index.html' }), cwd: 'C:/work/acme/site' }]);
+  transcript('p/never/subagents/agent-a.jsonl', [call('MultiEdit', { file_path: 'D:/app/src/b.vue' })]);
+  transcript('p/no-ui.jsonl', [skill('modern-web-guidance'), call('Edit', { file_path: 'D:/app/src/App.test.tsx' }), skill('other-ui')]);
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(r.uiSkill, {
+    transcripts: 4,
+    loaded: 2,
+    loadedFirst: 1,
+    subagents: { transcripts: 1, loaded: 0 },
+    repos: { app: { transcripts: 3, loaded: 2 }, site: { transcripts: 1, loaded: 0 } },
+  });
+  const md = renderMarkdown(r);
+  assert.match(md, /loaded in 2 of 4 UI-editing transcripts \(50%\), 1 before the first UI edit; subagents 0 of 1\./);
+  assert.ok(md.indexOf('- app: 2 of 3') < md.indexOf('- site: 0 of 1'));
+});
+
 test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
   transcript('p/s5.jsonl', [bash('pnpm add a')]);
   const out = join(work, 'out');

@@ -15,6 +15,10 @@ function readsRule(c) {
   return m ? m[1] : null;
 }
 
+const UI_SKILL = /(^|[:/])(modern-web-guidance|create-ui|refactor-ui)$/;
+const loadsUiSkill = (c) => c.name === 'Skill' && UI_SKILL.test(String(c.input?.skill ?? '').trim());
+const repoOf = (folder) => slash(folder).replace(/\/\.claude\/worktrees\/.*$/, '').split('/').filter(Boolean).at(-1) ?? '?';
+
 const deliveredRules = (attachment) =>
   attachment?.type === 'hook_additional_context'
     ? [].concat(attachment.content ?? []).flatMap((text) => [...String(text).matchAll(DELIVERED)].map((m) => m[1]))
@@ -25,6 +29,8 @@ async function scanFile(file, since, home) {
   const firstTrigger = {};
   const firstRead = {};
   let index = 0;
+  let uiEditAt;
+  let uiSkillAt;
   let cwd = null;
   let sessionId = info.sessionId;
   const pending = new Map();
@@ -51,7 +57,9 @@ async function scanFile(file, since, home) {
       callIndex.set(c.id, index);
       const read = readsRule(c);
       if (read && firstRead[read] === undefined) firstRead[read] = index;
+      if (uiSkillAt === undefined && loadsUiSkill(c)) uiSkillAt = index;
       if (!inWindow) continue;
+      if (uiEditAt === undefined && RULES.ui.call(c, home)) uiEditAt = index;
       for (const [rule, { call, confirm }] of Object.entries(RULES)) {
         if (firstTrigger[rule] !== undefined) continue;
         const label = call(c, home);
@@ -68,7 +76,8 @@ async function scanFile(file, since, home) {
     const status = r === undefined ? 'missed' : r < t.index ? 'read-first' : 'read-late';
     return { rule, status, trigger: t.label, at: t.at };
   });
-  return { ...info, sessionId, cwd, badLines, results };
+  const ui = uiEditAt === undefined ? null : { loaded: uiSkillAt !== undefined, first: uiSkillAt < uiEditAt };
+  return { ...info, sessionId, cwd, badLines, results, ui };
 }
 
 export async function scanRules({ projectsDir, hours = 168, now = Date.now(), files, home = homedir() }) {
@@ -85,7 +94,16 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   const rules = Object.fromEntries(Object.keys(RULES).map((r) => [r, { triggered: 0, sessions: 0, 'read-first': 0, 'read-late': 0, missed: 0 }]));
   const sessionsByRule = Object.fromEntries(Object.keys(RULES).map((r) => [r, new Set()]));
   const misses = [];
+  const uiSkill = { transcripts: 0, loaded: 0, loadedFirst: 0, subagents: { transcripts: 0, loaded: 0 }, repos: {} };
   for (const t of transcripts) {
+    if (t.ui) {
+      const repo = (uiSkill.repos[repoOf(t.cwd ?? t.project)] ??= { transcripts: 0, loaded: 0 });
+      for (const tally of [uiSkill, repo, ...(t.isSubagent ? [uiSkill.subagents] : [])]) {
+        tally.transcripts++;
+        if (t.ui.loaded) tally.loaded++;
+      }
+      if (t.ui.first) uiSkill.loadedFirst++;
+    }
     const session = t.isSubagent ? t.parentSession : t.sessionId;
     for (const r of t.results) {
       rules[r.rule].triggered++;
@@ -108,17 +126,26 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   for (const [rule, set] of Object.entries(sessionsByRule)) rules[rule].sessions = set.size;
   misses.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   const badLines = transcripts.reduce((n, t) => n + t.badLines, 0);
-  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, misses };
+  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, uiSkill, misses };
 }
 
 const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '-');
 
 export function renderMarkdown(result, { top = 15, outFile } = {}) {
-  const { hours, rules, misses, transcriptCount, skipped = [], badLines = 0 } = result;
+  const { hours, rules, uiSkill, misses, transcriptCount, skipped = [], badLines = 0 } = result;
   const out = [`# On-demand rules, last ${hours}h: ${transcriptCount} transcripts`, ''];
   out.push('| Rule | Transcripts | Sessions | Read first | Read late | Missed | Read-first rate |', '|---|---|---|---|---|---|---|');
   for (const [rule, r] of Object.entries(rules)) {
     out.push(`| ${rule} | ${r.triggered} | ${r.sessions} | ${r['read-first']} | ${r['read-late']} | ${r.missed} | ${pct(r['read-first'], r.triggered)} |`);
+  }
+  if (uiSkill?.transcripts) {
+    const sub = uiSkill.subagents;
+    out.push(
+      '',
+      `UI skill (modern-web-guidance, create-ui, refactor-ui) loaded in ${uiSkill.loaded} of ${uiSkill.transcripts} UI-editing transcripts (${pct(uiSkill.loaded, uiSkill.transcripts)}), ${uiSkill.loadedFirst} before the first UI edit; subagents ${sub.loaded} of ${sub.transcripts}.`,
+    );
+    const repos = Object.entries(uiSkill.repos).sort(([a, x], [b, y]) => y.transcripts - x.transcripts || a.localeCompare(b));
+    for (const [repo, r] of repos.slice(0, 5)) out.push(`- ${repo}: ${r.loaded} of ${r.transcripts}`);
   }
   if (misses.length) {
     out.push('', `## Not read first (newest ${Math.min(top, misses.length)} of ${misses.length})`, '');
@@ -168,6 +195,8 @@ state or a follow-up filed (leftovers: a Jira transition twg reports as Done, Re
 or Resolved, a GitHub issue closed, a GitHub PR merged, a card created). The swf hook's
 delivery of a rule counts as reading it. Main and subagent
 transcripts are checked separately; Bash and PowerShell calls both count.
+It also counts the transcripts that edit a UI file and how many of them load a UI skill
+(a Skill call for modern-web-guidance, create-ui or refactor-ui), overall and per repo.
   --projects  transcript folder (default ~/.claude/projects)
   --out       folder for the full JSON, written as <local date>.json
               (default <maintenance.home>/rules; maintenance.home is set in
