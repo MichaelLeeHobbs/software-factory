@@ -1,16 +1,9 @@
 ---
 name: upkeep
 description: >-
-  On-demand codebase upkeep: finds, counts and weeds what makes a repo harder to work in. Use when the
-  user asks "how clean is this repo", "what's due for cleanup", "clean code scorecard", "run the next
-  cleanup", or names a job: duplicate helpers or components, contract drift between client and server,
-  dead code or dead CSS, overlapping dependencies, design-token drift, naming drift, theme contrast,
-  convention coverage, CSS overrides, TODO and suppression debt, type scale, static assets, slow or
-  flaky tests, low-value tests to delete, over-commented code, stale docs, stale TODOs, adding lint, dead-code
-  and copy-detection guardrails. Picks one entry, asks for scope, and runs it
-  with one cost approval. Expensive: run only when the user asks, never on a schedule, a loop or another
-  skill's automation. NOT for reviewing a diff or PR (use /code-review), fixing finder or census findings
-  (they become cards; the gardeners edit only with your yes), or a security audit.
+  Codebase cleanup on request: "how clean is this repo", "what's due for cleanup", "run the next
+  cleanup", or a named job (duplicate helpers, dead code, flaky tests, stale docs). NOT on a schedule
+  or from another skill, a diff or PR review (/code-review), fixing its findings, or a security audit.
 ---
 
 # Upkeep
