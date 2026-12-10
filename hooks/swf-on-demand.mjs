@@ -38,15 +38,15 @@ try {
     const sent = new Set(state.sent ?? []);
     const fresh = hits.filter(([rule]) => !sent.has(rule));
     if (fresh.length) {
-      const refuse = event === 'PreToolUse' && fresh.some(([rule]) => RULES[rule].refuse);
+      const saved = save({ sent: [...sent, ...fresh.map(([rule]) => rule)] });
+      // Refusing without a saved state would refuse every retry, so then the rule only arrives as context.
+      const refuse = saved && event === 'PreToolUse' && fresh.some(([rule]) => RULES[rule].refuse);
       const header = refuse ? refusalHeader : deliveryHeader;
       const text = fresh.map(([rule, label]) => `${header(rule, label)}\n\n${ruleBody(rule)}`).join('\n\n');
-      const saved = save({ sent: [...sent, ...fresh.map(([rule]) => rule)] });
-      // Refusing without a saved state would refuse every retry.
       const out = refuse
-        ? saved && { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: text }
+        ? { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: text }
         : { hookEventName: event, additionalContext: text };
-      if (out) process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
     }
   }
 } catch (err) {

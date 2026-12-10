@@ -28,10 +28,10 @@ Write bodies and comments to a scratch file and pass `--body-file`: shell quotin
 | --- | --- | --- |
 | `search` | `gh issue list R --state open --search "<words>" --json number,title,state,labels,assignees --limit 100`, then `--state closed --search "<words> closed:>=<six months ago>"`. By label or assignee: `--label <a>` / `--assignee <login>` | The output |
 | `search` claim | See details.md | The output |
-| `read` | `gh issue view <n> R --json number,title,body,state,stateReason,labels,assignees,comments,parent,subIssues,blockedBy,blocking,url` (old gh: drop the last four relation fields) | None |
+| `read` | `gh issue view <n> R --json number,title,body,state,stateReason,labels,assignees,milestone,comments,parent,subIssues,blockedBy,blocking,url` (old gh: drop the last four relation fields) | None |
 | `file` | `gh issue create R --title "..." --body-file <f> --assignee @me [--label a,b] [--parent <n>]`; the number is the URL's last segment | `read` it |
 | `edit` | `gh issue edit <n> R --title "..." --body-file <f>` | `title`, `body` |
-| `set` | Milestone only: `gh issue edit <n> R --milestone "<title>"`. Issues have no priority, due date, sprint, estimate or component field: refuse, don't fake one with a label | `milestone` (add it to `read`'s `--json`) |
+| `set` | Milestone only: `gh issue edit <n> R --milestone "<title>"`. Issues have no priority, due date, sprint, estimate or component field: refuse, don't fake one with a label | `milestone` |
 | `comment` | `gh issue comment <n> R --body-file <f>` | last of `comments` |
 | `label` | Create missing labels first (details.md), then `gh issue edit <n> R --add-label a,b` | `labels` |
 | `unlabel` | `gh issue edit <n> R --remove-label a,b`, only labels `read` shows | `labels` |

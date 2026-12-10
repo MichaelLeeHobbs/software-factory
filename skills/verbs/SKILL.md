@@ -98,7 +98,7 @@ Merging is never implied.
   "merge each slice's change when it's green"). A general go-ahead to build is not one, and a yes for one
   change is not a yes for the next. "Full stop" (`swf:full-stop`) means never merge.
 - With `pace: fast` in the profile, the line is a standing yes for every change a run-plan or full-send
-  task opens, except a merge that is a production deploy (`main deploys: prod`).
+  task opens, except a merge that is a production deploy (`main deploys: prod`) and never under a full stop.
 - With `merge: gated` in the profile, only a yes for that change counts (a land request naming that one
   change is one; a queue request isn't): a full send or a standing yes stops at
   [the merge gate](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) with a handoff.
@@ -139,8 +139,8 @@ A claim says who is working a card now, so two sessions don't build the same thi
 ## Rules for every write
 
 - Write only to cards and changes in the task's set. A neighbour you only read gets no writes.
-- **Which writes ask first** is rules.md's "Tracker writes": `set`, `label` and `unlabel` are made and
-  reported; the rest ask unless the task's skill or the human's word grants them.
+- **Which writes ask first** is rules.md's "Tracker writes". The [status labels](#status-labels) are
+  status, not planning fields.
 - **Public trackers.** Before the first write, find out who can read each tracker or repo the write
   touches or names, and for `tie` the repo the change goes to. Count it as public when you can't tell. On
   a public one, keep these out of every title, body, comment, branch name and commit message: internal

@@ -94,11 +94,14 @@ test('sessions: the first start_session is refused once with the rule as the rea
   assert.match(refused('mcp__ccd_session__start_session', { title: 'z' }), /use_worktree/);
 });
 
-test('sessions: with nowhere to save that it refused, the hook lets start_session through rather than refuse every retry', () => {
+test('sessions: with nowhere to save that it refused, the hook lets start_session through with the rule as context rather than refuse every retry', () => {
   const notADir = join(stateDir, 'file');
   writeFileSync(notADir, 'x');
   const r = spawnSync(process.execPath, [HOOK], { input: preInput('mcp__ccd_session__start_session', { title: 'x' }), encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: notADir } });
-  assert.deepEqual([r.status, r.stdout], [0, '']);
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.equal(out.permissionDecision, undefined);
+  assert.deepEqual(rulesIn(out.additionalContext), ['sessions']);
 });
 
 test('sessions: reading or messaging sessions gets nothing', () => {
