@@ -5,6 +5,9 @@ description: >-
   "/where-we-stand", "status?", "where are we?", "are we done?", "can we archive this?". Owns the
   end-of-turn Where we stand block. Never merges or deploys. NOT for another session
   (swf:sweep-sessions).
+metadata:
+  group: "Sessions"
+  summary: "Check a session's work against live state; the end-of-turn \"Where we stand\" block"
 ---
 
 # Where we stand

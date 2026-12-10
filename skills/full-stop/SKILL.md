@@ -4,6 +4,9 @@ description: >-
   Everything swf:full-send does except merging: stop at the merge gate and hand off with a verdict.
   Use when the human says "full stop" about the work in hand (even a closing "Full stop."), or
   full-send meets `merge: gated`. NOT for merging (swf:full-send).
+metadata:
+  group: "Building"
+  summary: "\"Full stop\": the same work, but never merge; hand off ready, waiting on approval, or blocked"
 ---
 
 # Full stop

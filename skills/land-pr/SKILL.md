@@ -4,6 +4,9 @@ description: >-
   Land someone else's open PR: review it, check its diagnosis, fix minor findings, update it, get CI
   green, merge, deploy where the profile says. Use for "review PR <url>", "land this PR", "review
   <name>'s PRs", or a brief to land a PR. NOT for the human's own PRs or a review-only audit.
+metadata:
+  group: "Cards and PRs"
+  summary: "Review, fix, merge and verify someone else's PR"
 ---
 
 # Land a PR

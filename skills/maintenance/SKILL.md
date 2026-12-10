@@ -5,6 +5,9 @@ description: >-
   model fit) or one step on demand. Use for "run maintenance", "where did my tokens go?", "stray
   processes", "prune worktrees", "prune branches", "which model fits?". NOT for one session's
   cleanup.
+metadata:
+  group: "Upkeep"
+  summary: "Nightly token review, stray-process cleanup, worktree and branch prune, and model fit"
 ---
 
 # Maintenance

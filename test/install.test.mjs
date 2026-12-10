@@ -220,6 +220,28 @@ test('files in bin/ install to swf/bin', () => {
   assert.equal(read('bin/tool.mjs'), 'console.log(1)\n');
 });
 
+test('each page folder installs its index.html to swf/pages, and nothing else from it', () => {
+  writeSource('pages/quick-reference/index.html', '<title>QR</title>\n');
+  writeSource('pages/quick-reference/template.html', 'template\n');
+  writeSource('pages/notes.md', 'not a page\n');
+  const done = actions(install({ sourceDir, claudeDir, platform: 'linux' }));
+  assert.equal(done['pages/quick-reference/index.html'], 'installed');
+  assert.equal(read('pages/quick-reference/index.html'), '<title>QR</title>\n');
+  assert.deepEqual(Object.keys(done).filter((f) => f.startsWith('pages/')), ['pages/quick-reference/index.html']);
+});
+
+test('the install names each published page this install made older, and only those', () => {
+  writeSource('pages/quick-reference/index.html', '<title>QR</title>\n');
+  writeSource('pages/asks/index.html', '<title>Asks</title>\n');
+  assert.deepEqual(install({ sourceDir, claudeDir, platform: 'linux' }).republish, [], 'nothing published yet');
+  const url = 'https://claude.ai/artifact/0f3c9a1e';
+  const hash = createHash('sha256').update('<title>QR</title>\n').digest('hex');
+  writeFileSync(join(claudeDir, 'swf', 'config.json'), JSON.stringify({ pages: { 'quick-reference': { url, hash }, asks: { url, hash } } }));
+  assert.deepEqual(install({ sourceDir, claudeDir, platform: 'linux' }).republish, ['asks']);
+  writeSource('pages/quick-reference/index.html', '<title>QR</title>\n<p>new skill</p>\n');
+  assert.deepEqual(install({ sourceDir, claudeDir, platform: 'linux' }).republish, ['asks', 'quick-reference']);
+});
+
 function runCli(script, args) {
   const env = { ...process.env, HOME: work, USERPROFILE: work };
   for (const name of ['CLAUDE_CONFIG_DIR', 'CLAUDE_PLUGIN_DATA', 'SWF_CONFIG']) delete env[name];

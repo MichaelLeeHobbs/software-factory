@@ -4,6 +4,9 @@ description: >-
   Check whether another Claude Code session is finished, save what's worth keeping and archive it on
   the human's yes. Use when the human names a session: "is X done?", "what did it defer?", "can X
   go?", "archive X", "sweep sessions". NOT for this session's status (swf:where-we-stand).
+metadata:
+  group: "Sessions"
+  summary: "Is a session finished; save what's worth keeping; archive it on your yes"
 ---
 
 # Sweep sessions

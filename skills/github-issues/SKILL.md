@@ -4,6 +4,9 @@ description: >-
   The GitHub Issues tracker adapter: maps the factory's card verbs onto gh, with read-back, status
   labels and claims. Use when a skill does a card step "with the verbs" and the profile says `tracker:
   github-issues`. NOT for PRs, checks or merges (swf:github).
+metadata:
+  group: "Adapters"
+  summary: "Tracker adapter for GitHub issues"
 ---
 
 # GitHub Issues tracker adapter

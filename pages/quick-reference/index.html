@@ -1,0 +1,566 @@
+<title>SWF Quick Reference</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="swf:icon" content="book">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --bg: #f5f2ec;
+    --surface: #fffdf8;
+    --ink: #1c1915;
+    --muted: #675f55;
+    --line: #ddd5c8;
+    --rule: #c9bfb0;
+    --accent: #c2410c;
+    --accent-ink: #ffffff;
+    --accent-soft: #fbe6d8;
+    --code-bg: #efe9df;
+    --focus: #1d4ed8;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --cond: "IBM Plex Sans Condensed", "Arial Narrow", "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15130f; --surface: #1e1b16; --ink: #eee8dd; --muted: #a59c8e; --line: #332e27; --rule: #4a4339;
+      --accent: #ff7b3a; --accent-ink: #1a0d04; --accent-soft: #3b2314; --code-bg: #2a261f; --focus: #93b4ff;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15130f; --surface: #1e1b16; --ink: #eee8dd; --muted: #a59c8e; --line: #332e27; --rule: #4a4339;
+    --accent: #ff7b3a; --accent-ink: #1a0d04; --accent-soft: #3b2314; --code-bg: #2a261f; --focus: #93b4ff;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
+  .wrap {
+    max-width: 1040px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 28px 56px;
+    display: grid; gap: 40px;
+  }
+  h1, h2, h3 { font-family: var(--cond); text-wrap: balance; margin: 0; }
+  h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.05; letter-spacing: -0.01em; }
+  h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); font-weight: 700; }
+  h3 { font-size: 1.15rem; }
+  p { margin: 0; }
+  code { font-family: var(--mono); font-size: 0.88em; background: var(--code-bg); padding: 0.05em 0.35em; border-radius: 4px; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  header { display: grid; gap: 10px; border-bottom: 3px solid var(--ink); padding-bottom: 18px; }
+  .plate { display: flex; align-items: center; gap: 10px; font: 600 0.78rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .plate::before { content: ""; width: 26px; height: 10px; background: repeating-linear-gradient(-45deg, var(--accent) 0 5px, transparent 5px 10px); border: 1px solid var(--accent); }
+  .lede { color: var(--muted); max-width: 62ch; }
+
+  section { display: grid; gap: 14px; min-width: 0; }
+
+  .words { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .word { background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--ink); border-radius: 6px; padding: 16px 18px; display: grid; gap: 6px; min-width: 0; }
+  .word.send { border-left-color: var(--accent); }
+  .word-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .word .word-name { font: 700 1.6rem/1.1 var(--cond); background: transparent; border: 0; padding: 0; }
+  .word-tag { font: 600 0.72rem var(--mono); text-transform: uppercase; letter-spacing: 0.08em; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+  .word.send .word-tag { color: var(--accent); }
+  .word.stop .word-tag { color: var(--muted); }
+
+  .route { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--stops, 6), minmax(0, 1fr)); position: relative; }
+  .route::before { content: ""; position: absolute; left: 8%; right: 8%; top: 13px; height: 4px; background: var(--ink); border-radius: 2px; }
+  .stop-item { display: grid; justify-items: center; text-align: center; gap: 6px; position: relative; padding-inline: 4px; min-width: 0; }
+  .dot { width: 30px; height: 30px; border-radius: 50%; background: var(--surface); border: 4px solid var(--ink); display: grid; place-items: center; font: 700 0.75rem var(--mono); z-index: 1; }
+  .stop-item.fork .dot { border-color: var(--accent); }
+  .stage { font: 700 1rem var(--cond); }
+  .stop-cmds { display: grid; gap: 4px; justify-items: center; }
+
+  .controls { display: grid; gap: 10px; position: sticky; top: env(safe-area-inset-top, 0px); background: var(--bg); padding-block: 10px; z-index: 5; border-bottom: 1px solid var(--line); }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 10; }
+  .search { width: 100%; font: 1rem var(--sans); padding: 10px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--ink); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--rule); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 0.85rem; cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+  .group { display: grid; gap: 8px; }
+  .group h3 { display: flex; align-items: center; gap: 10px; padding-top: 8px; }
+  .group h3::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+  .row { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr); gap: 6px 16px; align-items: start; }
+  .row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .row-body { display: grid; gap: 8px; min-width: 0; }
+  .cmd { font: 500 0.9rem var(--mono); background: var(--code-bg); border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+  .cmd:hover, .say:hover { border-color: var(--accent); }
+  .cost { font: 700 0.72rem var(--mono); color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 2px 6px; }
+  .only { font: 600 0.7rem var(--mono); color: var(--muted); border: 1px solid var(--rule); border-radius: 4px; padding: 1px 6px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .says { display: flex; flex-wrap: wrap; gap: 6px; }
+  .say { font-size: 0.85rem; border: 1px dashed var(--rule); background: transparent; border-radius: 5px; padding: 2px 8px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+  .say::before { content: "\201C"; color: var(--muted); }
+  .say::after { content: "\201D"; color: var(--muted); }
+  .copied { border-color: var(--accent) !important; color: var(--accent); }
+  .empty, .foot, .legend { color: var(--muted); font-size: 0.9rem; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+
+  @media (max-width: 720px) {
+    .route { grid-template-columns: 1fr; gap: 14px; padding-left: 4px; }
+    .route::before { left: 17px; right: auto; top: 8px; bottom: 8px; width: 4px; height: auto; }
+    .stop-item { grid-template-columns: 30px 1fr; justify-items: start; text-align: left; column-gap: 12px; }
+    .stop-item .dot { grid-row: span 2; }
+    .stop-cmds { justify-items: start; grid-auto-flow: column; justify-content: start; gap: 6px; }
+    .row { grid-template-columns: 1fr; }
+  }
+</style>
+
+<main class="wrap">
+  <header>
+    <p class="plate">swf · software factory</p>
+    <h1>Quick Reference</h1>
+    <p class="lede">Say a phrase in any Claude Code session, or type the command. Tap a command or a phrase to copy it.</p>
+  </header>
+
+  <section aria-labelledby="words-h">
+    <h2 id="words-h">The two merge words</h2>
+    <div class="words" id="words"></div>
+  </section>
+
+  <section aria-labelledby="route-h">
+    <h2 id="route-h">From idea to archive</h2>
+    <ol class="route" id="route"></ol>
+  </section>
+
+  <section aria-labelledby="skills-h">
+    <h2 id="skills-h">Skills</h2>
+    <div class="controls">
+      <input class="search" id="q" type="search" placeholder="Filter by skill, phrase or word" aria-label="Filter skills" autocomplete="off">
+      <div class="chips" id="chips" role="group" aria-label="Group"></div>
+    </div>
+    <div id="list"></div>
+    <p class="empty" id="empty" hidden>No skill matches. Clear the filter, or try another word.</p>
+    <div class="legend">
+      <span><span class="cost">$$</span> costly: many agents or model calls; run it when you mean to</span>
+      <span><span class="only">command only</span> starts only when you type it</span>
+    </div>
+    <p class="foot" id="foot"></p>
+  </section>
+</main>
+
+<script type="application/json" id="swf-skills">
+[
+ {
+  "name": "start",
+  "group": "Start here",
+  "summary": "The guided tour: setup check, session layout, the flow, the merge words, day one",
+  "startedBy": "you",
+  "cost": false,
+  "examples": []
+ },
+ {
+  "name": "help",
+  "group": "Start here",
+  "summary": "This list, or more on one skill",
+  "startedBy": "you",
+  "cost": false,
+  "examples": []
+ },
+ {
+  "name": "publish-pages",
+  "group": "Start here",
+  "summary": "Publish your Quick Reference and asks page to your claude.ai account, or republish them after an upgrade",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "publish my swf pages",
+   "set up my asks page",
+   "update my quick reference"
+  ]
+ },
+ {
+  "name": "manager",
+  "group": "Managers",
+  "summary": "Run your day as a manager session: general (`manager`), scoped (`manager: \u003ctopic>`), send-it (`send it: \u003ctask>`) or Global (`global manager`)",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "manager",
+   "manager: \u003cscope>",
+   "send it: \u003ctask>",
+   "global manager",
+   "check-in",
+   "digest",
+   "run these cards"
+  ]
+ },
+ {
+  "name": "form-idea",
+  "group": "Planning",
+  "summary": "Partner with you to take a vague idea to a well-formed `idea.md`; never builds",
+  "startedBy": "you",
+  "cost": false,
+  "examples": []
+ },
+ {
+  "name": "thinking",
+  "group": "Planning",
+  "summary": "Brainstorm a problem, or steelman both sides of an either/or",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "brainstorm X",
+   "help me think through",
+   "steelman both sides",
+   "argue for and against"
+  ]
+ },
+ {
+  "name": "shape-plan",
+  "group": "Planning",
+  "summary": "Work an idea into an agreed plan, then file the card or epic with a run brief",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "let's think about X",
+   "help me plan Z",
+   "brainstorm this and make cards"
+  ]
+ },
+ {
+  "name": "debate-plan",
+  "group": "Planning",
+  "summary": "A panel of agents argues a design out in rounds",
+  "startedBy": "you or Claude",
+  "cost": true,
+  "examples": [
+   "debate this",
+   "get a panel on this card",
+   "plan this screen properly"
+  ]
+ },
+ {
+  "name": "explore",
+  "group": "Planning",
+  "summary": "A moonshot with a number to hit: benchmark, budgeted do-not-merge branch, findings, cards",
+  "startedBy": "you or Claude",
+  "cost": true,
+  "examples": [
+   "explore how far we can push X",
+   "make this 10x faster",
+   "moonshot this"
+  ]
+ },
+ {
+  "name": "run-plan",
+  "group": "Building",
+  "summary": "Build a plan-ready card or epic wave by wave and open the PRs",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "/swf:run-plan APP-123",
+   "build epic APP-40",
+   "run the plan on APP-12"
+  ]
+ },
+ {
+  "name": "batch",
+  "group": "Building",
+  "summary": "Propose a batch of small cards from the board, stop for your pick, build each on a cheap builder, ship them as one PR with per-card evidence",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "batch these up",
+   "do these small cards"
+  ]
+ },
+ {
+  "name": "write-tests",
+  "group": "Building",
+  "summary": "Write tests that prove something, and handle flaky ones",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": []
+ },
+ {
+  "name": "full-send",
+  "group": "Building",
+  "summary": "\"Full send\": take the task in hand to a merged PR once the merge gate passes",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "full send"
+  ]
+ },
+ {
+  "name": "full-stop",
+  "group": "Building",
+  "summary": "\"Full stop\": the same work, but never merge; hand off ready, waiting on approval, or blocked",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "full stop"
+  ]
+ },
+ {
+  "name": "find-work",
+  "group": "Cards and PRs",
+  "summary": "Sort the board's open cards into tiers to pick from",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "find me work",
+   "what's easy on the board?"
+  ]
+ },
+ {
+  "name": "triage-card",
+  "group": "Cards and PRs",
+  "summary": "Is this card still valid, what is it really about, how big is it",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "review APP-123",
+   "what do you think of this card",
+   "is this still a thing?",
+   "triage these"
+  ]
+ },
+ {
+  "name": "open-card",
+  "group": "Cards and PRs",
+  "summary": "File one small card a fresh session can build from alone",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "open a card to X",
+   "file an issue for that"
+  ]
+ },
+ {
+  "name": "sweep-backlog",
+  "group": "Cards and PRs",
+  "summary": "Walk a backlog one card at a time: keep, rescope, plan-ready, won't do or duplicate",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "sweep my backlog",
+   "let's go through my backlog",
+   "backlog sweep"
+  ]
+ },
+ {
+  "name": "land-pr",
+  "group": "Cards and PRs",
+  "summary": "Review, fix, merge and verify someone else's PR",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "review PR \u003curl>",
+   "land this PR",
+   "review \u003cname>'s PRs"
+  ]
+ },
+ {
+  "name": "where-we-stand",
+  "group": "Sessions",
+  "summary": "Check a session's work against live state; the end-of-turn \"Where we stand\" block",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "status?",
+   "where are we?",
+   "are we done?",
+   "can we archive this?"
+  ]
+ },
+ {
+  "name": "sweep-sessions",
+  "group": "Sessions",
+  "summary": "Is a session finished; save what's worth keeping; archive it on your yes",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "is X done?",
+   "what did it defer?",
+   "can X go?",
+   "archive X",
+   "sweep sessions"
+  ]
+ },
+ {
+  "name": "upkeep",
+  "group": "Upkeep",
+  "summary": "On-demand code health: finders, censuses and gardeners (never scheduled)",
+  "startedBy": "you or Claude",
+  "cost": true,
+  "examples": [
+   "how clean is this repo",
+   "what's due for cleanup",
+   "clean code scorecard",
+   "run the next cleanup"
+  ]
+ },
+ {
+  "name": "maintenance",
+  "group": "Upkeep",
+  "summary": "Nightly token review, stray-process cleanup, worktree and branch prune, and model fit",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "run maintenance",
+   "where did my tokens go?",
+   "stray processes",
+   "prune worktrees",
+   "prune branches",
+   "which model fits?"
+  ]
+ },
+ {
+  "name": "verbs",
+  "group": "Adapters",
+  "summary": "The verb contract every skill uses for cards and PRs",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "with the verbs"
+  ]
+ },
+ {
+  "name": "jira",
+  "group": "Adapters",
+  "summary": "Tracker adapter for Jira",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "with the verbs"
+  ]
+ },
+ {
+  "name": "github-issues",
+  "group": "Adapters",
+  "summary": "Tracker adapter for GitHub issues",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "with the verbs"
+  ]
+ },
+ {
+  "name": "bitbucket",
+  "group": "Adapters",
+  "summary": "Host adapter for Bitbucket",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "with the verbs"
+  ]
+ },
+ {
+  "name": "github",
+  "group": "Adapters",
+  "summary": "Host adapter for GitHub",
+  "startedBy": "you or Claude",
+  "cost": false,
+  "examples": [
+   "with the verbs"
+  ]
+ }
+]
+</script>
+<script>
+(() => {
+  const skills = JSON.parse(document.getElementById('swf-skills').textContent);
+  const byName = Object.fromEntries(skills.map((s) => [s.name, s]));
+  const people = skills.filter((s) => s.group !== 'Adapters');
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const rich = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
+  const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+  const flash = (btn, ok) => {
+    btn.classList.add('copied');
+    btn.title = ok ? 'Copied' : 'Selected: press Ctrl+C or Cmd+C to copy';
+    setTimeout(() => { btn.classList.remove('copied'); btn.title = 'Copy'; }, 1400);
+  };
+  const selectText = (node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  };
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-copy]');
+    if (!btn) return;
+    const text = btn.dataset.copy;
+    try {
+      navigator.clipboard.writeText(text).then(() => flash(btn, true), () => { selectText(btn); flash(btn, false); });
+    } catch {
+      selectText(btn);
+      flash(btn, false);
+    }
+  });
+  const cmd = (name) => `<button class="cmd" type="button" data-copy="/swf:${esc(name)}" title="Copy">/swf:${esc(name)}</button>`;
+
+  const words = document.getElementById('words');
+  for (const [name, cls, tag] of [['full-send', 'send', 'merges'], ['full-stop', 'stop', 'never merges']]) {
+    const s = byName[name];
+    if (!s) continue;
+    const m = /^"([^"]+)":\s*(.*)$/.exec(s.summary);
+    const word = m ? m[1] : name.replace('-', ' ');
+    const rest = m ? m[2].charAt(0).toUpperCase() + m[2].slice(1) : s.summary;
+    words.append(el(`<div class="word ${cls}">
+      <div class="word-top"><button class="cmd word-name" type="button" data-copy="${esc(word.toLowerCase())}" title="Copy">${esc(word)}</button><span class="word-tag">${tag}</span></div>
+      <p>${rich(rest)}.</p></div>`));
+  }
+
+  const ROUTE = [['Idea', ['form-idea']], ['Plan', ['shape-plan']], ['Build', ['run-plan']], ['Merge or hand off', ['full-send', 'full-stop']], ['Check', ['where-we-stand']], ['Archive', ['sweep-sessions']]];
+  const route = document.getElementById('route');
+  let n = 0;
+  for (const [stage, names] of ROUTE) {
+    const here = names.filter((x) => byName[x]);
+    if (!here.length) continue;
+    n += 1;
+    route.append(el(`<li class="stop-item${here.length > 1 ? ' fork' : ''}"><span class="dot">${n}</span><span class="stage">${esc(stage)}</span><span class="stop-cmds">${here.map(cmd).join('')}</span></li>`));
+  }
+  route.style.setProperty('--stops', String(n));
+
+  const groups = [...new Set(people.map((s) => s.group))];
+  let group = 'All';
+  try { const saved = localStorage.getItem('swf-qr-group'); if (saved && groups.includes(saved)) group = saved; } catch {}
+  const chips = document.getElementById('chips');
+  for (const g of ['All', ...groups]) chips.append(el(`<button class="chip" type="button" data-group="${esc(g)}" aria-pressed="${g === group}">${esc(g)}</button>`));
+  chips.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-group]');
+    if (!b) return;
+    group = b.dataset.group;
+    for (const c of chips.children) c.setAttribute('aria-pressed', String(c.dataset.group === group));
+    try { localStorage.setItem('swf-qr-group', group); } catch {}
+    render();
+  });
+
+  const row = (s) => `<article class="row">
+    <div class="row-head">${cmd(s.name)}${s.cost ? '<span class="cost" title="Costly: many agents or model calls">$$</span>' : ''}${s.startedBy === 'you' ? '<span class="only">command only</span>' : ''}</div>
+    <div class="row-body"><p>${rich(s.summary)}</p>${s.examples.length ? `<div class="says">${s.examples.map((x) => `<button class="say" type="button" data-copy="${esc(x)}" title="Copy">${esc(x)}</button>`).join('')}</div>` : ''}</div>
+  </article>`;
+
+  const q = document.getElementById('q');
+  const list = document.getElementById('list');
+  const empty = document.getElementById('empty');
+  const render = () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const match = (s) => (group === 'All' || s.group === group) && words.every((w) => [s.name, s.group, s.summary, ...s.examples].join(' ').toLowerCase().includes(w));
+    const shown = people.filter(match);
+    list.innerHTML = groups
+      .map((g) => ({ g, rows: shown.filter((s) => s.group === g) }))
+      .filter((x) => x.rows.length)
+      .map((x) => `<section class="group"><h3>${esc(x.g)}</h3>${x.rows.map(row).join('')}</section>`)
+      .join('');
+    empty.hidden = shown.length > 0;
+  };
+  q.addEventListener('input', render);
+  render();
+
+  const adapters = skills.filter((s) => s.group === 'Adapters');
+  document.getElementById('foot').innerHTML = adapters.length
+    ? `Used by the skills above, never typed: ${adapters.map((s) => `<code>swf:${esc(s.name)}</code>`).join(', ')}. <code>/swf:help</code> prints this list in any session.`
+    : '<code>/swf:help</code> prints this list in any session.';
+})();
+</script>
