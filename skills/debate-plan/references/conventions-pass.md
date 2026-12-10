@@ -23,12 +23,12 @@ About 300 words. Section 5 says who gets it.
 
 | Area the work touches | Owning skill or doc | Pattern to copy (a real file) | House rules |
 | --- | --- | --- | --- |
-| e.g. screen | the UI skill, the grid skill | a path to an approved screen | visual language: tokens, components, density, layout |
+| e.g. screen | the UI skill, the grid skill | a path to an approved screen | the UI line from `~/.claude/swf/on-demand/ui.md`, word for word; visual language: tokens, components, density, layout |
 | e.g. HTTP route | the route skill | a path to a route built that way | auth, permissions, request and response shapes, API docs |
 | e.g. schema change | the migration doc | a recent migration | naming, backfill, rollback |
 | e.g. integration in another repo | that repo's skills | a path in that repo | its house tools for calling out |
 
-Add the workflow conventions too: how cards are filed, how several cards ship together, how agents are briefed, how tests run, how releases work. Every cell in the pattern column is a real path you opened. A cell you couldn't fill is a gap (section 4), not a guess.
+Work that touches a screen or a UI file always has the screen row, so the UI line reaches every brief that carries the sheet. Add the workflow conventions too: how cards are filed, how several cards ship together, how agents are briefed, how tests run, how releases work. Every cell in the pattern column is a real path you opened. A cell you couldn't fill is a gap (section 4), not a guess.
 
 ## 4. Ask about gaps
 

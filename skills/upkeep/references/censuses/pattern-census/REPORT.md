@@ -58,7 +58,12 @@ One numbered item per choice the team must make, each with a default:
 2. Logging has no written rule; 3 families. Default: add "log through src/lib/logger" (the family with
    the most sites), drafted below.
 3. effect:fetch>fetch, 241 sites, @checkout. Default: migrate to C1 and add the lint rule below.
+4. Front-end repo (src/App.tsx, react) whose CLAUDE.md lacks the UI line. Default: add the line
+   `swf-ui-line.mjs` prints.
 ```
+
+The UI line item appears whenever `swf-ui-line.mjs` exits 1 (step 1), naming its `examples` and
+`frameworks`.
 
 ## Prevention
 
