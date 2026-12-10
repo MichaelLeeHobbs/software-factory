@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.43.0 (2026-12-10)
+
+- **Builders get worktrees the desktop app lets them edit.** In a session that runs in a worktree, the app refuses Edit and Write on any file outside it ("belongs to a different worktree"), and subagents inherit that, so a builder handed a `git worktree add` path couldn't change a file. A test showed a worktree the Agent tool makes itself (`isolation: "worktree"`) is writable. run-plan now starts every builder that way: the coordinator keeps the integration or batch branch in its own worktree, each builder finds its path with `git rev-parse --show-toplevel` and switches to its slice branch at the given base revision, and an escalated builder's old worktree is removed before the next one takes its branch. The rule and the exact refusal text are written once, in run-plan's isolated agent rules; explore's parallel candidates follow it too (#158).
+
+By hand: nothing.
+
 ## 0.42.0 (2026-12-10)
 
 - **The pre-PR review brief has a fixed shape.** rules.md now says what the brief asks for: the reviewer's reasoning first, then what must change before merge (each with what breaks or misleads), then optional notes; nothing to change is a good result; findings stay inside the diff, with anything outside it in one line; and a last line saying what it couldn't check and where, which the coordinator copies into the PR verbatim. No word cap and no high/medium/low labels, which across 429 past reviews made almost every review report something. `run-plan`, `full-send` and `land-pr` brief their reviewers this way, and only must-change findings block the merge gate (#153).
