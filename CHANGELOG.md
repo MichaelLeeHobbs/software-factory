@@ -2,7 +2,7 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.43.0 (2026-12-10)
+## 0.45.0 (2026-12-10)
 
 - **Upkeep approvals speak in your plan's limits, not dollars.** An upkeep run's approval now leads with the share of your weekly limit (and the 5-hour window) it will take, as a range, and what you'll have left. It warns when the run could still be going at a reset, and offers a smaller scope or a later start. Usage and reset times come from the desktop app's usage reading. Where nothing shows them, the skill asks once for your weekly reset (`plan.weeklyReset`). Each run's start and end readings calibrate the next estimate. Weighted tokens stay the unit for caps and calibration. Dollars show only for an API-key sign-in, on request (`--usd`), and the Spend line leads with tokens.
 - **find-reinvention fixes from its first whole-repo run** (#149):
@@ -18,6 +18,20 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 - **upkeep's skill description is down to its trigger phrases**, under the 300-character cap (#128).
 
 By hand: optional: if you use upkeep from the plain CLI with no desktop app, add `"plan": {"weeklyReset": "<any past reset, ISO with Z>"}` to `~/.claude/swf/config.json`, or answer the skill's one-time question.
+
+## 0.44.0 (2026-12-10)
+
+- **`swf:batch`: a pile of small cards, one PR.** "Batch these up" or "do these small cards" proposes a batch from the board (a ranked Cheap list, a Looks small but isn't list and a Left out list, each with its reason), stops for your pick, then builds each card on its own builder (`sonnet` unless the model rule says otherwise; the coordinator builds none), merges each with `--no-ff`, and ships them with one review, one test run and one PR with per-card evidence. A card not observable before production is reported as not verified. run-plan's slow-CI mode moved here and run-plan no longer batches; find-work hands its Easy cards to `swf:batch` (#157).
+- **New repo profile keys:** `builders: shared` puts builders in the coordinator's worktree on disjoint files, uncommitted, with the coordinator committing each card (`skills/run-plan/references/shared-worktree.md`); `max builders` caps builders at once (by load class otherwise); `generated: <path or glob> -> <command>`, repeatable, names files builders never touch and the command that regenerates each, once per batch; `batch notes` names a repo's notes file, which replaces a repo's own batch skill (`skills/batch/references/notes.md`).
+- **`batch-check.mjs` runs four checks:** check 10 fails a card merge that changed a `generated:` file, and `--regen <branch>` admits the one regeneration merge.
+
+By hand: a repo with its own batch skill can retire it into a notes file, as `skills/batch/references/notes.md` says.
+
+## 0.43.0 (2026-12-10)
+
+- **Builders get worktrees the desktop app lets them edit.** In a session that runs in a worktree, the app refuses Edit and Write on any file outside it ("belongs to a different worktree"), and subagents inherit that, so a builder handed a `git worktree add` path couldn't change a file. A test showed a worktree the Agent tool makes itself (`isolation: "worktree"`) is writable. run-plan now starts every builder that way: the coordinator keeps the integration or batch branch in its own worktree, each builder finds its path with `git rev-parse --show-toplevel` and switches to its slice branch at the given base revision, and an escalated builder's old worktree is removed before the next one takes its branch. The rule and the exact refusal text are written once, in run-plan's isolated agent rules; explore's parallel candidates follow it too (#158).
+
+By hand: nothing.
 
 ## 0.42.0 (2026-12-10)
 

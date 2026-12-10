@@ -26,7 +26,8 @@ A skill started by "you or Claude" also runs when you ask for it in plain words;
 | `swf:shape-plan` | Planning | you or Claude | Work an idea into an agreed plan, then file the card or epic with a run brief |
 | `swf:debate-plan` | Planning | you or Claude | A panel of agents argues a design out in rounds |
 | `swf:explore` | Planning | you or Claude | A moonshot with a number to hit: benchmark, budgeted do-not-merge branch, findings, cards |
-| `swf:run-plan` | Building | you or Claude | Build a plan-ready card or epic wave by wave and open the PRs; slow-CI mode batches small cards |
+| `swf:run-plan` | Building | you or Claude | Build a plan-ready card or epic wave by wave and open the PRs |
+| `swf:batch` | Building | you or Claude | Propose a batch of small cards from the board, stop for your pick, build each on a cheap builder, ship them as one PR with per-card evidence |
 | `swf:write-tests` | Building | you or Claude | Write tests that prove something, and handle flaky ones |
 | `swf:full-send` | Building | you or Claude | "Full send": take the task in hand to a merged PR once the merge gate passes |
 | `swf:full-stop` | Building | you or Claude | "Full stop": the same work, but never merge; hand off ready, waiting on approval, or blocked |

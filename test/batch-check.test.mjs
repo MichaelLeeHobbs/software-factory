@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
@@ -20,6 +20,7 @@ const mergeCard = (branch, key) => git('merge', '-q', '--no-ff', branch, '-m', `
 const cards = ['APP-1=app-1-sort', 'APP-2=app-2-export'];
 const opts = (extra = {}) => parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', ...cards.flatMap((c) => ['--card', c]), ...(extra.args ?? [])]);
 const failures = (out) => Object.entries(out).flatMap(([n, ps]) => ps.map((p) => `${n}: ${p}`));
+const PROFILE = '# app\n\n## Factory profile\n\n```\ntracker: jira APP\nhost: github acme/app\ngenerated: snapshots/** -> npm test -- -u\n```\n';
 
 /** A batch with two cards merged --no-ff: every check passes. */
 function buildBatch() {
@@ -27,6 +28,10 @@ function buildBatch() {
   git('config', 'user.email', 't@example.com');
   git('config', 'user.name', 't');
   git('config', 'commit.gpgsign', 'false');
+  writeFileSync(join(repo, 'CLAUDE.md'), PROFILE);
+  git('add', 'CLAUDE.md');
+  mkdirSync(join(repo, 'snapshots'));
+  commit('snapshots/grid.snap', 'base');
   commit('base.txt', 'base');
   git('checkout', '-q', '-b', 'batch');
   git('checkout', '-q', '-b', 'app-1-sort');
@@ -46,7 +51,7 @@ describe('batch-check', () => {
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-  test('a clean batch passes 7, 8 and 9', () => {
+  test('a clean batch passes 7 to 10', () => {
     assert.deepEqual(failures(runChecks(opts())), []);
   });
 
@@ -130,12 +135,87 @@ describe('batch-check', () => {
     assert.deepEqual(failures(runChecks(opts())).filter((l) => l.startsWith('9')), []);
   });
 
+  test('10 fails when a card branch changes a protected generated file', () => {
+    git('checkout', '-q', '-b', 'app-3-snap');
+    commit('snapshots/grid.snap', 'APP-3: grid tweak, snapshot updated by hand');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-3-snap', 'APP-3');
+    const f = failures(runChecks(parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1], '--card', 'APP-3=app-3-snap'])));
+    assert.deepEqual(f.filter((l) => l.startsWith('10')).map((l) => l.replace(/merge \w+/, 'merge <sha>')), [
+      '10: merge <sha> (APP-3) changes generated snapshots/grid.snap; builders leave it alone and the batch regenerates it once (npm test -- -u)',
+    ]);
+  });
+
+  test('the regeneration merge may change generated files and name several cards', () => {
+    git('checkout', '-q', '-b', 'batch-regen');
+    commit('snapshots/grid.snap', 'APP-1 APP-2: regenerate snapshots');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'batch-regen', '-m', 'Regenerate snapshots for APP-1, APP-2 (batch merge)');
+    assert.deepEqual(failures(runChecks(opts({ args: ['--regen', 'batch-regen'] }))), []);
+    assert.match(failures(runChecks(opts())).join('\n'), /^7: .*names APP-1, APP-2, not exactly one/m, 'without --regen it is an unknown merge');
+  });
+
+  test('10 fails when a card moves a generated file away, which rename detection would hide', () => {
+    git('checkout', '-q', '-b', 'app-3-move');
+    mkdirSync(join(repo, 'old'));
+    git('mv', 'snapshots/grid.snap', 'old/grid.snap');
+    git('commit', '-q', '-m', 'APP-3: move the grid snapshot');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-3-move', 'APP-3');
+    const f = failures(runChecks(parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1], '--card', 'APP-3=app-3-move'])));
+    assert.match(f.join('\n'), /^10: .*\(APP-3\) changes generated snapshots\/grid\.snap/m);
+  });
+
+  test('a card cut after the regeneration, and a second regeneration after it, are told apart from the regeneration merges', () => {
+    git('checkout', '-q', '-b', 'batch-regen');
+    commit('snapshots/grid.snap', 'APP-1: regenerate snapshots');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'batch-regen', '-m', 'Regenerate snapshots for APP-1 (batch merge)');
+    git('checkout', '-q', '-b', 'app-3-late');
+    commit('g.txt', 'APP-3: late card');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-3-late', 'APP-3');
+    const late = ['--card', 'APP-3=app-3-late', '--regen', 'batch-regen'];
+    assert.deepEqual(failures(runChecks(opts({ args: late }))), []);
+    git('checkout', '-q', '-B', 'batch-regen', 'batch');
+    commit('snapshots/grid.snap', 'APP-3: regenerate snapshots');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'batch-regen', '-m', 'Regenerate snapshots for APP-3 (batch merge)');
+    assert.deepEqual(failures(runChecks(opts({ args: late }))), []);
+  });
+
+  test('9 fails when a regeneration commit names an unlisted card', () => {
+    git('checkout', '-q', '-b', 'batch-regen');
+    commit('snapshots/grid.snap', 'APP-1 APP-9: regenerate snapshots');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'batch-regen', '-m', 'Regenerate snapshots for APP-1 (batch merge)');
+    assert.match(failures(runChecks(opts({ args: ['--regen', 'batch-regen'] }))).join('\n'), /^9: regeneration merge .* "APP-1 APP-9: regenerate snapshots"/m);
+  });
+
+  test('a regeneration merge naming no card fails 7, and regeneration commits left unmerged fail 8', () => {
+    git('checkout', '-q', '-b', 'batch-regen');
+    commit('snapshots/grid.snap', 'APP-1: regenerate snapshots');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'batch-regen', '-m', 'Regenerate snapshots');
+    git('checkout', '-q', 'batch-regen');
+    commit('snapshots/grid.snap', 'APP-2: regenerate again');
+    git('checkout', '-q', 'batch');
+    const f = failures(runChecks(opts({ args: ['--regen', 'batch-regen'] }))).join('\n');
+    assert.match(f, /^7: .*regeneration branch but names no listed card/m);
+    assert.match(f, /^8: regeneration branch batch-regen has commits not merged/m);
+  });
+
+  test('10 fails when the profile is missing, since the protected files are unknown', () => {
+    git('rm', '-q', 'CLAUDE.md');
+    assert.match(failures(runChecks(opts())).join('\n'), /^10: can't read the repo profile/m);
+  });
+
   test('the CLI exits 0 on pass, 1 on a failed check, 2 on bad arguments', () => {
     const run = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
     const base = ['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1]];
     const pass = run(base);
     assert.equal(pass.status, 0, pass.stderr);
-    assert.equal(pass.stdout.trim(), '7 pass\n8 pass\n9 pass');
+    assert.equal(pass.stdout.trim(), '7 pass\n8 pass\n9 pass\n10 pass');
     commit('g.txt', 'loose commit');
     assert.equal(run(base).status, 1);
     assert.equal(run(['--base', 'main']).status, 2);
