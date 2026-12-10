@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { expandBraces, globRegex, listFiles, pnpmWorkspaceGlobs, probeRepo, workspacePackages } from '../bin/upkeep-probe.mjs';
+import { expandBraces, listFiles, manifestRegExp, pnpmWorkspaceGlobs, probeRepo, workspacePackages } from '../bin/upkeep-probe.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-probe.mjs');
 
@@ -236,16 +236,22 @@ test('a one-letter package is deeper than the root package', () => {
   assert.equal(probe(root, 'find-reinvention', 'a').evidence, '1 source file, such as a/src/x.ts');
 });
 
-test('workspace globs: * stays in one folder, ** crosses folders, braces expand', () => {
-  assert.ok(globRegex('packages/*').test('packages/a'));
-  assert.ok(!globRegex('packages/*').test('packages/a/b'));
-  assert.ok(globRegex('./apps/**').test('apps/a/b'));
-  assert.ok(globRegex('**/pkg').test('x/y/pkg'));
-  assert.ok(globRegex('.').test('.'));
-  assert.ok(!globRegex('apps/web.v2').test('apps/webxv2'));
+test('workspace globs match the manifest path: * stays in one folder, ** crosses folders and takes its own folder, braces expand', () => {
+  assert.ok(manifestRegExp('packages/*').test('packages/a/package.json'));
+  assert.ok(!manifestRegExp('packages/*').test('packages/a/b/package.json'));
+  assert.ok(!manifestRegExp('packages/*').test('packages/package.json'));
+  assert.ok(manifestRegExp('./apps/**').test('apps/a/b/package.json'));
+  assert.ok(manifestRegExp('apps/**/').test('apps/package.json'));
+  assert.ok(manifestRegExp('**/pkg').test('x/y/pkg/package.json'));
+  assert.ok(manifestRegExp('.').test('package.json'));
+  assert.ok(manifestRegExp('./').test('package.json'));
+  assert.ok(!manifestRegExp('*').test('package.json'));
+  assert.ok(!manifestRegExp('apps/web.v2').test('apps/webxv2/package.json'));
   assert.deepEqual(expandBraces('apps/{web,admin}/{a,b}'), ['apps/web/a', 'apps/web/b', 'apps/admin/a', 'apps/admin/b']);
   const root = repo({ 'package.json': '{"workspaces":["apps/{web,admin}"]}', 'apps/web/package.json': '{}', 'apps/admin/package.json': '{}', 'apps/other/package.json': '{}' });
   assert.deepEqual(workspacePackages(root), ['apps/admin', 'apps/web']);
+  const deep = repo({ 'package.json': '{"workspaces":["libs/**","!libs/old/**"]}', 'libs/package.json': '{}', 'libs/a/b/package.json': '{}', 'libs/old/package.json': '{}', 'libs/old/x/package.json': '{}' });
+  assert.deepEqual(workspacePackages(deep), ['libs', 'libs/a/b']);
 });
 
 test('the CLI refuses an entry that is not package-scope', () => {

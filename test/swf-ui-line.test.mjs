@@ -71,6 +71,31 @@ test('tests, fixtures and untracked files do not make a repo front-end', () => {
   assert.equal(spawnSync(process.execPath, [SCRIPT, '--repo', repo], { encoding: 'utf8' }).status, 0);
 });
 
+test('HTML files alone do not make a repo front-end; a stylesheet does', () => {
+  track({ 'pages/report/index.html': '', 'skills/a/assets/page.html': '', 'docs/man/x.htm': '' });
+  assert.deepEqual({ frontEnd: uiCoverage(repo).frontEnd, uiFiles: uiCoverage(repo).uiFiles }, { frontEnd: false, uiFiles: 0 });
+  assert.equal(spawnSync(process.execPath, [SCRIPT, '--repo', repo], { encoding: 'utf8' }).status, 0);
+  track({ 'pages/report/site.css': '' });
+  assert.deepEqual({ frontEnd: uiCoverage(repo).frontEnd, examples: uiCoverage(repo).examples }, { frontEnd: true, examples: ['pages/report/site.css'] });
+});
+
+test('this repo is not front-end: its pages are self-contained HTML', () => {
+  assert.equal(uiCoverage(ROOT).frontEnd, false);
+});
+
+test('a `No UI line:` line in a context file records the decline; the CLI exits 0 and never counts it as coverage', () => {
+  track({ 'src/App.tsx': '', 'CLAUDE.md': '# app\n\n- **No UI line:** screens come from the design team; we never use `create-ui` here.\r\n' });
+  const r = uiCoverage(repo);
+  assert.deepEqual({ frontEnd: r.frontEnd, covered: r.covered, declined: r.declined, declinedBy: r.declinedBy }, { frontEnd: true, covered: false, declined: true, declinedBy: 'CLAUDE.md' });
+  assert.equal(spawnSync(process.execPath, [SCRIPT, '--repo', repo], { encoding: 'utf8' }).status, 0);
+});
+
+test('prose that merely mentions the phrase is not a decline', () => {
+  track({ 'src/App.tsx': '', 'CLAUDE.md': 'There is No UI line: yet, see below.\n' });
+  assert.deepEqual({ declined: uiCoverage(repo).declined, declinedBy: uiCoverage(repo).declinedBy }, { declined: false, declinedBy: null });
+  assert.equal(spawnSync(process.execPath, [SCRIPT, '--repo', repo], { encoding: 'utf8' }).status, 1);
+});
+
 test('the CLI exits 2 on an unknown argument or a missing folder', () => {
   assert.equal(spawnSync(process.execPath, [SCRIPT, '--nope'], { encoding: 'utf8' }).status, 2);
   assert.equal(spawnSync(process.execPath, [SCRIPT, '--repo', join(work, 'missing')], { encoding: 'utf8' }).status, 2);

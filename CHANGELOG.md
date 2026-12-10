@@ -2,6 +2,14 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.50.0 (2026-12-10)
+
+- **The UI-line check takes a no** (#165). A repo that isn't front-end, or that decided against the UI line, records it with one line in its CLAUDE.md or AGENTS.md starting `No UI line:` and the reason; `swf-ui-line.mjs` then reports `declined` and exits 0, so `/swf:start setup` and the pattern census stop proposing it. HTML files alone no longer make a repo front-end, since they are as often docs, reports or templates; component files, stylesheets or a front-end framework dependency still do.
+- **Workspace and `generated:` globs use the one shared matcher** (#171). A profile's `generated:` glob with repeated `**/` no longer backtracks for seconds on a deep path. upkeep's workspace detection matches globs against each `package.json` path as pnpm does, so a bare `*` no longer takes the root package.
+- **One `readJson`** (#164): the hooks and the upkeep probe import the shared one.
+
+By hand: nothing
+
 ## 0.49.0 (2026-12-10)
 
 - **Ideas live in a repo, where their links open** (#176). form-idea writes an idea's `idea.md` and `brainstorming.md` to `docs/ideas/<slug>/` in the repo the idea is about, or to `ideas/<slug>/` in your ideas repo (new `formIdea.ideasRepo`) when it spans repos. It works on an `idea/<slug>` branch in the session's own worktree, commits and pushes after each loop, and opens a docs-only change when the idea is formed. The systems map moves beside the ideas. shape-plan copies an idea from another repo into its own, so its links open too. Ideas left in `~/.claude/swf/ideas/` are offered for a move the next time form-idea lists or opens them; nothing deletes the old folder.

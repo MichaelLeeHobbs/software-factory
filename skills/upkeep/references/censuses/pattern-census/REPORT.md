@@ -63,7 +63,8 @@ One numbered item per choice the team must make, each with a default:
 ```
 
 The UI line item appears whenever `swf-ui-line.mjs` exits 1 (step 1), naming its `examples` and
-`frameworks`.
+`frameworks`. If the owner declines it, write `No UI line: <their reason>` to the CLAUDE.md the tool
+names, and the next census won't raise it.
 
 ## Prevention
 
