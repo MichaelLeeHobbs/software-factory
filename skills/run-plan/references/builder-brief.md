@@ -18,7 +18,7 @@ Every builder gets all of this. A builder loads the human's and the repo's CLAUD
 12. **Context:** when its context grows large, stop at a clean point, commit, and return a handoff: done, left, the exact next files.
 13. **What to return:** changed files and commit hashes (a shared-worktree builder: the commit message); exactly what it ran (each test, lint and typecheck command, its package and result) or, for a batch card, the tests it wrote; what it could not do; anything that broke a convention or the brief; and the refused or failed calls list.
 
-Pass the slice's **Model** cell to the builder's Agent call (`model`, plus `effort` when the cell names one). A brief with no Model column (or an empty cell) means `opus`, as the run brief's model rule says. A batch card without a run brief gets a model by that same rule: `sonnet` for a small change touching a few files or mechanical work however many files it touches (lint fixes, codemods, renames, type tightening by pattern); `opus` for complex logic, security, data integrity or database work, CI/CD.
+Pass the slice's **Model** cell to the builder's Agent call (`model`, plus `effort` when the cell names one). A brief with no Model column (or an empty cell) means `opus`, as the run brief's model rule says. A batch card without a run brief gets a model by that same rule, which reads the model-fit reference (`model-fit.md` in the maintenance home, default `~/.claude/swf/maintenance/`) first, then falls back to: `sonnet` for a small change touching a few files or mechanical work however many files it touches (lint fixes, codemods, renames, type tightening by pattern); `opus` for complex logic, security, data integrity or database work, CI/CD.
 
 ## When a result comes back
 

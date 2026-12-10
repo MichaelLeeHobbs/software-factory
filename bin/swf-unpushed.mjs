@@ -9,14 +9,15 @@
 // --fetch runs `git fetch --prune origin` first. Prints JSON. Exit 0: nothing local-only. Exit 2: local-only commits, listed. Exit 1: it couldn't check
 // (not a repo, no base branch found); the message says why.
 import { execFileSync } from 'node:child_process';
+import { branchWork, gitRunner, loadCache, NO_PROMPT, patchIdCacheFile, saveCache } from './swf-branch-work.mjs';
 import { isMain } from './swf-cli.mjs';
+import { maintenanceHome } from './swf-config.mjs';
+import { join } from 'node:path';
+import { repoKey } from './swf-load.mjs';
 
 export const EXIT_LOCAL_ONLY = 2;
 
 export class CheckError extends Error {}
-
-// A fetch must never open a sign-in prompt or window: hooks and nightly runs have nobody to answer it.
-const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
 
 // One deadline for the whole check, not one per call.
 const runner = (dir, deadline) => (...args) => {
@@ -100,11 +101,37 @@ export function localOnlyCommits({ dir, base, ref = 'HEAD', fetch = false, onNoB
   return { dir, base: baseRef, ref, commits: localOnly(git, baseRef, ref, { onNoBranch }) };
 }
 
-export function localOnlyBranches({ dir, base, fetch = false, timeout }) {
-  const { git, baseRef } = open({ dir, base, fetch, timeout });
-  const branches = lines(git('for-each-ref', '--format=%(refname:short)', 'refs/heads'))
-    .map((branch) => ({ branch, commits: localOnly(git, baseRef, `refs/heads/${branch}`) }))
-    .filter((b) => b.commits.length > 0);
+// Batched across every branch, so it can't run out of time on branch count. A branch the deadline cut off is
+// listed with all its commits and `unchecked: true`.
+export function localOnlyBranches({ dir, base, fetch = false, timeout = 120000, cacheFile }) {
+  const deadline = Date.now() + timeout;
+  const { baseRef } = open({ dir, base, fetch, timeout });
+  const run = gitRunner(dir, deadline);
+  const tips = [];
+  const remotes = [];
+  for (const l of lines(run(['for-each-ref', '--format=%(refname)%09%(objectname)', 'refs/heads', 'refs/remotes']))) {
+    const [ref, sha] = l.split('\t');
+    if (ref.startsWith('refs/heads/')) tips.push({ name: ref.slice('refs/heads/'.length), sha });
+    else remotes.push(sha);
+  }
+  const cache = loadCache(cacheFile);
+  const { results } = branchWork({ run, baseRef, tips, exclude: [...new Set(remotes)], cache });
+  saveCache(cacheFile, cache);
+  const kept = tips.map((t) => ({ ...t, ...results.get(t.name) })).filter((b) => b.verdict !== 'clear');
+  const shas = [...new Set(kept.flatMap((b) => b.left))];
+  const subjects = new Map(
+    shas.length
+      ? lines(run(['log', '--no-walk=unsorted', '--stdin', '--format=%H%x09%s'], { input: shas.join('\n') + '\n' })).map((l) => {
+          const [sha, ...s] = l.split('\t');
+          return [sha, s.join('\t')];
+        })
+      : [],
+  );
+  const branches = kept.map((b) => ({
+    branch: b.name,
+    commits: b.left.map((sha) => ({ sha, subject: subjects.get(sha) ?? '' })),
+    ...(b.verdict === 'unchecked' ? { unchecked: true } : {}),
+  }));
   return { dir, base: baseRef, branches };
 }
 
@@ -127,7 +154,7 @@ function parseArgs(argv) {
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n')) {
   try {
     const opts = parseArgs(argv);
-    const result = opts.allBranches ? localOnlyBranches(opts) : localOnlyCommits(opts);
+    const result = opts.allBranches ? localOnlyBranches({ ...opts, cacheFile: patchIdCacheFile(join(maintenanceHome(), 'branches'), repoKey(opts.dir)) }) : localOnlyCommits(opts);
     out(JSON.stringify(result, null, 2));
     const found = opts.allBranches ? result.branches.length > 0 : result.commits.length > 0;
     return found ? EXIT_LOCAL_ONLY : 0;

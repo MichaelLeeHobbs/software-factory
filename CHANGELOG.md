@@ -2,7 +2,7 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.46.0 (2026-12-10)
+## 0.47.0 (2026-12-10)
 
 - **Upkeep approvals speak in your plan's limits, not dollars.** An upkeep run's approval now leads with the share of your weekly limit (and the 5-hour window) it will take, as a range, and what you'll have left. It warns when the run could still be going at a reset, and offers a smaller scope or a later start. Usage and reset times come from the desktop app's usage reading. Where nothing shows them, the skill asks once for your weekly reset (`plan.weeklyReset`). Each run's start and end readings calibrate the next estimate. Weighted tokens stay the unit for caps and calibration. Dollars show only for an API-key sign-in, on request (`--usd`), and the Spend line leads with tokens.
 - **find-reinvention fixes from its first whole-repo run** (#149):
@@ -18,6 +18,15 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 - **upkeep's skill description is down to its trigger phrases**, under the 300-character cap (#128).
 
 By hand: optional: if you use upkeep from the plain CLI with no desktop app, add `"plan": {"weeklyReset": "<any past reset, ISO with Z>"}` to `~/.claude/swf/config.json`, or answer the skill's one-time question.
+
+## 0.46.0 (2026-12-10)
+
+- **The nightly run prunes dead local branches.** After the worktree prune, `swf-branch-prune.mjs` deletes local branches whose work is already on the base branch: tip reachable, head of a merged change, every commit's patch id on base (squash and rebase merges), or merging into base changes nothing. It never touches a branch checked out anywhere, the base, one touched in the last day, one with a live upstream of its own name, or one matching `maintenance.keepBranches`. Before deleting it appends `name sha` to `<maintenance home>/branches/<date>.txt` and keeps each commit under `refs/swf-pruned/<date>/<name>` for 30 days. Its git calls don't grow with branch count, so a repo with over a thousand branches no longer times out, and `swf-unpushed.mjs --all-branches` runs on the same batched engine (`bin/swf-branch-work.mjs`) (#154).
+- **The worktree prune clears what it can and asks once for the rest.** `swf-worktree-clean.mjs` decides whether `git worktree remove` would lose anything: generated output (`node_modules/`, `dist/`, logs, `.claude/settings.local.json` and the like, plus `maintenance.disposableIgnored`) may go, anything else ignored, such as notes in `tmp/`, keeps the worktree. A worktree the app keeps is raised as a one-click chore. The run no longer calls `git worktree prune` (#154).
+- **Open items repeat every night, in one short line.** `swf-open-items.mjs` builds the report's last sections: new items in full under "For the human", and each still-open item under "Still open" as its label and the night it was first raised (`since 12-08`). State is in `<maintenance home>/open-items.json` (#154).
+- **A Model fit step learns which model fits which job.** The nightly run's fifth step classifies the costliest sessions and subagents by job, scores each from evidence (success, struggle, failure), and keeps `<maintenance home>/model-fit.md`: a row per job with its default model, the brief style that worked, the evidence, and the owner's notes, which win. The report's Model fit section lists only changes and the top mismatches with their cost. shape-plan's Model rule, run-plan's builder brief, the managers and upkeep read the file first (#156).
+
+By hand: before the next nightly run, add `maintenance.keepBranches` patterns (README, Configuration) for any local branch you keep on purpose with no upstream; a pruned branch comes back with `git branch <name> refs/swf-pruned/<date>/<name>` for 30 days.
 
 ## 0.45.0 (2026-12-10)
 

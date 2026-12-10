@@ -77,7 +77,7 @@ leftovers step in `~/.claude/swf/on-demand/leftovers.md`.
 
 | Verb | Does | Done when (read back) |
 | --- | --- | --- |
-| `search-changes <query>` | List changes by author, state or branch, in the profile's repo | You hold the list with each change's number, title, source and target branch, and state |
+| `search-changes <query>` | List changes by author, state or branch, in the profile's repo | You hold the list with each change's number, title, source and target branch, and state; for merged changes, when asked, each one's head commit |
 | `read-change <change>` | Get one change: title, body, state, draft, source and target branch, head commit, author, approvals, checks and their age, whether it conflicts or is behind its target, its commits and diff, and the cards it ties | Nothing to check; it writes nothing |
 | `open-change` | Open a change from a pushed branch to its target, with a title and body (the body carries `tie`) | `read-change` shows it open with that title and body |
 | `update-change <change>` | Replace the title, body or target branch of an open change, or mark a draft ready | `read-change` shows the new values |
