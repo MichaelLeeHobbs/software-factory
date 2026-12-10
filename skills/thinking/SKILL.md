@@ -4,6 +4,9 @@ description: >-
   Think a question through before building: brainstorm a problem with no chosen solution ("brainstorm
   X", "help me think through"), or steelman an either/or with opposing agents ("steelman both sides",
   "argue for and against"). Builds nothing. NOT for a whole design (swf:debate-plan).
+metadata:
+  group: "Planning"
+  summary: "Brainstorm a problem, or steelman both sides of an either/or"
 ---
 
 # Thinking

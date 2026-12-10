@@ -25,7 +25,7 @@ Pick the 3 to 5 sessions or patterns that matter most: the largest shares, the c
 Waste to look for:
 
 - **Startup floor:** every session and subagent pays it before its first useful call. When it rises, name the sources that grew: a new plugin, connector or MCP server usually, which the human can turn off for Code sessions.
-- **Context bloat:** huge tool outputs read into context (full test logs, whole lockfiles, big page dumps) where a redirect-to-file plus grep would do; peak context far above what the task needed; no compaction in very long sessions. Count and flag peaks over `maintenance.contextCeiling` (default 200000).
+- **Context bloat:** huge tool outputs read into context (full test logs, whole lockfiles, big page dumps) where a redirect-to-file plus grep would do; peak context far above what the task needed; no compaction in very long sessions. Count and flag peaks over `maintenance.contextCeiling` (default 200000). Manager sessions run to a 300K auto-compact by design: flag one only above 300000, and never recommend handing it off sooner.
 - **Repetition:** the same file read many times, the same command rerun, the same research done in several sessions or repos, a check whose result was already known.
 - **Fan-out cost:** subagents given a big share of a session's tokens for work the parent could have done in a few calls, or several agents re-reading the same files.
 - **Cache churn:** high cache writes relative to reads, from long idle gaps (sessions waiting on the human), prefix changes or model switches.

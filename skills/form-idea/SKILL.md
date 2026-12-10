@@ -5,6 +5,9 @@ description: >-
   how. Started only by the human with /swf:form-idea. NOT for one either/or (swf:thinking) or making
   cards (swf:shape-plan). Never builds.
 disable-model-invocation: true
+metadata:
+  group: "Planning"
+  summary: "Partner with you to take a vague idea to a well-formed `idea.md`; never builds"
 ---
 
 # Form an idea with the human

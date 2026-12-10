@@ -4,6 +4,9 @@ description: >-
   Open one small card a fresh session can build from alone: check the claim, look for duplicates,
   draft a run brief, file it plan-ready on the human's yes. Use for "open a card to X", "file an issue
   for that". NOT for several cards or a design choice (swf:shape-plan).
+metadata:
+  group: "Cards and PRs"
+  summary: "File one small card a fresh session can build from alone"
 ---
 
 # Open one small card a fresh session can build

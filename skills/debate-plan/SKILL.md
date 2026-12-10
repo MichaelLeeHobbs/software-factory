@@ -5,6 +5,10 @@ description: >-
   returning a design, slices and decisions. Use for "debate this", "get a panel on this card", "plan
   this screen properly". NOT for one either/or (swf:thinking) or planning with the human
   (swf:shape-plan).
+metadata:
+  group: "Planning"
+  summary: "A panel of agents argues a design out in rounds"
+  cost: "high"
 ---
 
 # Debate plan

@@ -4,6 +4,9 @@ description: >-
   Ship a pile of unrelated small cards as one PR: propose the batch from the board, stop for the pick,
   build each card on a cheap builder, one review, one test run, per-card evidence. Use for "batch these
   up", "do these small cards", "/batch". NOT for an epic or a planned card (swf:run-plan).
+metadata:
+  group: "Building"
+  summary: "Propose a batch of small cards from the board, stop for your pick, build each on a cheap builder, ship them as one PR with per-card evidence"
 ---
 
 # Batch small cards into one PR

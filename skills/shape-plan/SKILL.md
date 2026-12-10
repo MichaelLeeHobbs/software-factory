@@ -4,6 +4,9 @@ description: >-
   Work an idea or problem into an agreed plan with the human, then file it as a card or epic a fresh
   session can build from. Use for "let's think about X", "help me plan Z", "brainstorm this and make
   cards". Changes no code. NOT for building it (swf:run-plan).
+metadata:
+  group: "Planning"
+  summary: "Work an idea into an agreed plan, then file the card or epic with a run brief"
 ---
 
 # Shape a plan with the human

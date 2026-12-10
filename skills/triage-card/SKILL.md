@@ -4,6 +4,9 @@ description: >-
   Judge cards or an epic before building: still valid, real cause, collisions, size, next step; ends
   in a triage comment. Use for "review APP-123", "what do you think of this card", "is this still a
   thing?", "triage these". NOT for reviewing a diff or building the fix.
+metadata:
+  group: "Cards and PRs"
+  summary: "Is this card still valid, what is it really about, how big is it"
 ---
 
 # Triage a card (or a batch of cards)

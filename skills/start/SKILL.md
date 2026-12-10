@@ -5,6 +5,9 @@ description: >-
   and the idea-to-merge flow, one step per reply. Started only by the human with /swf:start. NOT the
   skill list (/swf:help).
 disable-model-invocation: true
+metadata:
+  group: "Start here"
+  summary: "The guided tour: setup check, session layout, the flow, the merge words, day one"
 ---
 
 # Start here
@@ -20,7 +23,7 @@ Run these checks, then show one table (check, result, the fix if any). Offer eac
 | Check | How | When it fails |
 |---|---|---|
 | Plugin current | Compare `version` in this plugin's `../../.claude-plugin/plugin.json` (beside this file) with the marketplace copy's `~/.claude/plugins/marketplaces/software-factory/.claude-plugin/plugin.json`. On a pass, also say this compares with the marketplace copy, not GitHub, and Upgrading step 1 fetches the latest | The marketplace copy is newer: follow the README's [Upgrading](../../README.md#upgrading) steps, in order |
-| Shared files installed | In the marketplace copy, `rules/rules.md` (and `rules/windows.md` on Windows), each `rules/on-demand/*.md` and each file in `bin/` matches the same name under `~/.claude/swf/` (`rules.md`, `windows.md`, `on-demand/`, `bin/`) | Upgrading step 2: rerun `node ~/.claude/plugins/marketplaces/software-factory/scripts/install.mjs` and read out each IMPORT, REGISTER, KEPT or BLOCKED line; KEPT is a file the human edited, left alone, not a failure |
+| Shared files installed | In the marketplace copy, `rules/rules.md` (and `rules/windows.md` on Windows), each `rules/on-demand/*.md`, each file in `bin/` and each `pages/<name>/index.html` matches the same name under `~/.claude/swf/` (`rules.md`, `windows.md`, `on-demand/`, `bin/`, `pages/`) | Upgrading step 2: rerun `node ~/.claude/plugins/marketplaces/software-factory/scripts/install.mjs` and read out each IMPORT, REGISTER, KEPT, BLOCKED or REPUBLISH line; KEPT is a file the human edited, left alone, not a failure |
 | Rules imported | `~/.claude/CLAUDE.md` holds the line `@~/.claude/swf/rules.md`, and `@~/.claude/swf/windows.md` on Windows | Add the missing line. Sessions and subagents get the factory rules only through it |
 | Repo profile | In a git repo, `node ~/.claude/swf/bin/swf-profile.mjs`. Outside one, or with the shared files missing, skip it and say to rerun `/swf:start setup` in a repo once they're installed | `ok: false`: follow [the profile spec](../../docs/profile.md#when-the-block-is-missing-or-broken): propose the block from what you can see, and write it to the repo's `CLAUDE.md` on a yes |
 | UI line | In a git repo with the shared files installed, `node ~/.claude/swf/bin/swf-ui-line.mjs` (exit 1: front-end and missing) | Exit 1: propose its `line` and write it to its `file` on a yes. Name the `examples` and `frameworks` that made it front-end, so the human can say it isn't |
