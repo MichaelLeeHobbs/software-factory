@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.50.0 (2026-12-10)
+
+- **find-reinvention counts imports of a workspace package by its name** (#172). The inventory now resolves `@acme/utils` and `@acme/utils/format` through the git-tracked `package.json` of that name in scope: its `exports` (exact subpaths and `*` patterns, whichever condition names a tracked source file), else `main`, `module`, `types` or `typings`. In a pnpm or Turborepo workspace, a shared package's functions now show their importers, so `finish`'s `jobs_cross_file_shared` and the job ranking no longer understate copies already in a shared module. A package whose entry points only at untracked built output (`dist/`) still resolves nothing.
+- **`upkeep-run.mjs estimate` prices group's split calls** (#173). It used to put the `group` stage at 0. Now each class of functions sharing parameter types that is over the group cap by bytes counts as one split call, priced the way `group`'s plan prices it, less what a stored split already covers.
+
+By hand: nothing
+
 ## 0.49.0 (2026-12-10)
 
 - **Ideas live in a repo, where their links open** (#176). form-idea writes an idea's `idea.md` and `brainstorming.md` to `docs/ideas/<slug>/` in the repo the idea is about, or to `ideas/<slug>/` in your ideas repo (new `formIdea.ideasRepo`) when it spans repos. It works on an `idea/<slug>` branch in the session's own worktree, commits and pushes after each loop, and opens a docs-only change when the idea is formed. The systems map moves beside the ideas. shape-plan copies an idea from another repo into its own, so its links open too. Ideas left in `~/.claude/swf/ideas/` are offered for a move the next time form-idea lists or opens them; nothing deletes the old folder.

@@ -1099,13 +1099,28 @@ export function normalSignature(signature) {
 // writes, and domain_out already says what comes back.
 function shapeOf(r) {
   if (typeof r.signature !== 'string' || !r.signature.trim() || typeof r.verb !== 'string') return '';
-  const s = normalSignature(r.signature);
+  return `${r.verb}>${r.domain_out} ${paramsOf(r.signature)}`;
+}
+
+function paramsOf(signature) {
+  const s = normalSignature(signature);
   let depth = 0;
   for (let i = 0; i < s.length && s.startsWith('('); i++) {
     if (s[i] === '(') depth++;
-    else if (s[i] === ')' && --depth === 0) return `${r.verb}>${r.domain_out} ${s.slice(0, i + 1)}`;
+    else if (s[i] === ')' && --depth === 0) return s.slice(0, i + 1);
   }
-  return `${r.verb}>${r.domain_out} ${s}`;
+  return s;
+}
+
+const rowBytes = (read, r) => read(r.path, r.canary).split('\n').slice(r.line - 1, r.end).reduce((n, l) => n + Buffer.byteLength(l) + 1, 0);
+
+function splitJob(groupId, members, rowById) {
+  const lines = members.map((id) => {
+    const r = rowById.get(id);
+    return `${id}\t${r.signature ?? ''}\t${r.verb}\t${r.domain_in}\t${r.domain_out}`;
+  });
+  const prompt = `${SPLIT_BRIEF}\n\n## Group ${groupId}\n${lines.join('\n')}\n`;
+  return { id: jobId('split', prompt), prompt, out: Math.ceil(Buffer.byteLength(prompt) * OUT.splitPerByte) };
 }
 
 function partition(members, keyOf) {
@@ -1246,12 +1261,7 @@ async function group(opts, env) {
   const stopshapes = grouped.filter((r) => r.t === 'stopshape');
 
   const read = fileReader(run);
-  const bytesOf = new Map(
-    mapped.map((r) => {
-      const lines = read(r.path, r.canary).split('\n').slice(r.line - 1, r.end);
-      return [r.id, lines.reduce((n, l) => n + Buffer.byteLength(l) + 1, 0)];
-    }),
-  );
+  const bytesOf = new Map(mapped.map((r) => [r.id, rowBytes(read, r)]));
   const fits = (members) => members.length <= GROUP_MEMBERS && members.reduce((n, id) => n + bytesOf.get(id), 0) <= GROUP_BYTES;
 
   const isReal = (id) => !rowById.get(id).canary;
@@ -1280,12 +1290,7 @@ async function group(opts, env) {
     pieces
       .filter((p) => p.model && !p.stored)
       .map((p) => {
-        const lines = p.members.map((id) => {
-          const r = rowById.get(id);
-          return `${id}\t${r.signature ?? ''}\t${r.verb}\t${r.domain_in}\t${r.domain_out}`;
-        });
-        const prompt = `${SPLIT_BRIEF}\n\n## Group ${g.id}\n${lines.join('\n')}\n`;
-        p.job = { id: jobId('split', prompt), prompt, out: Math.ceil(Buffer.byteLength(prompt) * OUT.splitPerByte) };
+        p.job = splitJob(g.id, p.members, rowById);
         return p.job;
       }),
   );
@@ -2506,9 +2511,33 @@ function mapGuess(run, env, n, derive) {
   return part(env, 'map', batches + (deriving ? 1 : 0), 'opus', estimate(bytes, n * OUT.mapValue + (deriving ? OUT.derive : 0)));
 }
 
+// The inventory has no verb or domain_out, so the rows one model split could hold are guessed as those sharing
+// parameter types, which every member of such a split shares (#173). Each such class over the group cap by bytes is one
+// split call over its members, less those a stored split already covers. A class over the cap only by member count is
+// left out: signature and verb split those without the model.
+function splitGuess(run, env) {
+  const read = fileReader(run);
+  const classes = new Map();
+  for (const r of loadRows(run.work, false))
+    if (ELIGIBLE.has(r.kind) && typeof r.signature === 'string' && r.signature.trim()) pushTo(classes, paramsOf(r.signature), r);
+  const s = stores(run);
+  const splits = [s.catalog, s.work, s.cache].flatMap((x) => x.entries).filter((e) => e.check === 'split' && e.method === METHODS.split && TIER_RANK[e.tier] >= TIER_RANK.opus);
+  const unknown = 'x'.repeat(STRING_BYTES);
+  const jobs = [];
+  for (const key of byteSort(classes.keys())) {
+    const hashes = new Set(classes.get(key).map((r) => r.hash));
+    const stored = new Set(splits.filter((e) => e.inputs.every((h) => hashes.has(h))).flatMap((e) => e.inputs));
+    const left = classes.get(key).filter((r) => !stored.has(r.hash));
+    if (left.length < 2 || left.reduce((n, r) => n + rowBytes(read, r), 0) <= GROUP_BYTES) continue;
+    const rowById = new Map(left.map((r) => [r.id, { ...r, verb: unknown, domain_in: unknown, domain_out: unknown }]));
+    jobs.push(splitJob(`G${String(jobs.length + 1).padStart(4, '0')}`, byteSort(rowById.keys()), rowById));
+  }
+  return part(env, 'group', jobs.length, 'opus', planEstimate(jobs));
+}
+
 // The whole run's R8 estimate, spending nothing: describe and map from their own plans (map guessed for rows describe
-// has not answered yet), group as no model call, judge from the in-scope source bytes, since each grouped function's
-// source goes out about once, and the one-time tier choice when the repo has none.
+// has not answered yet), group's split calls guessed from the inventory, judge from the in-scope source bytes, since
+// each grouped function's source goes out about once, and the one-time tier choice when the repo has none.
 async function estimateStage(opts, env) {
   const run = loadRun(opts.work);
   const readings = readingsOf(opts, env);
@@ -2523,7 +2552,7 @@ async function estimateStage(opts, env) {
   }
   if (d.asked) maps.push(mapGuess(run, env, d.asked, !described));
   parts.map = maps.length ? { ...maps[0], ...sumParts(maps), calls: maps.reduce((n, m) => n + m.calls, 0) } : part(env, 'map', 0, 'opus', 0);
-  parts.group = part(env, 'group', 0, 'opus', 0);
+  parts.group = splitGuess(run, env);
 
   const eligible = loadRows(run.work, false).filter((r) => ELIGIBLE.has(r.kind)).length;
   const fileRecords = [...readJsonl(join(run.work, 'inventory.jsonl')), ...readJsonl(join(run.work, 'canary-inventory.jsonl'))].filter((r) => r.t === 'file');
