@@ -12,7 +12,8 @@ Start every agent that edits files on a branch other than the one your own workt
 - **A builder's worktree** starts on a branch the harness names (`worktree-agent-<id>`), at a revision you don't choose. The builder finds its path with `git rev-parse --show-toplevel` and, before its first edit, moves to the branch you name: `git -C <path> switch -c <branch> <base revision>` for a new branch, `git -C <path> switch <branch>` for one that already exists ([builder-brief.md](builder-brief.md) item 6). Note each builder's agent id and worktree path for clean-up.
 - **Every later change to a slice or card branch** (a review finding, a failed test or CI check, a conflict that changes what the card does) goes to the builder that owns the branch, by SendMessage. If that builder is gone, or you escalate it, the old builder commits and frees the branch with `git -C <path> switch --detach`, since a branch can be checked out in only one worktree, and a new isolated builder takes it with `switch <branch>`.
 - **Clean up** once a builder's branch is merged or dropped: check `git -C <path> status --short` shows no tracked change (only its scratch files), then `git worktree remove --force <path>` and `git branch -D worktree-agent-<id>`. The harness removes a worktree the agent left unchanged by itself.
-- **No Agent tool isolation** (another agent runtime): build the slices one at a time in your own worktree, as SKILL.md step 4 says for running without parallel agents.
+- **The profile's `builders: shared`** replaces this section: builders work uncommitted in your own worktree and you commit each one ([shared-worktree.md](shared-worktree.md)).
+- **No Agent tool isolation** (another agent runtime): use shared-worktree builders, or build the slices one at a time in your own worktree, as SKILL.md step 4 says for running without parallel agents.
 
 ## The block
 
@@ -36,4 +37,4 @@ Replace the scratch folder placeholder with an absolute path that exists before 
 
 ## Check
 
-Before sending each brief, confirm it holds the `## Isolated agent rules` heading and all ten lines, minus any dropped line the brief names, with the scratch folder placeholder replaced by an absolute path that exists, and, for any agent that edits, that the Agent call sets `isolation: "worktree"`. When the agent returns, its final message must hold the refused or failed calls list; a report without it goes back for it. A listed failure that one of these lines covers means the line was missing or unclear in that brief: fix the brief before the next wave.
+Before sending each brief, confirm it holds the `## Isolated agent rules` heading and all ten lines, minus any dropped line the brief names, with the scratch folder placeholder replaced by an absolute path that exists, and, for any agent that edits, that the Agent call sets `isolation: "worktree"` (none with `builders: shared`). When the agent returns, its final message must hold the refused or failed calls list; a report without it goes back for it. A listed failure that one of these lines covers means the line was missing or unclear in that brief: fix the brief before the next wave.

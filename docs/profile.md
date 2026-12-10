@@ -22,7 +22,7 @@ benches: pnpm bench (see docs/benchmarks.md)
 ```
 ````
 
-Only the first fenced block under the heading is read. Keys are lowercase; a value runs to the end of its line; blank lines are ignored. Lines may come in any order. An unknown key, a repeated key or a value the table doesn't allow is an error, so a typo is caught instead of silently ignored.
+Only the first fenced block under the heading is read. Keys are lowercase; a value runs to the end of its line; blank lines are ignored. Lines may come in any order. An unknown key, a repeated key (other than `generated`, which lists one file per line) or a value the table doesn't allow is an error, so a typo is caught instead of silently ignored.
 
 ## Keys
 
@@ -40,8 +40,14 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 | `benches` | a command or a path to a skill or doc, or `none` | no | not declared | Which benchmarks exist and how to run them. |
 | `load` | `light`, `heavy` or `very heavy` | no | learned | How hard the repo's verify step works this machine. Left out, the factory learns it from the runs `swf-load.mjs run` measures (light until one is measured). Set it only when you know better than the measurement. |
 | `max parallel` | a whole number, 1 or more | no | no cap | At most this many Claude Code sessions working in this repo at once, whatever its load class. |
+| `builders` | `isolated` or `shared` | no | `isolated` | Where run-plan's and batch's builders work. `isolated`: each in a worktree the Agent tool makes, on its own branch. `shared`: all in the coordinator's worktree, uncommitted, on disjoint files; the coordinator commits each card in turn. Pick `shared` when a fresh worktree is costly to set up (a long install or build before anything runs) or the agent runtime has no worktree isolation. |
+| `max builders` | a whole number, 1 or more | no | by load class: light 4, heavy 2, very heavy 1 | At most this many builders running at once in one run-plan or batch run. The load class is the one `load` sets or the factory learned from measured runs on this machine (`node ~/.claude/swf/bin/swf-load.mjs show --repo <dir>`). |
+| `generated` | `<path or glob> -> <command>`; may repeat, one file or glob per line | no | none | A generated file builders must never edit (a lockfile, snapshots, a lint baseline), and the command that regenerates it. The batch regenerates each once, after its last card merges. Paths are repo-relative, with no leading `/`; `*` stays inside one folder, `**` crosses folders, and a whole folder is `<folder>/**`. |
+| `batch notes` | a path to a doc | no | not declared | The repo's batch notes: its commands, CI quirks and board rules for `swf:batch` ([the shape](../skills/batch/references/notes.md)). |
 
 `verify`, `seed data` and `benches` are read by run-plan, explore mode and where-we-stand instead of guessing. `none` says the repo has none; a line that isn't declared means nobody has said. A skill that needs one of these and finds it not declared asks and offers to add the line (the flow below); it never guesses a command.
+
+`builders` and `max builders` are read by `swf:batch` and run-plan; `generated` and `batch notes` by `swf:batch`, and `bin/batch-check.mjs` reads `generated` to fail a card merge that changed a protected file.
 
 `load` and `max parallel` are read by the manager's room check (`swf-capacity.mjs --repo <dir>`) before it starts a session in the repo. A heavy or very heavy repo counts against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps (README, Configuration), and its sessions are told to run the full suite once, at the end.
 
@@ -74,6 +80,11 @@ seed data: pnpm db:seed --synthetic (generated customers, never a prod copy)
 benches: pnpm bench:api, pnpm bench:ingest
 load: very heavy
 max parallel: 2
+builders: shared
+max builders: 3
+generated: pnpm-lock.yaml -> pnpm install
+generated: test/__snapshots__/** -> pnpm test -- -u
+batch notes: .claude/batch-notes.md
 ```
 
 A library on a board where finished cards stop in Review:
