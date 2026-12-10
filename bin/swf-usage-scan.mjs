@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
-import { configPath, expandHome, readConfig } from './swf-config.mjs';
+import { maintenanceHome } from './swf-config.mjs';
 import { forEachEntry, newCall, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
 // One weight set for every model: swf-model.mjs and upkeep-run.mjs budget their calls in these units.
@@ -491,8 +491,7 @@ function parseArgs(argv) {
 }
 
 export function defaultOutDir(env = process.env) {
-  const home = readConfig(configPath(env)).maintenance?.home;
-  return join(home ? expandHome(home) : join(homedir(), '.claude', 'swf', 'maintenance'), 'efficiency', 'data');
+  return join(maintenanceHome(env), 'efficiency', 'data');
 }
 
 const USAGE = `Usage: node swf-usage-scan.mjs [--hours 24] [--projects <dir>] [--out <dir>]

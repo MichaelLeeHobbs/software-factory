@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addedDeclarations, applyEdit, checkWrite, declaredNames, globToRegExp, parseRule } from '../bin/swf-guard.mjs';
+import { addedDeclarations, applyEdit, checkWrite, declaredNames, parseRule } from '../bin/swf-guard.mjs';
+import { globToRegExp } from '../bin/swf-cli.mjs';
 import { declaredNamesGrowth, files, growth, LINEAR_BOUND } from './fixtures/growth.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');

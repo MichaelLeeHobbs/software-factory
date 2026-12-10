@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
-import { configPath, expandHome, readConfig } from './swf-config.mjs';
+import { maintenanceHome } from './swf-config.mjs';
 import { DELIVERED, RULES, shellCommand, slash } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
@@ -179,8 +179,7 @@ function parseArgs(argv) {
 }
 
 export function defaultOutDir(env = process.env) {
-  const home = readConfig(configPath(env)).maintenance?.home;
-  return join(home ? expandHome(home) : join(homedir(), '.claude', 'swf', 'maintenance'), 'rules');
+  return join(maintenanceHome(env), 'rules');
 }
 
 const USAGE = `Usage: node swf-rules-scan.mjs [--hours 168] [--projects <dir>] [--out <dir>]

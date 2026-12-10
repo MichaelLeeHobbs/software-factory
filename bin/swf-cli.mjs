@@ -22,3 +22,23 @@ export function toolCommand(name, envVar, env = process.env) {
 export function localDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+// `*` stays within one path segment, `**` crosses them, and `**/` also matches no segment.
+export function globToRegExp(glob) {
+  // Repeated `**/` would nest optional groups that backtrack for seconds on a deep path.
+  const g = glob.replace(/(?:\*\*\/)+/g, '**/');
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === '*' && g[i + 1] === '*') {
+      i++;
+      if (g[i + 1] === '/') {
+        i++;
+        re += '(?:.*/)?';
+      } else re += '.*';
+    } else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
