@@ -73,7 +73,7 @@ One line each:
 
 1. **Start a Global manager now:** a new session in `~/.claude/swf/global/`, then say `global manager`. Ask it what to work on, starting with the cards the setup search found, listed here.
 2. **Start a general manager** in the ledger home for the cards you pick (`manager`, then `run APP-12 and APP-15`). A big project of its own gets `manager: <topic>`.
-3. **An idea instead of a card:** `/swf:form-idea` in any session.
+3. **An idea instead of a card:** `/swf:form-idea` in a session in the repo it's about, or in your ideas repo (`formIdea.ideasRepo`) when it spans repos.
 4. **Lost:** `/swf:help` lists every skill; `/swf:start <step>` repeats a step.
 5. **A new version:** the README's [Upgrading](../../README.md#upgrading) steps, on every machine; `/swf:start setup` afterwards confirms them.
 

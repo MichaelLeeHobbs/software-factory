@@ -71,6 +71,13 @@ test('leftovers: a card read gets nothing, a close, merge or filing does, a Jira
   }
 });
 
+test('sessions: starting a session gets the rule once; reading or messaging sessions does not', () => {
+  assert.deepEqual(rulesIn(run('mcp__ccd_session__start_session', { title: 'x' })), ['sessions']);
+  assert.equal(run('mcp__ccd_session__start_session', { title: 'y' }), null);
+  assert.equal(run('mcp__ccd_session_mgmt__list_sessions', {}, { session_id: 'q' }), null);
+  assert.equal(run('SendMessage', { to: 'local_1' }, { session_id: 'q' }), null);
+});
+
 test('one call matching two rules gets both; a test file gets the tests rule, not ui; other tools and bad input get nothing', () => {
   assert.deepEqual(rulesIn(bash('pnpm add zod && gh pr merge 3', { session_id: 's4' })).sort(), ['deps', 'leftovers']);
   assert.deepEqual(rulesIn(run('Write', { file_path: 'D:/src/app/page.test.tsx' }, { session_id: 's5' })), ['tests']);
@@ -88,6 +95,7 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
     'repo-config': ['Edit', { file_path: 'D:/r/.claude/settings.json' }],
     leftovers: ['Bash', { command: 'gh issue close 3' }],
     tests: ['Edit', { file_path: 'D:/r/test/a.test.mjs' }],
+    sessions: ['mcp__ccd_session__start_session', { title: 'x', prompt: 'y' }],
   };
   for (const file of readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md'))) {
     const rule = file.slice(0, -3);
@@ -104,8 +112,8 @@ test('hooks.json runs it before shell calls and file writes, after shell calls, 
   const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   const ours = (event) => hooks[event].find((h) => h.hooks.some((x) => x.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs"'));
   const matches = (event, tools) => tools.filter((t) => new RegExp(ours(event).matcher).test(t));
-  assert.deepEqual(matches('PreToolUse', ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'TaskStop', 'mcp__x__Write']), [
-    'Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit',
+  assert.deepEqual(matches('PreToolUse', ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'TaskStop', 'mcp__x__Write', 'mcp__ccd_session__start_session', 'mcp__ccd_session__dismiss_task']), [
+    'Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__ccd_session__start_session',
   ]);
   assert.deepEqual(matches('PostToolUse', ['Bash', 'PowerShell', 'Write', 'Read']), ['Bash', 'PowerShell']);
   assert.equal(ours('SessionStart').matcher, 'compact');

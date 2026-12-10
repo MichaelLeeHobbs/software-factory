@@ -76,7 +76,7 @@ const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, ''
 
 // Each simple command as unquoted words, the program's bare name first, past env settings and wrappers
 // (`timeout 60 pnpm add`, `node .../pnpm.cjs add`, `& pnpm add`) and into `bash -c "..."`.
-function simpleCommands(command) {
+export function simpleCommands(command) {
   const out = [];
   for (const segment of commandSegments(command)) {
     let words = segment.map(unquote);
@@ -149,6 +149,7 @@ export const RULES = {
       return GITIGNORE_APPEND.test(shellCommand(c)) ? '>> .gitignore' : null;
     },
   },
+  sessions: { call: (c) => (/(^|__)start_session$/.test(String(c.name ?? '')) ? 'start_session' : null) },
   leftovers: {
     call: (c) => firstCardCall(c)?.label ?? null,
     confirm: (c) => Boolean(firstCardCall(c)?.transition) && ((text) => FINISH_STATUS.test(text)),

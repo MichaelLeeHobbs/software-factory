@@ -28,7 +28,7 @@ Run the [conventions pass](references/conventions-pass.md) for every repo the de
 - **Standard** (default): builders, users, builders, guardians, builders.
 - **Critical**: builders, then users and builders up to three times, then guardians and builders up to twice. For screens people work in all day, permissions and sensitive data, data integrity, and core operational monitoring.
 
-If the card makes the depth obvious, say which in one line and start. If not, ask once, with your recommendation, and whether they want a persona added.
+These are the only two. A caller naming another ("medium", "light", "deep") gets the nearer one: Critical for "deep" or "thorough", Standard for the rest; say which in one line. If the card makes the depth obvious, say which in one line and start. If not, ask once, with your recommendation, and whether they want a persona added.
 
 ## 2. Ground it
 
@@ -57,6 +57,8 @@ Each brief opens with who the agent is, what their day looks like and what they 
 3. **The chair merges** into one draft and settles disputed facts by reading the code. Real disagreements stay as options.
 4. **Users and guardians review** the draft from their seat; builders revise after each review round. Round counts are caps: when a round raises nothing new, skip the rest of that loop.
 
+Openings and rebuttals need one agent per builder: their independence is the point. In a revision round (builders revising after a review), one agent may play several builders, each revision under its builder's name, to save tokens; the round log and the report then carry one line: `Round <n>: one agent revised for <builders>.`
+
 Keep a round log (who spoke, who rebutted whom, what changed). The check reads it.
 
 ## 5. Report
@@ -67,7 +69,9 @@ In this order:
 2. **The recommended design**, with mockups for any screen.
 3. **Slices in build order**, rough sizes, each naming its conventions-sheet row and the files it owns.
 4. **Won't build and deferred.** Each deferral names the trigger that brings it back.
-5. **Numbered decisions**, each with a default, so the human can answer "1 yes, 2 drop, 3 default". Every convention break is one. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
+5. **Numbered decisions**, each with a default and the facts it rests on, each fact checked in the code or marked not verified ([shape-plan's decisions.md](../shape-plan/references/decisions.md)). Every convention break is one. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
+
+The report gives the decisions' count and the top three in one line. Called from `swf:shape-plan`, it presents them; otherwise present them one per reply, as that file says.
 
 KISS and YAGNI apply. A need the human stated stays in, even if large; a "we could" with no plan goes to deferred or is dropped. A decision that is a genuine either/or and expensive to get wrong: offer to settle it with `swf:thinking` in steelman mode.
 

@@ -113,10 +113,10 @@ const labelOf = (text) => {
   return /^[^\p{L}\p{N}]{0,8}(\p{L}[^:.?!\n]{0,40}):(?:\s|$)/u.exec(rest)?.[1] ?? null;
 };
 // Where a report puts its asks: the two labels of end-of-turn.md, and the headings the factory's skills use
-// for the same thing (a plan's Questions, a triage's Options, a digest's Ready to merge). The label ends with
-// the words, so a personal style's prefix passes. "Decisions" is not one: real reports head the calls they
-// made with it.
-const ASK_WORDS = /(?:^|[^\p{L}])(?:needs? you(?:r \p{L}+)?|decide|questions?(?: for you)?|options?|choices?|your (?:call|picks?)|ready to merge)$/iu;
+// for the same thing (a plan's Questions, a triage's Options, a digest's Ready to merge, shape-plan's
+// "Decision 4 of 16"). The label ends with the words, so a personal style's prefix passes. "Decisions" is not
+// one: real reports head the calls they made with it.
+const ASK_WORDS = /(?:^|[^\p{L}])(?:needs? you(?:r \p{L}+)?|decide|questions?(?: for you)?|options?|choices?|your (?:call|picks?)|ready to merge|(?:decision|question) \d+ of \d+)$/iu;
 const SHAPE_WORDS = new RegExp(`${ASK_WORDS.source}|(?:^|[^\\p{L}])(?:done|heads up)$`, 'iu');
 const hasLabel = (lines, words) =>
   lines.some((l) => {

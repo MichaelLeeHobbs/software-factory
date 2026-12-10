@@ -1,6 +1,6 @@
 # The two idea files
 
-Both live in `<ideas home>/<slug>/`, outside every repo. Update them after each loop that changed something, not at the end.
+Both live in the idea's folder, in a repo ([home.md](home.md)). Update them after each loop that changed something, not at the end, then commit and push.
 
 ## idea.md
 
