@@ -4,6 +4,9 @@ description: >-
   Find what to work on next: sorts the board's open cards into Easy, Quick questions, Risky, Plan it
   and Close these, to pick by number. Use for "/find-work", "find me work", "what's easy on the
   board?". Read-only. NOT for judging one card (swf:triage-card).
+metadata:
+  group: "Cards and PRs"
+  summary: "Sort the board's open cards into tiers to pick from"
 ---
 
 # Find work

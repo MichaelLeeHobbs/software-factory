@@ -5,6 +5,9 @@ description: >-
   and the idea-to-merge flow, one step per reply. Started only by the human with /swf:start. NOT the
   skill list (/swf:help).
 disable-model-invocation: true
+metadata:
+  group: "Start here"
+  summary: "The guided tour: setup check, session layout, the flow, the merge words, day one"
 ---
 
 # Start here

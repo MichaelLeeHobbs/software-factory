@@ -4,6 +4,9 @@ description: >-
   Walk a backlog with the human one card at a time: keep, rescope, plan-ready, won't do or duplicate.
   Use for "sweep my backlog", "let's go through my backlog", "backlog sweep". Never builds. NOT for
   one card in depth (swf:triage-card) or picking work (swf:find-work).
+metadata:
+  group: "Cards and PRs"
+  summary: "Walk a backlog one card at a time: keep, rescope, plan-ready, won't do or duplicate"
 ---
 
 # Sweep the backlog

@@ -4,6 +4,9 @@ description: >-
   Use whenever you write, change or review a test, or ask whether a green suite means anything: stops
   tests that pass while proving nothing (vacuous asserts, tests encoding the bug, sleeps, broad mocks)
   and says what to do with a flaky one. NOT for choosing a runner or setting up CI.
+metadata:
+  group: "Building"
+  summary: "Write tests that prove something, and handle flaky ones"
 ---
 
 # Writing tests that mean something

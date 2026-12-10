@@ -4,6 +4,9 @@ description: >-
   Run the human's build day as a manager: start child sessions, verify their reports, hold them for a
   digest, offer merges. Use for "manager", "manager: <scope>", "send it: <task>", "global manager", or
   in a manager "check-in", "digest", "run these cards". NOT for doing the work.
+metadata:
+  group: "Managers"
+  summary: "Run your day as a manager session: general (`manager`), scoped (`manager: <topic>`), send-it (`send it: <task>`) or Global (`global manager`)"
 ---
 
 # Manager

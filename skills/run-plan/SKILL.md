@@ -4,6 +4,9 @@ description: >-
   Build a plan-ready card or epic, or a batch of small cards, wave by wave with parallel builders;
   review, test, open PRs, move the cards. Use for "/run-plan APP-123", "build epic APP-40", "batch
   these up", "do these five cards". NOT for a vague card with no run brief (swf:triage-card).
+metadata:
+  group: "Building"
+  summary: "Build a plan-ready card or epic wave by wave and open the PRs, or a batch of small cards together"
 ---
 
 # Run a plan from a card

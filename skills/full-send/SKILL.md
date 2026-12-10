@@ -4,6 +4,9 @@ description: >-
   Take the task in hand to a merged change, unattended: finish, prove, open the change, get review and
   CI green, merge once the gate passes. Use only when the human says "full send" or "/full-send". NOT
   for "full stop" (swf:full-stop); a plain "go ahead" grants no merge.
+metadata:
+  group: "Building"
+  summary: "\"Full send\": take the task in hand to a merged PR once the merge gate passes"
 ---
 
 # Full send

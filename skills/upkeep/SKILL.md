@@ -11,6 +11,10 @@ description: >-
   with one cost approval. Expensive: run only when the user asks, never on a schedule, a loop or another
   skill's automation. NOT for reviewing a diff or PR (use /code-review), fixing finder or census findings
   (they become cards; the gardeners edit only with your yes), or a security audit.
+metadata:
+  group: "Upkeep"
+  summary: "On-demand code health: finders, censuses and gardeners (never scheduled)"
+  cost: "high"
 ---
 
 # Upkeep
