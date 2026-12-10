@@ -353,6 +353,18 @@ describe('inventory regressions', () => {
     assert.deepEqual([rowNamed(recs, 'one').importers, rowNamed(recs, 'two').importers], [0, 0]);
   });
 
+  it('falls back to main for exports: null, takes the longer of two patterns with one prefix, and ignores a fixture reusing a name (#172)', () => {
+    const recs = repoWith({
+      'pkgs/a/package.json': JSON.stringify({ name: 'a', exports: null, main: './index.ts' }),
+      'pkgs/a/index.ts': 'export function alpha() {\n  return 1;\n}\n',
+      'pkgs/b/package.json': JSON.stringify({ name: 'b', exports: { './*': './nowhere/*', './*.js': './src/*.ts' } }),
+      'pkgs/b/src/beta.ts': 'export function beta() {\n  return 2;\n}\n',
+      'test/fixtures/copy/package.json': JSON.stringify({ name: 'a', main: './index.ts' }),
+      'app/use.ts': "import { alpha } from 'a';\nimport { beta } from 'b/beta.js';\n\nexport const u = () => alpha() + beta();\n",
+    });
+    assert.deepEqual([rowNamed(recs, 'alpha').imported_by, rowNamed(recs, 'beta').imported_by], [['app/use.ts'], ['app/use.ts']]);
+  });
+
   const callsById = (recs) => Object.fromEntries(recs.filter((r) => r.t === 'row').map((r) => [r.id, r.calls]));
 
   it('reads f.call() and f.apply() as calls to f (#112)', () => {

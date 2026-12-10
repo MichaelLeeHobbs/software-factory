@@ -374,7 +374,7 @@ const planCost = (env, stage, model, raw) => corrected(raw, costRatio(env, stage
 export const runCostLogPath = (env) => upkeepPath(env, 'run-costs.jsonl');
 export function runRatio(env, stage) {
   const used = readJsonl(runCostLogPath(env))
-    .filter((l) => l?.stage === stage && positive(l.raw) && positive(l.actual))
+    .filter((l) => l?.stage === stage && positive(l.raw) && Number.isInteger(l.actual) && l.actual >= 0)
     .slice(-COST_LINES);
   if (!used.length) return { ratio: PRIOR_RATIO[stage] ?? 1, from: 'prior' };
   return { ratio: used.reduce((n, l) => n + l.actual, 0) / used.reduce((n, l) => n + l.raw, 0), from: 'history' };
@@ -392,15 +392,16 @@ function spendOf(work) {
 }
 
 // Once per run and stage, and only for a stage whose last batch was not stopped: a stage left short would teach a
-// low ratio, the unsafe direction.
-function recordRunCosts(env, start, spend) {
+// low ratio, the unsafe direction. A stage that spent nothing counts as 0, so a guess that priced calls never made
+// (group's split guess) is corrected down.
+export function recordRunCosts(env, start, spend) {
   if (typeof start?.id !== 'string' || !start.calibration) return;
   const path = runCostLogPath(env);
   const done = new Set(readJsonl(path).filter((l) => l?.run === start.id).map((l) => l.stage));
   const at = new Date().toISOString();
   const lines = Object.entries(start.calibration)
-    .filter(([stage, raw]) => positive(raw) && !done.has(stage) && positive(spend.byStage[stage]) && !spend.last[stage].stopped)
-    .map(([stage, raw]) => ({ at, run: start.id, stage, raw, actual: spend.byStage[stage] }));
+    .filter(([stage, raw]) => positive(raw) && !done.has(stage) && !spend.last[stage]?.stopped)
+    .map(([stage, raw]) => ({ at, run: start.id, stage, raw, actual: spend.byStage[stage] ?? 0 }));
   if (!lines.length) return;
   mkdirSync(dirname(path), { recursive: true });
   appendFileSync(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
@@ -2512,14 +2513,15 @@ function mapGuess(run, env, n, derive) {
 }
 
 // The inventory has no verb or domain_out, so the rows one model split could hold are guessed as those sharing
-// parameter types, which every member of such a split shares (#173). Each such class over the group cap by bytes is one
-// split call over its members, less those a stored split already covers. A class over the cap only by member count is
-// left out: signature and verb split those without the model.
+// parameter types, which every member of such a split shares (#173); rows with no signature, classes among them, share
+// one key, as in group. Each such class over the group cap by bytes is one split call over its members, less those a
+// stored split already covers. A class over the cap only by member count is left out, though a piece of 26 members
+// sharing signature and verb does reach the model: counting every common parameter list would price splits that verb
+// and domain almost always make without it. finish's whole-run costs correct the guess either way.
 function splitGuess(run, env) {
   const read = fileReader(run);
   const classes = new Map();
-  for (const r of loadRows(run.work, false))
-    if (ELIGIBLE.has(r.kind) && typeof r.signature === 'string' && r.signature.trim()) pushTo(classes, paramsOf(r.signature), r);
+  for (const r of loadRows(run.work, false)) if (ELIGIBLE.has(r.kind)) pushTo(classes, paramsOf(typeof r.signature === 'string' ? r.signature : ''), r);
   const s = stores(run);
   const splits = [s.catalog, s.work, s.cache].flatMap((x) => x.entries).filter((e) => e.check === 'split' && e.method === METHODS.split && TIER_RANK[e.tier] >= TIER_RANK.opus);
   const unknown = 'x'.repeat(STRING_BYTES);

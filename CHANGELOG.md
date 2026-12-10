@@ -5,7 +5,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 ## 0.50.0 (2026-12-10)
 
 - **find-reinvention counts imports of a workspace package by its name** (#172). The inventory now resolves `@acme/utils` and `@acme/utils/format` through the git-tracked `package.json` of that name in scope: its `exports` (exact subpaths and `*` patterns, whichever condition names a tracked source file), else `main`, `module`, `types` or `typings`. In a pnpm or Turborepo workspace, a shared package's functions now show their importers, so `finish`'s `jobs_cross_file_shared` and the job ranking no longer understate copies already in a shared module. A package whose entry points only at untracked built output (`dist/`) still resolves nothing.
-- **`upkeep-run.mjs estimate` prices group's split calls** (#173). It used to put the `group` stage at 0. Now each class of functions sharing parameter types that is over the group cap by bytes counts as one split call, priced the way `group`'s plan prices it, less what a stored split already covers.
+- **`upkeep-run.mjs estimate` prices group's split calls** (#173). It used to put the `group` stage at 0. Now each class of functions sharing parameter types that is over the group cap by bytes counts as one split call, priced the way `group`'s plan prices it, less what a stored split already covers. Rows with no signature (classes) are one such set, as in `group`. A stage that spent nothing now counts as 0 in `upkeep/run-costs.jsonl`, so where the guess prices splits that never happen, the next estimates scale it down.
 
 By hand: nothing
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, canaryCache, crossPartLinks, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
+import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, canaryCache, crossPartLinks, keepPairs, mergeGroups, normalSignature, readStore, recordRunCosts, runRatio, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/upkeep-run.mjs', import.meta.url));
@@ -1057,6 +1057,16 @@ describe('upkeep-run estimate', () => {
     assert.ok(guessed.estimate >= plan.estimate, `the guess ${guessed.estimate} is under group's plan ${plan.estimate}`);
     assert.equal(stage(['group', '--work', paths.work, '--cap', '100000']).status, 0);
     assert.deepEqual(stage(['estimate', '--work', paths.work]).summary.group, { calls: 0, estimate: 0, range: [0, 0], from: 'prior' });
+  });
+
+  it('learns 0 from a stage that spent nothing, so a split guess that never happened is corrected, and never learns from a stopped stage (#173)', () => {
+    setup();
+    const last = (stage, weighted, stopped = null) => ({ stage, weighted, stopped });
+    recordRunCosts(ctx.env, { id: 'r1', calibration: { group: 5000, judge: 1000, map: 300 } }, { byStage: { judge: 2000, map: 100 }, last: { judge: last('judge', 2000), map: last('map', 100, 'cap') } });
+    assert.deepEqual(
+      ['group', 'judge', 'map'].map((s) => runRatio(ctx.env, s)),
+      [{ ratio: 0, from: 'history' }, { ratio: 2, from: 'history' }, { ratio: 2.29, from: 'prior' }],
+    );
   });
 
   it('scales a stage by whole finished runs only: per-call history leaves it on the prior', () => {

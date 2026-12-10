@@ -33,11 +33,12 @@ record covers each file not excluded whole: parser is its named callables before
 exclusion. importers counts the in-scope files that import a row, directly, through a
 re-export, by a namespace import or by a top-level require, resolving relative
 specifiers and the names of workspace packages: a git-tracked package.json under the
-package folder whose name no other one shares, through its exports (any condition that
-names a tracked source file), else main, module, types, typings or index. A .js or .jsx
-specifier finds a .ts or .tsx file first, as TypeScript does. module.exports = f (or a named function) is the default export; module.exports =
-{ a, b: c } and exports.x = f are named exports. calls
-lists the other rows a row's body calls or renders as a JSX tag, each name resolved
+package folder, outside excluded folders, whose name no other one shares, through its
+exports (any condition that names a tracked source file), else main, module, types,
+typings or index. A .js or .jsx specifier finds a .ts or .tsx file first, as
+TypeScript does. module.exports = f (or a named function) is the default export;
+module.exports = { a, b: c } and exports.x = f are named exports. calls lists the
+other rows a row's body calls or renders as a JSX tag, each name resolved
 from where it stands: a function in scope there, an import or require binding, a
 namespace's member, a class's static member, or this.method() in its own class;
 f.call() and f.apply() call f. Calls inside a callback count for the row around it, a
@@ -319,7 +320,8 @@ function targetsOf(value) {
   return [];
 }
 
-// Node's subpath rules: an exact key first, else the `*` pattern with the longest prefix before its star.
+// Node's subpath rules: an exact key first, else the `*` pattern with the longest prefix before its star, then the
+// longest key.
 function exportTargets(exp, sub) {
   const keys = exp && typeof exp === 'object' && !Array.isArray(exp) ? Object.keys(exp) : [];
   if (!keys.length || !keys.every((k) => k.startsWith('.'))) return sub === '.' ? targetsOf(exp) : [];
@@ -330,20 +332,21 @@ function exportTargets(exp, sub) {
     if (star < 0 || k.indexOf('*', star + 1) >= 0) continue;
     const [pre, post] = [k.slice(0, star), k.slice(star + 1)];
     if (sub.length < k.length || !sub.startsWith(pre) || !sub.endsWith(post)) continue;
-    if (!best || pre.length > best.pre.length) best = { k, pre, post };
+    if (!best || pre.length > best.pre.length || (pre.length === best.pre.length && k.length > best.k.length)) best = { k, pre, post };
   }
   if (!best) return [];
   const match = sub.slice(best.pre.length, sub.length - best.post.length);
   return targetsOf(exp[best.k]).map((t) => t.replaceAll('*', match));
 }
 
-// The workspace packages under the package folder, by name: each git-tracked package.json with a string name, its
-// folder and its fields. A name two of them share is left out, since an import of it could mean either.
-export function scopePackages(root, pkg = '.') {
+// The workspace packages under the package folder, by name: each git-tracked package.json with a string name, outside
+// the folders a whole file is excluded from (a test fixture reusing a real package's name), with its folder and
+// fields. A name two of them share is left out, since an import of it could mean either.
+function scopePackages(root, pkg = '.') {
   const listed = listFiles(root, pkg);
   if (!listed) return new Map();
   const byName = new Map();
-  for (const path of byteSort(listed.filter((p) => posix.basename(p) === 'package.json'))) {
+  for (const path of byteSort(listed.filter((p) => posix.basename(p) === 'package.json' && !fileExclusion(p, '')))) {
     let json;
     try {
       json = JSON.parse(readText(join(root, path)));
@@ -366,7 +369,7 @@ function resolvePackage(spec, packages, files) {
   const sub = m[2] ? `.${m[2]}` : '.';
   const { exports: exp } = p.json;
   const fields = ['main', 'module', 'types', 'typings'].map((f) => p.json[f]).filter((t) => typeof t === 'string');
-  const targets = exp !== undefined ? exportTargets(exp, sub) : sub === '.' ? [...fields, './index'] : [sub];
+  const targets = exp != null ? exportTargets(exp, sub) : sub === '.' ? [...fields, './index'] : [sub];
   for (const t of targets) {
     const hit = resolvePath(posix.normalize(posix.join(p.dir, t)), files);
     if (hit) return hit;
