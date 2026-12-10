@@ -51,7 +51,9 @@ subscription sign-in; 15 usage limit reached; 16 unrecognised failure.
 Config (~/.claude/swf/config.json, or the file in SWF_CONFIG):
   model.allowNonSubscription  true lets a sign-in other than a claude.ai subscription
                               through (default false)
-  model.maxCap                the largest --cap a run may ask for (default 2000000)
+  model.maxCap                the largest --cap one swf-model invocation may ask for
+                              (default 2000000); an upkeep stage with a larger cap
+                              runs in chunks under it
   model.usageLog              where each call's usage is appended
                               (default model/usage.jsonl beside the config file)`;
 
@@ -347,10 +349,12 @@ function parseAnswer(text, expect) {
   }
 }
 
+export const maxCap = (env = process.env, config = readConfig(configPath(env))) => config.model?.maxCap ?? DEFAULT_MAX_CAP;
+
 export async function run({ jobsPath, outPath, cap, model = DEFAULT_MODEL, expect = 'text', label = 'run', env = process.env, now = () => Date.now() }) {
   const config = readConfig(configPath(env));
-  const maxCap = config.model?.maxCap ?? DEFAULT_MAX_CAP;
-  if (cap > maxCap) throw new ModelError(`--cap ${cap} is above model.maxCap ${maxCap}; lower it or raise model.maxCap in config`, EXIT.usage);
+  const limit = maxCap(env, config);
+  if (cap > limit) throw new ModelError(`--cap ${cap} is above model.maxCap ${limit}; lower it or raise model.maxCap in config`, EXIT.usage);
   const jobs = readJobs(jobsPath);
   mkdirSync(dirname(outPath), { recursive: true });
   const done = answeredIds(outPath);

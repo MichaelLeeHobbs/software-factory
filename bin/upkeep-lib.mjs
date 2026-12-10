@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { git } from './swf-profile.mjs';
 
 export class CatalogHomeError extends Error {
   constructor(candidates) {
@@ -23,8 +24,7 @@ const SKIP = new Set(['.git', 'node_modules']);
 // repo's top level, the folders (relative, with `/`) that may be its catalog; more than one existing is a conflict.
 export const catalogCandidates = (names) => ['.clean-code', ...names.filter((name) => !SKIP.has(name)).map((name) => `${name}/clean-code`)];
 
-// `configDir: null` is an agent with no project configuration folder.
-export function catalogHome(root, { configDir = '.claude' } = {}) {
+function homeAt(root, configDir) {
   let names = [];
   try {
     names = readdirSync(root);
@@ -36,6 +36,39 @@ export function catalogHome(root, { configDir = '.claude' } = {}) {
   if (found.length > 1) throw new CatalogHomeError(found.sort());
   if (found.length === 1) return { home: found[0], exists: true };
   return { home: configDir ? join(root, configDir, 'clean-code') : join(root, '.clean-code'), exists: false };
+}
+
+// catalogHome runs on swf-guard's per-write path: a hung git must not hang the write hook.
+const GIT = { timeout: 5000 };
+
+// `rel` is a folder relative to `root`; the trailing slash lets a folder-only pattern match before the folder exists.
+export const isIgnored = (root, rel) => git(root, ['check-ignore', '-q', '--', `${rel.split(sep).join('/')}/`], GIT) !== null;
+
+// A linked worktree's main checkout, else null. Only a linked worktree or a submodule has a `.git` file, so the
+// main checkout pays one stat. A bare repo's worktrees have no main checkout.
+function mainCheckout(root) {
+  try {
+    if (!statSync(join(root, '.git')).isFile()) return null;
+  } catch {
+    return null;
+  }
+  const [gitDir, common] = git(root, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], GIT)?.split(/\r?\n/) ?? [];
+  if (!gitDir || !common || !isAbsolute(gitDir) || !isAbsolute(common)) return null;
+  if (resolve(gitDir) === resolve(common) || basename(resolve(common)) !== '.git') return null;
+  return dirname(resolve(common));
+}
+
+// `configDir: null` is an agent with no project configuration folder. `shared` is the main checkout's catalog
+// used from a linked worktree (CATALOG.md "Where").
+export function catalogHome(root, { configDir = '.claude' } = {}) {
+  const local = homeAt(root, configDir);
+  const main = mainCheckout(root);
+  if (!main) return { ...local, shared: false };
+  const there = local.exists ? null : homeAt(main, configDir);
+  const rel = there?.exists ? relative(main, there.home) : relative(root, local.home);
+  if (!isIgnored(root, rel)) return { ...local, shared: false };
+  const home = join(main, rel);
+  return { home, exists: isDir(home), shared: true };
 }
 
 // An entry's catalog folder for a package: `pkg` is its repo path with `/` separators, `.` for the whole repo.
@@ -169,6 +202,25 @@ function parseLine(bytes, line, types) {
 // "Sorted" in every contract: by UTF-8 bytes, never by locale or UTF-16 code units.
 export const byteCompare = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 export const byteSort = (values) => [...values].sort(byteCompare);
+
+// A file's non-blank lines, CRLF or LF, none when the file is missing; readJsonl skips a line that is not JSON.
+export const readLines = (path) =>
+  existsSync(path)
+    ? readFileSync(path, 'utf8')
+        .split('\n')
+        .map((l) => l.replace(/\r$/, ''))
+        .filter((l) => l.trim() !== '')
+    : [];
+
+export function readJsonl(path) {
+  return readLines(path).flatMap((l) => {
+    try {
+      return [JSON.parse(l)];
+    } catch {
+      return [];
+    }
+  });
+}
 
 // floor(num * 10000 / den) as "0.9600"; 0 when den is 0. Takes and compares BigInts.
 export function basisPoints(num, den) {

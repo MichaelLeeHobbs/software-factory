@@ -445,9 +445,9 @@ export function parseProfile(text, { remoteUrl = null, fileName = 'CLAUDE.md' } 
   return parseBlock(lines.slice(block.start, block.end), { firstLine: block.start + 1, remoteUrl });
 }
 
-export function git(dir, args) {
+export function git(dir, args, { timeout } = {}) {
   try {
-    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout }).trim();
   } catch {
     return null;
   }

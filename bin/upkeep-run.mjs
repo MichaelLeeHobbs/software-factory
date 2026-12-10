@@ -2,24 +2,33 @@
 // find-reinvention's lean stage commands (issue #21). The session calls one stage at a time; only bin/swf-model.mjs
 // starts a model, and the bookkeeping tool's checks run in bin/upkeep-find-reinvention.mjs, never here.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
-import { configPath } from './swf-config.mjs';
-import { ModelError, check, run } from './swf-model.mjs';
+import { configPath, readConfig } from './swf-config.mjs';
+import { readJson } from './swf-sessions.mjs';
+import { ModelError, check, maxCap, run } from './swf-model.mjs';
+import { PlanError, costLogPath, finishLine, parseReadings, planLines, planView, recordMeasurement, upkeepPath } from './upkeep-plan.mjs';
 import { PRICES, WEIGHTS } from './swf-usage-scan.mjs';
 import { modelName } from './upkeep-spend.mjs';
 import { inventory, loadTypescript, scopeFiles } from './upkeep-inventory.mjs';
-import { CatalogHomeError, byteCompare, byteSort, catalogHome, entryFolder } from './upkeep-lib.mjs';
+import { CatalogHomeError, byteCompare, byteSort, catalogHome, entryFolder, isIgnored, readJsonl, readLines } from './upkeep-lib.mjs';
 
 export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [options]
 
   init --root <repo> [--package <dir>] [--canaries <file>]
-                      preflight, inventory, coverage and accepted checks, canaries; writes run.json
+                      inventory, coverage and accepted checks, canaries, then swf-model's preflight;
+                      writes run.json with "preflight" (ready, or why it stopped)
+  estimate [--weekly <pct>[@<ISO reset>]] [--session <pct>@<ISO reset>] [--usd]
+                      the whole run's estimate per stage and in total as ranges of weighted tokens,
+                      the one-time tier line, run_cap, the run time, and the share of each usage
+                      window (upkeep-plan.mjs); each stage scaled by whole finished runs
+                      (upkeep/run-costs.jsonl), else its prior ratio; spends nothing; writes plan-start.json
   describe [--cap N] [--model sonnet]   describe utility, method and framework-bound rows
+                      (BLOCKED rows are counted, not failing)
   map [--cap N] [--model opus]          map domain_in strings to domains
   group [--cap N] [--model opus]        group, merge and split (a model call only for a split no rule makes)
   judge [--cap N] [--calibration <file>]
@@ -27,22 +36,27 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
                       per pair of functions; writes verdicts.jsonl and units.jsonl for tally, wrappers.jsonl
   runs [--record <file>]                plan the side-by-side runs (runs.plan.jsonl), leaving out stored results;
                       --record stores the session's results for planned pairs
-  finish                                accepted and tally, the catalog files, canaries.result.jsonl, and tokens
-                                        for the ledger line; exit 1 when the entry's Check fails
+  finish [--weekly <pct>[@<ISO reset>]] [--session <pct>@<ISO reset>]
+                                        accepted and tally, the catalog files, canaries.result.jsonl, and tokens
+                                        for the ledger line; exit 1 when the entry's Check fails; with an
+                                        end reading, plan_line and a measurement in upkeep/plan.jsonl;
+                                        each estimated stage's whole spend in upkeep/run-costs.jsonl
   coverage --root <repo> [--package <dir>] [--file <path>]
                       current (with its stored result), changed or never per check, from the
                       catalog's files.jsonl (no --work)
 
 A model stage without --cap spends nothing: it prints its plan (calls, bytes, an estimate in
-weighted tokens corrected by what earlier calls of the stage really cost, the raw_estimate,
-the cost_ratio and an approximate estimate_usd). With --cap N it calls swf-model.mjs and stops before any call it cannot afford
-(the largest call it has seen, or an estimate from the prompt's size), so it ends under N unless
-a call is larger than any before it.
+weighted tokens corrected by what earlier calls of the stage really cost, or by the stage's
+prior ratio before it has any, with range, raw_estimate, cost_ratio and cost_ratio_from).
+With --cap N it calls swf-model.mjs in chunks of at most model.maxCap and stops before any call
+it cannot afford (the largest call it has seen, or an estimate from the prompt's size), so it
+ends under N unless a call is larger than any before it. --cap is refused (exit 2) when init's
+preflight did not pass.
 Every stage prints one JSON summary line; detail goes to files in the work folder.
 
 Exit codes: 0 ok; 1 a check failed or ids are still failing; 2 usage or bad input; 3 internal
-error; 4 the cap stopped it with work left (a rerun resumes), or init found no parser; 10 to 16
-swf-model's own needs-setup and stop codes.`;
+error; 4 the run cap is reached with work left (a rerun resumes), or init found no parser; 10 to
+16 swf-model's own needs-setup and stop codes (from init, its work folder is still complete).`;
 
 const EXIT = { ok: 0, failing: 1, usage: 2, internal: 3, cap: 4 };
 const ENTRY = 'find-reinvention';
@@ -95,24 +109,6 @@ class StageError extends Error {
 const usage = (line) => new StageError(EXIT.usage, line);
 
 // --- files -------------------------------------------------------------------------------------------------------
-
-const readLines = (path) =>
-  existsSync(path)
-    ? readFileSync(path, 'utf8')
-        .split('\n')
-        .map((l) => l.replace(/\r$/, ''))
-        .filter((l) => l.trim() !== '')
-    : [];
-
-function readJsonl(path) {
-  return readLines(path).flatMap((l) => {
-    try {
-      return [JSON.parse(l)];
-    } catch {
-      return [];
-    }
-  });
-}
 
 function writeText(path, text) {
   mkdirSync(dirname(path), { recursive: true });
@@ -269,46 +265,59 @@ async function ask(sp, jobs, { model, expect }) {
   const jobsPath = join(sp.work, `${sp.stage}.jobs.jsonl`);
   const outPath = join(sp.work, `${sp.stage}.answers.jsonl`);
   writeJsonl(jobsPath, jobs.map(({ id, prompt }) => ({ id, prompt })));
-  const before = answersOf(outPath);
-  const pending = jobs.filter((j) => !before.has(j.id));
-  if (!pending.length || sp.stopped) return before;
-  // run() lets its first call through whatever cap it is given, and a stage calls it several times, so each ask must
-  // first be able to afford its next call: the largest seen so far, or the largest pending job's estimate.
+  let answers = answersOf(outPath);
+  let pending = jobs.filter((j) => !answers.has(j.id));
+  if (!pending.length || sp.stopped) return answers;
   for (const j of pending) if (!Number.isFinite(j.out)) throw new Error(`job ${j.id} has no output estimate`);
   const { ratio } = costRatio(sp.env, sp.stage, model);
-  const next = Math.max(sp.largest, ...pending.map((j) => Math.round(estimate(Buffer.byteLength(j.prompt), j.out) * ratio)));
-  if (sp.spent + next > sp.cap) {
-    sp.stopped = 'cap';
-    sp.exit = EXIT.cap;
-    return before;
-  }
-  sp.ran = true;
-  let records = [];
-  try {
-    const r = await run({ jobsPath, outPath, cap: sp.cap - sp.spent, model, expect, label: `upkeep-${sp.stage}`, env: sp.env });
-    records = r.records;
-    const summary = r.records.at(-1);
-    sp.spent += summary.weighted;
-    sp.calls += summary.answered + summary.bad_reply;
-    if (summary.stopped) {
-      sp.stopped = summary.stopped;
-      sp.exit = r.exit;
-      sp.line = r.line ?? null;
+  const chunkLimit = maxCap(sp.env);
+  // run() refuses a cap above model.maxCap, so the run cap is spent in chunks of at most that. A bad reply is not
+  // asked again in a later chunk, as one run() would not ask it twice.
+  while (pending.length && !sp.stopped) {
+    // run() lets its first call through whatever cap it is given, so each chunk must first be able to afford its next
+    // call: the largest seen so far, or the largest pending job's estimate.
+    const next = Math.max(sp.largest, ...pending.map((j) => Math.round(estimate(Buffer.byteLength(j.prompt), j.out) * ratio)));
+    if (sp.spent + next > sp.cap) {
+      sp.stopped = 'cap';
+      sp.exit = EXIT.cap;
+      break;
     }
-  } catch (e) {
-    if (!(e instanceof ModelError)) throw e;
-    sp.stopped = STOPPED_BY_EXIT[e.exit] ?? 'setup';
-    sp.exit = e.exit;
-    sp.line = e.message;
+    const room = sp.cap - sp.spent;
+    const chunkCap = Math.min(chunkLimit, room);
+    writeJsonl(jobsPath, pending.map(({ id, prompt }) => ({ id, prompt })));
+    sp.ran = true;
+    let records = [];
+    const started = Date.now();
+    try {
+      const r = await run({ jobsPath, outPath, cap: chunkCap, model, expect, label: `upkeep-${sp.stage}`, env: sp.env });
+      records = r.records;
+      const summary = r.records.at(-1);
+      sp.spent += summary.weighted;
+      sp.calls += summary.answered + summary.bad_reply;
+      if (summary.stopped && !(summary.stopped === 'cap' && chunkCap < room)) {
+        sp.stopped = summary.stopped;
+        sp.exit = r.exit;
+        sp.line = r.line ?? null;
+      }
+    } catch (e) {
+      if (!(e instanceof ModelError)) throw e;
+      sp.stopped = STOPPED_BY_EXIT[e.exit] ?? 'setup';
+      sp.exit = e.exit;
+      sp.line = e.message;
+    }
+    const after = answersOf(outPath);
+    const tried = recordCost(sp, model, pending, answers, after, records, Date.now() - started);
+    for (const [id, a] of after) if (!answers.has(id) && Number.isInteger(a.weighted)) sp.largest = Math.max(sp.largest, a.weighted);
+    answers = after;
+    if (!tried.size) break;
+    pending = pending.filter((j) => !tried.has(j.id));
   }
-  const after = answersOf(outPath);
-  recordCost(sp, model, pending, before, after, records);
-  for (const [id, a] of after) if (!before.has(id) && Number.isInteger(a.weighted)) sp.largest = Math.max(sp.largest, a.weighted);
-  return after;
+  writeJsonl(jobsPath, jobs.map(({ id, prompt }) => ({ id, prompt })));
+  return answers;
 }
 
 function settle(sp, failing) {
-  if (sp.ran) appendFileSync(join(sp.work, 'spend.jsonl'), `${JSON.stringify({ stage: sp.stage, weighted: sp.spent })}\n`);
+  if (sp.ran) appendFileSync(join(sp.work, 'spend.jsonl'), `${JSON.stringify({ stage: sp.stage, weighted: sp.spent, stopped: sp.stopped })}\n`);
   return sp.stopped ? sp.exit : failing.length ? EXIT.failing : EXIT.ok;
 }
 
@@ -318,42 +327,83 @@ const spendFields = (sp, model) => ({ calls: sp.calls, weighted: sp.spent, cap: 
 const estimate = (bytes, outTokens) => Math.round(Math.ceil(bytes / 4) * WEIGHTS.input + outTokens * WEIGHTS.output);
 const planEstimate = (jobs) => jobs.reduce((n, j) => n + estimate(Buffer.byteLength(j.prompt), j.out), 0);
 
-// The estimate leaves out the instructions the model wraps around each job, and live runs spent 1.3 to 1.8 times it
-// (#61). Every swf-model run's real cost against its estimate is kept beside the swf config, per stage and model, so a
-// new run's first plan and cap check are already corrected. Stages guess their output differently, so a stage with no
-// history of its own stays uncorrected rather than borrowing another's ratio.
-export const costLogPath = (env) => join(dirname(configPath(env)), 'upkeep', 'costs.jsonl');
+// The estimate leaves out the instructions the model wraps around each job. Every swf-model run's real cost against
+// its estimate is kept beside the swf config, per stage and model, so a plan and a cap check are corrected by the
+// stage's own history; before it has any, by what live runs of that stage measured (#149). Stages guess their output
+// differently, so a stage never borrows another's ratio.
+export { costLogPath };
+const PRIOR_RATIO = { describe: 2.17, map: 2.29, group: 2.21, judge: 2.28 };
+const RANGE = { prior: [0.8, 1.5], history: [0.9, 1.25] };
 const COST_LINES = 20;
 const positive = (v) => Number.isInteger(v) && v > 0;
 export function costRatio(env, stage, model) {
   const used = readJsonl(costLogPath(env))
     .filter((l) => l?.stage === stage && l.model === model && positive(l.calls) && positive(l.estimated) && positive(l.actual))
     .slice(-COST_LINES);
-  if (!used.length) return { ratio: 1, calls: 0 };
+  if (!used.length) return { ratio: PRIOR_RATIO[stage] ?? 1, calls: 0, from: 'prior' };
   const sum = (key) => used.reduce((n, l) => n + l[key], 0);
-  return { ratio: sum('actual') / sum('estimated'), calls: sum('calls') };
+  return { ratio: sum('actual') / sum('estimated'), calls: sum('calls'), from: 'history' };
 }
+export const costRange = (point, from) => RANGE[from].map((f) => Math.round(point * f));
 
 // `summary` is swf-model run's last record: its `weighted` is every call it made, a bad reply's included, so the
-// estimate covers every job it attempted, answered or not.
-function recordCost(sp, model, jobs, before, after, records) {
+// estimate covers every job it attempted, answered or not. `ms` is the call's wall time, for upkeep-plan's run time.
+function recordCost(sp, model, jobs, before, after, records, ms) {
   const summary = records.at(-1);
   const badReplies = new Set(records.filter((r) => r.t === 'bad_reply').map((r) => r.id));
   const tried = jobs.filter((j) => !before.has(j.id) && (after.has(j.id) || badReplies.has(j.id)));
   const estimated = planEstimate(tried);
-  if (!tried.length || !positive(estimated) || !positive(summary?.weighted)) return;
-  const path = costLogPath(sp.env);
-  mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), stage: sp.stage, model, calls: tried.length, estimated, actual: summary.weighted })}\n`);
+  if (tried.length && positive(estimated) && positive(summary?.weighted)) {
+    const path = costLogPath(sp.env);
+    mkdirSync(dirname(path), { recursive: true });
+    appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), stage: sp.stage, model, calls: tried.length, estimated, actual: summary.weighted, ms })}\n`);
+  }
+  return new Set(tried.map((j) => j.id));
 }
 
-// A plan's estimate, corrected by costRatio, with the raw figure and the ratio beside it. Weighted tokens are
-// input-token equivalents, so the model's input price gives an approximate dollar figure for the R8 approval.
-function planCost(env, stage, model, raw) {
-  const { ratio, calls } = costRatio(env, stage, model);
-  const corrected = Math.round(raw * ratio);
-  const price = PRICES[modelName(model)];
-  return { estimate: corrected, raw_estimate: raw, cost_ratio: calls ? ratio.toFixed(2) : null, estimate_usd: price ? ((corrected * price.input) / 1e6).toFixed(2) : null };
+const corrected = (raw, { ratio, from }) => {
+  const point = Math.round(raw * ratio);
+  return { estimate: point, range: costRange(point, from), raw_estimate: raw, cost_ratio: ratio.toFixed(2), cost_ratio_from: from };
+};
+
+// A plan's estimate, corrected by costRatio, as a point and a range: wider before the stage has history of its own.
+const planCost = (env, stage, model, raw) => corrected(raw, costRatio(env, stage, model));
+
+// The prior ratios are whole stages, retries and all, against `estimate`'s own figure, so `estimate` calibrates only
+// from whole runs: finish's stage totals against that figure. Per-call history would bring back the 2x underestimate.
+export const runCostLogPath = (env) => upkeepPath(env, 'run-costs.jsonl');
+export function runRatio(env, stage) {
+  const used = readJsonl(runCostLogPath(env))
+    .filter((l) => l?.stage === stage && positive(l.raw) && positive(l.actual))
+    .slice(-COST_LINES);
+  if (!used.length) return { ratio: PRIOR_RATIO[stage] ?? 1, from: 'prior' };
+  return { ratio: used.reduce((n, l) => n + l.actual, 0) / used.reduce((n, l) => n + l.raw, 0), from: 'history' };
+}
+
+function spendOf(work) {
+  const lines = readJsonl(join(work, 'spend.jsonl')).filter((s) => typeof s?.stage === 'string' && Number.isInteger(s.weighted));
+  const byStage = {};
+  const last = {};
+  for (const s of lines) {
+    byStage[s.stage] = (byStage[s.stage] ?? 0) + s.weighted;
+    last[s.stage] = s;
+  }
+  return { total: lines.reduce((n, s) => n + s.weighted, 0), byStage, last };
+}
+
+// Once per run and stage, and only for a stage whose last batch was not stopped: a stage left short would teach a
+// low ratio, the unsafe direction.
+function recordRunCosts(env, start, spend) {
+  if (typeof start?.id !== 'string' || !start.calibration) return;
+  const path = runCostLogPath(env);
+  const done = new Set(readJsonl(path).filter((l) => l?.run === start.id).map((l) => l.stage));
+  const at = new Date().toISOString();
+  const lines = Object.entries(start.calibration)
+    .filter(([stage, raw]) => positive(raw) && !done.has(stage) && positive(spend.byStage[stage]) && !spend.last[stage].stopped)
+    .map(([stage, raw]) => ({ at, run: start.id, stage, raw, actual: spend.byStage[stage] }));
+  if (!lines.length) return;
+  mkdirSync(dirname(path), { recursive: true });
+  appendFileSync(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
 }
 // Output tokens per item a call answers. The judge's are fitted to live runs: one call over 11 groups put out about
 // 15,000 tokens, and a 4-pair calibration call 3,100 to 4,900.
@@ -398,10 +448,12 @@ function git(cwd, args) {
 }
 
 // The catalog home holds what runs write (the .gitignore line, the catalog files), so changes there are not dirt;
-// accepted.jsonl is the user's and changes what a run counts, so it is.
-function pinCommit(root, home) {
+// accepted.jsonl is the user's and changes what a run counts, so it is. A shared home is outside this worktree,
+// where a pathspec can't reach it, and ignored, so status never shows it.
+function pinCommit(root, home, sharedHome) {
   const head = git(root, ['rev-parse', 'HEAD']);
   if (head.error || head.status !== 0) return 'none';
+  if (sharedHome) return `${head.stdout.trim()}${git(root, ['status', '--porcelain']).stdout.trim() ? '+dirty' : ''}`;
   const rel = relative(root, home).split(sep).join('/');
   const status = git(root, ['status', '--porcelain', '--', '.', `:(exclude)${rel}`]);
   const owned = git(root, ['status', '--porcelain', '--untracked-files=all', '--', `:(glob)${rel}/**/accepted.jsonl`]);
@@ -481,9 +533,11 @@ function ensureGitignore(home) {
   writeText(path, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${GITIGNORE_LINE}\n`);
 }
 
-// Both files are read union-safe: the store drops duplicate lines, and coverage takes any current line.
-function unionLines(root, home) {
+// Both files are read union-safe: the store drops duplicate lines, and coverage takes any current line. A catalog
+// git ignores is never merged, so it needs none (null).
+function unionLines(root, home, sharedHome) {
   const rel = relative(root, home).split(sep).join('/');
+  if (sharedHome || isIgnored(root, rel)) return null;
   const path = join(root, '.gitattributes');
   const norm = (l) => l.trim().split(/\s+/).join(' ');
   const have = new Set(existsSync(path) ? readFileSync(path, 'utf8').split('\n').map(norm) : []);
@@ -515,15 +569,16 @@ async function init(opts, env) {
   rmSync(join(work, 'run.json'), { force: true });
   const base = { stage: 'init', weighted: 0, cap: null };
   let home;
+  let sharedHome;
   let entry;
   try {
-    home = catalogHome(root).home;
+    ({ home, shared: sharedHome } = catalogHome(root));
     entry = entryFolder(root, ENTRY, pkg);
   } catch (e) {
     if (e instanceof CatalogHomeError) throw usage(e.message);
     throw e;
   }
-  const commit = pinCommit(root, home);
+  const commit = pinCommit(root, home, sharedHome);
   const loaded = loadTypescript(join(root, pkg));
   if (loaded.degraded) return { raw: JSON.stringify({ t: 'degraded', reason: 'parser', detail: loaded.degraded }), exit: EXIT.cap };
   const scope = scopeFiles(root, pkg);
@@ -554,12 +609,6 @@ async function init(opts, env) {
     }
   }
 
-  try {
-    await check({ env });
-  } catch (e) {
-    if (!(e instanceof ModelError)) throw e;
-    return { summary: { ...base, out: null, stopped: STOPPED_BY_EXIT[e.exit] ?? 'setup', failing: [] }, exit: e.exit, line: e.message };
-  }
   writeInventory();
 
   const cacheDir = canaryCache(env, root, pkg);
@@ -568,20 +617,31 @@ async function init(opts, env) {
   const canaryRecords = canaryInventory(work, canaries, loaded);
   writeJsonl(join(work, 'canary-inventory.jsonl'), canaryRecords);
 
-  const union = unionLines(root, home);
-  writeText(join(work, 'run.json'), `${JSON.stringify({ root, package: pkg, home, entry, work, commit, methods: METHODS, canaries: cacheDir }, null, 2)}\n`);
+  // The work folder is complete before the sign-in check, so a plan and `estimate` still work when it fails; nothing
+  // is written into the repo until it passes.
+  let preflight = 'ready';
+  let failed = null;
+  try {
+    await check({ env });
+  } catch (e) {
+    if (!(e instanceof ModelError)) throw e;
+    preflight = STOPPED_BY_EXIT[e.exit] ?? 'setup';
+    failed = e;
+  }
+  const union = unionLines(root, home, sharedHome);
+  writeText(join(work, 'run.json'), `${JSON.stringify({ root, package: pkg, home, shared: sharedHome, entry, work, commit, methods: METHODS, canaries: cacheDir, preflight }, null, 2)}\n`);
+  const counts = { rows: rows.length, files: files.length, coverage: covered.coverage, canaries: canaries.length, canary_rows: canaryRecords.filter((r) => r.t === 'row').length };
+  if (failed) return { summary: { ...base, ...counts, preflight, out: join(work, 'run.json'), stopped: preflight, failing: [] }, exit: failed.exit, line: failed.message };
   ensureGitignore(home);
   return {
     summary: {
       ...base,
-      rows: rows.length,
-      files: files.length,
-      coverage: covered.coverage,
-      canaries: canaries.length,
-      canary_rows: canaryRecords.filter((r) => r.t === 'row').length,
+      ...counts,
+      preflight,
       commit,
-      union: union.length ? 'missing' : 'present',
-      ...(union.length ? { union_lines: union } : {}),
+      union: union === null ? 'ignored' : union.length ? 'missing' : 'present',
+      ...(union?.length ? { union_lines: union } : {}),
+      ...(sharedHome ? { shared_home: home } : {}),
       out: join(work, 'run.json'),
       stopped: null,
       failing: [],
@@ -733,7 +793,8 @@ async function describe(opts, env) {
   writeJsonl(join(run.work, 'describe.blocked.jsonl'), blocked);
   const left = byteSort([...firstCheck.unanswered, ...retryCheck.unanswered]);
   const rowsPath = writeRows(run, all, slots);
-  const failing = [...blocked.map((b) => b.id), ...left];
+  // A BLOCKED row is an answer (the code cannot be described from its file), counted and listed, never a failure.
+  const failing = left;
   return {
     summary: {
       ...base,
@@ -1066,6 +1127,47 @@ function pickAnchor(members, rowById) {
   return [...pool].sort((a, b) => counts.get(tuple(b)) - counts.get(tuple(a)) || (rowById.get(b).importers ?? 0) - (rowById.get(a).importers ?? 0) || byteCompare(a, b))[0];
 }
 
+// Each member's signature is the smallest one in its shape, so a split by signature never parts a copy that infers its
+// return type from the source that writes it (issue #149).
+function signatureKeys(members, rowById) {
+  const sig = (id) => normalSignature(rowById.get(id).signature ?? '');
+  const least = new Map();
+  for (const id of members) {
+    const shape = shapeOf(rowById.get(id));
+    if (shape && (!least.has(shape) || byteCompare(sig(id), least.get(shape)) < 0)) least.set(shape, sig(id));
+  }
+  return (id) => least.get(shapeOf(rowById.get(id))) ?? sig(id);
+}
+
+// Members of different parts that share a job or shape key the split group does not hold for all: per such key, those
+// outside its anchor's part are judged against that anchor, in sets that fit, so no split hides a copy from its source.
+export function crossPartLinks(parts, keysOf, fits, rowById) {
+  const partOf = new Map(parts.flatMap((members, i) => members.map((id) => [id, i])));
+  const byKey = new Map();
+  for (const id of byteSort(partOf.keys())) for (const k of keysOf(id)) pushTo(byKey, k, id);
+  const wanted = new Map();
+  for (const k of byteSort(byKey.keys())) {
+    const ids = byKey.get(k);
+    if (new Set(ids.map((id) => partOf.get(id))).size < 2) continue;
+    const anchor = pickAnchor(ids, rowById);
+    if (!wanted.has(anchor)) wanted.set(anchor, new Set());
+    for (const id of ids) if (partOf.get(id) !== partOf.get(anchor)) wanted.get(anchor).add(id);
+  }
+  const links = [];
+  for (const anchor of byteSort(wanted.keys())) {
+    let set = [];
+    for (const id of byteSort(wanted.get(anchor)).filter((m) => fits([anchor, m]))) {
+      if (set.length && !fits([anchor, ...set, id])) {
+        links.push({ anchor, members: set });
+        set = [];
+      }
+      set.push(id);
+    }
+    if (set.length) links.push({ anchor, members: set });
+  }
+  return links;
+}
+
 const shared = (a, b, counts) => a.members.filter((m) => counts(m) && b.members.includes(m)).length;
 
 // Two groups sharing two or more members that count (real rows: canaries must not shape the real groups) merge when
@@ -1159,7 +1261,7 @@ async function group(opts, env) {
   const plans = groups
     .filter((g) => !fits(g.members))
     .map((g) => {
-      const bySig = partition(g.members, (id) => normalSignature(rowById.get(id).signature ?? ''));
+      const bySig = partition(g.members, signatureKeys(g.members, rowById));
       const pieces = bySig.flatMap((p) => (fits(p) ? [p] : partition(p, (id) => rowById.get(id).verb)));
       return { g, pieces: pieces.map((members) => ({ members, model: !fits(members) })) };
     });
@@ -1237,6 +1339,9 @@ async function group(opts, env) {
 
   const parts = [];
   const cross = new Map();
+  const links = new Map();
+  const noJob = new Set(nojob.map((n) => n.domain));
+  const stopShape = new Set(stopshapes.map((s) => s.shape));
   let split = 0;
   for (const { g, pieces } of plans) {
     const members = pieces.flatMap((p) => (p.model ? p.parts : [p.members]));
@@ -1248,8 +1353,21 @@ async function group(opts, env) {
       parts.push({ t: 'part', group: g.id, id: `${g.id}.${String(k + 1).padStart(2, '0')}`, members: m, anchor });
     });
     if (anchors.length >= 2) cross.set(g.id, { t: 'group', id: `${g.id}.X`, key: `cross:${g.id}`, members: byteSort(anchors), cross: g.id });
+    const own = new Set(g.key.split('+'));
+    const keysOf = (id) => {
+      const r = rowById.get(id);
+      const domain = mapping.get(trimSlot(r.domain_in));
+      if (noJob.has(domain)) return [];
+      const shape = shapeOf(r).trim();
+      return [`job:${domain}>${r.domain_out}`, ...(shape && !stopShape.has(shape) ? [`shape:${shape}`] : [])].filter((k) => !own.has(k));
+    };
+    const found = crossPartLinks(members, keysOf, fits, rowById);
+    if (found.length) links.set(g.id, found);
   }
-  const allGroups = groups.flatMap((g) => (cross.has(g.id) ? [g, cross.get(g.id)] : [g]));
+  const allGroups = groups.flatMap((g) => {
+    const record = links.has(g.id) ? { ...g, links: links.get(g.id) } : g;
+    return cross.has(g.id) ? [record, cross.get(g.id)] : [record];
+  });
   const keeps = keepPairs(allGroups, isReal);
   const records = [...allGroups, ...parts, ...keeps];
   writeJsonl(groupsPath, records);
@@ -1272,6 +1390,7 @@ async function group(opts, env) {
       split,
       parts: parts.length,
       cross: cross.size,
+      links: [...links.values()].reduce((n, l) => n + l.length, 0),
       keeps: keeps.length,
       stopstems: stopstems.length,
       stopshapes: stopshapes.length,
@@ -1334,8 +1453,8 @@ function priority(members, key, fn, nojob) {
 }
 const byPriority = (a, b) => a.prio.last - b.prio.last || a.prio.primary - b.prio.primary || b.prio.importers - a.prio.importers || byteCompare(a.id, b.id);
 
-// What gets judged: unsplit groups, the parts of split ones and their cross-part group, in priority order. A member a
-// keep pair shares is judged only in the higher-priority group of the pair.
+// What gets judged: unsplit groups, the parts of split ones, their cross-part group and links, in priority order. A
+// member a keep pair shares is judged only in the higher-priority group of the pair.
 function judgeUnits(records, fn, nojob) {
   const groups = records.filter((r) => r.t === 'group');
   const parts = records.filter((r) => r.t === 'part');
@@ -1374,6 +1493,10 @@ function judgeUnits(records, fn, nojob) {
     }
     const cross = groups.find((c) => c.cross === g.id);
     if (cross && anchors.length >= 2) add({ id: cross.id, kind: 'cross', group: g.id, members: byteSort(anchors) }, g.key);
+    (g.links ?? []).forEach((l, k) => {
+      const members = kept(g.id, byteSort([l.anchor, ...l.members]));
+      if (members.length >= 2 && members.includes(l.anchor)) add({ id: `${g.id}.L${String(k + 1).padStart(2, '0')}`, kind: 'link', group: g.id, members, fixed: l.anchor }, g.key);
+    });
   }
   return units.sort(byPriority);
 }
@@ -1764,6 +1887,12 @@ async function chooseTier(sp, ctx, sample) {
 function judgeOutputs(jobs, fn) {
   const tallied = jobs.filter((j) => TALLIED.has(j.kind));
   const jobOf = (j) => j.linked ?? j.id;
+  // A link's pairs count with the part its anchor sits in, or as a job of their own when that part was left alone.
+  const linkJob = (l) => {
+    const home = tallied.find((t) => t.kind === 'part' && t.group === l.group && t.members.includes(l.anchor));
+    return home ? jobOf(home) : l.id;
+  };
+  const countsAs = (j) => (TALLIED.has(j.kind) ? jobOf(j) : j.kind === 'link' ? linkJob(j) : null);
   const real = (id) => !fn(id).canary;
   const wrapsOf = new Map(jobs.map((j) => [j, wrappersIn(j.members, fn)]));
   const pairs = [];
@@ -1771,19 +1900,32 @@ function judgeOutputs(jobs, fn) {
     const wraps = wrapsOf.get(j);
     pairs.push({ job, anchor, member: m, verdict, wrap: wraps.has(anchor) || wraps.has(m) });
   };
-  for (const j of tallied) for (const [m, v] of j.verdicts) add(j, jobOf(j), j.anchor, m, v.verdict);
+  for (const j of jobs.filter((x) => countsAs(x))) for (const [m, v] of j.verdicts) add(j, countsAs(j), j.anchor, m, v.verdict);
   for (const c of jobs.filter((j) => j.kind === 'cross')) {
     for (const [m, v] of c.verdicts) {
       const part = tallied.find((t) => t.kind === 'part' && t.group === c.group && t.anchor === m && t.linked);
       if (part) add(c, part.linked, c.anchor, m, v.verdict);
     }
   }
-  const counted = pairs.filter((p) => real(p.anchor) && real(p.member) && !(p.wrap && p.verdict !== 'DIFFERENT'));
+  const kept = pairs.filter((p) => real(p.anchor) && real(p.member) && !(p.wrap && p.verdict !== 'DIFFERENT'));
+  // A row counted SAME or VARIANT in two jobs (a link's and its own part's) joins them, as a cross-part match joins two
+  // parts, so no copy counts twice.
+  const parent = new Map();
+  const root = (x) => (parent.has(x) ? root(parent.get(x)) : x);
+  const firstJob = new Map();
+  for (const p of kept.filter((x) => x.verdict !== 'DIFFERENT')) {
+    for (const id of [p.anchor, p.member]) {
+      if (!firstJob.has(id)) firstJob.set(id, p.job);
+      const [a, b] = byteSort([root(firstJob.get(id)), root(p.job)]);
+      if (a !== b) parent.set(b, a);
+    }
+  }
+  const counted = kept.map((p) => ({ ...p, job: root(p.job) }));
   const wrappers = [];
   for (const j of tallied) {
     for (const [w, wraps] of wrapsOf.get(j)) {
       const verdict = w === j.anchor ? null : (j.verdicts.get(w)?.verdict ?? null);
-      if (real(w) && verdict !== 'DIFFERENT') wrappers.push({ job: jobOf(j), wrapper: w, wraps, verdict });
+      if (real(w) && verdict !== 'DIFFERENT') wrappers.push({ job: root(jobOf(j)), wrapper: w, wraps, verdict });
     }
   }
   wrappers.sort((a, b) => byteCompare(a.job, b.job) || byteCompare(a.wrapper, b.wrapper));
@@ -1800,7 +1942,7 @@ function judgeOutputs(jobs, fn) {
       group: j.group,
       anchor: j.anchor,
       verdicts: Object.fromEntries(byteSort(j.members.filter((m) => m !== j.anchor)).map((m) => [m, j.verdicts.get(m)?.verdict ?? null])),
-      ...(TALLIED.has(j.kind) ? { counts_as: jobOf(j) } : {}),
+      ...(countsAs(j) ? { counts_as: root(countsAs(j)) } : {}),
       ...(wrapsOf.get(j).size ? { wrappers: byteSort(wrapsOf.get(j).keys()) } : {}),
     }))
     .sort((a, b) => byteCompare(a.job, b.job));
@@ -1848,7 +1990,7 @@ async function judge(opts, env) {
   const sp = spender(run, 'judge', opts, env);
   // REPORT.md takes these counts, so a unit counts only for what it would be without canaries.
   const realUnits = (list) => list.filter((u) => u.members.filter((m) => !ctx.fn(m).canary).length >= 2).length;
-  const base = { stage: 'judge', tier: known?.tier ?? null, units: realUnits(units) };
+  const base = { stage: 'judge', tier: known?.tier ?? null, units: realUnits(units.filter((u) => u.kind !== 'link')), links: realUnits(units.filter((u) => u.kind === 'link')) };
   const verdictsPath = join(run.work, 'verdicts.jsonl');
 
   if (opts.cap === undefined) {
@@ -2106,15 +2248,22 @@ async function runs(opts) {
 // --- finish --------------------------------------------------------------------------------------------------------
 
 // The verdict between two functions: one judged against the other, else both judged against one anchor, where it
-// follows (SAME and SAME, SAME and VARIANT, one DIFFERENT); null when nothing settles it.
+// follows (SAME and SAME, SAME and VARIANT, one DIFFERENT); null when nothing settles it. The two verdicts may come
+// from different units: a link judges a copy against an anchor its source's part shares, not against the source.
 function pairVerdict(judged, a, b) {
   for (const l of judged) {
     if (l.anchor === a && l.verdicts?.[b]) return l.verdicts[b];
     if (l.anchor === b && l.verdicts?.[a]) return l.verdicts[a];
   }
-  for (const l of judged) {
-    const [va, vb] = [l.verdicts?.[a], l.verdicts?.[b]];
-    if (!l.anchor || !va || !vb || (va === 'DIFFERENT' && vb === 'DIFFERENT')) continue;
+  const byAnchor = new Map();
+  for (const l of judged.filter((x) => x.anchor)) {
+    if (!byAnchor.has(l.anchor)) byAnchor.set(l.anchor, {});
+    const seen = byAnchor.get(l.anchor);
+    for (const id of [a, b]) if (l.verdicts?.[id] && !seen[id]) seen[id] = l.verdicts[id];
+  }
+  for (const seen of byAnchor.values()) {
+    const [va, vb] = [seen[a], seen[b]];
+    if (!va || !vb || (va === 'DIFFERENT' && vb === 'DIFFERENT')) continue;
     if (va === 'DIFFERENT' || vb === 'DIFFERENT') return 'DIFFERENT';
     return va === 'SAME' && vb === 'SAME' ? 'SAME' : 'VARIANT';
   }
@@ -2178,8 +2327,48 @@ function copyIfThere(from, to) {
   if (existsSync(from)) writeText(to, readFileSync(from, 'utf8'));
 }
 
-async function finish(opts) {
+const JOB_SCOPES = ['cross-package', 'cross-file', 'same-file'];
+
+// REPORT.md "Header" defines a package and a shared module; jobs.ranked.jsonl and the jobs_* counts follow it.
+function packageFinder(root) {
+  const known = new Map();
+  const find = (dir) => {
+    if (!known.has(dir)) known.set(dir, existsSync(join(root, dir, 'package.json')) || dir === '.' ? dir : find(posix.dirname(dir)));
+    return known.get(dir);
+  };
+  return (path) => find(posix.dirname(path));
+}
+
+function inSharedModule(row) {
+  const own = posix.dirname(row.path);
+  return row.visibility === 'exported' && new Set((row.imported_by ?? []).map((f) => posix.dirname(f)).filter((d) => d !== own)).size >= 2;
+}
+
+// Every open counted job (units.jsonl less the closed ones, so as many as tally's `reinvented`), ranked: across
+// packages, then across files with a copy in a shared module, then across files, then within one file.
+function rankedJobs(run, ctx, closed) {
+  const packageOf = packageFinder(run.root);
+  const jobs = readJsonl(join(run.work, 'units.jsonl'))
+    .filter((u) => !closed.has(u.job))
+    .map((u) => {
+      const members = u.members.map((id) => {
+        const r = ctx.rows.get(id);
+        return { id, path: r.path, package: packageOf(r.path), shared: inSharedModule(r), importers: r.importers ?? 0, imported_by: r.imported_by ?? [] };
+      });
+      const files = byteSort(new Set(members.map((m) => m.path)));
+      const packages = byteSort(new Set(members.map((m) => m.package)));
+      const scope = packages.length > 1 ? 'cross-package' : files.length > 1 ? 'cross-file' : 'same-file';
+      const importers = members.reduce((n, m) => n + m.importers, 0);
+      return { job: u.job, scope, shared: members.some((m) => m.shared), importers, packages, files, members };
+    });
+  const tier = (j) => JOB_SCOPES.indexOf(j.scope) * 2 + (j.scope === 'cross-file' && !j.shared ? 1 : 0);
+  jobs.sort((a, b) => tier(a) - tier(b) || b.importers - a.importers || b.members.length - a.members.length || byteCompare(a.job, b.job));
+  return jobs.map((j, i) => ({ rank: i + 1, ...j }));
+}
+
+async function finish(opts, env) {
   const run = loadRun(opts.work);
+  const ends = readingsOf(opts, env);
   for (const f of ['rows.jsonl', 'inventory.jsonl']) if (!existsSync(join(run.work, f))) throw usage(`no ${f} in ${run.work}: run init and describe first`);
   const ctx = runContext(run);
   const files = coverageLines(run, ctx);
@@ -2216,6 +2405,9 @@ async function finish(opts) {
 
   const canaries = canaryResults(run, ctx);
   writeJsonl(join(run.work, 'canaries.result.jsonl'), canaries);
+  const ranked = rankedJobs(run, ctx, accepted.closed);
+  writeJsonl(join(run.work, 'jobs.ranked.jsonl'), ranked);
+  const jobsIn = (scope, shared) => ranked.filter((j) => j.scope === scope && (shared === undefined || j.shared === shared)).length;
   const ran = (t) => plan.pairs.some((p) => p.counts_as === t.id && p.verdict !== 'DIFFERENT' && p.stored && p.stored.answer?.result !== 'BLOCKED');
   const executed = plan.top.filter(ran).length;
   const summary = accepted.records.find((r) => r.t === 'summary');
@@ -2225,9 +2417,21 @@ async function finish(opts) {
   for (const c of canaries.filter((x) => !x.ok)) failing.push(`canary ${c.path}: ${c.why.join('; ')}`);
   if (plan.top.length && !executed) failing.push('runs: none of the top groups ran');
   if (summary && jobs.closed !== summary.accepted + summary.out_of_scope) failing.push(`tally closed ${jobs.closed}, accepted lists ${summary.accepted + summary.out_of_scope}`);
-  const tokens = readJsonl(join(run.work, 'spend.jsonl')).reduce((n, s) => n + (Number.isInteger(s?.weighted) ? s.weighted : 0), 0);
+  const spend = spendOf(run.work);
+  const tokens = spend.total;
   const { t: _v, ...verdicts } = of('verdicts');
   const { t: _e, ...evidenceCounts } = of('evidence');
+  const started = readJson(join(run.work, 'plan-start.json'));
+  recordRunCosts(env, started, spend);
+  // The start reading is the latest estimate's, so only what was spent after it counts against the rise.
+  const sinceStart = tokens - (Number.isInteger(started?.spent) ? started.spent : 0);
+  const planLine = Object.entries(ends)
+    .map(([window, end]) => {
+      const start = started?.readings?.[window];
+      const measured = recordMeasurement(env, { run: started?.id, window, start, end, weighted: sinceStart });
+      return finishLine(window, { start, end, estimated: started?.view?.[window]?.share ?? null, measured, weighted: sinceStart });
+    })
+    .join(' ');
   return {
     summary: {
       stage: 'finish',
@@ -2237,6 +2441,10 @@ async function finish(opts) {
       verdicts,
       evidence: evidenceCounts,
       reinvented: jobs.reinvented,
+      jobs_cross_package: jobsIn('cross-package'),
+      jobs_cross_file: jobsIn('cross-file'),
+      jobs_cross_file_shared: jobsIn('cross-file', true),
+      jobs_same_file: jobsIn('same-file'),
       wrappers: readJsonl(join(run.work, 'wrappers.jsonl')).length,
       closed: jobs.closed,
       ...(summary ? { accepted: summary.accepted, out_of_scope: summary.out_of_scope, reopened: summary.reopened, unmatched: summary.unmatched } : {}),
@@ -2246,6 +2454,7 @@ async function finish(opts) {
       top: plan.top.length,
       not_runnable: plan.notRunnable,
       tokens,
+      ...(planLine ? { plan_line: planLine } : {}),
       weighted: 0,
       cap: null,
       out: run.entry,
@@ -2254,6 +2463,120 @@ async function finish(opts) {
       bad_lines: ctx.bad,
     },
     exit: failing.length ? EXIT.failing : EXIT.ok,
+  };
+}
+
+// --- estimate ------------------------------------------------------------------------------------------------------
+
+function readingsOf(opts, env) {
+  try {
+    return parseReadings(opts, { config: readConfig(configPath(env)) });
+  } catch (e) {
+    if (e instanceof PlanError) throw usage(e.message);
+    throw e;
+  }
+}
+
+// Guesses for strings describe has not written yet: domain_in is two to four words, a derived domain list about 8 KB,
+// and a calibration set about 7 pairs.
+const STRING_BYTES = 30;
+const DOMAIN_LIST_BYTES = 8000;
+const CALIBRATION_PAIRS = 7;
+// What list price adds on top of input-token equivalents once output and cache writes are priced, for an API-key user,
+// as measured on #149's live runs.
+const USD_MARKUP = 1.35;
+
+const part = (env, stage, calls, model, raw) => {
+  const cost = corrected(raw, runRatio(env, stage));
+  return { calls, model, raw, estimate: cost.estimate, range: cost.range, from: cost.cost_ratio_from };
+};
+const sumParts = (parts) => ({
+  raw: parts.reduce((n, p) => n + p.raw, 0),
+  estimate: parts.reduce((n, p) => n + p.estimate, 0),
+  range: [0, 1].map((i) => parts.reduce((n, p) => n + p.range[i], 0)),
+});
+
+function mapGuess(run, env, n, derive) {
+  const domains = readJsonl(workOrEntry(run, 'domains.jsonl')).filter((d) => typeof d?.id === 'string' && typeof d?.name === 'string');
+  const listBytes = domains.length ? Buffer.byteLength(domainList(domains)) : DOMAIN_LIST_BYTES;
+  const deriving = derive && !domains.length && n > 0;
+  const batches = Math.ceil(n / MAP_BATCH);
+  const bytes =
+    batches * (Buffer.byteLength(MAP_BRIEF) + listBytes) + n * (STRING_BYTES + 8) + (deriving ? Buffer.byteLength(DERIVE_BRIEF) + Math.min(n, DERIVE_SAMPLE) * STRING_BYTES : 0);
+  return part(env, 'map', batches + (deriving ? 1 : 0), 'opus', estimate(bytes, n * OUT.mapValue + (deriving ? OUT.derive : 0)));
+}
+
+// The whole run's R8 estimate, spending nothing: describe and map from their own plans (map guessed for rows describe
+// has not answered yet), group as no model call, judge from the in-scope source bytes, since each grouped function's
+// source goes out about once, and the one-time tier choice when the repo has none.
+async function estimateStage(opts, env) {
+  const run = loadRun(opts.work);
+  const readings = readingsOf(opts, env);
+  const planOf = async (fn) => (await fn({ work: run.work }, env)).summary;
+  const d = await planOf(describe);
+  const parts = { describe: part(env, 'describe', d.calls, d.model, d.raw_estimate) };
+  const described = loadRows(run.work, true).some((r) => typeof r.domain_in === 'string');
+  const maps = [];
+  if (described) {
+    const m = await planOf(mapStage);
+    maps.push(part(env, 'map', m.calls, m.model, m.raw_estimate));
+  }
+  if (d.asked) maps.push(mapGuess(run, env, d.asked, !described));
+  parts.map = maps.length ? { ...maps[0], ...sumParts(maps), calls: maps.reduce((n, m) => n + m.calls, 0) } : part(env, 'map', 0, 'opus', 0);
+  parts.group = part(env, 'group', 0, 'opus', 0);
+
+  const eligible = loadRows(run.work, false).filter((r) => ELIGIBLE.has(r.kind)).length;
+  const fileRecords = [...readJsonl(join(run.work, 'inventory.jsonl')), ...readJsonl(join(run.work, 'canary-inventory.jsonl'))].filter((r) => r.t === 'file');
+  const bytes = fileRecords.reduce((n, f) => n + (Number.isInteger(f.bytes) ? f.bytes : 0), 0);
+  const known = readTier(run);
+  const judgeModel = known?.tier ?? 'opus';
+  parts.judge = part(env, 'judge', null, judgeModel, estimate(bytes, eligible * OUT.judgeMember));
+
+  let tierOnce = null;
+  if (!known && eligible) {
+    const avg = bytes / eligible;
+    const brief = Buffer.byteLength(JUDGE_BRIEF);
+    const raw =
+      2 * estimate(brief + 2 * CALIBRATION_PAIRS * avg, CALIBRATION_PAIRS * (OUT.judgeGroup + OUT.judgeMember)) +
+      estimate(brief + 2 * TIER_SAMPLE * avg, TIER_SAMPLE * (OUT.judgeGroup + OUT.judgeMember));
+    tierOnce = { ...sumParts(['opus', 'sonnet'].map((t) => part(env, 'judge', 2, t, raw))), calls: 6, model: 'opus' };
+  }
+
+  const all = [...Object.values(parts), ...(tierOnce ? [tierOnce] : [])];
+  const { raw: _raw, ...total } = sumParts(all);
+  const tokens = { low: total.range[0], point: total.estimate, high: total.range[1] };
+  const view = planView({ tokens, readings, env });
+  const outPath = join(run.work, 'plan-start.json');
+  const earlier = readJson(outPath);
+  const spend = spendOf(run.work);
+  const raws = { ...Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, p.raw])), judge: parts.judge.raw + (tierOnce?.raw ?? 0) };
+  // A rerun after a cap stop keeps the first estimate's figures: a whole-run measurement needs a stage's whole spend.
+  const calibration = earlier?.calibration ?? Object.fromEntries(Object.entries(raws).filter(([s, raw]) => raw > 0 && !spend.byStage[s]));
+  const start = { id: earlier?.id ?? randomUUID(), at: new Date().toISOString(), readings, spent: spend.total, tokens, view, calibration };
+  writeText(outPath, `${JSON.stringify(start, null, 2)}\n`);
+  const usd = opts.usd
+    ? [0, 1].map((i) => all.reduce((n, p) => n + (p.range[i] * (PRICES[modelName(p.model)]?.input ?? 0) * USD_MARKUP) / 1e6, 0).toFixed(2))
+    : undefined;
+  const compact = (p) => ({ calls: p.calls, estimate: p.estimate, range: p.range, from: p.from });
+  const windows = Object.fromEntries(['weekly', 'session'].filter((w) => view[w]).map((w) => [w, { share: view[w].share, left: view[w].left, crosses_reset: view[w].crosses_reset }]));
+  return {
+    summary: {
+      stage: 'estimate',
+      ...Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, compact(p)])),
+      tier_once: tierOnce && { calls: tierOnce.calls, estimate: tierOnce.estimate, range: tierOnce.range },
+      total,
+      run_cap: total.range[1],
+      hours: view.hours,
+      ...windows,
+      lines: planLines(view),
+      ...(usd ? { usd } : {}),
+      weighted: 0,
+      cap: null,
+      out: outPath,
+      stopped: null,
+      failing: [],
+    },
+    exit: EXIT.ok,
   };
 }
 
@@ -2352,9 +2675,11 @@ const STAGES = {
   group: { run: group, options: ['work', 'cap', 'model'], required: ['work'] },
   judge: { run: judge, options: ['work', 'cap', 'calibration'], required: ['work'] },
   runs: { run: runs, options: ['work', 'record'], required: ['work'] },
-  finish: { run: finish, options: ['work'], required: ['work'] },
+  finish: { run: finish, options: ['work', 'weekly', 'session'], required: ['work'] },
   coverage: { run: coverage, options: ['root', 'package', 'file'], required: ['root'] },
+  estimate: { run: estimateStage, options: ['work', 'weekly', 'session', 'usd'], required: ['work'] },
 };
+const FLAGS = new Set(['usd']);
 
 function parseCli(argv) {
   const [stage, ...rest] = argv;
@@ -2362,7 +2687,7 @@ function parseCli(argv) {
   if (!spec) throw usage(stage ? `unknown stage ${stage}` : 'no stage');
   let values;
   try {
-    ({ values } = parseArgs({ args: rest, strict: true, options: Object.fromEntries(spec.options.map((o) => [o, { type: 'string' }])) }));
+    ({ values } = parseArgs({ args: rest, strict: true, options: Object.fromEntries(spec.options.map((o) => [o, { type: FLAGS.has(o) ? 'boolean' : 'string' }])) }));
   } catch (e) {
     throw usage(e.message);
   }
@@ -2378,6 +2703,10 @@ function parseCli(argv) {
 
 async function main(argv, env = process.env) {
   const { spec, opts } = parseCli(argv);
+  if (opts.cap !== undefined) {
+    const preflight = loadRun(opts.work).preflight ?? 'ready';
+    if (preflight !== 'ready') throw usage(`init's sign-in check stopped (${preflight}): sign the command-line tool in, then run init again`);
+  }
   const result = await spec.run(opts, env);
   process.stdout.write(`${result.raw ?? summaryLine(result.summary)}\n`);
   if (result.line) process.stderr.write(`${result.line}\n`);

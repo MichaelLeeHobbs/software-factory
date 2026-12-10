@@ -403,6 +403,6 @@ describe('the claude command', () => {
   });
 
   it('exports nothing that starts claude without the gate: only check and run reach it', async () => {
-    assert.deepEqual(Object.keys(await import('../bin/swf-model.mjs')).sort(), ['EXIT', 'ModelError', 'USAGE', 'callArgs', 'check', 'classifyCall', 'run']);
+    assert.deepEqual(Object.keys(await import('../bin/swf-model.mjs')).sort(), ['EXIT', 'ModelError', 'USAGE', 'callArgs', 'check', 'classifyCall', 'maxCap', 'run']);
   });
 });

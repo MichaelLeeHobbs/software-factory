@@ -9,6 +9,14 @@ package scope, in `clean-code/find-reinvention/<repo path of the package>/` (for
 `clean-code/find-reinvention/apps/web/`). `init` finds the folder with `entryFolder` in
 `bin/upkeep-lib.mjs` (two homes: exit 2 naming both) and records it as `entry` in `run.json`.
 
+**Ignored in a worktree.** When the run is in a linked git worktree and git ignores the catalog folder
+(`git check-ignore` on the folder), the catalog and the ledger live in the main checkout instead (the
+parent of `git rev-parse --path-format=absolute --git-common-dir`), at the same repo-relative path, so
+every worktree's runs share one store and removing a worktree loses nothing. If the worktree has no
+catalog folder, the main checkout's existing one decides the path. `init` then prints `shared_home` and
+records `"shared": true` in `run.json`; say in the report header that the catalog is the main
+checkout's and why. A committed catalog, or a run in the main checkout, uses its own folder as above.
+
 A run writes this folder (`finish`), one line in `clean-code/.gitignore` (`init`), the shared
 `clean-code/ledger.jsonl` and nothing else in the repo; it never commits.
 
@@ -18,6 +26,12 @@ user-owned files. A legacy package subfolder named after a package goes to that 
 more than one could match, stop and name the candidates. Say in the report header that you copied it and
 that the user can delete the legacy folder. Never read the legacy folder again, and never delete it
 yourself.
+
+**Pre-refactor catalog.** A catalog with a `verdicts.jsonl` per package and no `judgments.jsonl` is
+from before the stored answers were keyed by content hash. It cannot be reused and nothing converts it:
+no lookup finds its answers, so the run starts a new catalog and pays again for them. Say so in the
+report header, and that the user can delete the old files once this run's catalog is committed (or,
+for an ignored catalog, written by `finish`). Never delete them yourself.
 
 ## Run record
 
@@ -88,7 +102,7 @@ lookups go by hash.
 A stage adds its lines to the ones there, drops exact duplicates and sorts by bytes, so a re-run's changes
 show as a readable diff. A malformed line is skipped and counted (`bad_lines` in the summary); it never
 stops a run. Map answers are not lines here: `mapping.jsonl` is their store, and their spend shows in the
-stage summary and `tokens`. There is no `verdicts.jsonl`.
+stage summary and `tokens`. There is no `verdicts.jsonl`; a catalog that has one is pre-refactor (Where).
 
 **Never in the catalog:** the work folder (jobs, answers, plans, harnesses, run output) and the canaries.
 The tools ship with the factory (step 0), so no copy of them goes here either.
@@ -113,6 +127,11 @@ whether the repo's `.gitattributes` holds the union lines, and gives the missing
 The report drafts them; the run never writes them. A union merge keeps both sides' lines; the judgments
 reader drops duplicates, and `coverage` reads any current line. Only these two files get it: a union
 merge of `domains.jsonl` could give two domains one ID.
+
+**A repo that git-ignores the catalog** keeps it as the owner's local output: nothing above is
+committed, the next clone pays again, and `init` prints `union: ignored` with no lines to draft, since
+an ignored file is never merged. In a linked worktree the store is the main checkout's (Where). The
+commit pin can't see an ignored `accepted.jsonl`, so an edit to it never marks the run `+dirty`.
 
 ## Canaries
 

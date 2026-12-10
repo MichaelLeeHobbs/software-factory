@@ -8,6 +8,12 @@ that one; if two exist, stop and name both. The ledger is `clean-code/ledger.jso
 run, appended by the skill itself. The router never writes a ledger line. It writes nothing at all
 unless the user asks to save the scorecard (`clean-code/scorecard.md`).
 
+In a linked git worktree whose `clean-code/` folder git ignores (`git check-ignore`), use the main
+checkout's instead, at the same repo-relative path: the main checkout is the parent of
+`git rev-parse --path-format=absolute --git-common-dir`. Every worktree then reads and appends one
+ledger, and removing a worktree loses no line. `catalogHome` in `bin/upkeep-lib.mjs` implements the
+whole rule; find-reinvention's `init` records the result as `home` in `run.json`.
+
 ## The record
 
 Every upkeep entry appends one line at the end of every run, pass or fail:
@@ -110,6 +116,7 @@ branches that both appended runs merge without a conflict:
 clean-code/ledger.jsonl merge=union
 ```
 
-Use the folder path the repo actually has (`.clean-code/ledger.jsonl` when that is the home). If the
+Use the folder path the repo actually has (`.clean-code/ledger.jsonl` when that is the home), and
+draft nothing when git ignores the folder: an ignored ledger is never merged. If the
 ledger is tracked by version control but the reports are not, say in the Survey: "teammates' runs will
 show unverified on other machines; commit the reports or keep the ledger local."
