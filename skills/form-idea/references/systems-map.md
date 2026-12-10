@@ -7,7 +7,7 @@ It lives in a repo beside the ideas ([home.md](home.md)), so it is versioned and
 ## Finding the map
 
 1. **The organization:** read the profile (`node ~/.claude/swf/bin/swf-profile.mjs`) and take the owner from its `host` line (`bitbucket acme/portal` gives `acme`). A `host` line with no repo, no profile, or no repo at all (a moonshot): ask the human which organization it is.
-2. **The file:** `formIdea.systemsMaps` in the config (`{"formIdea": {"systemsMaps": {"<owner>": "<path>"}}}`) when it names the owner; else `systems/<owner>.md` in the ideas repo (`formIdea.ideasRepo`); else `docs/ideas/systems/<owner>.md` in the idea's repo. Several owners may point at one file (a GitHub organization and a Bitbucket workspace of the same company). A team that wants the map reviewed and shared points the path into a private repo it already keeps.
+2. **The file:** `formIdea.systemsMaps` in the config (`{"formIdea": {"systemsMaps": {"<owner>": "<path>"}}}`) when it names the owner; else `systems/<owner>.md` in the ideas repo (`formIdea.ideasRepo`). With neither, there is no shared home: read none, and before the first addition ask the human to set one of the two, so one organization keeps one map. Several owners may point at one file (a GitHub organization and a Bitbucket workspace of the same company). A team that wants the map reviewed and shared points the path into a private repo it already keeps.
 3. **Still in the old folder:** with no file at that path, read `<formIdea.home>/systems/<owner>.md` (default `~/.claude/swf/ideas/systems/`) if it exists, and offer to move it ([home.md](home.md#ideas-in-the-old-folder)).
 4. **No file yet:** treat it as empty and ask. Create it only when the human says yes to the first addition.
 

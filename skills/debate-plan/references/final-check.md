@@ -24,7 +24,7 @@ failing rows at the top under "Check failures". Never send a report whose check 
 - <item>. Returns when: <trigger>.
 
 ## Decisions
-1. <question> Default: <answer>.
+1. <question> Default: <answer>. Rests on: <fact> (<where>, checked | not verified: <why>).
 ```
 
 ## Round log shape

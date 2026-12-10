@@ -1,5 +1,5 @@
-// PreToolUse guard on shell calls: refuses, once per checkout per session, a `git switch` or a branch-moving
-// `git checkout` in a main checkout (one that is not a linked worktree). Branch work belongs in a worktree;
+// PreToolUse guard on shell calls: refuses, once per checkout per session, a `git switch`, a branch-moving
+// `git checkout` or a `gh pr checkout` in a main checkout (one with a remote that is not a linked worktree). Branch work belongs in a worktree;
 // switching the main checkout moves the human's own working copy (#177). The retry passes, for a human who
 // asked for exactly that.
 // Any error lets the call through: this hook runs on every shell call.
@@ -31,31 +31,51 @@ function gitCall(words, dir) {
   return words[i] ? { dir: at, verb: words[i], args: words.slice(i + 1) } : null;
 }
 
+const FILE_MODE = new Set(['--', '-p', '--patch', '--ours', '--theirs', '-m', '--merge', '--pathspec-from-file']);
+
 function switchesBranch({ dir, verb, args }) {
   if (args.includes('-h') || args.includes('--help')) return false;
   if (verb === 'switch') return true;
-  if (verb !== 'checkout' || args.includes('--') || args.includes('-p') || args.includes('--patch')) return false;
+  if (verb !== 'checkout' || args.some((a) => FILE_MODE.has(a.split('=')[0]))) return false;
   if (args.some((a) => MOVES_HEAD.has(a))) return true;
   const named = args.filter((a) => !a.startsWith('-') || a === '-');
-  // `git checkout <file>` restores a file; only a name that is not a path here can be a branch.
-  return named.length === 1 && !existsSync(within(dir, named[0]));
+  if (named.length !== 1) return false;
+  // `git checkout <file>` restores a file, a deleted tracked one included; only another name can be a branch.
+  return !existsSync(within(dir, named[0])) && git(dir, ['ls-files', '--error-unmatch', '--', named[0]], { timeout: 2000 }) === null;
 }
 
-// The checkout's top folder when `dir` is in a main checkout, else null (a linked worktree, no repo).
+// The checkout's top folder when `dir` is in a main checkout with a remote, else null: a linked worktree, no
+// repo, or a repo with no remote (a fixture or scratch repo, not the human's working copy).
 function mainCheckout(dir) {
   const out = git(dir, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-toplevel'], { timeout: 3000 });
   const [gitDir, commonDir, top] = (out ?? '').split(/\r?\n/).map((p) => slash(p).toLowerCase());
-  return top && gitDir === commonDir ? slash(out.split(/\r?\n/)[2]) : null;
+  if (!top || gitDir !== commonDir) return null;
+  return git(dir, ['remote'], { timeout: 2000 }) ? slash(out.split(/\r?\n/)[2]) : null;
+}
+
+const cdTarget = ([, ...args]) => {
+  const named = args.findIndex((a) => /^-(Path|LiteralPath)$/i.test(a));
+  return named >= 0 ? args[named + 1] : args.find((a) => !a.startsWith('-'));
+};
+
+// A heredoc's body is data (a commit message), not commands.
+const withoutHeredocs = (command) => command.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g, '');
+
+// The git or gh call's directory when it moves the branch of the checkout it runs in, else null.
+function switchCall(words, dir) {
+  if (words[0] === 'gh') return (words[1] === 'pr' && words[2] === 'checkout') || words[1] === 'co' ? { dir } : null;
+  if (words[0] !== 'git') return null;
+  const call = gitCall(words, dir);
+  return call && switchesBranch(call) ? call : null;
 }
 
 function refusal(command, cwd) {
   let dir = cwd;
-  for (const words of simpleCommands(command)) {
-    if (CD.has(words[0]) && words[1]) dir = within(dir, words[1]);
-    if (words[0] !== 'git') continue;
-    const call = gitCall(words, dir);
-    if (!call || !switchesBranch(call)) continue;
-    const top = mainCheckout(call.dir);
+  for (const words of simpleCommands(withoutHeredocs(command))) {
+    if (CD.has(words[0]) && cdTarget(words)) dir = within(dir, cdTarget(words));
+    const switching = switchCall(words, dir);
+    if (!switching) continue;
+    const top = mainCheckout(switching.dir);
     if (top) return { top, text: words.join(' ') };
   }
   return null;
@@ -64,7 +84,7 @@ function refusal(command, cwd) {
 try {
   const input = JSON.parse(readFileSync(0, 'utf8'));
   const command = input.tool_input?.command;
-  if (input.hook_event_name === 'PreToolUse' && SHELLS.has(input.tool_name) && typeof command === 'string' && /\b(switch|checkout)\b/.test(command)) {
+  if (input.hook_event_name === 'PreToolUse' && SHELLS.has(input.tool_name) && typeof command === 'string' && /\b(switch|checkout|co)\b/.test(command)) {
     const hit = refusal(command, input.cwd || process.cwd());
     if (hit) {
       const { state, save } = hookState(HOOK, input.session_id ?? 'none');

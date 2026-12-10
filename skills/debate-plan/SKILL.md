@@ -71,7 +71,7 @@ In this order:
 4. **Won't build and deferred.** Each deferral names the trigger that brings it back.
 5. **Numbered decisions**, each with a default and the facts it rests on, each fact checked in the code or marked not verified ([shape-plan's decisions.md](../shape-plan/references/decisions.md)). Every convention break is one. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
 
-The report gives the decisions' count and the top three in one line. Called from `swf:shape-plan`, it presents them; otherwise present them one per reply, as that file says.
+The report gives the decisions' count and the top three in one line. Called from `swf:shape-plan`, shape-plan presents them; otherwise present them one per reply, as that file says.
 
 KISS and YAGNI apply. A need the human stated stays in, even if large; a "we could" with no plan goes to deferred or is dropped. A decision that is a genuine either/or and expensive to get wrong: offer to settle it with `swf:thinking` in steelman mode.
 

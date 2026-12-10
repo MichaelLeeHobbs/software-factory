@@ -11,6 +11,7 @@ const HOOK = join(ROOT, 'hooks', 'checkout-guard.mjs');
 let work;
 let main;
 let linked;
+let scratch;
 let stateDir;
 
 const gitIn = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -20,8 +21,15 @@ before(() => {
   main = join(work, 'app');
   mkdirSync(main);
   gitIn(main, 'init', '-q', '-b', 'main');
-  gitIn(main, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'init');
+  gitIn(main, 'remote', 'add', 'origin', 'https://example.invalid/app.git');
+  writeFileSync(join(main, 'gone.md'), 'x');
+  gitIn(main, 'add', 'gone.md');
+  gitIn(main, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'init');
+  rmSync(join(main, 'gone.md'));
   writeFileSync(join(main, 'notes.md'), 'x');
+  scratch = join(work, 'fixture');
+  mkdirSync(scratch);
+  gitIn(scratch, 'init', '-q', '-b', 'main');
   linked = join(main, '.claude', 'worktrees', 'wt');
   gitIn(main, 'worktree', 'add', '-q', '-b', 'feature', linked);
 });
@@ -64,6 +72,9 @@ test('every branch-moving form is refused; restoring files and reading are not',
     [`git -C "${main}" switch main`, work],
     [`cd "${main}" && git checkout main`, work],
     ['git -C app switch main', work],
+    ['gh pr checkout 12'],
+    ['gh co 12'],
+    [`Set-Location -Path "${main}"; git switch main`, work],
   ]) {
     assert.ok(hook(command, { cwd, session: command }), command);
   }
@@ -72,6 +83,10 @@ test('every branch-moving form is refused; restoring files and reading are not',
     'git checkout -- notes.md',
     'git checkout HEAD~1 -- notes.md',
     'git checkout -p notes.md',
+    'git checkout gone.md',
+    'git checkout --ours notes.md',
+    ["git commit -F - <<'EOF'", 'Drop the old flow', '', 'git switch main no longer needed', 'EOF'].join('\n'),
+    'gh pr view 12',
     'git switch --help',
     'git status',
     'git log --oneline -5',
@@ -85,6 +100,7 @@ test('every branch-moving form is refused; restoring files and reading are not',
 test('a linked worktree, a folder outside any repo and PowerShell are handled by where the call runs', () => {
   assert.equal(hook('git switch main', { cwd: linked }), null, 'a worktree may switch');
   assert.equal(hook('git switch -c y', { cwd: work }), null, 'no repo');
+  assert.equal(hook('git checkout -b feature', { cwd: scratch }), null, "a repo with no remote is a fixture, not the human's checkout");
   assert.ok(hook(`git -C "${main}" switch main`, { cwd: linked }), 'a worktree session reaching into the main checkout');
   assert.ok(hook('git checkout main', { tool: 'PowerShell', session: 'ps' }));
   assert.equal(hook('git checkout main', { tool: 'Read', session: 'read' }), null);

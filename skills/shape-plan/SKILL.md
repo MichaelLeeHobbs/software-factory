@@ -27,9 +27,9 @@ Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI o
 
 Before proposing anything, read what exists in the code and say back, in a few lines: what you understood the human wants, in their terms; what is there today, with file paths, and where it diverges; what you'd need to know to go further.
 
-**From a formed idea:** when started with an idea from `swf:form-idea` (its slug or its `idea.md` path):
+**From a formed idea:** when started with an idea from `swf:form-idea` (its slug, and the repo it is in when that is another):
 
-- **Bring its folder where your links open.** In this repo but not yet on base: work on its branch in your worktree (`git switch idea/<slug>`, or `git switch --detach origin/idea/<slug>` when another worktree holds it, pushing with `git push origin HEAD:idea/<slug>`). From another repo or the ideas repo: copy the folder to `docs/ideas/<slug>/` here, add `Copied from: <repo> <path> at <commit>` under its status line, and commit it with your docs change, or as a docs-only change of its own.
+- **Bring its folder where your links open.** In this repo but not yet on base: work on its branch in your worktree (`git switch idea/<slug>`, or `git switch --detach origin/idea/<slug>` when another worktree holds it, pushing with `git push origin HEAD:idea/<slug>`). From another repo or the ideas repo: read its two files from that repo's pushed branch, or its base once merged (`git -C <that checkout> fetch origin`, then `git -C <that checkout> show origin/idea/<slug>:<path>`), write them to `docs/ideas/<slug>/` here, add `Copied from: <repo> <path> at <commit>` under its status line, and commit it with your docs change, or as a docs-only change of its own.
 - **Its homework is done.** Read `idea.md` and the `brainstorming.md` beside it first, and treat the cards, code and research they cite as read. Re-fetch only what changed since its last commit (`git log --since=<that date> -- <paths it cites>`, a card's updated date). Its problem, goal, scope, systems and "must stay true" are agreed: build on them, and reopen one only with a reason the human hears. Its "for shape-plan" questions and the brainstorming's **For shape-plan** notes are where you start.
 - Once the cards are filed, set its status line to `handed off <date> to <card key>`, commit and push.
 
