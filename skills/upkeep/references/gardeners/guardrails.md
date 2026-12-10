@@ -4,7 +4,7 @@
 
 Wires tools that already exist and cost no model tokens into one repo, as one PR that only adds to the lint, style and dead-code setup the repo already has: knip for dead code and import cycles, ESLint rules by defect class, stylelint rules, and jscpd for copied blocks. It ships no preset and no config package: what the repo set stays as it is (rules.md, "Assume it's deliberate").
 
-Follow the [run protocol](../../SKILL.md#run-protocol-every-entry) R2, R3, R6, R9's "a check that could not run has failed", and R12; it plants no R7 canaries and builds no tool. Unlike R1, it changes the target repo: on the owner's yes, one branch in a git worktree in the work folder, one PR opened with the verbs, merged only with the go-ahead swf:verbs "Merging" requires. The user's checkout gets only what R1 allows: the ledger line and `settled.jsonl` in `clean-code/guardrails/`, uncommitted. Its cost is the session's own reading, the tools' run time and the pre-PR review; it starts no other worker or model call.
+Follow the [run protocol](../../SKILL.md#run-protocol-every-entry) R2, R3, R6, R9's "a check that could not run has failed", and R12; it plants no R7 canaries and builds no tool. Unlike R1's default, it changes the target repo: on the owner's yes, one branch, worked only by R1's branch agent, one PR opened with the verbs, merged only with the go-ahead swf:verbs "Merging" requires. The user's checkout gets only what R1 allows: the ledger line and `settled.jsonl` in `clean-code/guardrails/`, uncommitted. Its cost is the reading by the session and the branch agent, the tools' run time and the pre-PR review; it starts no other worker or model call.
 
 ## Prerequisites
 
@@ -34,7 +34,7 @@ Use a rule only when the installed version has it (`eslint --rule '{"<id>":"erro
 
 **Typed linting.** The floating-promise rules, and any rule whose docs say it needs type information, fail to load unless the parser reads the TypeScript project. When the resolved config has no `parserOptions.projectService` or `parserOptions.project`, turning it on changes how the repo parses and slows lint: a decided item.
 
-**The command that proves each recipe** (step 7) runs on a violation planted in the worktree and removed after: `eslint <planted file>` reports the rule; `stylelint <planted file>` reports the rule; the jscpd gate script exits 1 on a planted copy of an existing block; `knip` reports a planted unused export; `knip --cycles` exits 1 on a planted two-file cycle.
+**The command that proves each recipe** (step 7) runs on a violation planted in the branch agent's worktree and removed after: `eslint <planted file>` reports the rule; `stylelint <planted file>` reports the rule; the jscpd gate script exits 1 on a planted copy of an existing block; `knip` reports a planted unused export; `knip --cycles` exits 1 on a planted two-file cycle.
 
 ## Where an addition goes
 
@@ -62,12 +62,12 @@ Added rules land at `error`: ESLint and stylelint suppress only errors. The PR b
 
 ## Steps
 
-1. **Scope** (Scope first). The unit is the repo, since a root config reaches every package. Ask which classes (default: all), what they already know (known dead files or copies: the run fails if a tool misses one), and for the yes to a frozen install and to installing the candidate tools in the worktree to measure them.
-2. **Pin** (R6): a git worktree at the recorded commit in the work folder, on a new branch; frozen install there. Read `clean-code/guardrails/settled.jsonl` if it exists: an item the owner settled before isn't asked again.
+1. **Scope** (Scope first). The unit is the repo, since a root config reaches every package. Ask which classes (default: all), what they already know (known dead files or copies: the run fails if a tool misses one), and for the yes to a frozen install and to installing the candidate tools in the branch agent's worktree to measure them.
+2. **Pin** (R6): start R1's branch agent on a new branch at the recorded commit, briefed with this file. Steps 3, 4, 6 and 7 are its work, in its worktree: it runs the frozen install, does steps 3 and 4, reports the coverage table and its counts, and leaves step 4's changes uncommitted, so the harness keeps its worktree. Read `clean-code/guardrails/settled.jsonl` in the user's checkout if it exists: an item the owner settled before isn't asked again. A run that ends without a PR removes the agent's worktree and branch, its changes discarded (builder worktrees "Clean up").
 3. **Read the setup.** List every lint, style, dead-code and copy-detection config file, what each extends (package and installed version), the package scripts, and the lint, style, dead-code and copy-detection commands the repo's CI gate runs (only those: never tests, builds or anything that starts the app, R3). Resolve the effective config with `eslint --print-config <file>` and `stylelint --print-config <file>` for one file per language and per glob that has its own config entry, and save each. Record the suppression and baseline files the repo already uses. Run each of those gate commands and record its exit code and its error and warning counts: the result that must not change.
-4. **Measure** in the worktree, where nothing is pushed: install the candidate tools (versions picked per `~/.claude/swf/on-demand/deps.md`), write the planned config entries, and count today's findings per rule and per tool with them (`eslint -f json`, `stylelint -f json`, `knip`, `knip --cycles`, jscpd). Build the coverage table: class; covered by (rule and file), decided (how), or absent; today's count.
+4. **Measure** in the branch agent's worktree, where nothing is pushed: install the candidate tools (versions picked per `~/.claude/swf/on-demand/deps.md`), write the planned config entries, and count today's findings per rule and per tool with them (`eslint -f json`, `stylelint -f json`, `knip`, `knip --cycles`, jscpd). Build the coverage table: class; covered by (rule and file), decided (how), or absent; today's count.
 5. **Ask once.** Show the coverage table and the plan: per absent class, the recipe, where it goes, how it lands, and its count; each new dev dependency and its version; and every file the PR will change, by name. List each decided item as a question whose default is "leave it", and each class with findings and no baseline as the question above. The owner's yes may drop any item.
-6. **Build** in the worktree: drop what the owner dropped, add the dev dependencies with the repo's package manager in the repo's own version style (exact when `.npmrc` sets `save-exact` or the manifest pins, else its range prefix), then the config entries and scripts, then each landing.
+6. **Build**, by SendMessage to the branch agent with the owner's answers: drop what the owner dropped, add the dev dependencies with the repo's package manager in the repo's own version style (exact when `.npmrc` sets `save-exact` or the manifest pins, else its range prefix), then the config entries and scripts, then each landing.
 7. **Prove**, keeping the output for the PR:
    - each step 3 gate command's exit code and counts equal step 3's;
    - `--print-config` for every saved file, diffed against step 3: rules and plugins added, none changed or removed;
@@ -76,7 +76,7 @@ Added rules land at `error`: ESLint and stylelint suppress only errors. The PR b
    - the lockfile changes no existing package's resolved version;
    - the diff touches only the files step 5 named, adds no inline disable, and outside the lockfile removes no line except where a bracket or a trailing comma had to move;
    - lint time before and after.
-8. **Open the change:** the pre-PR review (rules.md), Step 0 in swf:verbs, push the branch, then `open-change` with the report as its body. Tie a card only if the owner names one.
+8. **Open the change:** the pre-PR review (rules.md), its fixes made by the branch agent; Step 0 in swf:verbs, push the branch, then `open-change` with the report as its body. Tie a card only if the owner names one.
 9. **Cards and settled items** (R12): offer one card per knip script left outside the gate, its findings as a checklist, and one per class whose findings went into a baseline; file only on the owner's yes. Write one `settled.jsonl` line (R12 step 4) per decided item the owner answered, with `reason` holding the answer.
 
 ## Recipe proof

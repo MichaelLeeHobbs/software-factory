@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.48.0 (2026-12-10)
+
+- **upkeep's gardeners no longer stall on their first edit in a desktop-app session** (#162). test-purge and guardrails used to make their branch in a `git worktree add` folder, where the desktop app refuses Edit and Write. Now one branch agent, started in a worktree the Agent tool makes, does all the branch's edits at the pinned commit. test-garden's mutants and canaries, test-purge's proofs and find-dead-css's build now work in a local clone in the work folder, never a worktree. The rule is written once, in the run protocol's R1.
+
+By hand: nothing
+
 ## 0.47.0 (2026-12-10)
 
 - **Upkeep approvals speak in your plan's limits, not dollars.** An upkeep run's approval now leads with the share of your weekly limit (and the 5-hour window) it will take, as a range, and what you'll have left. It warns when the run could still be going at a reset, and offers a smaller scope or a later start. Usage and reset times come from the desktop app's usage reading. Where nothing shows them, the skill asks once for your weekly reset (`plan.weeklyReset`). Each run's start and end readings calibrate the next estimate. Weighted tokens stay the unit for caps and calibration. Dollars show only for an API-key sign-in, on request (`--usd`), and the Spend line leads with tokens.

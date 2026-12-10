@@ -1,7 +1,7 @@
 # Canaries
 
-Planted tests with a known answer. Plant them only in the detached copy
-in the work folder, never in the user's checkout. Keep their ids on a separate list. A canary that
+Planted tests with a known answer. Plant them only in the clone in the work folder (R1 "Where an
+entry edits": never a worktree), never in the user's checkout. Keep their ids on a separate list. A canary that
 cannot be planted or run fails its lane.
 
 ## Slow

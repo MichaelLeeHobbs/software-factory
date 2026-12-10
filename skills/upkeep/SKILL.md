@@ -179,6 +179,19 @@ owner's yes it may also add guard rules and lint entries (R12): rule lines go in
 run never writes it. Everything temporary goes in a work folder outside the repo; at the end, delete it
 or give its path and what it holds.
 
+**Where an entry edits.** In a session that runs in a git worktree (the desktop app's default), Edit and
+Write refuse files in the main checkout and in every other worktree of the repo, a `git worktree add`
+path in the work folder included ([builder worktrees](../run-plan/references/isolated-agent-rules.md#builder-worktrees));
+reading and running commands there still work. So an entry that commits hands its branch to one
+**branch agent**, started with the Agent tool's `isolation: "worktree"` from a session in the target
+repo, its brief carrying [the block](../run-plan/references/isolated-agent-rules.md#the-block), its
+first command `git -C <its worktree> switch -c <branch> <recorded commit>`. Every later change to the
+branch goes to it by SendMessage, and its worktree is cleaned up as builder worktrees says. A copy the
+run only mutates and throws away (canaries, mutants) is a local clone in the work folder
+(`git clone --no-checkout <repo> <copy>`, then `git -C <copy> switch --detach <recorded commit>`),
+never a worktree. With no Agent-tool isolation (another agent runtime) there is no such refusal: make
+the branch's worktree in the work folder yourself.
+
 **R2. Prerequisites.** Every entry needs to run commands and write files. Check the entry's own list
 before any cost and stop naming what is missing. Never install a parser, a dependency or a browser
 yourself; ask.

@@ -8,7 +8,7 @@ Deletes tests that cost run time and reading time but wouldn't catch a real brea
 one PR. Every deletion names its category and the proof that nothing is lost. Follow the
 [run protocol](../../SKILL.md#run-protocol-every-entry) R2, R3, R4, R6, R8, R9's "a check that could not
 run has failed", R11 and R12; it plants no canaries and builds no tool. Unlike other entries it commits:
-one branch in a worktree in the work folder, one PR, opened with the verbs and merged only with the
+one branch, edited only by R1's branch agent, one PR, opened with the verbs and merged only with the
 go-ahead swf:verbs "Merging" requires. The user's checkout is never touched.
 
 ## Low-signal categories
@@ -34,13 +34,13 @@ Never a candidate:
 ## Steps
 
 1. **Scope** (Scope first): a package or a folder, and which categories (default: all). Replacing a snapshot with a narrow assertion needs the user's yes; the default is delete-only.
-2. **Baseline** (R6): create the purge branch in a git worktree in the work folder, at the recorded commit. Run the suite there, and record the test count and suite time. A red baseline stops the run.
+2. **Baseline** (R6): make R1's local clone in the work folder at the recorded commit and install there. Run the suite in it, and record the test count and suite time. A red baseline stops the run.
 3. **Budget** (R8), before any model spend: estimate nomination and proving together from the test-file and test counts, and get one approval and a cap.
 4. **Nominate:** fan out cheap workers, one chunk of test files each, each given this file. Each returns candidates as file, test name, category and one line on why. A nomination is not a finding.
-5. **Prove each candidate** with the most capable model: read the test, the code it names and its history (blame or `git log` on the test, for the bug-fix rule), run it green on an unmodified copy, then get the proof its category names. Mutate in a clean copy in the work folder, never in the purge worktree. No proof: it stays.
-6. **Delete** the proven tests, and fixtures and helpers left with no user. One commit per category, its message listing each test and its proof.
-7. **Verify:** the suite and the repo's CI checks pass. Where the repo measures coverage, any drop is on lines a remaining test or the type checker still guards, or the report names it. Record the new count and suite time.
-8. **Open the change:** the pre-PR review (rules.md), Step 0 in swf:verbs, push the branch, then `open-change` with the report as its body. Tie a card only if the user names one.
+5. **Prove each candidate** with the most capable model: read the test, the code it names and its history (blame or `git log` on the test, for the bug-fix rule), run it green on an unmodified copy, then get the proof its category names. Mutate only in a clone (R1), restoring each mutated file and confirming `git -C <clone> status --short` is empty before the next mutant; never in the branch agent's worktree. No proof: it stays.
+6. **Delete** through R1's branch agent, on the purge branch at the recorded commit: the proven tests, and fixtures and helpers left with no user. One commit per category, its message listing each test and its proof.
+7. **Verify** in the branch agent's worktree: the suite and the repo's CI checks pass. Where the repo measures coverage, any drop is on lines a remaining test or the type checker still guards, or the report names it. Record the new count and suite time.
+8. **Open the change:** the pre-PR review (rules.md), its fixes made by the branch agent; Step 0 in swf:verbs, push the branch, then `open-change` with the report as its body. Tie a card only if the user names one.
 
 ## Report (the PR body)
 
