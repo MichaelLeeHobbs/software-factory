@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,6 +74,27 @@ describe('tokens per percent of a window', () => {
     const line = recordMeasurement(e, { window: 'weekly', start: { percent: 10, reset }, end: { percent: 12.5, reset }, weighted: 25_000_000, at });
     assert.deepEqual(line, { at, window: 'weekly', reset, start: 10, end: 12.5, rise: 2.5, weighted: 25_000_000 });
     assert.deepEqual(tokensPerPercent('weekly', { env: e }), { value: 10_000_000, from: 'measured' });
+  });
+
+  it('takes reset instants a few hundred ms apart as one reset, and a whole window apart as a reset', () => {
+    const e = env();
+    const at = '2026-12-10T12:00:00Z';
+    const start = { percent: 10, reset: '2026-12-16T17:00:00.590Z' };
+    const drifted = { percent: 12, reset: '2026-12-16T16:59:59.590Z' };
+    assert.equal(recordMeasurement(e, { window: 'session', start, end: { percent: 12, reset: '2026-12-16T22:00:00.590Z' }, weighted: 5, at }), null, 'five hours on');
+    assert.equal(recordMeasurement(e, { window: 'weekly', start, end: { percent: 12, reset: '2026-12-23T17:00:00.590Z' }, weighted: 5, at }), null, 'a week on');
+    assert.equal(recordMeasurement(e, { window: 'weekly', start, end: drifted, weighted: 5, at }).rise, 2);
+    assert.match(finishLine('weekly', { start, end: drifted, estimated: null, measured: null, weighted: 0 }), /\(the run spent nothing\)\.$/, 'not a reset');
+  });
+
+  it('records one line per run and window: a second finish gets the first line back', () => {
+    const e = env();
+    const reset = '2026-12-14T09:00:00Z';
+    const first = recordMeasurement(e, { run: 'r1', window: 'weekly', start: { percent: 10, reset }, end: { percent: 12, reset }, weighted: 5, at: 'a' });
+    assert.deepEqual(recordMeasurement(e, { run: 'r1', window: 'weekly', start: { percent: 10, reset }, end: { percent: 13, reset }, weighted: 9, at: 'b' }), first);
+    recordMeasurement(e, { run: 'r1', window: 'session', start: { percent: 10, reset }, end: { percent: 12, reset }, weighted: 5, at: 'c' });
+    recordMeasurement(e, { run: 'r2', window: 'weekly', start: { percent: 10, reset }, end: { percent: 12, reset }, weighted: 5, at: 'd' });
+    assert.deepEqual(readFileSync(planLogPath(e), 'utf8').trim().split('\n').map((l) => JSON.parse(l).at), ['a', 'c', 'd']);
   });
 });
 

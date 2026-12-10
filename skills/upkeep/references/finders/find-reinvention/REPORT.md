@@ -11,6 +11,7 @@ decisions.
 ## Header
 
 ```
+<plan_line>
 Reinvention audit: <package>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <current> files unchanged, <changed> changed, <never> new | first run
@@ -18,7 +19,7 @@ Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS 
 Rows: <total> (<by kind>; <private> private)   Excluded: <total> (<by reason>)
 Files described: <done> done, <blocked> blocked
 Groups: <units> judged on <tier>, <residuals> residual, <residual_left> left after the residual level; unjudged: none | <judge's failing ids>
-Spend: <tokens> of <run cap> model-weighted tokens (estimate <estimate>)
+<upkeep-spend line>  Run cap: <run cap> weighted tokens (estimate <low> to <high>)
 Canaries: <ok> of <planted> behaved as planted   PASS | FAIL
 Executed: <executed> of <top> top groups, <not_runnable> with no pair that can run   Network off: yes | no
 Jobs implemented 2+ times: <n> (last run: <n> | first run); <a> accepted, <o> out of scope, reopened <r>
@@ -27,8 +28,10 @@ Wrappers left out: <w>
 ```
 
 Since last run is `coverage`'s `describe` counts. Files described is `finish`'s `slices`, one per file
-with a describable row. Spend is `finish`'s `tokens` against the run cap the owner approved (plus any
-later approval); stored answers cost nothing, so a re-run's spend is what changed. `<n>` is `finish`'s `reinvented`,
+with a describable row. `<plan_line>` is `finish`'s `plan_line`, the share of each usage window the run
+took, so the header leads with it; leave the line out when the owner gave no end reading. The Spend line is
+the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the run cap the owner approved (plus any later approval) and `estimate`'s `total.range`; `finish`'s `tokens` is the
+stages' part of it. Stored answers cost nothing, so a re-run's spend is what changed. `<n>` is `finish`'s `reinvented`,
 which leaves out closed groups and wrappers. Without `accepted.jsonl`, end the line after the parenthesis. `<w>` is `finish`'s
 `wrappers`: members that call another member of their group (JUDGE.md), listed in the appendix. Wherever
 the report counts copies or members (decision list, top groups, groups 11 to 30), leave wrappers out and

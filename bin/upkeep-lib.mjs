@@ -38,8 +38,11 @@ function homeAt(root, configDir) {
   return { home: configDir ? join(root, configDir, 'clean-code') : join(root, '.clean-code'), exists: false };
 }
 
+// catalogHome runs on swf-guard's per-write path: a hung git must not hang the write hook.
+const GIT = { timeout: 5000 };
+
 // `rel` is a folder relative to `root`; the trailing slash lets a folder-only pattern match before the folder exists.
-export const isIgnored = (root, rel) => git(root, ['check-ignore', '-q', '--', `${rel.split(sep).join('/')}/`]) !== null;
+export const isIgnored = (root, rel) => git(root, ['check-ignore', '-q', '--', `${rel.split(sep).join('/')}/`], GIT) !== null;
 
 // A linked worktree's main checkout, else null. Only a linked worktree or a submodule has a `.git` file, so the
 // main checkout pays one stat. A bare repo's worktrees have no main checkout.
@@ -49,7 +52,7 @@ function mainCheckout(root) {
   } catch {
     return null;
   }
-  const [gitDir, common] = git(root, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'])?.split(/\r?\n/) ?? [];
+  const [gitDir, common] = git(root, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], GIT)?.split(/\r?\n/) ?? [];
   if (!gitDir || !common || !isAbsolute(gitDir) || !isAbsolute(common)) return null;
   if (resolve(gitDir) === resolve(common) || basename(resolve(common)) !== '.git') return null;
   return dirname(resolve(common));

@@ -272,12 +272,13 @@ Check holds, and always when:
 A check that could not run has failed. There is no skipped state.
 
 **R10. Report, catalog and run record.** Write the report as the entry's `REPORT.md` lays out, every
-number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists. Its Spend line
-starts with the `line` that R8's `upkeep-spend.mjs` prints when the work is done (weighted tokens, with
-dollars only under `--usd`); this rule replaces any other model-spend figure or unit an entry's
-`REPORT.md` shows ("$<total>", "estimated from tokens"). Keep after it the cap, the share of each usage
-window the run took (find-reinvention's `finish` prints it as `plan_line`), and any costs the tool cannot
-see (queries, bytes scanned, machine time). Then append the run record, one line in the ledger in the format
+number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists. The header's first
+line is the share of each usage window the run took (find-reinvention's `finish` prints it as
+`plan_line`), when the owner gave the end reading. Its Spend line starts with the `line` that R8's
+`upkeep-spend.mjs` prints when the work is done (weighted tokens, with dollars only under `--usd`); this
+rule replaces any other model-spend figure or unit an entry's `REPORT.md` shows ("$<total>", "estimated
+from tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
+time). Then append the run record, one line in the ledger in the format
 [ledger/LEDGER.md](references/ledger/LEDGER.md) "The record" gives, with the entry's own metric and
 `comparable` fields and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
 header and the decision list, each decision as a **Decide** line with its choices, your pick and the why

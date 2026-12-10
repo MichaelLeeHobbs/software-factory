@@ -100,7 +100,8 @@ asks again.
   the other part's anchor too, and the two parts count as one job. A split group's `links` (step 4) are
   judged in the same invocation: each member against its link's anchor, which is fixed, never picked. Its
   pairs count with the part that holds the anchor, or as a job of their own (`<id>.L<nn>`) when that part
-  was left alone.
+  was left alone. A row counted SAME or VARIANT in two jobs joins them into one, so no copy counts twice.
+  The Check reads a canary's verdict from its source and itself judged against one anchor, in any units.
 - **Canonical** (what the report recommends keeping): an existing shared copy if one exists, else the
   member with the most importers, else the most defensive on the tricky inputs, else the one with tests.
   If the repo already depends on a library that does this job, say so next to the canonical copy.

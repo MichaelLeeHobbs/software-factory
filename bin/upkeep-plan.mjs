@@ -78,11 +78,18 @@ export function tokensPerPercent(window, { env = process.env, config = readConfi
   return { value: sum('weighted') / sum('rise'), from: 'measured' };
 }
 
-// A measurement counts only between two readings of one window (the same reset instant) where the use rose.
-export function recordMeasurement(env, { window, start, end, weighted, at = new Date().toISOString() }) {
-  if (!start || !end || start.reset !== end.reset || !(end.percent > start.percent) || !positive(weighted)) return null;
-  const line = { at, window, reset: end.reset, start: start.percent, end: end.percent, rise: tenth(end.percent - start.percent), weighted };
+// The usage reading's reset instant carries a clock-derived fraction that drifts between readings (#149); a tolerance
+// far below the shorter window's length still tells a reset apart.
+const RESET_TOLERANCE_MS = 10 * 60_000;
+export const sameReset = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= RESET_TOLERANCE_MS;
+
+// A measurement counts only between two readings of one window (the same reset) where the use rose, once per run.
+export function recordMeasurement(env, { run, window, start, end, weighted, at = new Date().toISOString() }) {
+  if (!start || !end || !sameReset(start.reset, end.reset) || !(end.percent > start.percent) || !positive(weighted)) return null;
   const path = planLogPath(env);
+  const earlier = run ? readJsonl(path).find((l) => l?.run === run && l.window === window) : undefined;
+  if (earlier) return earlier;
+  const line = { at, ...(run ? { run } : {}), window, reset: end.reset, start: start.percent, end: end.percent, rise: tenth(end.percent - start.percent), weighted };
   mkdirSync(dirname(path), { recursive: true });
   appendFileSync(path, `${JSON.stringify(line)}\n`);
   return line;
@@ -144,7 +151,7 @@ export function finishLine(window, { start, end, estimated, measured, weighted }
   if (measured) return `${label}: ${pct(measured.rise)} used by this run${est}, ${left}.`;
   const why = !start
     ? 'no start reading from estimate'
-    : start.reset !== end.reset
+    : !sameReset(start.reset, end.reset)
       ? 'the window reset during the run'
       : !positive(weighted)
         ? 'the run spent nothing'

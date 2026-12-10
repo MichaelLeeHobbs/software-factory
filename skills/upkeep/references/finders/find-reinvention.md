@@ -52,7 +52,11 @@ After `init` and before spending on `describe`, estimate the whole run once: run
 folder>` with the usage readings (SKILL.md R8). It spends nothing and prints each stage and the total as
 ranges, the one-time tier and calibration line when no `judge-tier.jsonl` exists, `run_cap`, the run
 time in `hours`, the share of each usage window with what is left after it, and `lines`, the approval's
-sentences. Get one approval and one run cap (default `run_cap`, the range's high end). Then run each
+sentences. Its stages are scaled by whole finished runs (`upkeep/run-costs.jsonl`, which `finish` writes),
+never by the per-call history above, else by the prior. When a cap stop needs a new approval, run
+`estimate` again with fresh readings: `finish` calibrates from the first estimate's per-stage figures,
+and measures the usage share from spend after the latest start reading. Get one approval and one run cap
+(default `run_cap`, the range's high end). Then run each
 model stage with `--cap <run cap minus spend so far>`, spend so far being the sum of `weighted` in the
 work folder's `spend.jsonl`; any size is fine, since a stage spends a cap above `model.maxCap` in chunks
 under it. A stage's plan is for checking before spending, not a new approval: ask the owner again only

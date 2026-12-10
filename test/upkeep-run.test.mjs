@@ -1035,6 +1035,22 @@ describe('upkeep-run estimate', () => {
     assert.deepEqual(JSON.parse(text(join(work, 'plan-start.json'))).tokens, { low: e.summary.total.range[0], point: e.summary.total.estimate, high: e.summary.total.range[1] });
   });
 
+  it('scales a stage by whole finished runs only: per-call history leaves it on the prior', () => {
+    const { work } = initAndAnswer();
+    const upkeep = (name) => join(ctx.env.SWF_CONFIG, '..', 'upkeep', name);
+    mkdirSync(dirname(upkeep('costs.jsonl')), { recursive: true });
+    const perCall = ['describe', 'map', 'judge'].map((s) => ({ stage: s, model: s === 'describe' ? 'sonnet' : 'opus', calls: 3, estimated: 1000, actual: 1100 }));
+    writeFileSync(upkeep('costs.jsonl'), perCall.map((l) => `${JSON.stringify(l)}\n`).join(''));
+    const judgeRaw = Math.ceil(inScopeBytes(work) / 4) + 38 * 200 * 5;
+    const prior = stage(['estimate', '--work', work]).summary;
+    assert.deepEqual([prior.describe.from, prior.judge.from, prior.judge.estimate], ['prior', 'prior', Math.round(judgeRaw * 2.28)]);
+    assert.deepEqual(prior.judge.range, [0.8, 1.5].map((f) => Math.round(prior.judge.estimate * f)));
+    writeFileSync(upkeep('run-costs.jsonl'), `${JSON.stringify({ run: 'r1', stage: 'judge', raw: 1000, actual: 3000 })}\n`);
+    const measured = stage(['estimate', '--work', work]).summary;
+    assert.deepEqual([measured.judge.from, measured.judge.estimate, measured.describe.from], ['history', Math.round(judgeRaw * 3), 'prior']);
+    assert.deepEqual(measured.judge.range, [0.9, 1.25].map((f) => Math.round(measured.judge.estimate * f)));
+  });
+
   it('with a reading and the window\'s size, gives the share of it as a range, what is left, and the reset warning', () => {
     const { work, catalog } = initAndAnswer();
     writeConfig({ plan: { weeklyTokens: 10_000_000 } });
@@ -1285,7 +1301,7 @@ describe('links across the parts of a split group', () => {
 const CANARY_RULES = { ...RULES, verdicts: { ...RULES.verdicts, humanReadableSize: 'VARIANT', bitCount: 'DIFFERENT' } };
 
 // init with the canaries, then every model stage through judge. `files` adds source files to the fixture package.
-function judgedRun({ rules = CANARY_RULES, canaries = CANARIES, files = {} } = {}) {
+function judgedRun({ rules = CANARY_RULES, canaries = CANARIES, files = {}, extra, before = () => {} } = {}) {
   const paths = setup();
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(dirname(join(paths.root, path)), { recursive: true });
@@ -1296,8 +1312,12 @@ function judgedRun({ rules = CANARY_RULES, canaries = CANARIES, files = {} } = {
   writeFileSync(file, canaries.map((c) => JSON.stringify(c)).join('\n'));
   const init = stage(['init', '--root', paths.root, '--work', paths.work, ...(canaries.length ? ['--canaries', file] : [])]);
   assert.equal(init.status, 0, init.stderr);
-  answer(paths.work, { strings: canaries.length ? canaryStrings : REAL_STRINGS });
-  for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+  answer(paths.work, { strings: canaries.length ? canaryStrings : REAL_STRINGS, extra });
+  for (const s of ['describe', 'map', 'group']) {
+    before(s, paths);
+    assert.equal(stage([s, '--work', paths.work, '--cap', '100000']).status, 0, s);
+  }
+  before('judge', paths);
   judgeAnswers(paths.work, rules);
   const judged = judgeRun(paths.work, writeCalibration(paths.work));
   assert.equal(judged.status, 0, judged.stderr);
@@ -1436,24 +1456,53 @@ describe('canaries never sway a real number', () => {
 });
 
 describe('upkeep-run finish', () => {
-  it('with end readings, measures the run\'s share of a window started in estimate, and says why another was not measured', () => {
-    const paths = judgedRun();
-    writeConfig({ plan: { weeklyTokens: 10_000_000 } });
-    const reset = '2099-01-05T09:00:00Z';
-    assert.equal(stage(['estimate', '--work', paths.work, '--weekly', `10@${reset}`]).status, 0);
-    const estimated = JSON.parse(text(join(paths.work, 'plan-start.json'))).view.weekly.share;
+  it('measures a window from the latest estimate\'s reading and the spend after it, once, and records each stage\'s whole spend against the first estimate', () => {
+    const upkeep = (name) => join(ctx.env.SWF_CONFIG, '..', 'upkeep', name);
+    const spent = (work) => jsonl(join(work, 'spend.jsonl'));
+    const sum = (lines) => lines.reduce((n, s) => n + s.weighted, 0);
+    const reset = '2099-01-05T09:00:00.590Z';
+    let first;
+    let spentAtSecond;
+    const paths = judgedRun({
+      before: (s, { work }) => {
+        if (s === 'describe') {
+          writeConfig({ plan: { weeklyTokens: 10_000_000 } });
+          assert.equal(stage(['estimate', '--work', work, '--weekly', `10@${reset}`]).status, 0);
+          first = JSON.parse(text(join(work, 'plan-start.json')));
+        }
+        if (s === 'group') {
+          spentAtSecond = sum(spent(work));
+          assert.equal(stage(['estimate', '--work', work, '--weekly', `12@${reset}`]).status, 0, 'the re-estimate a cap stop asks for');
+        }
+      },
+    });
+    const second = JSON.parse(text(join(paths.work, 'plan-start.json')));
+    assert.deepEqual([second.id, second.spent, second.calibration], [first.id, spentAtSecond, first.calibration]);
+    assert.ok(spentAtSecond > 0);
+    assert.deepEqual(Object.keys(first.calibration).sort(), ['describe', 'judge', 'map']);
     assert.equal(stage(['runs', '--work', paths.work]).status, 0);
     assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]).status, 0);
-    const f = stage(['finish', '--work', paths.work, '--weekly', `14.5@${reset}`, '--session', '50@2099-01-01T05:00:00Z']);
-    assert.ok([0, 1].includes(f.status), f.stderr);
+    const endReset = '2099-01-05T08:59:59.120Z';
+    const finish = () => stage(['finish', '--work', paths.work, '--weekly', `14.5@${endReset}`, '--session', '50@2099-01-01T05:00:00Z']);
+    const f = finish();
+    assert.equal(f.status, 0, f.stderr);
+    const since = f.summary.tokens - spentAtSecond;
+    assert.ok(since > 0);
     assert.equal(
       f.summary.plan_line,
-      `Weekly limit: 4.5% used by this run (${estimated[0]}% to ${estimated[1]}%), 85.5% left; resets ${reset}. ` +
+      `Weekly limit: 2.5% used by this run (${second.view.weekly.share[0]}% to ${second.view.weekly.share[1]}%), 85.5% left; resets ${endReset}. ` +
         "5-hour window: 50% used, 50% left; resets 2099-01-01T05:00:00Z; this run's share not measured (no start reading from estimate).",
     );
-    const measured = jsonl(join(ctx.env.SWF_CONFIG, '..', 'upkeep', 'plan.jsonl'));
-    assert.deepEqual(measured.map(({ at, ...m }) => m), [{ window: 'weekly', reset, start: 10, end: 14.5, rise: 4.5, weighted: f.summary.tokens }]);
-    assert.ok(f.summary.tokens > 0);
+    const measured = [{ run: first.id, window: 'weekly', reset: endReset, start: 12, end: 14.5, rise: 2.5, weighted: since }];
+    assert.deepEqual(jsonl(upkeep('plan.jsonl')).map(({ at, ...m }) => m), measured);
+    const byStage = (s) => sum(spent(paths.work).filter((l) => l.stage === s));
+    const costs = ['describe', 'judge', 'map'].map((s) => ({ run: first.id, stage: s, raw: first.calibration[s], actual: byStage(s) }));
+    const runCosts = () => jsonl(upkeep('run-costs.jsonl')).map(({ at, ...l }) => l).sort((a, b) => a.stage.localeCompare(b.stage));
+    assert.deepEqual(runCosts(), costs);
+
+    assert.equal(finish().summary.plan_line, f.summary.plan_line, 'a second finish reports the same share');
+    assert.deepEqual(jsonl(upkeep('plan.jsonl')).map(({ at, ...m }) => m), measured, 'and appends no duplicate');
+    assert.deepEqual(runCosts(), costs);
   });
 
   it('anchors a group that mixes canaries and real rows on a real row, and counts only real pairs, so reinvented equals the units', () => {
@@ -1532,6 +1581,43 @@ describe('upkeep-run finish', () => {
     const parts = jsonl(join(work, 'groups.jsonl')).filter((g) => g.t === 'part');
     assert.ok(parts.some((p) => p.members.includes(id) && p.members.includes(indent.source)), 'the split put the copy and its source in different parts');
     const result = jsonl(join(work, 'canaries.result.jsonl')).find((c) => c.id === id);
+    assert.deepEqual([result.grouped, result.verdict, result.ok], [true, 'VARIANT', true], result.why.join('; '));
+    assert.deepEqual([finish.status, finish.summary.failing], [0, []]);
+  });
+
+  it('links a copy the model split parts from its source to the shape\'s anchor, judges it there, and counts it once', () => {
+    // Eight 19 KB rows share padLeft01-14's shape, so that shape is over 150 KB and the model splits it. The answer puts the
+    // canary apart from its source, and the cross-part group finds the two parts' anchors DIFFERENT.
+    const big = ['amber', 'basil', 'cedar', 'dune', 'ember', 'fjord', 'grove', 'heron'];
+    const files = Object.fromEntries(big.map((n, i) => [`src/${n}.ts`, `export const ${n} = (s: string): string => ' '.repeat(${i + 1}) + s + '${'x'.repeat(19000)}'.slice(0, 0);\n`]));
+    const idOf = (n) => `src/${n}.ts:1:${n}`;
+    const pads = Array.from({ length: 14 }, (_, i) => `src/pads.ts:${i + 1}:padLeft${String(i + 1).padStart(2, '0')}`);
+    const indent = { path: 'src/lib/indentThree.ts', text: "export const indentThree = (text: string) => '   ' + text;\n", source: pads[2], expect: 'VARIANT' };
+    const copy = 'src/lib/indentThree.ts:1:indentThree';
+    const [partA, partB] = [[...big.slice(0, 4).map(idOf), ...pads], [...big.slice(4).map(idOf), copy]];
+    const extra = [{ contains: SPLIT, reply: JSON.stringify({ parts: [partA, partB] }) }];
+    const rules = { ...CANARY_RULES, verdicts: { ...CANARY_RULES.verdicts, indentThree: 'VARIANT', 'amber>ember': 'DIFFERENT' } };
+    const { work, finish } = finishedRun({ rules, canaries: [...CANARIES, indent], files, extra });
+
+    const g2 = jsonl(join(work, 'groups.jsonl')).find((g) => g.t === 'group' && g.members.includes(copy));
+    assert.deepEqual(g2.links, [{ anchor: idOf('amber'), members: partB }]);
+    const judged = jsonl(join(work, 'judged.jsonl'));
+    const link = judged.find((j) => j.kind === 'link');
+    assert.ok(link, 'no link unit was judged');
+    assert.deepEqual([link.job, link.anchor, link.verdicts], [
+      `${g2.id}.L01`,
+      idOf('amber'),
+      { [idOf('ember')]: 'DIFFERENT', [idOf('fjord')]: 'SAME', [idOf('grove')]: 'SAME', [idOf('heron')]: 'SAME', [copy]: 'VARIANT' },
+    ]);
+    const partLine = (id) => judged.find((j) => j.kind === 'part' && (j.anchor === id || Object.hasOwn(j.verdicts, id)));
+    assert.equal(link.counts_as, partLine(idOf('amber')).counts_as, 'the link counts apart from its anchor\'s part');
+    assert.equal(partLine(idOf('ember')).counts_as, link.counts_as, 'fjord counts SAME in two jobs that were not joined');
+    const units = jsonl(join(work, 'units.jsonl'));
+    const all = units.flatMap((u) => u.members);
+    assert.equal(new Set(all).size, all.length, 'a row counts in two units');
+    assert.equal(finish.summary.reinvented, units.length);
+
+    const result = jsonl(join(work, 'canaries.result.jsonl')).find((c) => c.id === copy);
     assert.deepEqual([result.grouped, result.verdict, result.ok], [true, 'VARIANT', true], result.why.join('; '));
     assert.deepEqual([finish.status, finish.summary.failing], [0, []]);
   });

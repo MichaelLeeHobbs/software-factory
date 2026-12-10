@@ -2,15 +2,16 @@
 // find-reinvention's lean stage commands (issue #21). The session calls one stage at a time; only bin/swf-model.mjs
 // starts a model, and the bookkeeping tool's checks run in bin/upkeep-find-reinvention.mjs, never here.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
+import { readJson } from './swf-sessions.mjs';
 import { ModelError, check, maxCap, run } from './swf-model.mjs';
-import { PlanError, costLogPath, finishLine, parseReadings, planLines, planView, recordMeasurement } from './upkeep-plan.mjs';
+import { PlanError, costLogPath, finishLine, parseReadings, planLines, planView, recordMeasurement, upkeepPath } from './upkeep-plan.mjs';
 import { PRICES, WEIGHTS } from './swf-usage-scan.mjs';
 import { modelName } from './upkeep-spend.mjs';
 import { inventory, loadTypescript, scopeFiles } from './upkeep-inventory.mjs';
@@ -24,7 +25,8 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
   estimate [--weekly <pct>[@<ISO reset>]] [--session <pct>@<ISO reset>] [--usd]
                       the whole run's estimate per stage and in total as ranges of weighted tokens,
                       the one-time tier line, run_cap, the run time, and the share of each usage
-                      window (upkeep-plan.mjs); spends nothing; writes plan-start.json
+                      window (upkeep-plan.mjs); each stage scaled by whole finished runs
+                      (upkeep/run-costs.jsonl), else its prior ratio; spends nothing; writes plan-start.json
   describe [--cap N] [--model sonnet]   describe utility, method and framework-bound rows
                       (BLOCKED rows are counted, not failing)
   map [--cap N] [--model opus]          map domain_in strings to domains
@@ -37,7 +39,8 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
   finish [--weekly <pct>[@<ISO reset>]] [--session <pct>@<ISO reset>]
                                         accepted and tally, the catalog files, canaries.result.jsonl, and tokens
                                         for the ledger line; exit 1 when the entry's Check fails; with an
-                                        end reading, plan_line and a measurement in upkeep/plan.jsonl
+                                        end reading, plan_line and a measurement in upkeep/plan.jsonl;
+                                        each estimated stage's whole spend in upkeep/run-costs.jsonl
   coverage --root <repo> [--package <dir>] [--file <path>]
                       current (with its stored result), changed or never per check, from the
                       catalog's files.jsonl (no --work)
@@ -314,7 +317,7 @@ async function ask(sp, jobs, { model, expect }) {
 }
 
 function settle(sp, failing) {
-  if (sp.ran) appendFileSync(join(sp.work, 'spend.jsonl'), `${JSON.stringify({ stage: sp.stage, weighted: sp.spent })}\n`);
+  if (sp.ran) appendFileSync(join(sp.work, 'spend.jsonl'), `${JSON.stringify({ stage: sp.stage, weighted: sp.spent, stopped: sp.stopped })}\n`);
   return sp.stopped ? sp.exit : failing.length ? EXIT.failing : EXIT.ok;
 }
 
@@ -358,11 +361,49 @@ function recordCost(sp, model, jobs, before, after, records, ms) {
   return new Set(tried.map((j) => j.id));
 }
 
+const corrected = (raw, { ratio, from }) => {
+  const point = Math.round(raw * ratio);
+  return { estimate: point, range: costRange(point, from), raw_estimate: raw, cost_ratio: ratio.toFixed(2), cost_ratio_from: from };
+};
+
 // A plan's estimate, corrected by costRatio, as a point and a range: wider before the stage has history of its own.
-function planCost(env, stage, model, raw) {
-  const { ratio, from } = costRatio(env, stage, model);
-  const corrected = Math.round(raw * ratio);
-  return { estimate: corrected, range: costRange(corrected, from), raw_estimate: raw, cost_ratio: ratio.toFixed(2), cost_ratio_from: from };
+const planCost = (env, stage, model, raw) => corrected(raw, costRatio(env, stage, model));
+
+// The prior ratios are whole stages, retries and all, against `estimate`'s own figure, so `estimate` calibrates only
+// from whole runs: finish's stage totals against that figure. Per-call history would bring back the 2x underestimate.
+export const runCostLogPath = (env) => upkeepPath(env, 'run-costs.jsonl');
+export function runRatio(env, stage) {
+  const used = readJsonl(runCostLogPath(env))
+    .filter((l) => l?.stage === stage && positive(l.raw) && positive(l.actual))
+    .slice(-COST_LINES);
+  if (!used.length) return { ratio: PRIOR_RATIO[stage] ?? 1, from: 'prior' };
+  return { ratio: used.reduce((n, l) => n + l.actual, 0) / used.reduce((n, l) => n + l.raw, 0), from: 'history' };
+}
+
+function spendOf(work) {
+  const lines = readJsonl(join(work, 'spend.jsonl')).filter((s) => typeof s?.stage === 'string' && Number.isInteger(s.weighted));
+  const byStage = {};
+  const last = {};
+  for (const s of lines) {
+    byStage[s.stage] = (byStage[s.stage] ?? 0) + s.weighted;
+    last[s.stage] = s;
+  }
+  return { total: lines.reduce((n, s) => n + s.weighted, 0), byStage, last };
+}
+
+// Once per run and stage, and only for a stage whose last batch was not stopped: a stage left short would teach a
+// low ratio, the unsafe direction.
+function recordRunCosts(env, start, spend) {
+  if (typeof start?.id !== 'string' || !start.calibration) return;
+  const path = runCostLogPath(env);
+  const done = new Set(readJsonl(path).filter((l) => l?.run === start.id).map((l) => l.stage));
+  const at = new Date().toISOString();
+  const lines = Object.entries(start.calibration)
+    .filter(([stage, raw]) => positive(raw) && !done.has(stage) && positive(spend.byStage[stage]) && !spend.last[stage].stopped)
+    .map(([stage, raw]) => ({ at, run: start.id, stage, raw, actual: spend.byStage[stage] }));
+  if (!lines.length) return;
+  mkdirSync(dirname(path), { recursive: true });
+  appendFileSync(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
 }
 // Output tokens per item a call answers. The judge's are fitted to live runs: one call over 11 groups put out about
 // 15,000 tokens, and a 4-pair calibration call 3,100 to 4,900.
@@ -1866,12 +1907,25 @@ function judgeOutputs(jobs, fn) {
       if (part) add(c, part.linked, c.anchor, m, v.verdict);
     }
   }
-  const counted = pairs.filter((p) => real(p.anchor) && real(p.member) && !(p.wrap && p.verdict !== 'DIFFERENT'));
+  const kept = pairs.filter((p) => real(p.anchor) && real(p.member) && !(p.wrap && p.verdict !== 'DIFFERENT'));
+  // A row counted SAME or VARIANT in two jobs (a link's and its own part's) joins them, as a cross-part match joins two
+  // parts, so no copy counts twice.
+  const parent = new Map();
+  const root = (x) => (parent.has(x) ? root(parent.get(x)) : x);
+  const firstJob = new Map();
+  for (const p of kept.filter((x) => x.verdict !== 'DIFFERENT')) {
+    for (const id of [p.anchor, p.member]) {
+      if (!firstJob.has(id)) firstJob.set(id, p.job);
+      const [a, b] = byteSort([root(firstJob.get(id)), root(p.job)]);
+      if (a !== b) parent.set(b, a);
+    }
+  }
+  const counted = kept.map((p) => ({ ...p, job: root(p.job) }));
   const wrappers = [];
   for (const j of tallied) {
     for (const [w, wraps] of wrapsOf.get(j)) {
       const verdict = w === j.anchor ? null : (j.verdicts.get(w)?.verdict ?? null);
-      if (real(w) && verdict !== 'DIFFERENT') wrappers.push({ job: jobOf(j), wrapper: w, wraps, verdict });
+      if (real(w) && verdict !== 'DIFFERENT') wrappers.push({ job: root(jobOf(j)), wrapper: w, wraps, verdict });
     }
   }
   wrappers.sort((a, b) => byteCompare(a.job, b.job) || byteCompare(a.wrapper, b.wrapper));
@@ -1888,7 +1942,7 @@ function judgeOutputs(jobs, fn) {
       group: j.group,
       anchor: j.anchor,
       verdicts: Object.fromEntries(byteSort(j.members.filter((m) => m !== j.anchor)).map((m) => [m, j.verdicts.get(m)?.verdict ?? null])),
-      ...(countsAs(j) ? { counts_as: countsAs(j) } : {}),
+      ...(countsAs(j) ? { counts_as: root(countsAs(j)) } : {}),
       ...(wrapsOf.get(j).size ? { wrappers: byteSort(wrapsOf.get(j).keys()) } : {}),
     }))
     .sort((a, b) => byteCompare(a.job, b.job));
@@ -2194,15 +2248,22 @@ async function runs(opts) {
 // --- finish --------------------------------------------------------------------------------------------------------
 
 // The verdict between two functions: one judged against the other, else both judged against one anchor, where it
-// follows (SAME and SAME, SAME and VARIANT, one DIFFERENT); null when nothing settles it.
+// follows (SAME and SAME, SAME and VARIANT, one DIFFERENT); null when nothing settles it. The two verdicts may come
+// from different units: a link judges a copy against an anchor its source's part shares, not against the source.
 function pairVerdict(judged, a, b) {
   for (const l of judged) {
     if (l.anchor === a && l.verdicts?.[b]) return l.verdicts[b];
     if (l.anchor === b && l.verdicts?.[a]) return l.verdicts[a];
   }
-  for (const l of judged) {
-    const [va, vb] = [l.verdicts?.[a], l.verdicts?.[b]];
-    if (!l.anchor || !va || !vb || (va === 'DIFFERENT' && vb === 'DIFFERENT')) continue;
+  const byAnchor = new Map();
+  for (const l of judged.filter((x) => x.anchor)) {
+    if (!byAnchor.has(l.anchor)) byAnchor.set(l.anchor, {});
+    const seen = byAnchor.get(l.anchor);
+    for (const id of [a, b]) if (l.verdicts?.[id] && !seen[id]) seen[id] = l.verdicts[id];
+  }
+  for (const seen of byAnchor.values()) {
+    const [va, vb] = [seen[a], seen[b]];
+    if (!va || !vb || (va === 'DIFFERENT' && vb === 'DIFFERENT')) continue;
     if (va === 'DIFFERENT' || vb === 'DIFFERENT') return 'DIFFERENT';
     return va === 'SAME' && vb === 'SAME' ? 'SAME' : 'VARIANT';
   }
@@ -2356,16 +2417,19 @@ async function finish(opts, env) {
   for (const c of canaries.filter((x) => !x.ok)) failing.push(`canary ${c.path}: ${c.why.join('; ')}`);
   if (plan.top.length && !executed) failing.push('runs: none of the top groups ran');
   if (summary && jobs.closed !== summary.accepted + summary.out_of_scope) failing.push(`tally closed ${jobs.closed}, accepted lists ${summary.accepted + summary.out_of_scope}`);
-  const tokens = readJsonl(join(run.work, 'spend.jsonl')).reduce((n, s) => n + (Number.isInteger(s?.weighted) ? s.weighted : 0), 0);
+  const spend = spendOf(run.work);
+  const tokens = spend.total;
   const { t: _v, ...verdicts } = of('verdicts');
   const { t: _e, ...evidenceCounts } = of('evidence');
-  const planStart = join(run.work, 'plan-start.json');
-  const started = Object.keys(ends).length && existsSync(planStart) ? JSON.parse(readFileSync(planStart, 'utf8')) : null;
+  const started = readJson(join(run.work, 'plan-start.json'));
+  recordRunCosts(env, started, spend);
+  // The start reading is the latest estimate's, so only what was spent after it counts against the rise.
+  const sinceStart = tokens - (Number.isInteger(started?.spent) ? started.spent : 0);
   const planLine = Object.entries(ends)
     .map(([window, end]) => {
       const start = started?.readings?.[window];
-      const measured = recordMeasurement(env, { window, start, end, weighted: tokens });
-      return finishLine(window, { start, end, estimated: started?.view?.[window]?.share ?? null, measured, weighted: tokens });
+      const measured = recordMeasurement(env, { run: started?.id, window, start, end, weighted: sinceStart });
+      return finishLine(window, { start, end, estimated: started?.view?.[window]?.share ?? null, measured, weighted: sinceStart });
     })
     .join(' ');
   return {
@@ -2418,11 +2482,16 @@ function readingsOf(opts, env) {
 const STRING_BYTES = 30;
 const DOMAIN_LIST_BYTES = 8000;
 const CALIBRATION_PAIRS = 7;
-// What list price adds on top of input-token equivalents once output and cache writes are priced, for an API-key user.
+// What list price adds on top of input-token equivalents once output and cache writes are priced, for an API-key user,
+// as measured on #149's live runs.
 const USD_MARKUP = 1.35;
 
-const part = (calls, model, cost) => ({ calls, model, estimate: cost.estimate, range: cost.range, from: cost.cost_ratio_from });
+const part = (env, stage, calls, model, raw) => {
+  const cost = corrected(raw, runRatio(env, stage));
+  return { calls, model, raw, estimate: cost.estimate, range: cost.range, from: cost.cost_ratio_from };
+};
 const sumParts = (parts) => ({
+  raw: parts.reduce((n, p) => n + p.raw, 0),
   estimate: parts.reduce((n, p) => n + p.estimate, 0),
   range: [0, 1].map((i) => parts.reduce((n, p) => n + p.range[i], 0)),
 });
@@ -2434,7 +2503,7 @@ function mapGuess(run, env, n, derive) {
   const batches = Math.ceil(n / MAP_BATCH);
   const bytes =
     batches * (Buffer.byteLength(MAP_BRIEF) + listBytes) + n * (STRING_BYTES + 8) + (deriving ? Buffer.byteLength(DERIVE_BRIEF) + Math.min(n, DERIVE_SAMPLE) * STRING_BYTES : 0);
-  return part(batches + (deriving ? 1 : 0), 'opus', planCost(env, 'map', 'opus', estimate(bytes, n * OUT.mapValue + (deriving ? OUT.derive : 0))));
+  return part(env, 'map', batches + (deriving ? 1 : 0), 'opus', estimate(bytes, n * OUT.mapValue + (deriving ? OUT.derive : 0)));
 }
 
 // The whole run's R8 estimate, spending nothing: describe and map from their own plans (map guessed for rows describe
@@ -2445,23 +2514,23 @@ async function estimateStage(opts, env) {
   const readings = readingsOf(opts, env);
   const planOf = async (fn) => (await fn({ work: run.work }, env)).summary;
   const d = await planOf(describe);
-  const parts = { describe: part(d.calls, d.model, d) };
+  const parts = { describe: part(env, 'describe', d.calls, d.model, d.raw_estimate) };
   const described = loadRows(run.work, true).some((r) => typeof r.domain_in === 'string');
   const maps = [];
   if (described) {
     const m = await planOf(mapStage);
-    maps.push(part(m.calls, m.model, m));
+    maps.push(part(env, 'map', m.calls, m.model, m.raw_estimate));
   }
   if (d.asked) maps.push(mapGuess(run, env, d.asked, !described));
-  parts.map = maps.length ? { ...maps[0], ...sumParts(maps), calls: maps.reduce((n, m) => n + m.calls, 0) } : part(0, 'opus', planCost(env, 'map', 'opus', 0));
-  parts.group = part(0, 'opus', planCost(env, 'group', 'opus', 0));
+  parts.map = maps.length ? { ...maps[0], ...sumParts(maps), calls: maps.reduce((n, m) => n + m.calls, 0) } : part(env, 'map', 0, 'opus', 0);
+  parts.group = part(env, 'group', 0, 'opus', 0);
 
   const eligible = loadRows(run.work, false).filter((r) => ELIGIBLE.has(r.kind)).length;
   const fileRecords = [...readJsonl(join(run.work, 'inventory.jsonl')), ...readJsonl(join(run.work, 'canary-inventory.jsonl'))].filter((r) => r.t === 'file');
   const bytes = fileRecords.reduce((n, f) => n + (Number.isInteger(f.bytes) ? f.bytes : 0), 0);
   const known = readTier(run);
   const judgeModel = known?.tier ?? 'opus';
-  parts.judge = part(null, judgeModel, planCost(env, 'judge', judgeModel, estimate(bytes, eligible * OUT.judgeMember)));
+  parts.judge = part(env, 'judge', null, judgeModel, estimate(bytes, eligible * OUT.judgeMember));
 
   let tierOnce = null;
   if (!known && eligible) {
@@ -2470,15 +2539,21 @@ async function estimateStage(opts, env) {
     const raw =
       2 * estimate(brief + 2 * CALIBRATION_PAIRS * avg, CALIBRATION_PAIRS * (OUT.judgeGroup + OUT.judgeMember)) +
       estimate(brief + 2 * TIER_SAMPLE * avg, TIER_SAMPLE * (OUT.judgeGroup + OUT.judgeMember));
-    tierOnce = { ...sumParts(['opus', 'sonnet'].map((t) => part(2, t, planCost(env, 'judge', t, raw)))), calls: 6, model: 'opus' };
+    tierOnce = { ...sumParts(['opus', 'sonnet'].map((t) => part(env, 'judge', 2, t, raw))), calls: 6, model: 'opus' };
   }
 
   const all = [...Object.values(parts), ...(tierOnce ? [tierOnce] : [])];
-  const total = sumParts(all);
+  const { raw: _raw, ...total } = sumParts(all);
   const tokens = { low: total.range[0], point: total.estimate, high: total.range[1] };
   const view = planView({ tokens, readings, env });
   const outPath = join(run.work, 'plan-start.json');
-  writeText(outPath, `${JSON.stringify({ at: new Date().toISOString(), readings, tokens, view }, null, 2)}\n`);
+  const earlier = readJson(outPath);
+  const spend = spendOf(run.work);
+  const raws = { ...Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, p.raw])), judge: parts.judge.raw + (tierOnce?.raw ?? 0) };
+  // A rerun after a cap stop keeps the first estimate's figures: a whole-run measurement needs a stage's whole spend.
+  const calibration = earlier?.calibration ?? Object.fromEntries(Object.entries(raws).filter(([s, raw]) => raw > 0 && !spend.byStage[s]));
+  const start = { id: earlier?.id ?? randomUUID(), at: new Date().toISOString(), readings, spent: spend.total, tokens, view, calibration };
+  writeText(outPath, `${JSON.stringify(start, null, 2)}\n`);
   const usd = opts.usd
     ? [0, 1].map((i) => all.reduce((n, p) => n + (p.range[i] * (PRICES[modelName(p.model)]?.input ?? 0) * USD_MARKUP) / 1e6, 0).toFixed(2))
     : undefined;
