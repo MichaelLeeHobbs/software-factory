@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   BITBUCKET_CI_WAIT_DEFAULT,
   GITHUB_CI_WAIT_DEFAULT,
+  matchesGenerated,
   parseBlock,
   parseProfile,
   parseRemote,
@@ -64,6 +65,13 @@ describe('docs/profile.md examples', () => {
       benches: 'pnpm bench:api, pnpm bench:ingest',
       load: 'very heavy',
       maxParallel: 2,
+      builders: 'shared',
+      maxBuilders: 3,
+      generated: [
+        { path: 'pnpm-lock.yaml', command: 'pnpm install' },
+        { path: 'test/__snapshots__/**', command: 'pnpm test -- -u' },
+      ],
+      batchNotes: '.claude/batch-notes.md',
       defaulted: [],
       notes: [],
     });
@@ -79,7 +87,7 @@ describe('docs/profile.md examples', () => {
     assert.equal(p.review, 'default');
     assert.equal(p.seedData, 'none');
     assert.equal(p.merge, 'open');
-    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'merge', 'ci wait', 'review']);
+    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'merge', 'ci wait', 'review', 'builders']);
     assert.match(p.notes[0], /gh repo view/);
   });
 
@@ -109,6 +117,34 @@ describe('defaults', () => {
     const p = ok(parseBlock('tracker: github-issues\nhost: github'));
     assert.equal(p.load, null);
     assert.equal(p.maxParallel, null);
+  });
+
+  test('batch keys default to isolated builders, no builder cap, no generated files and no notes', () => {
+    const p = ok(parseBlock('tracker: github-issues\nhost: github'));
+    assert.equal(p.builders, 'isolated');
+    assert.equal(p.maxBuilders, null);
+    assert.deepEqual(p.generated, []);
+    assert.equal(p.batchNotes, null);
+  });
+
+  test('generated repeats, one file or glob per line, and splits at the first ` -> `', () => {
+    const p = ok(parseBlock('tracker: github-issues\nhost: github\ngenerated: a.lock -> npm install\ngenerated: snaps/** -> npm test -- -u -> x'));
+    assert.deepEqual(p.generated, [
+      { path: 'a.lock', command: 'npm install' },
+      { path: 'snaps/**', command: 'npm test -- -u -> x' },
+    ]);
+  });
+
+  test('matchesGenerated: `*` stays in one folder, `**` crosses folders, paths are repo-relative', () => {
+    const g = [{ path: 'pnpm-lock.yaml', command: 'i' }, { path: 'src/**/__snapshots__/*.snap', command: 'u' }, { path: 'lint/*.json', command: 'b' }];
+    assert.equal(matchesGenerated('pnpm-lock.yaml', g)?.command, 'i');
+    assert.equal(matchesGenerated('packages/a/pnpm-lock.yaml', g), null);
+    assert.equal(matchesGenerated('src/__snapshots__/grid.snap', g)?.command, 'u');
+    assert.equal(matchesGenerated('src/a/b/__snapshots__/grid.snap', g)?.command, 'u');
+    assert.equal(matchesGenerated('src\\a\\__snapshots__\\grid.snap', g)?.command, 'u');
+    assert.equal(matchesGenerated('lint/x.json', g)?.command, 'b');
+    assert.equal(matchesGenerated('lint/deep/x.json', g), null);
+    assert.equal(matchesGenerated('lintxjson', g), null);
   });
 
   test('ci wait none means no CI', () => {
@@ -158,6 +194,11 @@ describe('errors', () => {
     ['max parallel zero', 'tracker: github-issues\nhost: github\nmax parallel: 0', ['max parallel'], /whole number/],
     ['max parallel fraction', 'tracker: github-issues\nhost: github\nmax parallel: 1.5', ['max parallel'], /whole number/],
     ['max parallel dashed', 'tracker: github-issues\nhost: github\nmax-parallel: 1', ['max-parallel'], /did you mean `max parallel`/],
+    ['bad builders', 'tracker: github-issues\nhost: github\nbuilders: worktree', ['builders'], /`isolated` or `shared`/],
+    ['max builders zero', 'tracker: github-issues\nhost: github\nmax builders: 0', ['max builders'], /whole number/],
+    ['generated without a command', 'tracker: github-issues\nhost: github\ngenerated: pnpm-lock.yaml', ['generated'], /<path or glob> -> <command/],
+    ['generated with an empty side', 'tracker: github-issues\nhost: github\ngenerated:  -> pnpm install', ['generated'], /<path or glob> -> <command/],
+    ['repeated batch notes', 'tracker: github-issues\nhost: github\nbatch notes: a.md\nbatch notes: b.md', ['batch notes'], /repeats line 3/],
     ['github-issues on bitbucket', 'tracker: github-issues\nhost: bitbucket acme/app\nci wait: none', ['tracker'], /needs `host: github`/],
     ['unknown key', 'tracker: github-issues\nhost: github\ncolour: blue', ['colour'], /unknown key/],
     ['repeated key', 'tracker: github-issues\nhost: github\nhost: github acme/app', ['host'], /repeats line 2/],

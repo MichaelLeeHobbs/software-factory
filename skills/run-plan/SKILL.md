@@ -1,9 +1,9 @@
 ---
 name: run-plan
 description: >-
-  Build a plan-ready card or epic, or a batch of small cards, wave by wave with parallel builders;
-  review, test, open PRs, move the cards. Use for "/run-plan APP-123", "build epic APP-40", "batch
-  these up", "do these five cards". NOT for a vague card with no run brief (swf:triage-card).
+  Build a plan-ready card or epic wave by wave with parallel builders; review, test, open PRs, move
+  the cards. Use for "/run-plan APP-123", "build epic APP-40", "run the plan on APP-12". NOT for a
+  vague card with no run brief (swf:triage-card) or a pile of small cards (swf:batch).
 ---
 
 # Run a plan from a card
@@ -13,15 +13,13 @@ The run brief is the plan: follow it, don't redesign it. Where it contradicts an
 ## 0. Profile and gate
 
 - Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for each repo in the brief.
-- You use: `finish`, `main deploys`, `merge`, `ci wait` (through `ci-wait`), `review`, `verify`, `seed data`. If `verify:` or `seed data:` isn't declared, ask once before wave 1 and offer the line; never guess a command.
-- **Batch cards** (slow-CI mode, step 1) may skip the label and brief when each is a small card that is specific enough to build from, as [slow-ci-mode.md](references/slow-ci-mode.md#cards-without-a-run-brief) defines. A batch of one is still a batch: a single such card (find-work's one Easy pick) is built in this mode with its own branch and PR, under the same test. Anything vaguer goes to `swf:triage-card`. Every other card passes the gate below.
+- You use: `finish`, `main deploys`, `merge`, `ci wait` (through `ci-wait`), `review`, `verify`, `seed data`, `builders`, `max builders`, `generated` (builders never edit those files). If `verify:` or `seed data:` isn't declared, ask once before wave 1 and offer the line; never guess a command.
 - `read` each card and check: it carries `plan-ready`; its description has a line starting `## Run brief` (any version suffix, e.g. `(swf v1)`) with every one of the [required parts](../shape-plan/references/run-brief.md#rules); for an epic, every card in the slices table exists, is nested under the epic, isn't closed, and its `blocks` links match `Needs`.
 - Any check fails: stop and say which. No label or brief goes to `swf:triage-card` or `swf:open-card`; a broken brief goes back to `swf:shape-plan`. Don't patch the plan yourself.
 
-## 1. Pick the mode
+## 1. The shape
 
-- **Normal.** One card: one branch, one PR. An epic: each slice on its own branch, merged locally into the epic's integration branch (`<epic-key>-<slug>`), one PR per repo.
-- **Slow-CI mode.** Several separate cards in one batch branch with one PR, when the human asks for a batch or the repo's CI is slow; also a single card without a run brief that passes the batch test (a batch of one). How to judge "slow", what to leave out, the branch shape, integration, dropping a card and clean-up: [references/slow-ci-mode.md](references/slow-ci-mode.md). Read it before step 3 whenever this mode is in play.
+One card: one branch, one PR. An epic: each slice on its own branch, merged locally into the epic's integration branch (`<epic-key>-<slug>`), one PR per repo. Several unrelated small cards, planned or not, are a batch: hand them to [swf:batch](../batch/SKILL.md).
 
 ## 2. Load the project
 
@@ -32,16 +30,16 @@ The run brief is the plan: follow it, don't redesign it. Where it contradicts an
 
 ## 3. Claim and set up
 
-- `claim` every card you'll work (the epic and each child, or every batch card). A card a running session holds is skipped and reported; anything that needs it waits.
+- `claim` every card you'll work (the epic and each child). A card a running session holds is skipped and reported; anything that needs it waits.
 - `start` the epic now, and each child when its wave starts.
-- Cut the integration (or batch) branch from a freshly fetched base and check it out in this session's own worktree; slice branches are cut from it by their builders, each in a worktree the Agent tool makes (Agent tool `isolation: "worktree"`, never a `git worktree add` path: [builder worktrees](references/isolated-agent-rules.md#builder-worktrees)). Work in another repo gets its own branch and PR there.
+- Cut the integration branch from a freshly fetched base and check it out in this session's own worktree; slice branches are cut from it by their builders, each in a worktree the Agent tool makes (Agent tool `isolation: "worktree"`, never a `git worktree add` path: [builder worktrees](references/isolated-agent-rules.md#builder-worktrees)), or with the profile's `builders: shared` by you ([shared-worktree.md](references/shared-worktree.md)). Work in another repo gets its own branch and PR there.
 
 ## 4. Run the waves
 
-A wave is the set of slices whose `Needs` are all merged into the integration (or batch) branch. For each wave:
+A wave is the set of slices whose `Needs` are all merged into the integration branch. For each wave:
 
 1. **Brief one builder per slice** with [references/builder-brief.md](references/builder-brief.md): the shared-pieces note, the conventions sheet, the [isolated agent rules](references/isolated-agent-rules.md), and the slice's **Model** cell passed through.
-2. **Run the wave's builders in parallel**, one slice each. Split a large slice only along file lines that don't overlap. Without parallel agents, build the slices one at a time in wave order with the same brief as your checklist.
+2. **Run the wave's builders in parallel**, one slice each, at most the profile's `max builders` at once (else by load class: light 4, heavy 2, very heavy 1). Split a large slice only along file lines that don't overlap. Without parallel agents, build the slices one at a time in wave order with the same brief as your checklist.
 3. **Wait idle.** An interim notice that a builder is still running gets no turn of work: no status block, no re-check.
 4. **Integrate each result as it lands:** read the diff against the acceptance criteria and the sheet, then merge the slice branch (`--no-ff`). A wrong slice goes back to its builder. Don't rerun a builder's tests yourself: its report plus the review is the check, CI the backstop. The coordinator writes no slice's code; it owns claims, cards, merges, the review, the test run and the PRs.
 5. **Escalate a stuck builder** (the same error after two honest tries, or it asks for help; rule out a flaky or pre-existing failure first): it commits, frees its branch and hands off ([builder worktrees](references/isolated-agent-rules.md#builder-worktrees)), and the next model up (`sonnet` → `opus`, then `opus` at effort `high`) continues on the same branch from its handoff. A fast-model scope stop is answered from the brief or the human first. Note each override or escalation for the report.
@@ -54,11 +52,11 @@ Only for: the brief's **Stop and ask** items, an irreversible action (a data del
 
 ## 6. Review, test, verify, ship
 
-1. **Review** once per PR, after the last change: the profile's `review:` path when it names one, otherwise one fresh-context adversarial review (rules.md) on the strongest model, given the diff, its test delta (`node ~/.claude/swf/bin/swf-test-delta.mjs`), the cards' goals and acceptance criteria, the sheet, and the repo's CLAUDE.md, never your reasoning. It checks correctness, the criteria, that each owning pattern was used with no second way invented, and that no added test duplicates one already there (`swf:write-tests`). Each finding goes to the builder that owns its branch (slow-CI mode: the owning card's), which fixes it with a regression test ([builder worktrees](references/isolated-agent-rules.md#builder-worktrees)).
+1. **Review** once per PR, after the last change: the profile's `review:` path when it names one, otherwise one fresh-context adversarial review (rules.md) on the strongest model, given the diff, its test delta (`node ~/.claude/swf/bin/swf-test-delta.mjs`), the cards' goals and acceptance criteria, the sheet, and the repo's CLAUDE.md, never your reasoning. It checks correctness, the criteria, that each owning pattern was used with no second way invented, and that no added test duplicates one already there (`swf:write-tests`). Each finding goes to the builder that owns its branch, which fixes it with a regression test ([builder worktrees](references/isolated-agent-rules.md#builder-worktrees)).
 2. **One test run** on the final branch, per the project's policy and the brief's **Verify**: a full suite run through `node ~/.claude/swf/bin/swf-load.mjs run -- "<command>"`, the whole command quoted as one argument so your shell can't split it at `&&` (it passes the exit status through and records what the suite costs this machine, for the manager's room check), redirected to a file, exit status recorded, each package's result read. After merging the base in, rerun only the packages the incoming commits touched; with `ci wait: none`, rerun the full suite on the final head ([the gate](../full-send/references/merge-gate.md#the-gate), item 2).
 3. **Verify** with the profile's `verify:` step, on data from `seed data:` (never a copy of real records), and check each card's acceptance in the running app. Keep the evidence for the PR. With `verify: none`, say so in the PR.
-4. **Ship:** clean up test stacks, push once, `open-change` each PR and `tie` its cards. Wait with `ci-wait` as a background command; read failures with `ci-logs` and send each to the builder that owns its branch (slow-CI mode: or drop the card). With `ci wait: none`, the full local run on the final head is the CI. A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
-5. **Merge** only with the go-ahead swf:verbs "Merging" requires (a "full send" from the human grants it; "full stop" or `merge: gated` never does), and only when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; otherwise hand off each PR as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. With `main deploys: prod`, a merge is a production deploy: it needs the human's yes for that PR unless the brief's **Decided** list grants it in words. Merge with `merge-change` (a merge commit in slow-CI mode, never a squash). After a deploying merge, wait for the deploy and run the brief's live checks; with `main deploys: none`, the report says "merged, not deployed: the next deploy ships it".
+4. **Ship:** clean up test stacks, push once, `open-change` each PR and `tie` its cards. Wait with `ci-wait` as a background command; read failures with `ci-logs` and send each to the builder that owns its branch. With `ci wait: none`, the full local run on the final head is the CI. A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
+5. **Merge** only with the go-ahead swf:verbs "Merging" requires (a "full send" from the human grants it; "full stop" or `merge: gated` never does), and only when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; otherwise hand off each PR as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. With `main deploys: prod`, a merge is a production deploy: it needs the human's yes for that PR unless the brief's **Decided** list grants it in words. Merge with `merge-change`. After a deploying merge, wait for the deploy and run the brief's live checks; with `main deploys: none`, the report says "merged, not deployed: the next deploy ships it".
 
 ## 7. Close out
 
@@ -69,7 +67,7 @@ Only for: the brief's **Stop and ask** items, an irreversible action (a data del
 
 ## Resuming
 
-The cards are the state. A new run reads each child's state, its PR and the integration or batch branch, checks claims first (never take over a running session's cards), then carries on from the first wave not merged. Once the old session is confirmed not running, free the integration or batch branch in its worktree (`git -C <old worktree> switch --detach`) so yours can check it out.
+The cards are the state. A new run reads each child's state, its PR and the integration branch, checks claims first (never take over a running session's cards), then carries on from the first wave not merged. Once the old session is confirmed not running, free the integration branch in its worktree (`git -C <old worktree> switch --detach`) so yours can check it out.
 
 ## Reporting to a parent session
 
@@ -81,4 +79,4 @@ In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Needs y
 
 ## Check
 
-Run [references/check.md](references/check.md) before the report: checks 1 to 6 always, 7 to 12 in slow-CI mode.
+Run [references/check.md](references/check.md) before the report.

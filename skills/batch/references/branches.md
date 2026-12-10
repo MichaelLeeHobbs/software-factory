@@ -1,23 +1,8 @@
-# Slow-CI mode: several cards, one PR
+# Batch branches: several cards, one PR
 
-Every PR pays for a full CI run on each push, and every merge to main can cut its own release. Five small cards shipped one by one pay that five times. A batch pays it once, while each card keeps its own branch and its own merge commit, so any one can still be found, reviewed or taken back out.
+Every PR pays for a full CI run on each push, and every merge to main can cut its own release. A batch pays that once, while each card keeps its own branch and its own merge commit, so any one can still be found, reviewed or taken back out. A project's own branching rule wins; use this for what it leaves silent.
 
-A project's own batch skill or branching rule wins; use this only for what it leaves silent.
-
-## When to use it
-
-- **The human asks for it:** "batch these up", "one PR for all of these", "do these five cards".
-- **A single card without a run brief** that passes the test below: a batch of one, on its own batch branch and PR.
-- **The repo's CI is slow** and you were handed two or more separate cards that pass the gate. Judge it from evidence, not feel:
-  - recent PRs' checks (`read-change` on the last few merged ones) or the main pipeline's runs take about 15 minutes or more, or often queue;
-  - the repo's CLAUDE.md says CI is slow, metered or rationed;
-  - `main deploys:` is `prod` or `staging`, so each merge cuts its own release and a batch saves releases as well as runs.
-
-  When you choose it yourself, say so with the evidence before wave 1, and wait for the human's yes. When it's close, ask with your pick.
-
-Never pick the set yourself. Cards the human hasn't named come from `swf:find-work` (its Easy tier is meant for this mode).
-
-## Cards without a run brief
+## The batch test
 
 A batch card needs no `plan-ready` label or run brief when its description is specific enough to build from. That means all of:
 
@@ -26,16 +11,13 @@ A batch card needs no `plan-ready` label or run brief when its description is sp
 - **No decision inside it:** nothing like "decide whether", "investigate", "benchmark first", "pick an approach", and no product, design or contract choice left open. A question the human answered in a comment on the card (find-work does this) counts as decided.
 - **Small:** one area, one builder, about an hour or two of work, no migration or shared contract change.
 
-A card that fails any of these goes to `swf:triage-card` (say which line it fails) and stays out of the batch. For each card that passes, write its acceptance criteria as one to three lines from its description and `comment` them on the card before building; they are what the builder works to and what the PR's Evidence lines check. A batch that mixes these with plan-ready cards takes each plan-ready card's own brief as written.
-
-## Leave out of a batch
-
-Say which named card fails one of these, rather than building it in the batch:
+And none of these, which keep a card out whatever its size:
 
 - already being worked: claimed by a running session, with its own open PR, or in another open batch's PR;
 - deliberately deferred, or waiting on a card that hasn't shipped;
-- risky to release with others: a data migration, a security change, anything the project would roll back on its own. It ships alone, so a rollback takes nothing else with it;
-- big: keep a batch to about a day of work in one area. Two unrelated areas make two batches.
+- risky to release with others: a data migration, a security change, anything the project would roll back on its own. It ships alone, so a rollback takes nothing else with it.
+
+Keep a batch to about a day of work in one area; two unrelated areas make two batches. A batch of one (a single card that passes) still gets its own batch branch and PR. For each card that passes, write its acceptance criteria as one to three lines from its description and `comment` them on the card before building; they are what the builder works to and what the PR's Evidence lines check. A plan-ready card in a batch keeps its own brief as written.
 
 ## The shape
 
@@ -43,11 +25,12 @@ Say which named card fails one of these, rather than building it in the batch:
 batch-<yyyy-mm-dd>-<slug>      one branch off the base, the only one that gets a PR
   ├─ <key>-<slug>              cut from the batch, merged back with git merge --no-ff
   ├─ <key>-<slug>
-  └─ <key>-<slug>              cut from the batch head when it needs a card already merged in
+  ├─ <key>-<slug>              cut from the batch head when it needs a card already merged in
+  └─ batch-<...>-regen         generated files, regenerated once after the last card
 ```
 
 - The slug names the theme (`grid-polish`). Keep branch names flat: some tools reject a slash.
-- Each card branch is its key, lowercased, and a short slug (`app-123-fix-sort`). Its commits carry only its own key.
+- Each card branch is its key, lowercased, and a short slug (`app-123-fix-sort`). Its commits carry only its own key, and each message says what was wrong, why this fix, and what was rejected.
 - **The batch is disposable.** It lives for one block of work and is deleted once merged. Never keep a standing integration branch.
 - **Never open a PR into the batch branch.** It can start a CI run, which is the cost the batch exists to avoid. Card branches reach the batch by a local merge.
 
@@ -61,11 +44,11 @@ For each card, work out the files it will touch:
 | File sets overlap | Built one after another; cut the later card from the batch head after the earlier one merges |
 | One card needs another's change | Cut it from the batch head after that card merges |
 
-Report the grouping before any code is written.
+A file the profile's `generated:` lines name belongs to no card. Report the grouping before any code is written.
 
 ## Build
 
-Cut the batch from a freshly fetched base in your own session worktree. Each card's builder cuts its card branch from the batch in a worktree the Agent tool makes ([builder worktrees](isolated-agent-rules.md#builder-worktrees)). Builders write tests but don't run them ([builder-brief.md](builder-brief.md) item 7). For a new security, access or scope guard, break the fix during the batch's test run, watch its test go red, then restore it.
+The batch stays checked out in your own session worktree. With `builders: isolated`, each card's builder cuts its card branch from the batch in a worktree the Agent tool makes ([builder worktrees](../../run-plan/references/isolated-agent-rules.md#builder-worktrees)); with `builders: shared`, builders edit in your worktree and you commit each card ([shared-worktree.md](../../run-plan/references/shared-worktree.md)). Builders write tests but don't run them ([builder-brief.md](../../run-plan/references/builder-brief.md) item 7). For a new security, access or scope guard, break the fix during the batch's test run, watch its test go red, then restore it.
 
 ## Integrate
 
@@ -75,9 +58,19 @@ Cut the batch from a freshly fetched base in your own session worktree. Each car
 4. Resolve conflicts in the batch, and recheck shared behaviour even when git reports none: two cards can each be right and wrong together. A conflict that changes what a card does goes back to that card's builder.
 5. When the base moves, merge it into the batch, never into a card branch. That merge's resolution is the only change made directly on the batch.
 
+## Regenerate generated files
+
+Builders never edit a file the profile's `generated:` lines name (a lockfile, snapshots, a lint baseline); `batch-check.mjs` check 10 fails a card merge that did. Once the last card has merged:
+
+1. Cut `batch-<yyyy-mm-dd>-<slug>-regen` from the batch head in your own worktree.
+2. Run each `generated:` command whose inputs a card changed (when unsure, run them all), and commit the result in one commit whose message names the cards that made it necessary (`APP-123 APP-130: regenerate pnpm-lock.yaml and grid snapshots`).
+3. Switch back to the batch and merge it with `--no-ff`, its subject naming those cards (`Regenerate generated files for APP-123, APP-130 (batch merge)`).
+
+A later fix that changes a generated file's inputs, or a card dropped by rebuilding, means regenerating again on the same branch (rebuilt from the new batch head when a card was dropped) and merging it again. A regeneration that changes behaviour (a lockfile pulling a new minor version) is a finding for the review, not something to hide in this commit.
+
 ## One review, one test run, one PR
 
-Every fix below is made on the owning card's branch by that card's builder, sent by SendMessage ([builder worktrees](isolated-agent-rules.md#builder-worktrees)); you merge the branch in again.
+Every fix below is made on the owning card's branch by that card's builder, sent by SendMessage ([builder worktrees](../../run-plan/references/isolated-agent-rules.md#builder-worktrees)); you merge the branch in again.
 
 - **Review** the batch diff against the base once (the profile's `review:` step), giving the reviewer each card's acceptance criteria and which merge brought it in, not the build narrative. Tell it to check commit messages' claims against the code. Fix each finding on the owning card's branch and merge that branch in again; a fix committed on the batch lands under no card. A finding that spans cards goes to the card whose change made it true.
 - **Test run:** every test any card wrote or changed, plus typecheck and lint of each touched package, in one run on the batch, redirected to a file with the exit status recorded. Fix a failure on its card's branch, merge again, rerun only what failed.
@@ -88,9 +81,16 @@ Every fix below is made on the owning card's branch by that card's builder, sent
 - [x] APP-123 Fix sort order on the grid
   - Acceptance: clicking the date header sorts newest first
   - Evidence: test "sorts by date desc" passed in the batch run (see Test run)
+- [x] APP-130 Retry the nightly export on a timeout
+  - Acceptance: a timed-out export is retried once
+  - Evidence: test "retries once on timeout" passed in the batch run
+  - Not verified: the retry only shows on a real timeout in production; the export log's retry line will show it
 
 ## Dropped
-- APP-130 Export filename: rebuilt out of the batch, branch app-130-export-name kept. Reason: needs a naming decision.
+- APP-131 Export filename: rebuilt out of the batch, branch app-131-export-name kept. Reason: needs a naming decision.
+
+## Regenerated
+- pnpm-lock.yaml (pnpm install), for APP-130
 
 ## Test run
 - Command: <the exact command>
@@ -103,7 +103,7 @@ Every fix below is made on the owning card's branch by that card's builder, sent
 - Fresh-context review over the batch diff: <n> findings, each fixed on its owning card's branch.
 ```
 
-Every Evidence line names something another person can recheck: a test name and the run it passed in, a command and its output, a file and line, a screenshot path. "Works" or "verified" alone fails.
+Every Evidence line names something another person can recheck: a test name and the run it passed in, a command and its output, a file and line, a screenshot path. "Works" or "verified" alone fails. A change that can't be seen before production gets a **Not verified** line naming what will show it.
 
 - **Merge** with a merge commit, never a squash: a squash collapses the per-card merges and leaves every card branch looking unmerged. Then verify each card on its own and record its evidence on that card.
 
@@ -111,7 +111,7 @@ Every Evidence line names something another person can recheck: a test name and 
 
 A batch is as fast as its slowest card. A card that fails and won't be fixed quickly leaves the batch rather than holding it. If the failure is small and the owning card is clear, fix it on that card's branch instead. Git treats a reverted merge as still merged, so how a card leaves decides how it comes back:
 
-- **Before the batch is pushed: rebuild without it.** Find the commit before its merge (`git log --first-parent --oneline <base>..HEAD`), `git reset --hard` to it, and merge the later cards again with `--no-ff`, in the same order.
+- **Before the batch is pushed: rebuild without it.** Find the commit before its merge (`git log --first-parent --oneline <base>..HEAD`), `git reset --hard` to it, and merge the later cards again with `--no-ff`, in the same order; then regenerate again if the batch has generated files.
 - **After the batch is pushed: revert its merge.** `git revert -m 1 <its merge commit>`, push once, ship the rest. To bring it back later, revert the revert first on the new batch, then merge the card's newer commits; merging the old branch again without that brings in only commits made after the original merge.
 
 Either way: keep its branch (once a revert reaches the base, a tool that deletes "merged" branches will delete it; remove only its worktree), leave the card in progress with a `comment` naming the branch, how it was dropped and any revert commit, and list it under Dropped in the PR.
@@ -120,4 +120,4 @@ After a merged batch breaks in production, each card is still its own merge comm
 
 ## Clean up
 
-After the merge: fetch the base, remove every builder worktree and its `worktree-agent-<id>` branch, move your own worktree off the batch (`git switch --detach <base>`), and delete the merged card branches and the batch, locally and on the remote. Keep dropped cards' branches.
+After the merge: fetch the base, remove every builder worktree and its `worktree-agent-<id>` branch, move your own worktree off the batch (`git switch --detach <base>`), and delete the merged card branches, the regeneration branch and the batch, locally and on the remote. Keep dropped cards' branches.
