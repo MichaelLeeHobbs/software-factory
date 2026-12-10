@@ -62,11 +62,11 @@ The batch stays checked out in your own session worktree. With `builders: isolat
 
 Builders never edit a file the profile's `generated:` lines name (a lockfile, snapshots, a lint baseline); `batch-check.mjs` check 10 fails a card merge that did. Once the last card has merged:
 
-1. Cut `batch-<yyyy-mm-dd>-<slug>-regen` from the batch head in your own worktree.
+1. Cut `batch-<yyyy-mm-dd>-<slug>-regen` from the batch head in your own worktree: `git switch -C <regen branch> <batch>` (`-C` also brings an earlier regeneration branch up to the batch head, so the commands see every merged change).
 2. Run each `generated:` command whose inputs a card changed (when unsure, run them all), and commit the result in one commit whose message names the cards that made it necessary (`APP-123 APP-130: regenerate pnpm-lock.yaml and grid snapshots`).
 3. Switch back to the batch and merge it with `--no-ff`, its subject naming those cards (`Regenerate generated files for APP-123, APP-130 (batch merge)`).
 
-A later fix that changes a generated file's inputs, or a card dropped by rebuilding, means regenerating again on the same branch (rebuilt from the new batch head when a card was dropped) and merging it again. A regeneration that changes behaviour (a lockfile pulling a new minor version) is a finding for the review, not something to hide in this commit.
+Regenerate again, from step 1, after anything that changes a generated file's inputs once the regeneration has merged: a later fix, a card dropped by rebuilding or by revert, or a base merge. A base merge that conflicts in a generated file: take the batch's side (`git checkout --ours -- <file>`), finish the merge, then regenerate. A regeneration that changes behaviour (a lockfile pulling a new minor version) is a finding for the review, not something to hide in this commit.
 
 ## One review, one test run, one PR
 
@@ -112,7 +112,7 @@ Every Evidence line names something another person can recheck: a test name and 
 A batch is as fast as its slowest card. A card that fails and won't be fixed quickly leaves the batch rather than holding it. If the failure is small and the owning card is clear, fix it on that card's branch instead. Git treats a reverted merge as still merged, so how a card leaves decides how it comes back:
 
 - **Before the batch is pushed: rebuild without it.** Find the commit before its merge (`git log --first-parent --oneline <base>..HEAD`), `git reset --hard` to it, and merge the later cards again with `--no-ff`, in the same order; then regenerate again if the batch has generated files.
-- **After the batch is pushed: revert its merge.** `git revert -m 1 <its merge commit>`, push once, ship the rest. To bring it back later, revert the revert first on the new batch, then merge the card's newer commits; merging the old branch again without that brings in only commits made after the original merge.
+- **After the batch is pushed: revert its merge.** `git revert -m 1 <its merge commit>`, regenerate again if the card changed a generated file's inputs, push once, ship the rest. To bring it back later, revert the revert first on the new batch, then merge the card's newer commits; merging the old branch again without that brings in only commits made after the original merge.
 
 Either way: keep its branch (once a revert reaches the base, a tool that deletes "merged" branches will delete it; remove only its worktree), leave the card in progress with a `comment` naming the branch, how it was dropped and any revert commit, and list it under Dropped in the PR.
 

@@ -144,7 +144,12 @@ describe('defaults', () => {
     assert.equal(matchesGenerated('src\\a\\__snapshots__\\grid.snap', g)?.command, 'u');
     assert.equal(matchesGenerated('lint/x.json', g)?.command, 'b');
     assert.equal(matchesGenerated('lint/deep/x.json', g), null);
-    assert.equal(matchesGenerated('lintxjson', g), null);
+    assert.equal(matchesGenerated('lint/xjson', g), null);
+  });
+
+  test('a generated line in Windows form matches the paths git prints', () => {
+    const p = ok(parseBlock('tracker: github-issues\nhost: github\ngenerated: test\\__snapshots__\\** -> npm test -- -u'));
+    assert.equal(matchesGenerated('test/__snapshots__/a.snap', p.generated)?.command, 'npm test -- -u');
   });
 
   test('ci wait none means no CI', () => {
@@ -198,6 +203,8 @@ describe('errors', () => {
     ['max builders zero', 'tracker: github-issues\nhost: github\nmax builders: 0', ['max builders'], /whole number/],
     ['generated without a command', 'tracker: github-issues\nhost: github\ngenerated: pnpm-lock.yaml', ['generated'], /<path or glob> -> <command/],
     ['generated with an empty side', 'tracker: github-issues\nhost: github\ngenerated:  -> pnpm install', ['generated'], /<path or glob> -> <command/],
+    ['generated with a leading slash', 'tracker: github-issues\nhost: github\ngenerated: /pnpm-lock.yaml -> pnpm install', ['generated'], /repo-relative: `pnpm-lock\.yaml`/],
+    ['generated naming a folder', 'tracker: github-issues\nhost: github\ngenerated: snapshots/ -> npm test -- -u', ['generated'], /write `snapshots\/\*\*`/],
     ['repeated batch notes', 'tracker: github-issues\nhost: github\nbatch notes: a.md\nbatch notes: b.md', ['batch notes'], /repeats line 3/],
     ['github-issues on bitbucket', 'tracker: github-issues\nhost: bitbucket acme/app\nci wait: none', ['tracker'], /needs `host: github`/],
     ['unknown key', 'tracker: github-issues\nhost: github\ncolour: blue', ['colour'], /unknown key/],
@@ -214,6 +221,12 @@ describe('errors', () => {
       assert.match(r.proposal, /^## Factory profile\n\n```\n[\s\S]*\n```\n$/);
     });
   }
+
+  test('a broken generated line stays in the proposal, fixed or with a placeholder, so accepting it keeps the protection', () => {
+    const r = parseBlock('tracker: github-issues\nhost: github\ngenerated: pnpm-lock.yaml\ngenerated: snapshots/ -> npm test -- -u');
+    assert.match(r.proposal, /^generated: pnpm-lock\.yaml -> <command that regenerates it>$/m);
+    assert.match(r.proposal, /^generated: snapshots\/\*\* -> npm test -- -u$/m);
+  });
 
   test('a key in the wrong case is caught and its fix proposed', () => {
     const r = parseBlock('Tracker: github-issues\nhost: github');

@@ -64,10 +64,21 @@ export function runChecks(opts) {
   const out = { 7: [], 8: [], 9: [], 10: [] };
   const regenTip = opts.regen ? resolveBranch(opts.repo, opts.regen) : null;
   if (opts.regen && !regenTip) out[8].push(`regeneration branch ${opts.regen}: no such branch`);
-  const isRegenMerge = (p2) => regenTip && isAncestor(p2, regenTip) && !opts.cards.some((c) => resolveBranch(opts.repo, c.branch) && isAncestor(p2, c.branch));
+  const lines = git('log', '--first-parent', '--format=%H %P%x09%s', `${opts.base}..${opts.batch}`).split('\n').filter(Boolean);
+  // A card branch never takes a merge, so its own commits are its first-parent line down to the batch commit it was cut from.
+  // A card cut after a regeneration contains the regeneration commits, so ancestry alone can't tell the two merges apart.
+  const batchLine = new Set(lines.map((l) => l.slice(0, l.indexOf(' '))));
+  const cardOwn = new Set();
+  for (const c of opts.cards) {
+    if (!resolveBranch(opts.repo, c.branch)) continue;
+    for (const h of git('rev-list', '--first-parent', c.branch, '--not', opts.base).split('\n').filter(Boolean)) {
+      if (batchLine.has(h)) break;
+      cardOwn.add(h);
+    }
+  }
+  const isRegenMerge = (p2) => regenTip && !cardOwn.has(p2) && isAncestor(p2, regenTip);
   const regenMerges = [];
 
-  const lines = git('log', '--first-parent', '--format=%H %P%x09%s', `${opts.base}..${opts.batch}`).split('\n').filter(Boolean);
   const merged = new Set();
   const reverted = new Set();
   const cardMerges = [];
@@ -142,7 +153,7 @@ export function runChecks(opts) {
   const generated = profile.profile.generated;
   if (generated.length) {
     for (const { short, key, p1, p2 } of cardMerges) {
-      for (const file of git('diff', '--name-only', `${p1}...${p2}`).split('\n').filter(Boolean)) {
+      for (const file of git('diff', '--name-only', '--no-renames', '-z', `${p1}...${p2}`).split('\0').filter(Boolean)) {
         const hit = matchesGenerated(file, generated);
         if (hit) out[10].push(`merge ${short} (${key}) changes generated ${file}; builders leave it alone and the batch regenerates it once (${hit.command})`);
       }

@@ -46,7 +46,7 @@ Left out
 12. APP-1702 <title>: decide whether to keep the old export
 ```
 
-4. **Stop for the human's pick** ("build 1-5", "1-3 and 8"). A picked card from Looks small but isn't goes through the batch test again with the human's answer on it.
+4. **Stop for the human's pick** ("build 1-5", "1-3 and 8"). A picked card from Looks small but isn't goes through the batch test again with the human's answer on it. A picked Quick questions card needs the human's answers to its questions (ask them with the pick); `comment` them on the card in step 2, as find-work step 4 does, before it is built.
 
 Cards that fail the test go to `swf:triage-card` (unclear or risky) or `swf:shape-plan` (big), never into the batch.
 
@@ -54,7 +54,7 @@ Cards that fail the test go to `swf:triage-card` (unclear or risky) or `swf:shap
 
 - `claim` every picked card. A card a running session holds is skipped and reported.
 - Write each card's acceptance criteria as one to three lines from its description and `comment` them on the card ([the batch test](references/branches.md#the-batch-test)).
-- **Two batches in flight** in one repo: a card whose files overlap the open batch's waits for the next one. The second batch merges the base only after the first lands, and resolves conflicts on the batch as any base merge ([integrate](references/branches.md#integrate), step 5); a conflict that changes what a card does goes back to that card's builder.
+- **Two batches in flight** in one repo: a card whose files overlap the open batch's waits for the next one. The second batch merges the base only after the first lands, and resolves conflicts on the batch as any base merge ([integrate](references/branches.md#integrate), step 5); a conflict that changes what a card does goes back to that card's builder, and one in a generated file is settled by regenerating ([branches.md](references/branches.md#regenerate-generated-files)).
 - Cut the batch branch from a freshly fetched base in your own session worktree, map files and group the cards ([branches.md](references/branches.md#map-files-then-group)). Report the grouping before any code is written.
 
 ## 3. Build
@@ -62,7 +62,7 @@ Cards that fail the test go to `swf:triage-card` (unclear or risky) or `swf:shap
 - **One builder per card**, or per group of cards that share files (built one after another on their own branches). Brief each with run-plan's [builder brief](../run-plan/references/builder-brief.md): the card's acceptance lines, the files it owns, the conventions sheet, and the [isolated agent rules](../run-plan/references/isolated-agent-rules.md#the-block). Builders write tests but don't run them (brief item 7), and never touch a file the profile's `generated:` lines name.
 - **Where builders work:** `builders: isolated` (the default), each in a worktree the Agent tool makes ([builder worktrees](../run-plan/references/isolated-agent-rules.md#builder-worktrees)); `builders: shared`, all in your worktree on disjoint files, committed by you ([shared-worktree.md](../run-plan/references/shared-worktree.md)).
 - **Model:** each builder's by the [model rule](../run-plan/references/builder-brief.md) for a batch card: `sonnet` by default, `opus` for a card the rule puts there. The review runs on the strongest model.
-- **How many at once:** the profile's `max builders`, else by the repo's load class (`node ~/.claude/swf/bin/swf-load.mjs show --repo <dir>`): light 4, heavy 2, very heavy 1. Start the next builder when one returns.
+- **How many at once:** the profile's [`max builders`](../../docs/profile.md#keys). Isolated builders: start the next when one returns. Shared builders run wave by wave ([shared-worktree.md](../run-plan/references/shared-worktree.md)).
 - **Wait idle.** An interim notice that a builder is still running gets no turn of work.
 - **Escalate a stuck builder** as run-plan step 4 says: the same error after two honest tries, or it asks for help; the next model up continues on the same branch. Note each escalation for the PR.
 

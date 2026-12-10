@@ -4,21 +4,21 @@ With the profile's `builders: shared`, builders don't get worktrees of their own
 
 ## Rules
 
-- **Disjoint files per wave.** Map each card's or slice's files first ([batch](../../batch/references/branches.md#map-files-then-group), run-plan step 3). Only builders whose file sets don't overlap run at once; a card that overlaps waits for the next wave. A file the profile's `generated:` lines name belongs to no builder.
-- **Builders run no writing git command:** no `switch`, `checkout`, `add`, `commit`, `stash`, `reset`, `merge` or `rebase`. Reading (`status`, `diff`, `log`) is fine. They edit only the files they own, and run a formatter or autofix only on those files, never the whole tree.
-- **No isolation.** The Agent call sets no `isolation`. Brief item 6 is the shared variant ([builder-brief.md](builder-brief.md)); the block still goes in, its working copy being your worktree.
-- **You don't edit or switch branches while any builder runs.** Your git commands wait until every builder of the wave has returned.
+- **Wave by wave.** Map each card's or slice's files first ([batch](../../batch/references/branches.md#map-files-then-group), run-plan step 3). A wave is builders whose file sets don't overlap; a card that overlaps waits for the next wave. A file the profile's `generated:` lines name belongs to no builder. Start a wave's builders together, and the next wave only once this one is committed and merged: "start the next builder when one returns" and "integrate each result as it lands" don't apply.
+- **Builders run no writing git command:** no `switch`, `checkout`, `add`, `commit`, `stash`, `reset`, `merge` or `rebase`. Reading (`status`, `diff`, `log`) is fine. They edit only the files they own, and run a formatter or autofix only on those files, never the whole tree. It returns its commit message instead of committing ([builder brief](builder-brief.md) item 8).
+- **No isolation.** The Agent call sets no `isolation`. The block still goes in, its working copy being your worktree.
+- **You run no git command that changes files while any builder runs.** Your commits wait until every builder of the wave has returned.
 
 ## Committing a wave
 
-Once every builder of the wave has returned, for each one in turn, in your worktree:
+Once every builder of the wave has returned, note the batch or integration branch's revision (`<wave start>`), then:
 
-1. `git status --short` shows changes only in that builder's owned files (and other builders' still-uncommitted ones). A change to a file nobody owns stops you: find who made it before anything is committed.
-2. `git switch -c <key>-<slug>` from the batch or integration branch (uncommitted changes come along).
-3. `git add -- <its owned files>` and commit with the message the builder returned (only its key; what was wrong, why this fix, what was rejected).
-4. `git switch <batch or integration branch>`; the other builders' uncommitted changes come along untouched.
-5. Read the diff and merge it with `--no-ff`, as [integrate](../../batch/references/branches.md#integrate) or run-plan step 4 says.
+1. `git status --short` shows changes only in files the wave's builders own. A change to a file nobody owns stops you: find who made it before anything is committed.
+2. For each builder in turn: `git switch -c <key>-<slug>` (from the batch branch, still at `<wave start>`; the uncommitted changes come along), `git add -- <its owned files>`, commit with the message it returned, then `git switch <batch or integration branch>`. Its files go back to `<wave start>`; the other builders' uncommitted changes stay untouched.
+3. Once every card of the wave has its own commit, `git status --short` is clean. Read each diff and merge each branch with `--no-ff`, as [integrate](../../batch/references/branches.md#integrate) or run-plan step 4 says.
 
-## Later fixes
+Every card branch of a wave is cut from `<wave start>`, never from a batch that already holds another card's merge, so each one carries only its own work and can be dropped alone.
 
-A review finding, failed test or CI failure still goes to the owning builder by SendMessage. Before it starts, switch to its branch (`git switch <key>-<slug>`) with no other builder running; it edits uncommitted; when it returns, commit as above (without `-c`), switch back, and merge the branch again. One fix at a time.
+## Later fixes and escalation
+
+A review finding, a failed test or CI check, or a stuck builder goes to the owning builder by SendMessage (or, escalated, to the next model with the old builder's handoff). With no other builder running: `git switch <key>-<slug>`, let the builder edit uncommitted, and when it returns, `git add -- <its files>`, commit with its message, `git switch` back and merge the branch again. One fix at a time.

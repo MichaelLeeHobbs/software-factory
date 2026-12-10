@@ -155,6 +155,43 @@ describe('batch-check', () => {
     assert.match(failures(runChecks(opts())).join('\n'), /^7: .*names APP-1, APP-2, not exactly one/m, 'without --regen it is an unknown merge');
   });
 
+  test('10 fails when a card moves a generated file away, which rename detection would hide', () => {
+    git('checkout', '-q', '-b', 'app-3-move');
+    mkdirSync(join(repo, 'old'));
+    git('mv', 'snapshots/grid.snap', 'old/grid.snap');
+    git('commit', '-q', '-m', 'APP-3: move the grid snapshot');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-3-move', 'APP-3');
+    const f = failures(runChecks(parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1], '--card', 'APP-3=app-3-move'])));
+    assert.match(f.join('\n'), /^10: .*\(APP-3\) changes generated snapshots\/grid\.snap/m);
+  });
+
+  test('a card cut after the regeneration, and a second regeneration after it, are told apart from the regeneration merges', () => {
+    git('checkout', '-q', '-b', 'batch-regen');
+    commit('snapshots/grid.snap', 'APP-1: regenerate snapshots');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'batch-regen', '-m', 'Regenerate snapshots for APP-1 (batch merge)');
+    git('checkout', '-q', '-b', 'app-3-late');
+    commit('g.txt', 'APP-3: late card');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-3-late', 'APP-3');
+    const late = ['--card', 'APP-3=app-3-late', '--regen', 'batch-regen'];
+    assert.deepEqual(failures(runChecks(opts({ args: late }))), []);
+    git('checkout', '-q', '-B', 'batch-regen', 'batch');
+    commit('snapshots/grid.snap', 'APP-3: regenerate snapshots');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'batch-regen', '-m', 'Regenerate snapshots for APP-3 (batch merge)');
+    assert.deepEqual(failures(runChecks(opts({ args: late }))), []);
+  });
+
+  test('9 fails when a regeneration commit names an unlisted card', () => {
+    git('checkout', '-q', '-b', 'batch-regen');
+    commit('snapshots/grid.snap', 'APP-1 APP-9: regenerate snapshots');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'batch-regen', '-m', 'Regenerate snapshots for APP-1 (batch merge)');
+    assert.match(failures(runChecks(opts({ args: ['--regen', 'batch-regen'] }))).join('\n'), /^9: regeneration merge .* "APP-1 APP-9: regenerate snapshots"/m);
+  });
+
   test('a regeneration merge naming no card fails 7, and regeneration commits left unmerged fail 8', () => {
     git('checkout', '-q', '-b', 'batch-regen');
     commit('snapshots/grid.snap', 'APP-1: regenerate snapshots');

@@ -77,9 +77,21 @@ const BUILDERS = ['isolated', 'shared'];
 
 function parseGenerated(value) {
   const at = value.indexOf(GENERATED_SEP);
-  const path = at < 0 ? '' : value.slice(0, at).trim();
+  let path = (at < 0 ? value : value.slice(0, at)).trim().replaceAll('\\', '/');
   const command = at < 0 ? '' : value.slice(at + GENERATED_SEP.length).trim();
-  return path && command ? { path, command } : null;
+  const problems = [];
+  if (!path || !command) problems.push('`generated` must be `<path or glob> -> <command that regenerates it>`');
+  if (path.startsWith('/')) {
+    const relative = path.replace(/^\/+/, '');
+    problems.push(`\`generated\` paths are repo-relative: \`${relative}\`, not \`${path}\``);
+    path = relative;
+  }
+  if (path.endsWith('/')) {
+    problems.push(`\`${path}\` names a folder and matches no file; write \`${path}**\``);
+    path += '**';
+  }
+  const text = `generated: ${path || '<path or glob>'} -> ${command || '<command that regenerates it>'}`;
+  return problems.length ? { problems, text } : { entry: { path, command }, text };
 }
 
 function globSource(glob) {
@@ -192,10 +204,10 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
       return;
     }
     if (REPEATABLE.has(known)) {
-      const entry = parseGenerated(value);
+      const { entry, problems, text } = parseGenerated(value);
       if (entry) (values[known] ??= []).push(entry);
-      else errors.push({ line: lineNo, key: known, message: '`generated` must be `<path or glob> -> <command that regenerates it>`' });
-      kept.push({ key: known, text: entry ? `${known}: ${value}` : null });
+      for (const message of problems ?? []) errors.push({ line: lineNo, key: known, message });
+      kept.push({ key: known, text });
       return;
     }
     values[known] = { value, line: lineNo };
