@@ -10,6 +10,13 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 By hand: nothing
 
+## 0.56.0 (2026-12-11)
+
+- **find-reinvention counts imports of a workspace package that is built before use** (#186). When every entry of a package's `package.json` points at untracked build output (`main: dist/index.js`, `exports` naming `dist/index.mjs` and `dist/index.d.cts`, or `main: ./dist`), the inventory maps it back to the git-tracked source it was built from: under the package's own `tsconfig.json` `outDir`, the same path under its `rootDir`; else `dist/`, `lib/` or `build/` to `src/`, with any built extension read as any source one. A target that is already a tracked source file still wins, and a mapping that finds no tracked file leaves the importers at 0.
+- **upkeep's run record and settled decisions are appended by a tool** (#178). Every entry's run-record step and R12's `settled.jsonl` line now go through `node ~/.claude/swf/bin/upkeep-append.mjs ledger|settled`, which finds the ledger home the way the other upkeep tools do and checks the file grew by exactly that line. From a worktree session the desktop app refused the hand-written line in the main checkout and pointed the agent at a second ledger in the worktree, which removing the worktree lost.
+
+By hand: nothing
+
 ## 0.55.0 (2026-12-11)
 
 - **The commit check and the polling ban are hooks now, not rules you read every turn** (#183). A new commit guard refuses a `git commit` once per checkout per session when another live session works in the same checkout, with the branch and `git status` in the reason; the retry goes through. A new poll guard refuses a foreground `while`/`until` loop that sleeps, a `for` loop that sleeps 10 seconds a pass or runs 20 passes, or a `sleep` followed by re-reading a background task's output file, and names the wait tools instead; a background command passes, and a command it misreads goes through when sent again. Both cover Bash and PowerShell. The two rules' lines in `rules.md` are gone or cut to the CI part, about 440 bytes less in every session and subagent.

@@ -10,7 +10,7 @@ Use `clean-code/` inside your agent's project configuration folder, or `.clean-c
 
 ## Run record
 
-Replace `report.md` only after this run's own checks are done. Then append exactly one line to `clean-code/ledger.jsonl`, pass or fail:
+Replace `report.md` only after this run's own checks are done. Then append exactly one line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
 {"skill":"debt-ledger","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"blanket","value":<n>,"comparable":"mode=full;patterns=<64 hex>;spec=1","report":"<path to report.md>"}
@@ -29,7 +29,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `patterns` (the pattern-set hash in this run's `tally` `history` record), `spec` (the spec version passed to `tally`) |
 | `report` | repo-relative path of this run's `report.md` |
 
-After appending, check that the file grew by exactly one line and that no earlier line changed. Order in the file does not matter. This line is separate from the `history.jsonl` line the Re-running steps append to the ledger: write both.
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in the file does not matter. This line is separate from the `history.jsonl` line the Re-running steps append to the ledger: write both.
 
 ## What goes in it
 

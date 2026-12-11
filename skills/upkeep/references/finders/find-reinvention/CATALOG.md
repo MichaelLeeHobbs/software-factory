@@ -36,7 +36,7 @@ for an ignored catalog, written by `finish`). Never delete them yourself.
 ## Run record
 
 Replace `report.md` only after this run's own checks are done. Then append exactly one line to
-`clean-code/ledger.jsonl`, pass or fail:
+`clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
 {"skill":"find-reinvention","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"jobs_2plus","value":<n>,"comparable":"mode=full;accepted=<n>;domains=<n>;nojob=<n>","report":"<path to report.md>","tokens":<n>}
@@ -56,7 +56,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `report` | repo-relative path of this run's `report.md` |
 | `tokens` | `finish`'s `tokens`, the model-weighted tokens this run's stages spent; left out when the run stopped before `finish` |
 
-After appending, check that the file grew by exactly one line and that no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.
 
 ## What goes in it

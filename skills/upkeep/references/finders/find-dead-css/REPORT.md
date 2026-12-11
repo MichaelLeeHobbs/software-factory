@@ -95,7 +95,7 @@ run line from the last `history.jsonl` line.
 ## Run record
 
 Replace `report.md` only after this run's own checks are done. Then append exactly one line to
-`clean-code/ledger.jsonl`, pass or fail:
+`clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
 {"skill":"find-dead-css","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"dead","value":<n>,"comparable":"mode=full;exact=<hash of exact-only.txt>;plan=<hash of plan.jsonl>","report":"<path to report.md>"}
@@ -114,5 +114,5 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `exact` (the lowercase hex SHA-256 of the bytes of `exact-only.txt`, in static-only mode too; a line without it counted fragments from every file) and `plan` (the hash of `plan.jsonl` that `history.jsonl` records; `none` in static-only mode). A static-only run's `comparable` starts with `mode=degraded` |
 | `report` | repo-relative path of this run's `report.md` |
 
-After appending, check that the file grew by exactly one line and that no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.

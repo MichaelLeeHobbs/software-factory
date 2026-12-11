@@ -303,8 +303,8 @@ line is the share of each usage window the run took (find-reinvention's `finish`
 `upkeep-spend.mjs` prints when the work is done (weighted tokens, with dollars only under `--usd`); this
 rule replaces any other model-spend figure or unit an entry's `REPORT.md` shows ("$<total>", "estimated
 from tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
-time). Then append the run record, one line in the ledger in the format
-[ledger/LEDGER.md](references/ledger/LEDGER.md) "The record" gives, with the entry's own metric and
+time). Then append the run record with `upkeep-append.mjs ledger`, never Edit or Write
+([ledger/LEDGER.md](references/ledger/LEDGER.md#appending) "Appending"), one line in the format LEDGER.md "The record" gives, with the entry's own metric and
 `comparable` fields and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
 header and the decision list, each decision as a **Decide** line with its choices, your pick and the why
 (`swf:where-we-stand`'s `references/end-of-turn.md`).
@@ -330,7 +330,9 @@ stopped instead of told:
    A rule that belongs in a shared config is filed on that config's repo, which is another repo: ask
    first.
 3. A settled decision no rule can enforce gets a one-line reason (no linter, or no rule can express it).
-4. Record each settled decision as one line of `settled.jsonl` in the entry's catalog folder: `decision`
+4. Record each settled decision as one line of `settled.jsonl` in the entry's catalog folder, appended with
+   `node ~/.claude/swf/bin/upkeep-append.mjs settled --root <repo> --entry <entry> [--package <scope>]`
+   (LEDGER.md "Appending"), never Edit or Write: `decision`
    (the decision list item's first line), `date`, and whichever of `rule` (the guard rule's name),
    `lint` (the config file and the rule's id) and `reason` apply. The owner commits the rules file, the
    lint entry and this line together in one reviewed PR; the run commits nothing.

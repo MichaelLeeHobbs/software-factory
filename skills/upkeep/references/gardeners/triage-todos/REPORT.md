@@ -63,7 +63,7 @@ for the optional debt-ledger cross-check.
 ## Run record
 
 Append the line after the report is written and its checks are done, before step 7. Append exactly one
-line to `clean-code/ledger.jsonl`, pass or fail:
+line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
 {"skill":"triage-todos","scope":".","at":"2026-11-18T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"stale_markers","value":19,"comparable":"mode=full;spec=1;unmarked=on","report":"<path to report.md>"}
@@ -82,7 +82,7 @@ line to `clean-code/ledger.jsonl`, pass or fail:
 | `comparable` | `mode=full;spec=1;unmarked=on` or `unmarked=off`, as the report header says. Bump `spec` when MARKERS.md or the decision table changes |
 | `report` | repo-relative path of this run's `report.md` |
 
-After appending, check that the file grew by exactly one line and that no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.
 
 Tracker state changes without a commit, so a team re-runs this on a calendar, not on code churn: the
