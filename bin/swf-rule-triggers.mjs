@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { basename } from 'node:path';
+import { basename, isAbsolute, resolve } from 'node:path';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
@@ -95,6 +95,44 @@ export function simpleCommands(command) {
     else out.push(words);
   }
   return out;
+}
+
+// A heredoc's or PowerShell here-string's body is data (a commit message), not commands.
+export const withoutHeredocs = (command) =>
+  command
+    .replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g, '')
+    .replace(/@(['"])[ \t]*\r?\n[\s\S]*?\r?\n\1@/g, "''");
+
+const CD = new Set(['cd', 'pushd', 'Set-Location', 'sl', 'chdir']);
+// Git Bash hands native tools `/c/x` as `C:/x`; a hook resolving the same text must do the same.
+const nativePath = (p) => (process.platform === 'win32' ? p.replace(/^\/([a-z])(?=\/|$)/i, '$1:') : p);
+export const within = (dir, p) => (isAbsolute(nativePath(p)) ? nativePath(p) : resolve(dir, nativePath(p)));
+const cdTarget = ([, ...args]) => {
+  const named = args.findIndex((a) => /^-(Path|LiteralPath)$/i.test(a));
+  return named >= 0 ? args[named + 1] : args.find((a) => !a.startsWith('-'));
+};
+
+// Each simple command with the directory it runs in, following `cd`/`Set-Location` from `cwd`.
+export function commandsWithDir(command, cwd) {
+  let dir = cwd;
+  return simpleCommands(withoutHeredocs(command)).map((words) => {
+    if (CD.has(words[0]) && cdTarget(words)) dir = within(dir, cdTarget(words));
+    return { words, dir };
+  });
+}
+
+// A git call's directory and its subcommand's words, past global options, or null when it isn't git or an
+// option (`--git-dir`, `--work-tree`) makes the target unclear.
+export function gitCall(words, dir) {
+  if (words[0] !== 'git') return null;
+  let at = dir;
+  let i = 1;
+  for (; i < words.length && words[i].startsWith('-'); i++) {
+    if (words[i] === '-C') at = within(at, words[++i] ?? '.');
+    else if (words[i] === '-c') i++;
+    else if (/^--(git-dir|work-tree)\b/.test(words[i])) return null;
+  }
+  return words[i] ? { dir: at, verb: words[i], args: words.slice(i + 1) } : null;
 }
 
 // The words of the first simple command that adds, removes or bumps a dependency, or null.

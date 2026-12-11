@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.53.0 (2026-12-10)
+
+- **The commit check and the polling ban are hooks now, not rules you read every turn** (#183). A new commit guard refuses a `git commit` once per checkout per session when another live session works in the same checkout, with the branch and `git status` in the reason; the retry goes through. A new poll guard refuses a foreground `while`/`until` loop that sleeps, or a `sleep` followed by re-reading a background task's output file, and names the wait tools instead; a background command passes, and a command it misreads goes through when sent again. Both cover Bash and PowerShell. The two rules' lines in `rules.md` are gone or cut to the CI part, about 440 bytes less in every session and subagent.
+
+By hand: nothing
+
 ## 0.52.0 (2026-12-10)
 
 - **find-reinvention counts imports of a workspace package by its name** (#172). The inventory now resolves `@acme/utils` and `@acme/utils/format` through the git-tracked `package.json` of that name in scope: its `exports` (exact subpaths and `*` patterns, whichever condition names a tracked source file), else `main`, `module`, `types` or `typings`. In a pnpm or Turborepo workspace, a shared package's functions now show their importers, so `finish`'s `jobs_cross_file_shared` and the job ranking no longer understate copies already in a shared module. A package whose entry points only at untracked built output (`dist/`) still resolves nothing.
