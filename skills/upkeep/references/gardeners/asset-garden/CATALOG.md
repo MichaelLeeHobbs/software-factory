@@ -44,7 +44,7 @@ fails the run until it is removed.
 ## Run record
 
 Replace `report.md` only after this run's own checks are done. Then append exactly one line to
-`clean-code/ledger.jsonl`, pass or fail:
+`clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
 {"skill":"asset-garden","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"unused_confirmed","value":<n>,"comparable":"mode=full;passes=<passes run>","report":"<path to report.md>"}
@@ -63,5 +63,5 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `passes` (the passes the Passes line marks `yes`, named `build`, `recording`, `near`, `size` and `icons` for removal build, recording, near duplicates, size and icons, sorted and joined with `+`, for example `icons+near+size`; `none` if no pass ran). A run with the removal build off starts with `mode=degraded` |
 | `report` | repo-relative path of this run's `report.md` |
 
-After appending, check that the file grew by exactly one line and that no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.

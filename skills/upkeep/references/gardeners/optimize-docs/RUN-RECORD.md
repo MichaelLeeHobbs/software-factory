@@ -13,7 +13,7 @@ creates no such folder. Besides the doc edits the pass itself makes, write only 
 
 ## Run record
 
-Append the line only after step 6's report is done. Append exactly one line to `clean-code/ledger.jsonl`,
+Append the line only after step 6's report is done. Append exactly one line to `clean-code/ledger.jsonl` with the append tool (below),
 pass or fail:
 
 ```
@@ -33,5 +33,5 @@ pass or fail:
 | `comparable` | `mode=full`; this skill has no comparability fields |
 | `report` | `null` |
 
-After appending, check that the file grew by exactly one line and that no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.

@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.53.0 (2026-12-10)
+
+- **find-reinvention counts imports of a workspace package that is built before use** (#186). When every entry of a package's `package.json` points at untracked build output (`main: dist/index.js`, or `exports` naming `dist/`), the inventory maps it back to the git-tracked source it was built from: under the package's own `tsconfig.json` `outDir`, the same path under its `rootDir`; else `dist/`, `lib/` or `build/` to `src/`, with `.js` and `.d.ts` read as `.ts` or `.tsx`. A target that is already a tracked source file still wins, and a mapping that finds no tracked file leaves the importers at 0.
+- **upkeep's run record and settled decisions are appended by a tool** (#178). Every entry's run-record step and R12's `settled.jsonl` line now go through `node ~/.claude/swf/bin/upkeep-append.mjs ledger|settled`, which finds the ledger home the way the other upkeep tools do and checks the file grew by exactly that line. From a worktree session the desktop app refused the hand-written line in the main checkout and pointed the agent at a second ledger in the worktree, which removing the worktree lost.
+
+By hand: nothing
+
 ## 0.52.0 (2026-12-10)
 
 - **find-reinvention counts imports of a workspace package by its name** (#172). The inventory now resolves `@acme/utils` and `@acme/utils/format` through the git-tracked `package.json` of that name in scope: its `exports` (exact subpaths and `*` patterns, whichever condition names a tracked source file), else `main`, `module`, `types` or `typings`. In a pnpm or Turborepo workspace, a shared package's functions now show their importers, so `finish`'s `jobs_cross_file_shared` and the job ranking no longer understate copies already in a shared module. A package whose entry points only at untracked built output (`dist/`) still resolves nothing.

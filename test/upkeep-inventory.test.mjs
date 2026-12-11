@@ -365,6 +365,49 @@ describe('inventory regressions', () => {
     assert.deepEqual([rowNamed(recs, 'alpha').imported_by, rowNamed(recs, 'beta').imported_by], [['app/use.ts'], ['app/use.ts']]);
   });
 
+  const twoApps = (spec) => ({
+    'apps/web/src/a.ts': `import { formatBytes } from '${spec}';\n\nexport const a = () => formatBytes(1);\n`,
+    'apps/admin/src/b.ts': `import { formatBytes } from '${spec}';\n\nexport const b = () => formatBytes(2);\n`,
+  });
+  const formatBytes = 'export function formatBytes(n: number) {\n  return `${n} B`;\n}\n';
+
+  it('maps a main in untracked build output back to its source through the tsconfig rootDir and outDir (#186)', () => {
+    const recs = repoWith({
+      'packages/utils/package.json': JSON.stringify({ name: '@acme/utils', main: 'dist/index.js' }),
+      'packages/utils/tsconfig.json': '{\n  // built before use\n  "compilerOptions": { "rootDir": "src", "outDir": "dist", },\n}\n',
+      'packages/utils/src/index.ts': formatBytes,
+      ...twoApps('@acme/utils'),
+    });
+    assert.deepEqual(rowNamed(recs, 'formatBytes').imported_by, ['apps/admin/src/b.ts', 'apps/web/src/a.ts']);
+    assert.deepEqual(rowNamed(recs, 'a').calls, ['packages/utils/src/index.ts:1:formatBytes']);
+  });
+
+  it('reads a tsconfig outDir and rootDir that no convention names, and exports to dist .d.ts by convention (#186)', () => {
+    const recs = repoWith({
+      'packages/odd/package.json': JSON.stringify({ name: 'odd', exports: { '.': { import: './out/esm/main.mjs' } } }),
+      'packages/odd/tsconfig.json': JSON.stringify({ compilerOptions: { rootDir: './source/', outDir: './out/esm/' } }),
+      'packages/odd/source/main.mts': 'export function shout(s: string) {\n  return s.toUpperCase();\n}\n',
+      'packages/utils/package.json': JSON.stringify({ name: '@acme/utils', exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } }),
+      'packages/utils/src/index.ts': formatBytes,
+      'app/use.ts': "import { shout } from 'odd';\nimport { formatBytes } from '@acme/utils';\n\nexport const u = () => shout(formatBytes(1));\n",
+    });
+    assert.deepEqual([rowNamed(recs, 'shout').imported_by, rowNamed(recs, 'formatBytes').imported_by], [['app/use.ts'], ['app/use.ts']]);
+  });
+
+  it('leaves a build-output entry at 0 importers when its mapped source is missing or untracked (#186)', () => {
+    const recs = repoWith({
+      '.gitignore': 'packages/ghost/src/\n',
+      'packages/ghost/package.json': JSON.stringify({ name: 'ghost', main: 'dist/index.js' }),
+      'packages/ghost/src/index.ts': 'export function boo() {\n  return 1;\n}\n',
+      'packages/elsewhere/package.json': JSON.stringify({ name: 'elsewhere', main: 'dist/index.js' }),
+      'packages/elsewhere/code/index.ts': formatBytes,
+      'app/use.ts': "import { boo } from 'ghost';\nimport { formatBytes } from 'elsewhere';\n\nexport const u = () => boo() + formatBytes(1);\n",
+    });
+    assert.equal(rowNamed(recs, 'boo'), undefined, 'an untracked source is not in the inventory at all');
+    assert.equal(rowNamed(recs, 'formatBytes').importers, 0);
+    assert.deepEqual(rowNamed(recs, 'u').calls, []);
+  });
+
   const callsById = (recs) => Object.fromEntries(recs.filter((r) => r.t === 'row').map((r) => [r.id, r.calls]));
 
   it('reads f.call() and f.apply() as calls to f (#112)', () => {
