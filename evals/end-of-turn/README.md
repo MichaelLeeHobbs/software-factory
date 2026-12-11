@@ -9,14 +9,14 @@ node bin/swf-model.mjs check
 node evals/end-of-turn/run.mjs --out <a new folder outside the repo> --cap 500000
 ```
 
-It costs model calls on your sign-in, so nothing runs it for you: `npm test` only checks the runner's own logic, that the eval's files are well formed, and that the rules, the reference file and the gold example agree on the labels and their order. One pass is 16 lean calls on Sonnet (8 writers, 8 judges), about 110,000 weighted tokens.
+It costs model calls on your sign-in, so nothing runs it for you: `npm test` only checks the runner's own logic, that the eval's files are well formed, and that the rules, the reference file and the gold example agree on the labels and their order. One pass is 16 lean calls on Sonnet (8 writers, 8 judges), about 180,000 weighted tokens (2026-12-10).
 
 ## How it works
 
 1. **Cases** ([cases/](cases/)): eight closing messages real sessions wrote, with names changed, from run-plan (three), open-card, shape-plan, full-send, upkeep and a manager digest. Two carry the previous turn's block, so carried asks can be checked.
 2. **Writer** ([writer.md](writer.md)): a fresh model call per case gets the rules and the case's report as its notes, and writes the closing message again. It may take a step the rules call for (link two cards, post a question on an issue) and says so on an `ACTION:` line.
 3. **Judge** ([judge.md](judge.md)): a fresh call per rewrite scores eight criteria from 0 to 10 against the notes, with [reference.md](reference.md) as the gold example: ordered by what the human must do; every line passes "so what"; a decision carries its reason; resolve, don't relay; questions go to whoever can answer; Left open accumulates; the human can act within 10 seconds; nothing the human needs was lost. The last one is the guard against a rewrite that scores well by dropping things.
-4. **Pass:** a case passes with a mean of 8 or more and no criterion under 6. `run.mjs` exits 0 only when every case passes.
+4. **Pass:** a case passes with a mean of 8 or more and no criterion under 6. `run.mjs` exits 0 only when every case passes. The mark was set under the judge of 2026-12-08; under the judge since then no case reaches it (see Scores), so read a run against the baseline, not the mark.
 
 `--ref <rev>` scores the rules as they were at a commit, `--as-written` scores the real reports with no rewrite, `--rules-only` gives the writers the always-loaded section without the reference file, and `--judges 3` averages three judge passes. `node evals/end-of-turn/run.mjs` with no arguments prints the rest.
 
@@ -30,9 +30,9 @@ One call per case on Opus ([blind.md](blind.md) is the whole prompt). Which side
 
 ## Reading a score
 
-The judge is a model, so a score wobbles. On the mean of the eight cases, three judge passes over the same rewrites differ by under 0.1, and three fresh sets of rewrites under the same rules differ by 0.3 to 0.6. A change of less than 0.4 on the mean is not a change. One case's mean moves by up to 1.5 between rewrites, so judge a single case over three runs.
+The judge is a model, so a score wobbles. On the mean of the eight cases, three judge passes over the same rewrites differ by under 0.1, and three fresh sets of rewrites under the same rules differ by 0.3 to 0.6. A change of less than 0.4 on the mean is not a change. One case's mean moves by up to 1.5 between rewrites, so judge a single case over three runs. Those figures are from the judge of 2026-12-08; under today's, three fresh sets of rewrites differed by 0.09 (6.77 to 6.86), too few runs to narrow the 0.4.
 
-Changing a case, the writer or the judge changes what the number means: score the old rules again (`--ref`) before comparing.
+Changing a case, the writer or the judge changes what the number means: score the old rules again (`--ref`) before comparing. The judge can change with nothing in this folder changing (it did between 2026-12-08 and 2026-12-10), so compare a change with a `--ref` run of the base made the same day, not with a number from another day.
 
 What a score does not show:
 
@@ -43,7 +43,43 @@ What a score does not show:
 
 ## Scores
 
-Scored 2026-12-08, writers and judges on Sonnet. Mean of the eight case means, 0 to 10:
+### Baseline: main on 2026-12-10
+
+Main at 12bdd21 (0.52.0), `--ref origin/main`, three fresh runs of one judge pass each. Writers and judges on `sonnet`, which resolved to `claude-sonnet-5-5` through Claude Code 2.1.340. Compare a change with these numbers or with a same-day `--ref` run, never with the 2026-12-08 tables below.
+
+| Case | Skill | Mean | The three runs | Lowest criterion |
+|---|---|---|---|---|
+| shape-plan-filed | shape-plan | 7.45 | 7.63, 7.43, 7.29 | 6.0 |
+| open-card-lint-rule | open-card | 7.32 | 6.71, 7.88, 7.38 | 5.7 |
+| run-plan-merge-ask | run-plan | 6.96 | 7.17, 7.29, 6.43 | 6.0 |
+| run-plan-finished | run-plan | 6.74 | 6.40, 7.00, 6.83 | 5.7 |
+| run-plan-dropped-asks | run-plan | 6.67 | 7.00, 6.14, 6.86 | 6.0 |
+| manager-digest | manager | 6.64 | 6.63, 6.43, 6.86 | 5.0 |
+| full-send-two-prs | full-send | 6.44 | 6.13, 6.57, 6.63 | 4.0 |
+| upkeep-marathon | upkeep | 6.29 | 6.50, 6.13, 6.25 | 5.3 |
+| **Mean of the eight cases** | | **6.81** | 6.77, 6.86, 6.81 | 0 of 8 pass in any run |
+
+Per criterion, over all cases and runs:
+
+| | Order | So what | Reason | Resolve | Whoever can answer | Left open | 10 seconds | Nothing lost |
+|---|---|---|---|---|---|---|---|---|
+| main, 2026-12-10 | 7.5 | 6.4 | 7.0 | 7.0 | 6.8 | 6.5 | 7.3 | 6.1 |
+
+### What moved since 2026-12-08 (#169)
+
+On 2026-12-10, single runs had scored main (then 0.42.0) at 6.8 and 0.45.0 at 6.6, 1.2 below 0.37.0's 8.0. The judge moved, not the rules or the writer:
+
+- **Nothing in the eval changed.** `judge.md`, `writer.md`, `reference.md`, the cases and `run.mjs` are unchanged since 0.37.0 (1ab6f45). The rules under test gained two clauses in end-of-turn.md (a skill's conversation loop ends on its question; a manager carries asks on one open-asks line); "Ending a turn" in `rules.md` is unchanged.
+- **The model alias didn't change.** `sonnet` resolves to `claude-sonnet-5-5` on Claude Code 2.1.339 and 2.1.340 alike (probed 2026-12-10; the 2026-12-08 runs didn't record it).
+- **Claude Code did.** 2.1.340 was installed at 22:27:37 UTC on 2026-12-08, 33 seconds after the last scored call: every 2026-12-08 score below came from 2.1.339, every later one from 2.1.340.
+- **The same rewrites now score 1.5 lower.** The first 0.37.0 run's saved rewrites, judged again on 2026-12-10 from the same judge prompts, fell from 7.99 to 6.46, and from 4 cases passing to 0. Every case fell, by 0.6 (run-plan-merge-ask) to 2.6 (upkeep-marathon). The judge also stopped giving half points: 28 of its 55 scores were halves then, none of 57 now.
+- **The writers are not the cause.** Main's rewrites (6.81) score 0.35 above the re-judged 0.37.0 rewrites (6.46, one run), inside the noise.
+
+Whether the Claude Code release or a change behind the model id moved the judge is untested: the same judge jobs run with `SWF_CLAUDE` pointed at 2.1.339 would tell, and would not change this baseline.
+
+### History: 2026-12-08 (0.37.0)
+
+Scored 2026-12-08, writers and judges on `sonnet` through Claude Code 2.1.339 (the resolved model wasn't recorded; that release resolves it to `claude-sonnet-5-5` today). This judge scored about 1.5 higher than today's on the same rewrites. Mean of the eight case means, 0 to 10:
 
 | What was scored | Runs | Mean | Cases passing |
 |---|---|---|---|
@@ -55,8 +91,6 @@ Scored 2026-12-08, writers and judges on Sonnet. Mean of the eight case means, 0
 | The gold example (reference.md, one case) | 3 judge passes | 8.7 | |
 
 0.37.0 did not move the mean: 8.0 against 8.1 is inside the noise, and so is four cases passing against five.
-
-Scored again on 2026-12-10, one run each: main's rules (then 0.42.0) at 6.8 and those of 0.45.0 (a manager says each ask once, then carries it on one linked open-asks line) at 6.6, 0 of 8 passing for both. 0.45.0 is inside the noise of 0.42.0. Both fall 1.2 below 0.37.0 on rules whose "Ending a turn" text barely changed, so the scoring setup moved, not the rules; until #169 re-baselines it, compare a change only with a same-day `--ref` run.
 
 Per case, each the mean of its runs. A case passes on that mean and on its lowest criterion's mean:
 
@@ -98,7 +132,7 @@ Where the reader picked the new rewrite it gave the reasons #123 gave: the asks 
 
 ## How the rules were tuned
 
-One change a round, kept only when the criterion it aimed at rose and the mean did not fall. Rounds 1 to 8 were scored before the judge was given the date each turn ended on, and on seven cases, so their numbers compare with each other and not with the tables above.
+Every round was scored on 2026-12-08, under the judge that scores about 1.5 higher than today's. One change a round, kept only when the criterion it aimed at rose and the mean did not fall. Rounds 1 to 8 were scored before the judge was given the date each turn ended on, and on seven cases, so their numbers compare with each other and not with the tables above.
 
 | Round | Change | Mean | Result |
 |---|---|---|---|
