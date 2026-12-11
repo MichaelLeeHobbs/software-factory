@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.58.0 (2026-12-11)
+
+- **A build the human approves starts in the session where they said yes** (#190). A planning or working session that a manager started used to relay "build it" to the manager. The app refuses a start in a turn the human didn't start, so the human had to approve the run a second time. Now the approving session starts the run itself (`user_asked`, in a worktree in the card's repo). It runs the room check first, and starts the run queued when there's no room. It puts a `Tracked by manager` line in the run's prompt and sends the manager one `Started elsewhere:` message with the new session's id, card and goal. When the start is refused, it puts up a proposal card in its own chat and tells the manager `Proposed here:`, never relaying the yes. The manager adopts the run: it checks it with `get_session` and adds a ledger row noted `started elsewhere`, which the child sweep reads at every check-in (no app note ever comes for it) and the archive guard lets the manager archive. The open-asks hook now also takes the tracking manager's relay as an answer to such a run's question, and a question the run sends the manager as an open ask. Before, it accepted only the session that started it.
+
+By hand: nothing
+
 ## 0.56.0 (2026-12-11)
 
 - **find-reinvention counts imports of a workspace package that is built before use** (#186). When every entry of a package's `package.json` points at untracked build output (`main: dist/index.js`, `exports` naming `dist/index.mjs` and `dist/index.d.cts`, or `main: ./dist`), the inventory maps it back to the git-tracked source it was built from: under the package's own `tsconfig.json` `outDir`, the same path under its `rootDir`; else `dist/`, `lib/` or `build/` to `src/`, with any built extension read as any source one. A target that is already a tracked source file still wins, and a mapping that finds no tracked file leaves the importers at 0.
