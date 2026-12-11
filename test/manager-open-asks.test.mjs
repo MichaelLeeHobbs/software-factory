@@ -41,7 +41,7 @@ const MANAGER_SCHEDULED_TURN = { type: 'user', uuid: 'u-sched', timestamp: '2026
 const MANAGER_HUMAN_TURN = { type: 'user', uuid: 'u-human', timestamp: '2026-12-04T15:40:00.000Z', origin: { kind: 'human' }, message: { role: 'user', content: 'check-in' } };
 const MANAGER_WAKE_TURN = { type: 'user', uuid: 'u-wake', timestamp: '2026-12-04T15:50:00.000Z', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>child idle</task-notification>' } };
 
-// children: [{ transcript: string | null, archived?, state?, ledger?: 'own' | 'own-yesterday' | 'other-manager' }]
+// children: [{ transcript: string | null, archived?, state?, ledger?: 'own' | 'own-yesterday' | 'other-manager', startedBy? }]
 const setup = (children) => {
   const root = mkdtempSync(join(tmpdir(), 'moa-'));
   const orgDir = join(root, 'app', 'account', 'org');
@@ -59,7 +59,7 @@ const setup = (children) => {
     const cli = `cli-child-${i + 1}`;
     writeFileSync(
       join(orgDir, `${id}.json`),
-      JSON.stringify({ sessionId: id, cliSessionId: cli, cwd: CHILD_CWD, title: c.title ?? `child ${i + 1}`, isArchived: !!c.archived, spawnedFrom: { sessionId: MANAGER_LOCAL } }),
+      JSON.stringify({ sessionId: id, cliSessionId: cli, cwd: CHILD_CWD, title: c.title ?? `child ${i + 1}`, isArchived: !!c.archived, spawnedFrom: { sessionId: c.startedBy ?? MANAGER_LOCAL } }),
     );
     if (c.transcript !== null) {
       const dir = join(projectsDir, CHILD_CWD.replace(/[^a-zA-Z0-9]/g, '-'));
@@ -346,6 +346,22 @@ test("the manager's nudge does not answer the ask; its relay of the human's answ
   assert.equal(run(nudge, { lastMessage: 'All quiet.' })?.decision, 'block');
   const relay = setup([{ transcript: withLines('wrapup-not-blocked', userLine(`Human's answer: "merge it"`, PARENT)) }]);
   assert.equal(run(relay, { lastMessage: 'All quiet.' }), null);
+});
+
+const APPROVER = localId(99);
+
+test("a run started elsewhere and adopted into the ledger has its ask answered by the manager's relay, not a stranger's (#190)", () => {
+  const relay = withLines('wrapup-not-blocked', userLine(`Human's answer: "merge it"`, PARENT));
+  assert.equal(run(setup([{ transcript: relay, startedBy: APPROVER }]), { lastMessage: 'All quiet.' }), null);
+  const fromApprover = withLines('wrapup-not-blocked', userLine(`Human's answer: "merge it"`, { kind: 'peer', from: APPROVER }));
+  assert.equal(run(setup([{ transcript: fromApprover, startedBy: APPROVER }]), { lastMessage: 'All quiet.' }), null);
+  const stranger = withLines('wrapup-not-blocked', userLine(`Human's answer: "merge it"`, { kind: 'peer', from: localId(98) }));
+  assert.equal(run(setup([{ transcript: stranger, startedBy: APPROVER }]), { lastMessage: 'All quiet.' })?.decision, 'block');
+});
+
+test('a run started elsewhere that asks the manager with SendMessage has an open ask (#190)', () => {
+  const lines = fixture('send-message-and-superseded').split('\n').slice(0, 3).join('\n');
+  assert.match(run(setup([{ transcript: lines, startedBy: APPROVER }]), { lastMessage: 'All quiet.' })?.reason ?? '', /restart the kiosk.*SendMessage to parent/);
 });
 
 test("the manager's relay of an asks-page answer answers the ask", () => {

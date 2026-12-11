@@ -106,9 +106,11 @@ test("a manager archives its own finished child in a turn the human didn't start
   }
 });
 
-test("a manager archives a child it carried into its ledger from another manager, in any turn", () => {
-  const env = setup({ records: { [CHILD]: { spawnedFrom: { sessionId: 'local_earlier-manager' } } }, rows: [['APP-7 Card', CHILD, 'finished, archive pending']] });
-  assert.equal(run(env, { sessionId: CHILD, transcript: [MANAGER_START, unstartedTurns.scheduled] }), null);
+test("a manager archives a session it carried from another manager, or adopted as started elsewhere (#190), in any turn", () => {
+  for (const starter of ['local_earlier-manager', 'local_approving-shape-plan-session']) {
+    const env = setup({ records: { [CHILD]: { spawnedFrom: { sessionId: starter } } }, rows: [['APP-7 Card', CHILD, 'finished, archive pending']] });
+    assert.equal(run(env, { sessionId: CHILD, transcript: [MANAGER_START, unstartedTurns.scheduled] }), null, starter);
+  }
 });
 
 test("a manager archiving a session it neither started nor carries is denied unless the human started the turn", () => {

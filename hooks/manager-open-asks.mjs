@@ -83,18 +83,19 @@ const transcriptPath = (record) => {
 const RELAY = /Human's answers?:|From the brief:|Full send decision:/i;
 
 // Older transcripts have no origin; then the text prefixes decide.
-const answersInChild = (entry, parentId) => {
+const answersInChild = (entry, parents) => {
   if (entry.type !== 'user' || entry.isSidechain || entry.isCompactSummary) return false;
   const kind = entry.origin?.kind;
   // Peer messages are logged isMeta.
-  if (kind === 'peer') return !!parentId && String(entry.origin.from ?? '') === parentId && RELAY.test(userTexts(entry).join('\n'));
+  if (kind === 'peer') return parents.includes(String(entry.origin.from ?? '')) && RELAY.test(userTexts(entry).join('\n'));
   if (entry.isMeta) return false;
   if (kind === 'human') return hasOwnText(entry);
   if (kind) return false;
   return hasOwnText(entry);
 };
 
-const findAsk = (entries, parentId) => {
+// parents: the session's starter and the manager whose ledger tracks it, who differ for a run started elsewhere (#190).
+const findAsk = (entries, parents) => {
   let ask = null;
   for (const entry of entries) {
     if (entry.isSidechain) continue;
@@ -111,7 +112,7 @@ const findAsk = (entries, parentId) => {
         } else if (u.name === 'SendMessage') {
           const text = String(input.message ?? '');
           const to = String(input.to ?? '');
-          if (text.includes('?') && (parentId ? to.includes(parentId) : to.startsWith('local_'))) {
+          if (text.includes('?') && parents.some((p) => to.includes(p))) {
             found = { via: 'SendMessage to parent', text };
           }
         }
@@ -120,7 +121,7 @@ const findAsk = (entries, parentId) => {
     } else if (ask && !ask.closed) {
       const toolAnswer =
         ask.toolUseId && blocks(entry, 'tool_result').some((r) => r.tool_use_id === ask.toolUseId && !r.is_error);
-      if (toolAnswer || answersInChild(entry, parentId)) ask.closed = { by: 'answered', at: entry.timestamp };
+      if (toolAnswer || answersInChild(entry, parents)) ask.closed = { by: 'answered', at: entry.timestamp };
     }
   }
   return ask;
@@ -186,7 +187,7 @@ const decide = (input) => {
     let ask;
     try {
       tail = readTail(path);
-      ask = findAsk(parseLines(tail.text), record.spawnedFrom?.sessionId);
+      ask = findAsk(parseLines(tail.text), [...new Set([record.spawnedFrom?.sessionId, myId].filter(Boolean))]);
     } catch (err) {
       log(`skipped ${localId}: ${err?.message ?? err}`);
       continue;

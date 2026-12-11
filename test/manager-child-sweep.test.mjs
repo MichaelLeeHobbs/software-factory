@@ -167,6 +167,14 @@ test('a turn finished after the last list_events with no note for it is flagged'
   assert.equal(run(env, [...transcript, note(localId(1), '12:01')]), null);
 });
 
+test('a run started elsewhere and adopted into a ledger row is swept until the manager reads it: no note ever comes for it (#190)', () => {
+  const env = setup([{ activity: '10:30', turns: 1, created: '10:00', parent: 'local_approving-session' }]);
+  const out = run(env, [MANAGER_START, CHECKIN]);
+  assert.equal(out?.decision, 'block');
+  assert.ok(out.reason.includes(localId(1)));
+  assert.equal(run(env, [MANAGER_START, listEvents(localId(1), '11:00'), CHECKIN]), null);
+});
+
 test('a session linked only from a row Notes that this manager did not start is not swept', () => {
   const env = setup([{ activity: '11:30', ledger: 'notes', parent: OTHER_MANAGER }]);
   assert.equal(run(env, [MANAGER_START, CHECKIN]), null);
