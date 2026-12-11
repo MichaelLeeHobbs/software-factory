@@ -8,6 +8,14 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 By hand: nothing
 
+## 0.57.0 (2026-12-11)
+
+- **A proposal card is the ask** (#189). When a turn puts up a `start_session` proposal card for a step, the card is the ask for it: no `wrap_up` question or button for the same step, no Needs you line and no closing question, so the human sees one set of start buttons. Left open names it once, with no `You:` owner. When a turn's only ask is the `wrap_up` question, it needs no Needs you line either.
+- **The end-of-turn report check no longer makes a session repeat its report** (#191). The check runs after the message is on screen, so it now asks for just the missing ask lines and the Where we stand block, without the body again. It still asks for a full rewrite when the body is organised by numbered sections. It also accepts an ask the app showed this turn, read from the transcript's tool calls: a `wrap_up` question the next-step box drew, or a proposal card. An earlier turn's calls, a started session, a refused or undrawn `wrap_up` and one with no question don't count.
+- **The nightly rules-compliance scan counts the check's refusals** (#191), by day and by check, from the hook's log in the temp folder.
+
+By hand: nothing
+
 ## 0.56.0 (2026-12-11)
 
 - **find-reinvention counts imports of a workspace package that is built before use** (#186). When every entry of a package's `package.json` points at untracked build output (`main: dist/index.js`, `exports` naming `dist/index.mjs` and `dist/index.d.cts`, or `main: ./dist`), the inventory maps it back to the git-tracked source it was built from: under the package's own `tsconfig.json` `outDir`, the same path under its `rootDir`; else `dist/`, `lib/` or `build/` to `src/`, with any built extension read as any source one. A target that is already a tracked source file still wins, and a mapping that finds no tracked file leaves the importers at 0.

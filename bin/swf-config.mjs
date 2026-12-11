@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 export function configPath(env = process.env) {
@@ -20,6 +20,15 @@ export function expandHome(path) {
   if (/^~[\\/]/.test(path)) return join(homedir(), path.slice(2));
   return isAbsolute(path) ? path : resolve(path);
 }
+
+export function hookStateDir(env = process.env) {
+  return env.SWF_HOOK_STATE_DIR ?? join(tmpdir(), 'swf-manager-hooks');
+}
+
+// The end-of-turn report check logs to `<hookStateDir>/<SHAPE_HOOK>.log`, each refusal as
+// "<ISO time> refused <check>,<check>"; the rules scan counts those lines.
+export const SHAPE_HOOK = 'end-of-turn-shape';
+export const SHAPE_REFUSED = 'refused';
 
 export function maintenanceHome(env = process.env) {
   const home = readConfig(configPath(env)).maintenance?.home;
