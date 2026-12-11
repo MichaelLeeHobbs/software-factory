@@ -5,7 +5,7 @@
 Use `clean-code/` inside your agent's project configuration folder, or `.clean-code/` at the repo root
 if your agent has none. If a `clean-code/` folder already exists in another folder at the repo root, use
 that one; if two exist, stop and name both. The ledger is `clean-code/ledger.jsonl`: one line per skill
-run, appended by the skill itself through the append tool (Appending, below). The router never writes a ledger line. It writes nothing at all
+run, appended by the skill itself through the append tool (Writing, below). The router never writes a ledger line. It writes nothing at all
 unless the user asks to save the scorecard (`clean-code/scorecard.md`).
 
 In a linked git worktree whose `clean-code/` folder git ignores (`git check-ignore`), use the main
@@ -14,16 +14,19 @@ checkout's instead, at the same repo-relative path: the main checkout is the par
 ledger, and removing a worktree loses no line. `catalogHome` in `bin/upkeep-lib.mjs` implements the
 whole rule; find-reinvention's `init` records the result as `home` in `run.json`.
 
-## Appending
+## Writing
 
-Append the run record, and each `settled.jsonl` line (SKILL.md R12 step 4), with the append tool, never with Edit or Write. From a worktree session the desktop app refuses Edit and Write in the main checkout, and its hint, to write the same path in the worktree, makes a second ledger that removing the worktree loses: never follow it here.
+Write every file in the ledger home with the append tool, never with Edit or Write: the run record, each `settled.jsonl` line (SKILL.md R12 step 4), each `history.jsonl` line, `report.md`, the catalog files an entry lists, and a saved scorecard. From a worktree session the desktop app refuses Edit and Write in the main checkout, and its hint, to write the same path in the worktree, makes a second ledger that removing the worktree loses: never follow it here.
 
 ```
 node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>
 node ~/.claude/swf/bin/upkeep-append.mjs settled --root <repo> --entry <entry> [--package <scope>]
+node ~/.claude/swf/bin/upkeep-append.mjs line --root <repo> --entry <entry> [--package <scope>] --file history.jsonl
+node ~/.claude/swf/bin/upkeep-append.mjs write --root <repo> --entry <entry> [--package <scope>] --file report.md < <work folder>/report.md
+node ~/.claude/swf/bin/upkeep-append.mjs write --root <repo> --file scorecard.md < <work folder>/scorecard.md
 ```
 
-Each reads the one JSON line on standard input (pipe it in, or redirect a file you wrote in the work folder), finds the ledger home through `catalogHome`, creates the folders it needs, appends, and prints `{"t":"appended","path":...,"line":<n>,"shared":<bool>}`; `shared` is true when the home is the main checkout's. A ledger line needs a string `skill`, a settled line a string `decision`. Exit 0 is the check that the file grew by exactly that line and no earlier line changed. Exit 2 appended nothing and names why (`two_homes` names both folders on stderr; stop as "Where" says). Exit 1 appended (`line` is null), but something else wrote the file too: read it, and append nothing twice. Exit 3 appended nothing, often because the shell may not write that folder: still never write the line with Edit or Write or into the worktree; say in the hand-back that the run record is missing, with the line, so the owner can append it.
+`ledger`, `settled` and `line` read the one JSON line on standard input (pipe it in, or redirect a file you wrote in the work folder) and append it, printing `{"t":"appended","path":...,"line":<n>,"shared":<bool>}`. `write` reads a whole file you wrote in the work folder and replaces the one in the home, printing `{"t":"written","path":...,"bytes":<n>,"shared":<bool>}`; a `.jsonl` file must hold one JSON object per line, and empty input is refused unless `--empty` says the file is meant to be empty. They refuse the guard rules (`swf-guard.mjs add` writes those) and the files only the owner writes (`accepted.jsonl`, `keep.jsonl`, `allowlist.jsonl`). Each finds the ledger home through `catalogHome` and creates the folders it needs; `shared` is true when the home is the main checkout's. A ledger line needs a string `skill`, a settled line a string `decision`. Exit 0 is the check that the file is exactly what it should be: grown by that line with no earlier line changed, or the input. Exit 2 wrote nothing and names why (`two_homes` names both folders on stderr; stop as "Where" says). Exit 1 wrote (`line` is null), but something else wrote the file too: read it, and append nothing twice. Exit 3 wrote nothing, often because the shell may not write that folder: still never write the file with Edit or Write or into the worktree; say in the hand-back which file is missing, with where its content is, so the owner can place it.
 
 ## The record
 

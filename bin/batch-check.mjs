@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { isMain } from './swf-cli.mjs';
-import { matchesGenerated, readProfile } from './swf-profile.mjs';
+import { matchesGenerated, readProfileAt } from './swf-profile.mjs';
 
 const USAGE = `Usage: batch-check.mjs --base <ref> --batch <ref> --card <KEY>=<branch>... [--regen <branch>] [--dropped-rebuilt <KEY>]... [--dropped-reverted <KEY>]... [--repo <dir>]
 
 Runs swf:batch's checks 7 to 10 (skills/batch/references/check.md). Check 10 reads the protected
-generated files from the repo profile's \`generated:\` lines. Prints one line per problem and a pass or
+generated files from the \`generated:\` lines of the profile committed on --base, plus any the batch
+adds; a card can't drop one. Prints one line per problem and a pass or
 fail line per check. Exit 0: all pass. Exit 1: a check failed. Exit 2: bad arguments or a git error.`;
 
 export const CHECKS = [7, 8, 9, 10];
@@ -145,12 +146,20 @@ export function runChecks(opts) {
     }
   }
 
-  const profile = readProfile(opts.repo);
-  if (!profile.ok) {
-    out[10].push(`can't read the repo profile, so the protected generated files are unknown: ${profile.errors.map((e) => e.message).join('; ')}`);
+  // The base's `generated:` lines bind the batch; a card may add protection but not drop it (#194).
+  const atBase = readProfileAt(opts.repo, opts.base);
+  if (!atBase.ok) {
+    out[10].push(`can't read the profile on ${opts.base}, so the protected generated files are unknown: ${atBase.errors.map((e) => e.message).join('; ')}`);
     return out;
   }
-  const generated = profile.profile.generated;
+  const atBatch = readProfileAt(opts.repo, opts.batch);
+  if (atBatch.found && !atBatch.ok) {
+    out[10].push(`the profile on ${opts.batch} has errors, which would reach the base: ${atBatch.errors.map((e) => e.message).join('; ')}`);
+  }
+  const generated = [...atBase.profile.generated];
+  for (const g of atBatch.ok ? atBatch.profile.generated : []) {
+    if (!generated.some((b) => b.path === g.path)) generated.push(g);
+  }
   if (generated.length) {
     for (const { short, key, p1, p2 } of cardMerges) {
       for (const file of git('diff', '--name-only', '--no-renames', '-z', `${p1}...${p2}`).split('\0').filter(Boolean)) {

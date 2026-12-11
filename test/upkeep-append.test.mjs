@@ -43,6 +43,36 @@ test('from a linked worktree whose catalog git ignores, both lines land in the m
   assert.equal(existsSync(join(wt, '.claude')), false);
 });
 
+test('from a linked worktree whose catalog git ignores, the report, catalog files and history land in the main checkout (#195)', () => {
+  const { main, wt } = checkouts('.claude/clean-code/\n');
+  const folder = join(main, '.claude', 'clean-code', 'debt-ledger', 'apps', 'web');
+  const at = ['--root', wt, '--entry', 'debt-ledger', '--package', 'apps/web'];
+  const report = `${String.fromCharCode(0xfeff)}# Debt ledger\r\n\r\nblanket: 4\r\n`;
+  assert.deepEqual(append(['write', ...at, '--file', 'report.md'], report), {
+    exit: 0,
+    out: { t: 'written', path: join(folder, 'report.md'), bytes: Buffer.byteLength(report.slice(1)), shared: true },
+    stderr: '',
+  });
+  assert.equal(readFileSync(join(folder, 'report.md'), 'utf8'), report.slice(1), 'only the byte order mark is dropped');
+  assert.equal(append(['write', ...at, '--file', 'report.md'], '# Shorter\n').exit, 0);
+  assert.equal(readFileSync(join(folder, 'report.md'), 'utf8'), '# Shorter\n', 'a write replaces the whole file');
+
+  const items = '{"path":"a.ts","kind":"todo"}\n{"path":"b.ts","kind":"todo"}\n';
+  assert.equal(append(['write', ...at, '--file', 'items.jsonl'], items).exit, 0);
+  assert.equal(readFileSync(join(folder, 'items.jsonl'), 'utf8'), items);
+  assert.equal(append(['write', ...at, '--file', 'items.jsonl', '--empty'], '').exit, 0);
+  assert.equal(readFileSync(join(folder, 'items.jsonl'), 'utf8'), '', '--empty lets a catalog be emptied on purpose');
+
+  const run = '{"date":"2026-12-10","commit":"abc","blanket":4}';
+  assert.deepEqual(append(['line', ...at, '--file', 'history.jsonl'], run).out, { t: 'appended', path: join(folder, 'history.jsonl'), line: 1, shared: true });
+  assert.equal(append(['line', ...at, '--file', 'history.jsonl'], run).out.line, 2);
+
+  const scorecard = join(main, '.claude', 'clean-code', 'scorecard.md');
+  assert.equal(append(['write', '--root', wt, '--file', 'scorecard.md'], '# Scorecard\n').out.path, scorecard);
+  assert.equal(readFileSync(scorecard, 'utf8'), '# Scorecard\n');
+  assert.equal(existsSync(join(wt, '.claude')), false);
+});
+
 test('a worktree whose catalog is committed appends to its own, ending an unterminated last line first', () => {
   const { wt } = checkouts('node_modules/\n');
   const ledger = join(wt, '.claude', 'clean-code', 'ledger.jsonl');
@@ -76,10 +106,34 @@ test('appends nothing for input that is not one object with its key, a bad entry
     [['ledger'], RECORD, 'usage'],
     [['ledger', '--root', join(main, 'missing')], RECORD, 'usage'],
     [['record', '--root', main], RECORD, 'usage'],
+    [['settled', '--root', main, '--entry', 'a', '--file', 'x.jsonl'], '{"decision":"x"}', 'usage'],
+    [['line', '--root', main, '--file', 'history.jsonl'], RECORD, 'usage'],
+    [['line', '--root', main, '--entry', 'a', '--file', 'report.md'], RECORD, 'usage'],
+    [['line', '--root', main, '--entry', 'a', '--file', 'settled.jsonl'], RECORD, 'usage'],
+    [['line', '--root', main, '--entry', 'a', '--file', 'history.jsonl'], `${RECORD}\n${RECORD}`, 'not_one_line'],
+    [['write', '--root', main, '--file', 'ledger.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'a', '--file', 'Settled.JSONL'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'a', '--file', 'sub/report.md'], 'x', 'usage'],
+    [['write', '--root', main, '--entry', 'a', '--file', '..'], 'x', 'usage'],
+    [['write', '--root', main, '--entry', 'a'], 'x', 'usage'],
+    [['write', '--root', main, '--package', 'apps/web', '--file', 'report.md'], 'x', 'usage'],
+    [['write', '--root', main, '--entry', 'a', '--file', 'items.jsonl'], `${RECORD}\n\n[1]\n`, 'not_object', 3],
+    [['write', '--root', main, '--entry', 'a', '--file', 'items.jsonl'], `${RECORD}\n{"a":\n`, 'bad_json', 2],
+    [['write', '--root', main, '--entry', 'a', '--file', 'report.md'], Buffer.from([0x23, 0xff, 0x0a]), 'not_utf8'],
+    [['write', '--root', main, '--entry', 'a', '--file', 'report.md'], '', 'empty'],
+    [['write', '--root', main, '--entry', 'a', '--file', 'items.jsonl'], String.fromCharCode(0xfeff), 'empty'],
+    [['write', '--root', main, '--entry', 'a', '--file', 'settled.jsonl.'], 'x', 'usage'],
+    [['write', '--root', main, '--entry', 'guard', '--file', 'rules.jsonl'], RECORD, 'usage'],
+    [['line', '--root', main, '--entry', 'guard', '--file', 'rules.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'find-reinvention', '--file', 'accepted.jsonl'], RECORD, 'usage'],
+    [['line', '--root', main, '--entry', 'find-dead-code', '--file', 'keep.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'theme-parity', '--file', 'allowlist.jsonl'], RECORD, 'usage'],
+    [['settled', '--root', main, '--entry', 'a', '--empty'], '{"decision":"x"}', 'usage'],
   ];
-  for (const [args, input, reason] of refused) {
+  for (const [args, input, reason, line] of refused) {
     const r = append(args, input);
     assert.deepEqual([r.exit, r.out.t, r.out.reason], [2, 'error', reason], args.join(' '));
+    if (line) assert.equal(r.out.line, line, args.join(' '));
   }
   assert.equal(existsSync(join(main, '.claude')), false);
 

@@ -125,7 +125,7 @@ tool's input" lists, and render its output as LEDGER.md "Scorecard layout" shows
 - The tool's summary line: lines read, shown, duplicates, superseded, rejected, each rejected line named.
 - The stamp: "from N lines through <latest at>", and any threshold the user changed in chat.
 
-Show the scorecard on demand. Save it to `clean-code/scorecard.md` only when the user asks.
+Show the scorecard on demand. Save it to `clean-code/scorecard.md` only when the user asks, with `upkeep-append.mjs write --root <repo> --file scorecard.md` (LEDGER.md "Writing").
 
 ### Recommend
 
@@ -297,14 +297,14 @@ Check holds, and always when:
 A check that could not run has failed. There is no skipped state.
 
 **R10. Report, catalog and run record.** Write the report as the entry's `REPORT.md` lays out, every
-number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists. The header's first
+number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists, each in the work folder and then into the ledger home with `upkeep-append.mjs write` (a `history.jsonl` line with `line`), never Edit or Write ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"). The header's first
 line is the share of each usage window the run took (find-reinvention's `finish` prints it as
 `plan_line`), when the owner gave the end reading. Its Spend line starts with the `line` that R8's
 `upkeep-spend.mjs` prints when the work is done (weighted tokens, with dollars only under `--usd`); this
 rule replaces any other model-spend figure or unit an entry's `REPORT.md` shows ("$<total>", "estimated
 from tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
 time). Then append the run record with `upkeep-append.mjs ledger`, never Edit or Write
-([ledger/LEDGER.md](references/ledger/LEDGER.md#appending) "Appending"), one line in the format LEDGER.md "The record" gives, with the entry's own metric and
+([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"), one line in the format LEDGER.md "The record" gives, with the entry's own metric and
 `comparable` fields and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
 header and the decision list, each decision as a **Decide** line with its choices, your pick and the why
 (`swf:where-we-stand`'s `references/end-of-turn.md`).
@@ -332,7 +332,7 @@ stopped instead of told:
 3. A settled decision no rule can enforce gets a one-line reason (no linter, or no rule can express it).
 4. Record each settled decision as one line of `settled.jsonl` in the entry's catalog folder, appended with
    `node ~/.claude/swf/bin/upkeep-append.mjs settled --root <repo> --entry <entry> [--package <scope>]`
-   (LEDGER.md "Appending"), never Edit or Write: `decision`
+   (LEDGER.md "Writing"), never Edit or Write: `decision`
    (the decision list item's first line), `date`, and whichever of `rule` (the guard rule's name),
    `lint` (the config file and the rule's id) and `reason` apply. The owner commits the rules file, the
    lint entry and this line together in one reviewed PR; the run commits nothing.

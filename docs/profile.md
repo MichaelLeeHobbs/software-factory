@@ -48,7 +48,7 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 
 `verify`, `seed data` and `benches` are read by run-plan, explore mode and where-we-stand instead of guessing. `none` says the repo has none; a line that isn't declared means nobody has said. A skill that needs one of these and finds it not declared asks and offers to add the line (the flow below); it never guesses a command.
 
-`builders` and `max builders` are read by `swf:batch` and run-plan; `generated` and `batch notes` by `swf:batch`, and `bin/batch-check.mjs` reads `generated` to fail a card merge that changed a protected file.
+`builders` and `max builders` are read by `swf:batch` and run-plan; `generated` and `batch notes` by `swf:batch`, and `bin/batch-check.mjs` reads `generated` to fail a card merge that changed a protected file. It reads the lines committed on the batch's base, plus any the batch adds, so a card can add a protection but not drop one.
 
 `load` and `max parallel` are read by the manager's room check (`swf-capacity.mjs --repo <dir>`) before it starts a session in the repo. A heavy or very heavy repo counts against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps (README, Configuration), and its sessions are told to run the full suite once, at the end.
 

@@ -98,4 +98,4 @@ The run fails when a gate command's result changed, a resolved config shows a ch
 
 ## Run record
 
-When the run ends, at whatever step, append one line to the ledger with `upkeep-append.mjs ledger` ([LEDGER.md](../ledger/LEDGER.md#appending)) as optimize-comments' [RUN-RECORD.md](optimize-comments/RUN-RECORD.md#run-record) shows, with `skill` `guardrails`, `scope` `.`, `check` `fail` when the Check above failed or the run stopped before step 8 and `pass` otherwise, `metric` and `value` null, `comparable` `mode=full`, and `report` null.
+When the run ends, at whatever step, append one line to the ledger with `upkeep-append.mjs ledger` ([LEDGER.md](../ledger/LEDGER.md#writing)) as optimize-comments' [RUN-RECORD.md](optimize-comments/RUN-RECORD.md#run-record) shows, with `skill` `guardrails`, `scope` `.`, `check` `fail` when the Check above failed or the run stopped before step 8 and `pass` otherwise, `metric` and `value` null, `comparable` `mode=full`, and `report` null.

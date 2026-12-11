@@ -2,7 +2,7 @@
 
 ## Where
 
-Use `clean-code/` inside your agent's project configuration folder, or `.clean-code/` at the repo root if your agent has none. If a `clean-code/` folder already exists in another folder at the repo root, use that one; if two exist, stop and name both. This skill's files go in `clean-code/css-override-census/`; for a package scope, in `clean-code/css-override-census/<repo path of the package>/` (for example `clean-code/css-override-census/apps/web/`). Write this folder and the shared `clean-code/ledger.jsonl` and nothing else in the repo; never commit.
+Use `clean-code/` inside your agent's project configuration folder, or `.clean-code/` at the repo root if your agent has none. If a `clean-code/` folder already exists in another folder at the repo root, use that one; if two exist, stop and name both. This skill's files go in `clean-code/css-override-census/`; for a package scope, in `clean-code/css-override-census/<repo path of the package>/` (for example `clean-code/css-override-census/apps/web/`). Write this folder and the shared `clean-code/ledger.jsonl` and nothing else in the repo; never commit. Write each file there with `upkeep-append.mjs` (`write` for a whole file, `line` for one JSONL line), never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)).
 
 **Legacy folder.** On the first write, if `css-census/` exists beside `clean-code/` (or `.css-census/` at the repo root), copy the whole folder into the new home: catalogs, history and user-owned files. A legacy package subfolder named after a package goes to that package's repo path; if more than one could match, stop and name the candidates. Say in the report header that you copied it and that the user can delete the legacy folder. Never read the legacy folder again, and never delete it yourself.
 
@@ -27,7 +27,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `deep` (the `--deep` value passed to `census`) |
 | `report` | repo-relative path of this run's `report.md` |
 
-Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in the file does not matter.
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in the file does not matter.
 
 ## What goes in it
 

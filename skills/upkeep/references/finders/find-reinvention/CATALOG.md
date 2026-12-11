@@ -18,7 +18,7 @@ records `"shared": true` in `run.json`; say in the report header that the catalo
 checkout's and why. A committed catalog, or a run in the main checkout, uses its own folder as above.
 
 A run writes this folder (`finish`), one line in `clean-code/.gitignore` (`init`), the shared
-`clean-code/ledger.jsonl` and nothing else in the repo; it never commits.
+`clean-code/ledger.jsonl` and nothing else in the repo; it never commits. Write `report.md` with `upkeep-append.mjs write` and the `history.jsonl` line with `upkeep-append.mjs line --file history.jsonl`, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)).
 
 **Legacy folder.** Before the first `init`, if `reinvention/` exists beside `clean-code/` (or
 `.reinvention/` at the repo root), copy the whole folder into the new home: catalogs, history and
@@ -56,7 +56,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `report` | repo-relative path of this run's `report.md` |
 | `tokens` | `finish`'s `tokens`, the model-weighted tokens this run's stages spent; left out when the run stopped before `finish` |
 
-Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.
 
 ## What goes in it
