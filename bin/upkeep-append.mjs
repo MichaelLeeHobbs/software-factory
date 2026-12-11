@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'n
 import { dirname, join, posix, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
+import { git } from './swf-profile.mjs';
 import { CatalogHomeError, ToolError, catalogHome, entryFolder, runTool } from './upkeep-lib.mjs';
 
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo>
@@ -24,10 +25,13 @@ line is the appended line's number in the file; shared is true when the home is 
 main checkout's. Afterwards the file is exactly its old bytes, a newline if they did
 not end in one, and the new line.
 
+--root may be any folder in the repo's work tree: its top level is used. The input
+line is trimmed of surrounding whitespace and a byte order mark.
+
 Exit codes: 0 appended; 1 appended, but the file is not its old bytes plus that one line
-(something else wrote it meanwhile): check it; 2 nothing appended: usage, input that is
-not one JSON object on one line or lacks its key, or two catalog homes (named on
-stderr); 3 internal error.`;
+(something else wrote it meanwhile), and line is null: check it; 2 nothing appended:
+usage, input that is not one JSON object on one line or lacks its key, or two catalog
+homes (named on stderr); 3 internal error, such as a folder it may not write.`;
 
 const KINDS = {
   ledger: { key: 'skill', options: {} },
@@ -48,12 +52,16 @@ export function parse(argv) {
     throw usage();
   }
   if (!values.root) throw usage();
-  const root = resolve(values.root);
-  if (!existsSync(root) || !statSync(root).isDirectory()) throw usage();
+  const given = resolve(values.root);
+  if (!existsSync(given) || !statSync(given).isDirectory()) throw usage();
+  // A package folder given as the root would grow a second ledger there.
+  const top = git(given, ['rev-parse', '--show-toplevel'], { timeout: 5000 });
+  const root = top ? resolve(top) : given;
   if (kind === 'ledger') return { kind, root };
   if (!ENTRY.test(values.entry ?? '')) throw usage();
-  const pkg = posix.normalize((values.package ?? '.').replace(/\\/g, '/')).replace(/\/$/, '');
-  if (posix.isAbsolute(pkg) || /^[A-Za-z]:/.test(pkg) || pkg.split('/').includes('..')) throw usage();
+  const raw = (values.package ?? '.').replace(/\\/g, '/');
+  const pkg = posix.normalize(raw).replace(/\/$/, '');
+  if (!pkg || posix.isAbsolute(raw) || /[:*?"<>|]/.test(pkg) || pkg.split('/').includes('..')) throw usage();
   return { kind, root, entry: values.entry, pkg };
 }
 
@@ -66,7 +74,7 @@ function lineOf(bytes, key) {
   } catch {
     throw new ToolError(1, 'bad_json');
   }
-  text = text.replace(/\r?\n$/, '');
+  text = text.trim();
   if (/[\r\n]/.test(text)) throw new ToolError(2, 'not_one_line');
   let rec;
   try {

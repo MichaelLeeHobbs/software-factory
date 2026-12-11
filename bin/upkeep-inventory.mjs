@@ -37,9 +37,11 @@ package folder, outside excluded folders, whose name no other one shares, throug
 exports (any condition that names a tracked source file), else main, module, types,
 typings or index. When no target is a tracked source file, one in build output
 counts through the tracked source it was built from: under the package's own
-tsconfig.json outDir, the same path under its rootDir; else under dist, lib or build,
-the same path under src. A .d.ts target reads as its .js twin. A .js or .jsx
-specifier finds a .ts or .tsx file first, as TypeScript does. module.exports = f (or a named function) is the default export;
+tsconfig.json outDir, the same path under its rootDir; else under dist, lib or
+build, the same path under src (a path already under src/ keeps it). A .d.ts,
+.d.mts or .d.cts target reads as its .js, .mjs or .cjs twin, then any built
+extension as any source one. A .js or .jsx specifier finds a .ts or .tsx file
+first, as TypeScript does. module.exports = f (or a named function) is the default export;
 module.exports = { a, b: c } and exports.x = f are named exports. calls lists the
 other rows a row's body calls or renders as a JSX tag, each name resolved
 from where it stands: a function in scope there, an import or require binding, a
@@ -382,23 +384,28 @@ function scopePackages(root, pkg = '.', ts = null) {
 const BUILD_DIRS = ['dist', 'lib', 'build'];
 const DECLARATION = { '.d.ts': '.js', '.d.mts': '.mjs', '.d.cts': '.cjs' };
 
-// The source a build-output target was compiled from: under the tsconfig's outDir, the same path under its rootDir;
-// else under dist, lib or build in the package folder, the same path under src (or the package folder, for a path
-// that already starts with src/). A declaration file maps to its .js twin, which resolvePath reads as .ts first.
+// The paths, for resolvePath, of the source a build-output target was compiled from: under the tsconfig's outDir, the
+// same path under its rootDir; else under dist, lib or build in the package folder, the same path under src (or the
+// package folder, for a path that already starts with src/). A declaration file maps to its .js twin, which
+// resolvePath reads as .ts first; then the path without its extension, since a bundler builds src/index.ts into
+// index.mjs and index.cjs, which TypeScript's own order reads only as .mts and .cts.
 function sourceOf(target, { dir, build }) {
   const decl = Object.keys(DECLARATION).find((ext) => target.endsWith(ext));
   const path = decl ? target.slice(0, -decl.length) + DECLARATION[decl] : target;
-  const under = (base) => (base && path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null);
+  const under = (base) => (!base ? null : path === base ? '' : path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null);
+  let source = null;
   const fromOut = under(build.outDir);
-  if (fromOut != null) return build.rootDir ? [posix.join(build.rootDir, fromOut)] : fallbackSource(dir, fromOut);
+  if (fromOut != null) source = build.rootDir ? posix.join(build.rootDir, fromOut) : fallbackSource(dir, fromOut);
   for (const out of BUILD_DIRS) {
-    const rest = under(posix.join(dir, out));
-    if (rest != null) return fallbackSource(dir, rest);
+    const rest = source == null ? under(posix.join(dir, out)) : null;
+    if (rest != null) source = fallbackSource(dir, rest);
   }
-  return [];
+  if (source == null) return [];
+  const stem = source.replace(/\.[cm]?[jt]sx?$/, '');
+  return stem === source ? [source] : [source, stem];
 }
 
-const fallbackSource = (dir, rest) => [rest.startsWith('src/') ? posix.join(dir, rest) : posix.join(dir, 'src', rest)];
+const fallbackSource = (dir, rest) => (rest === 'src' || rest.startsWith('src/') ? posix.join(dir, rest) : posix.join(dir, 'src', rest));
 
 // A bare specifier naming a workspace package (`@acme/utils`, `@acme/utils/format`): through its `exports` when it has
 // them, else a subpath as a path in its folder and the package itself through `main`, `module`, `types`, `typings`,

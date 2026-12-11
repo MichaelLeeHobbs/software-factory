@@ -52,6 +52,15 @@ test('a worktree whose catalog is committed appends to its own, ending an unterm
   assert.equal(readFileSync(ledger, 'utf8'), `old line\n${RECORD}\n`);
 });
 
+test('a package folder given as the root still appends to the repo ledger, and the line is trimmed of a BOM and spaces', () => {
+  const { main } = checkouts('');
+  mkdirSync(join(main, 'apps', 'web'), { recursive: true });
+  const ledger = join(main, '.claude', 'clean-code', 'ledger.jsonl');
+  assert.equal(append(['ledger', '--root', join(main, 'apps', 'web')], `${String.fromCharCode(0xfeff)}  ${RECORD}  \r\n`).out.path, ledger);
+  assert.equal(readFileSync(ledger, 'utf8'), `${RECORD}\n`);
+  assert.equal(existsSync(join(main, 'apps', 'web', '.claude')), false);
+});
+
 test('appends nothing for input that is not one object with its key, a bad entry or package, or two homes', () => {
   const { main } = checkouts('');
   const refused = [
@@ -62,6 +71,8 @@ test('appends nothing for input that is not one object with its key, a bad entry
     [['settled', '--root', main, '--entry', 'guardrails'], RECORD, 'missing_field'],
     [['settled', '--root', main, '--entry', '../x'], '{"decision":"x"}', 'usage'],
     [['settled', '--root', main, '--entry', 'a', '--package', '../up'], '{"decision":"x"}', 'usage'],
+    [['settled', '--root', main, '--entry', 'a', '--package', '/'], '{"decision":"x"}', 'usage'],
+    [['settled', '--root', main, '--entry', 'a', '--package', 'apps/a:b'], '{"decision":"x"}', 'usage'],
     [['ledger'], RECORD, 'usage'],
     [['ledger', '--root', join(main, 'missing')], RECORD, 'usage'],
     [['record', '--root', main], RECORD, 'usage'],
