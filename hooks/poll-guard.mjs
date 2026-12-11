@@ -12,9 +12,29 @@ import { hookState, log } from './lib/manager-session.mjs';
 const HOOK = 'poll-guard';
 const SLEEP = new Set(['sleep', 'start-sleep']);
 const LEADING = new Set(['do', 'then', 'else', '{', '}', '(', '!', 'time']);
-const TASK_OUTPUT = /\.output$/i;
+// A task's output file is always named by its path; a bare `.output` is a jq filter or a property.
+const TASK_OUTPUT = /[\/][^\/\s'"]+\.output$/i;
+// A `for` loop that sleeps is a bounded retry unless it runs this many passes or sleeps this long in one.
+const LONG_LOOP_PASSES = 20;
+const LONG_SLEEP_SECONDS = 10;
 
 const isSleep = (word) => SLEEP.has(String(word ?? '').toLowerCase());
+const largestNumber = (text) => Math.max(0, ...(String(text).match(/\d+/g) ?? []).map(Number));
+const UNIT = { s: 1, m: 60, h: 3600, d: 86400 };
+
+// Seconds a sleep's words ask for: bash `sleep 30`/`sleep 1m`, PowerShell `Start-Sleep 30`/`-Seconds 30`/`-Milliseconds 500`.
+function sleepSeconds(args) {
+  let seconds = 0;
+  for (let i = 0; i < args.length; i++) {
+    const ms = /^-m(illiseconds)?$/i.test(args[i]);
+    const value = /^-/.test(args[i]) ? args[++i] : args[i];
+    const m = /^(\d+(?:\.\d+)?)([smhd]?)$/i.exec(value ?? '');
+    if (m) seconds = Math.max(seconds, ms ? Number(m[1]) / 1000 : Number(m[1]) * UNIT[(m[2] || 's').toLowerCase()]);
+  }
+  return seconds;
+}
+
+const pollsInLoop = (loops, seconds) => loops.some((l) => l.poll) || (loops.length > 0 && seconds >= LONG_SLEEP_SECONDS);
 
 function bashPoll(command) {
   const loops = [];
@@ -22,28 +42,29 @@ function bashPoll(command) {
   for (let words of simpleCommands(withoutHeredocs(command))) {
     let isFor = false;
     for (;;) {
+      if (/^\(./.test(words[0] ?? '')) words = [words[0].slice(1), ...words.slice(1)];
       if (words[0] === 'done') loops.pop();
-      else if (words[0] === 'while' || words[0] === 'until') loops.push(true);
+      else if (words[0] === 'while' || words[0] === 'until') loops.push({ poll: true });
       else if (words[0] === 'for' || words[0] === 'select') {
-        loops.push(false);
+        loops.push({ poll: largestNumber(words.join(' ')) >= LONG_LOOP_PASSES });
         isFor = true;
       } else if (!LEADING.has(words[0])) break;
       words = words.slice(1);
     }
     if (isFor || !words.length) continue;
     if (isSleep(words[0])) {
-      if (loops.includes(true)) return 'loop';
+      if (pollsInLoop(loops, sleepSeconds(words.slice(1)))) return 'loop';
       slept = true;
     } else if (slept && words.some((w) => TASK_OUTPUT.test(w))) return 'reread';
   }
   return null;
 }
 
-// Quoted strings and comments blanked to spaces, keeping every other character's index.
-const blankStrings = (text) =>
-  text.replace(/<#[\s\S]*?#>|'(?:[^']|'')*'|"(?:[^"`]|`.|"")*"|(?<=^|\s)#[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
+const COMMENTS = /<#[\s\S]*?#>|(?<=^|\s)#[^\n]*/g;
+const blank = (m) => m.replace(/[^\n]/g, ' ');
+// Strings and comments blanked, keeping every other character's index.
+const blankStrings = (text) => text.replace(new RegExp(`'(?:[^']|'')*'|"(?:[^"\`]|\`.|"")*"|${COMMENTS.source}`, 'g'), blank);
 
-// The text between the brace at `open` and its partner.
 function braced(text, open) {
   let depth = 0;
   for (let i = open; i < text.length; i++) {
@@ -62,24 +83,31 @@ function parenEnd(text, open) {
   return text.length;
 }
 
-const PS_SLEEP = /(?<![\w$-])(?:start-sleep|sleep)\b|::sleep\s*\(/i;
+const PS_SLEEP = /(?<![\w$-])(?:start-sleep|sleep)\b([^;\n}|]*)|::sleep\s*\(\s*(\d+)/gi;
+const psSleeps = (text) => [...text.matchAll(PS_SLEEP)].map((m) => (m[2] !== undefined ? Number(m[2]) / 1000 : sleepSeconds(m[1].trim().split(/\s+/))));
 
 function powershellPoll(command) {
-  const text = blankStrings(withoutHeredocs(command));
-  const bodies = [];
-  for (const m of text.matchAll(/(?<![\w$-])(while|until|do)\b/gi)) {
+  const source = withoutHeredocs(command);
+  const text = blankStrings(source);
+  for (const m of text.matchAll(/(?<![\w$-])(while|until|do|for|foreach)\b/gi)) {
+    const kind = m[1].toLowerCase();
     let at = m.index + m[0].length;
-    if (m[1].toLowerCase() !== 'do') {
+    let passes = 0;
+    if (kind !== 'do') {
       const paren = text.slice(at).search(/\S/);
       if (paren < 0 || text[at + paren] !== '(') continue;
-      at = parenEnd(text, at + paren);
+      const close = parenEnd(text, at + paren);
+      passes = largestNumber(text.slice(at + paren, close));
+      at = close;
     }
     const brace = text.slice(at).search(/\S/);
-    if (brace >= 0 && text[at + brace] === '{') bodies.push(braced(text, at + brace));
+    if (brace < 0 || text[at + brace] !== '{') continue;
+    const sleeps = psSleeps(braced(text, at + brace));
+    if (!sleeps.length) continue;
+    if (!kind.startsWith('for') || passes >= LONG_LOOP_PASSES || Math.max(...sleeps) >= LONG_SLEEP_SECONDS) return 'loop';
   }
-  if (bodies.some((b) => PS_SLEEP.test(b))) return 'loop';
-  const sleep = PS_SLEEP.exec(text);
-  return sleep && /\.output\b/i.test(withoutHeredocs(command).slice(sleep.index)) ? 'reread' : null;
+  const sleep = new RegExp(PS_SLEEP.source, 'i').exec(text);
+  return sleep && /[\/][^\/\s'"]+\.output\b/i.test(source.replace(COMMENTS, blank).slice(sleep.index)) ? 'reread' : null;
 }
 
 export const pollKind = (tool, command) => (tool === 'PowerShell' ? powershellPoll(command) : tool === 'Bash' ? bashPoll(command) : null);

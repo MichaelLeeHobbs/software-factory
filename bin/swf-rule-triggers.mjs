@@ -103,7 +103,7 @@ export const withoutHeredocs = (command) =>
     .replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g, '')
     .replace(/@(['"])[ \t]*\r?\n[\s\S]*?\r?\n\1@/g, "''");
 
-const CD = new Set(['cd', 'pushd', 'Set-Location', 'sl', 'chdir']);
+const CD = new Set(['cd', 'pushd', 'Push-Location', 'Set-Location', 'sl', 'chdir']);
 // Git Bash hands native tools `/c/x` as `C:/x`; a hook resolving the same text must do the same.
 const nativePath = (p) => (process.platform === 'win32' ? p.replace(/^\/([a-z])(?=\/|$)/i, '$1:') : p);
 export const within = (dir, p) => (isAbsolute(nativePath(p)) ? nativePath(p) : resolve(dir, nativePath(p)));

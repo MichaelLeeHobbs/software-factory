@@ -62,7 +62,7 @@ test('a commit in a checkout another live session works in is refused once, with
   assert.ok(hook('git commit -m x', { session: 'third' }), 'another session is refused on its own');
 });
 
-test('a checkout only this session works in passes, subagents included', () => {
+test('a checkout only this session works in passes', () => {
   liveSession('me', main);
   assert.equal(hook('git commit -m x'), null);
   assert.equal(hook('git commit -m x', { cwd: linked }), null, 'a worktree no live session sits in');

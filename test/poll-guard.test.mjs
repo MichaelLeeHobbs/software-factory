@@ -17,7 +17,7 @@ beforeEach(() => {
 
 const TASK = 'C:/Users/u/AppData/Local/Temp/claude/abc/def/tasks/b1x2.output';
 
-test('Bash: a while or until loop that sleeps is a poll, wherever the sleep sits', () => {
+test('Bash: a while or until loop that sleeps, or a long for loop that does, is a poll', () => {
   for (const command of [
     'until curl -sf localhost:3000/health; do sleep 2; done',
     'while ! test -f done.flag; do sleep 5; done; echo ready',
@@ -27,13 +27,17 @@ test('Bash: a while or until loop that sleeps is a poll, wherever the sleep sits
     'n=0; while [ $n -lt 5 ]; do n=$((n+1)); sleep 1; done',
     'bash -c "until docker ps | grep db; do sleep 3; done"',
     'while true; do { sleep 1; }; done',
+    '(while true; do sleep 1; done)',
+    'for i in $(seq 1 120); do gh pr checks 12 && break; sleep 30; done',
+    'for i in {1..60}; do curl -sf localhost && break; sleep 2; done',
+    'for i in 1 2 3; do gh run view 9 && break; sleep 1m; done',
   ]) {
     assert.equal(pollKind('Bash', command), 'loop', command);
   }
 });
 
 test("Bash: a sleep then a read of a background task's output file is a poll", () => {
-  for (const command of [`sleep 60 && tail -20 ${TASK}`, `sleep 30; cat "${TASK}"`, `for i in 1 2 3; do sleep 10; tail -5 ${TASK}; done`]) {
+  for (const command of [`sleep 60 && tail -20 ${TASK}`, `sleep 30; cat "${TASK}"`, `for i in 1 2 3; do sleep 5; tail -5 ${TASK}; done`]) {
     assert.equal(pollKind('Bash', command), 'reread', command);
   }
 });
@@ -43,6 +47,8 @@ test('Bash near misses pass: loops without sleep, sleeps outside a while loop, d
     'while read -r line; do echo "$line"; done < list.txt',
     'while read -r line; do echo "$line"; done < list.txt; sleep 1',
     'for i in 1 2 3; do curl -sf localhost && break; sleep 2; done',
+    'for f in *.png; do convert "$f" out.jpg; sleep 1; done',
+    'sleep 5; gh api repos/acme/app/actions/runs --jq .output',
     'sleep 2',
     `tail -20 ${TASK}`,
     `cat ${TASK}; sleep 1`,
@@ -58,13 +64,15 @@ test('Bash near misses pass: loops without sleep, sleeps outside a while loop, d
   }
 });
 
-test('PowerShell: while, until and do loops that sleep are polls, as is a sleep then a task output read', () => {
+test('PowerShell: while, until and do loops that sleep, long for loops that do, and a sleep then a task output read are polls', () => {
   for (const command of [
     'while (-not (Test-Path done.flag)) { Start-Sleep -Seconds 5 }',
     'do { $r = gh pr checks 12; Start-Sleep 30 } until ($LASTEXITCODE -eq 0)',
     'do {\n  Start-Sleep -Milliseconds 500\n} while ((Get-Process node -ErrorAction SilentlyContinue))',
     'while ($true) { if (Test-Path x) { break }; sleep 2 }',
     'while ($i -lt 10) { [System.Threading.Thread]::Sleep(1000); $i++ }',
+    'for ($i = 0; $i -lt 60; $i++) { gh pr checks 12; Start-Sleep 30 }',
+    'foreach ($n in 1..3) { if (Test-Path x) { break }; Start-Sleep -Seconds 20 }',
   ]) {
     assert.equal(pollKind('PowerShell', command), 'loop', command);
   }
@@ -75,6 +83,9 @@ test('PowerShell near misses pass', () => {
   for (const command of [
     'while ($line = $reader.ReadLine()) { Write-Output $line }',
     'foreach ($f in Get-ChildItem) { Start-Sleep 1; Remove-Item $f }',
+    'for ($i = 0; $i -lt 3; $i++) { if (Test-Path x) { break }; Start-Sleep -Milliseconds 500 }',
+    'Start-Sleep 5; $r.Output',
+    'Start-Sleep 2 # then read x.output',
     'Start-Sleep 2',
     'Write-Output "while ($true) { Start-Sleep 1 }"',
     "git commit -m @'\nwhile ($true) { Start-Sleep 1 }\n'@",

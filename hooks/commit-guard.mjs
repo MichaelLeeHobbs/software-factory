@@ -23,7 +23,6 @@ const commitCall = (command, cwd) =>
 const worktreeOf = (path, worktrees) =>
   worktrees.filter((w) => isInside(path, w)).sort((a, b) => b.length - a.length)[0] ?? null;
 
-// Live sessions other than this one whose working folder is in the checkout `top`.
 function sharers(top, dir, sessionId) {
   const list = git(dir, ['worktree', 'list', '--porcelain'], { timeout: 2000 });
   if (list === null) return [];
