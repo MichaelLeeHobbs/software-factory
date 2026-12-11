@@ -7,7 +7,7 @@ your agent has none. If a `clean-code/` folder already exists in another folder 
 that one; if two exist, stop and name both. This skill's files go in `clean-code/theme-parity/`; for a
 package scope, in `clean-code/theme-parity/<repo path of the package>/` (for example
 `clean-code/theme-parity/apps/web/`). Write this folder and the shared `clean-code/ledger.jsonl` and
-nothing else in the repo; never commit. The report header names the folder.
+nothing else in the repo; never commit. Write each file there with `upkeep-append.mjs` (`write` for a whole file, `line` for one JSONL line), never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)). The report header names the folder.
 
 **Legacy folder.** On the first write, if `theme-parity/` exists beside `clean-code/` (or `.theme-parity/`
 at the repo root), copy the whole folder into the new home: catalogs, history and user-owned files. A
@@ -65,4 +65,4 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `report` | repo-relative path of this run's `report.md` |
 
 Two runs are comparable only when their `comparable` strings are equal: the same mode, threshold, screen
-set and theme set. Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in the file does not matter.
+set and theme set. Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in the file does not matter.

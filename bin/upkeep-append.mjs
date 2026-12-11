@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Appends the one line an upkeep entry writes by hand (the run record, a settled decision) to the ledger home
-// catalogHome finds, so a session in a linked worktree writes the main checkout's ledger with a shell write, which
-// the desktop app's Edit and Write refuse there (#178).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+// Writes every file an upkeep entry writes by hand (the run record, a settled decision, a history line, the
+// report and catalog files) into the ledger home catalogHome finds, so a session in a linked worktree writes the
+// main checkout's ledger with a shell write, which the desktop app's Edit and Write refuse there (#178, #195).
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
@@ -11,43 +11,66 @@ import { CatalogHomeError, ToolError, catalogHome, entryFolder, runTool } from '
 
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo>
        upkeep-append.mjs settled --root <repo> --entry <entry> [--package <repo path, default .>]
+       upkeep-append.mjs line --root <repo> --entry <entry> [--package <path>] --file <name>.jsonl
+       upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name> [--empty]
 
-Reads one JSON object, on one line, from standard input and appends it to
+ledger, settled and line read one JSON object, on one line, from standard input and append it to
   ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill")
   settled: <ledger home>/<entry>/<package>/settled.jsonl, a settled decision (it needs
            a string "decision")
+  line:    <ledger home>/<entry>/<package>/<name>.jsonl, such as a history line
+write reads a whole file from standard input and replaces <ledger home>/<entry>/<package>/<name>
+(<ledger home>/<name> without --entry), such as report.md or a catalog file. A .jsonl file
+must hold one JSON object per non-empty line. Empty input is refused unless --empty says
+the file is meant to be empty.
 The ledger home is the one LEDGER.md "Where" names: in a linked worktree whose
 clean-code folder git ignores, the main checkout's. The folders are created as needed.
+<name> is one file name. line and write refuse ledger.jsonl and settled.jsonl (their own
+commands), the guard entry (swf-guard.mjs add), and accepted.jsonl, keep.jsonl and
+allowlist.jsonl, which only the owner writes.
 
   {"t":"appended","path":"<file>","line":12,"shared":true}
+  {"t":"written","path":"<file>","bytes":5120,"shared":true}
 
 line is the appended line's number in the file; shared is true when the home is the
-main checkout's. Afterwards the file is exactly its old bytes, a newline if they did
-not end in one, and the new line.
+main checkout's. After an append the file is exactly its old bytes, a newline if they
+did not end in one, and the new line; after a write it is exactly the input.
 
---root may be any folder in the repo's work tree: its top level is used. The input
-line is trimmed of surrounding whitespace and a byte order mark.
+--root may be any folder in the repo's work tree: its top level is used. Appended lines
+are trimmed of surrounding whitespace and a byte order mark; a written file loses only
+a leading byte order mark.
 
-Exit codes: 0 appended; 1 appended, but the file is not its old bytes plus that one line
-(something else wrote it meanwhile), and line is null: check it; 2 nothing appended:
-usage, input that is not one JSON object on one line or lacks its key, or two catalog
-homes (named on stderr); 3 internal error, such as a folder it may not write.`;
+Exit codes: 0 done; 1 done, but the file is not what it should be (something else wrote
+it meanwhile; an appended record's line is null): check it; 2 nothing written: usage,
+input that is empty, not UTF-8, not one JSON object on one line, lacking its key, or a
+.jsonl line that is not an object (line names it), or two catalog homes (named on stderr); 3 internal error, such
+as a folder it may not write.`;
 
+const PLACE = { entry: { type: 'string' }, package: { type: 'string' }, file: { type: 'string' } };
 const KINDS = {
   ledger: { key: 'skill', options: {} },
-  settled: { key: 'decision', options: { entry: { type: 'string' }, package: { type: 'string' } } },
+  settled: { key: 'decision', entry: 'required', options: PLACE },
+  line: { entry: 'required', file: 'jsonl', options: PLACE },
+  write: { entry: 'optional', file: 'any', options: { ...PLACE, empty: { type: 'boolean' } } },
 };
 
 const ENTRY = /^[a-z0-9][a-z0-9-]*$/;
+// No trailing dot: Windows keeps it on a `\\?\` path, making a file most tools can't open.
+const FILE = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9_-])?$/;
+// Files another flow owns: the two with their own commands, the guard rules (`swf-guard.mjs add`), and the ones
+// only the owner writes.
+const NOT_HERE = new Set(['ledger.jsonl', 'settled.jsonl', 'accepted.jsonl', 'keep.jsonl', 'allowlist.jsonl']);
+const NOT_HERE_ENTRIES = new Set(['guard']);
 
 const usage = () => new ToolError(0, 'usage');
 
 export function parse(argv) {
   const [kind, ...rest] = argv;
   if (!Object.hasOwn(KINDS, kind ?? '')) throw usage();
+  const spec = KINDS[kind];
   let values;
   try {
-    ({ values } = parseArgs({ args: rest, strict: true, options: { root: { type: 'string' }, ...KINDS[kind].options } }));
+    ({ values } = parseArgs({ args: rest, strict: true, options: { root: { type: 'string' }, ...spec.options } }));
   } catch {
     throw usage();
   }
@@ -58,40 +81,72 @@ export function parse(argv) {
   const top = git(given, ['rev-parse', '--show-toplevel'], { timeout: 5000 });
   const root = top ? resolve(top) : given;
   if (kind === 'ledger') return { kind, root };
+  if (spec.file) {
+    const file = values.file ?? '';
+    if (!FILE.test(file) || NOT_HERE.has(file.toLowerCase())) throw usage();
+    if (spec.file === 'jsonl' && !file.endsWith('.jsonl')) throw usage();
+    if (NOT_HERE_ENTRIES.has(values.entry)) throw usage();
+  } else if (values.file !== undefined || values.empty !== undefined) throw usage();
+  const empty = values.empty === true;
+  if (values.entry === undefined && spec.entry === 'optional') {
+    if (values.package !== undefined) throw usage();
+    return { kind, root, file: values.file, empty };
+  }
   if (!ENTRY.test(values.entry ?? '')) throw usage();
   const raw = (values.package ?? '.').replace(/\\/g, '/');
   const pkg = posix.normalize(raw).replace(/\/$/, '');
   if (!pkg || posix.isAbsolute(raw) || /[:*?"<>|]/.test(pkg) || pkg.split('/').includes('..')) throw usage();
-  return { kind, root, entry: values.entry, pkg };
+  return { kind, root, entry: values.entry, pkg, file: values.file, empty };
 }
 
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-function lineOf(bytes, key) {
-  let text;
+const decode = (bytes, reason) => {
   try {
-    text = utf8.decode(bytes);
+    return utf8.decode(bytes);
   } catch {
-    throw new ToolError(1, 'bad_json');
+    throw new ToolError(1, reason);
   }
-  text = text.trim();
-  if (/[\r\n]/.test(text)) throw new ToolError(2, 'not_one_line');
+};
+
+const jsonObject = (text, line) => {
   let rec;
   try {
     rec = JSON.parse(text);
   } catch {
-    throw new ToolError(1, 'bad_json');
+    throw new ToolError(line, 'bad_json');
   }
-  if (rec === null || typeof rec !== 'object' || Array.isArray(rec)) throw new ToolError(1, 'not_object');
-  if (typeof rec[key] !== 'string' || !rec[key]) throw new ToolError(1, 'missing_field');
+  if (rec === null || typeof rec !== 'object' || Array.isArray(rec)) throw new ToolError(line, 'not_object');
+  return rec;
+};
+
+function lineOf(bytes, key) {
+  const text = decode(bytes, 'bad_json').trim();
+  if (/[\r\n]/.test(text)) throw new ToolError(2, 'not_one_line');
+  const rec = jsonObject(text, 1);
+  if (key && (typeof rec[key] !== 'string' || !rec[key])) throw new ToolError(1, 'missing_field');
   return text;
+}
+
+// A forgotten redirect gives empty input; replacing a report or catalog with nothing needs --empty.
+function fileOf(bytes, name, empty) {
+  const body = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(3) : bytes;
+  if (!body.length && !empty) throw new ToolError(0, 'empty');
+  const text = decode(body, 'not_utf8');
+  if (name.endsWith('.jsonl')) {
+    text.split('\n').forEach((line, i) => {
+      if (line.trim()) jsonObject(line, i + 1);
+    });
+  }
+  return body;
 }
 
 function home(root, run) {
   try {
     const { home: dir, shared } = catalogHome(root);
     if (run.kind === 'ledger') return { path: join(dir, 'ledger.jsonl'), shared };
-    return { path: join(entryFolder(root, run.entry, run.pkg), 'settled.jsonl'), shared };
+    const folder = run.entry ? entryFolder(root, run.entry, run.pkg) : dir;
+    return { path: join(folder, run.kind === 'settled' ? 'settled.jsonl' : run.file), shared };
   } catch (e) {
     if (!(e instanceof CatalogHomeError)) throw e;
     process.stderr.write(`${e.message}\n`);
@@ -101,7 +156,7 @@ function home(root, run) {
 
 const newlines = (bytes) => bytes.reduce((n, b) => n + (b === 0x0a ? 1 : 0), 0);
 
-export function run(parsed, stdin) {
+function append(parsed, stdin) {
   const text = lineOf(stdin, KINDS[parsed.kind].key);
   const { path, shared } = home(parsed.root, parsed);
   mkdirSync(dirname(path), { recursive: true });
@@ -112,6 +167,24 @@ export function run(parsed, stdin) {
   const exact = after.equals(Buffer.concat([before, add]));
   return { records: [{ t: 'appended', path, line: exact ? newlines(after) : null, shared }], exit: exact ? 0 : 1 };
 }
+
+// Through a temporary file and a rename, so a reader never sees half a report.
+function write(parsed, stdin) {
+  const body = fileOf(stdin, parsed.file, parsed.empty);
+  const { path, shared } = home(parsed.root, parsed);
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, body);
+    renameSync(tmp, path);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+  const exact = readFileSync(path).equals(body);
+  return { records: [{ t: 'written', path, bytes: body.length, shared }], exit: exact ? 0 : 1 };
+}
+
+export const run = (parsed, stdin) => (parsed.kind === 'write' ? write(parsed, stdin) : append(parsed, stdin));
 
 const parseOrShowUsage = (argv) => {
   try {

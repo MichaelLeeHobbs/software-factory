@@ -7,7 +7,7 @@ your agent has none. If a `clean-code/` folder already exists in another folder 
 one; if two exist, stop and name both. This skill's files go in `clean-code/find-dead-code/`; for a
 package scope, in `clean-code/find-dead-code/<repo path of the package>/` (for example
 `clean-code/find-dead-code/apps/web/`). Write this folder and the shared `clean-code/ledger.jsonl` and
-nothing else in the repo; never commit. Never edit the repo's ignore file; the report warns before anyone
+nothing else in the repo; never commit. Write each file there with `upkeep-append.mjs` (`write` for a whole file, `line` for one JSONL line), never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)). Never edit the repo's ignore file; the report warns before anyone
 commits the folder.
 
 **Legacy folder.** On the first write, if `dead-code/` exists beside `clean-code/` (or `.dead-code/` at
@@ -38,7 +38,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `kinds` (kinds in scope, sorted, joined by `+`), `sources` (number of qualified evidence sources, never their labels), `windows` (each kind's window floor as `kind:days`, sorted, joined by `+`). `mode=degraded` exactly when `degraded` is not `false` |
 | `report` | repo-relative path of this run's `report.md` |
 
-Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.
 
 ## What goes in it

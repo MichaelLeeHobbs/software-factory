@@ -7,7 +7,7 @@ your agent has none. If a `clean-code/` folder already exists in another folder 
 one; if two exist, stop and name both. Write the report to `clean-code/triage-todos/report.md` for the
 whole repo, or `clean-code/triage-todos/<scope>/report.md` for a package or folder. Replace the previous
 report only after this run's checks are done. Besides the report, the run record, and the comment edits
-the user approves in step 7, write nothing in the repo, and never commit.
+the user approves in step 7, write nothing in the repo, and never commit. Write the report with `upkeep-append.mjs write`, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)).
 
 ## Layout
 
@@ -82,7 +82,7 @@ line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 | `comparable` | `mode=full;spec=1;unmarked=on` or `unmarked=off`, as the report header says. Bump `spec` when MARKERS.md or the decision table changes |
 | `report` | repo-relative path of this run's `report.md` |
 
-Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.
 
 Tracker state changes without a commit, so a team re-runs this on a calendar, not on code churn: the

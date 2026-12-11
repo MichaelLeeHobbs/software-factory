@@ -7,7 +7,7 @@ your agent has none. If a `clean-code/` folder already exists in another folder 
 that one; if two exist, stop and name both. This skill's files go in `clean-code/asset-garden/`; for a
 package scope, in `clean-code/asset-garden/<repo path of the package>/` (for example
 `clean-code/asset-garden/apps/web/`). Write this folder and the shared `clean-code/ledger.jsonl` and
-nothing else in the repo; never commit. The report header names the folder and says whether version
+nothing else in the repo; never commit. Write each file there with `upkeep-append.mjs` (`write` for a whole file, `line` for one JSONL line), never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)). The report header names the folder and says whether version
 control ignores it.
 
 **Legacy folder.** On the first write, if `asset-garden/` exists beside `clean-code/` (or `.asset-garden/`
@@ -63,5 +63,5 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `passes` (the passes the Passes line marks `yes`, named `build`, `recording`, `near`, `size` and `icons` for removal build, recording, near duplicates, size and icons, sorted and joined with `+`, for example `icons+near+size`; `none` if no pass ran). A run with the removal build off starts with `mode=degraded` |
 | `report` | repo-relative path of this run's `report.md` |
 
-Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.

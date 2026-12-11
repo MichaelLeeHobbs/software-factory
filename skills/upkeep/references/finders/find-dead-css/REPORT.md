@@ -64,7 +64,7 @@ your agent has none. If a `clean-code/` folder already exists in another folder 
 that one; if two exist, stop and name both. This skill's files go in `clean-code/find-dead-css/`; for a
 package scope, in `clean-code/find-dead-css/<repo path of the package>/` (for example
 `clean-code/find-dead-css/apps/web/`). Write this folder and the shared `clean-code/ledger.jsonl` and
-nothing else in the repo; never commit.
+nothing else in the repo; never commit. Write each file there with `upkeep-append.mjs` (`write` for a whole file, `line` for one JSONL line), never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)).
 
 **Legacy folder.** On the first write, if `dead-css/` exists beside `clean-code/` (or `.dead-css/` at the
 repo root), copy the whole folder into the new home: catalogs, history and user-owned files. A legacy
@@ -114,5 +114,5 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `exact` (the lowercase hex SHA-256 of the bytes of `exact-only.txt`, in static-only mode too; a line without it counted fragments from every file) and `plan` (the hash of `plan.jsonl` that `history.jsonl` records; `none` in static-only mode). A static-only run's `comparable` starts with `mode=degraded` |
 | `report` | repo-relative path of this run's `report.md` |
 
-Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.
