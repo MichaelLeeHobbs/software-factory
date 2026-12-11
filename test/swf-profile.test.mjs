@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   BITBUCKET_CI_WAIT_DEFAULT,
+  GATE_KEYS,
   GITHUB_CI_WAIT_DEFAULT,
   matchesGenerated,
   parseBlock,
   parseProfile,
   parseRemote,
   proposeProfile,
+  readGate,
   readProfile,
 } from '../bin/swf-profile.mjs';
 
@@ -462,5 +464,159 @@ describe('readProfile and the CLI', () => {
   test('CLI exits 2 on a bad argument', () => {
     assert.equal(cli('--bogus').status, 2);
     assert.equal(cli('--repo', join(work, 'missing')).status, 2);
+  });
+});
+
+describe('readGate: the merge gate comes from the base branch', () => {
+  let tmp;
+  let origin;
+  let work;
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'swf-gate-'));
+    origin = join(tmp, 'origin.git');
+    work = join(tmp, 'work');
+  });
+  afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+  const gitIn = (dir, ...args) =>
+    execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' });
+  const commit = (file, text) => {
+    writeFileSync(join(work, file), text);
+    gitIn(work, 'add', file);
+    gitIn(work, 'commit', '-q', '--no-verify', '-m', `edit ${file}`);
+  };
+  const base = (block, file = 'CLAUDE.md') => {
+    mkdirSync(work);
+    gitIn(tmp, 'init', '-q', '--bare', '-b', 'main', origin);
+    gitIn(work, 'init', '-q', '-b', 'main');
+    gitIn(work, 'remote', 'add', 'origin', origin);
+    commit(file, block === null ? '# app\n' : doc(block));
+    gitIn(work, 'push', '-q', 'origin', 'main');
+    gitIn(work, 'checkout', '-q', '-b', 'change');
+  };
+  const cli = (...args) => {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    return { status: r.status, json: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
+  };
+  const PROFILE = 'tracker: github-issues\nhost: github';
+
+  test('a head adding `pace: fast` gets no standing yes', () => {
+    base(PROFILE);
+    commit('CLAUDE.md', doc(`${PROFILE}\npace: fast`));
+    assert.equal(readProfile(work).profile.pace, 'fast');
+    const r = readGate(work, { base: 'main' });
+    assert.equal(r.ok, true);
+    assert.equal(r.from, 'base');
+    assert.equal(r.gate.pace, 'careful');
+    assert.deepEqual(r.changed, [{ key: 'pace', base: 'careful', head: 'fast', applied: 'careful' }]);
+  });
+
+  test('a head removing `merge: gated` or lowering `main deploys` stays gated', () => {
+    base(`${PROFILE}\nmerge: gated\nmain deploys: prod`);
+    commit('CLAUDE.md', doc(`${PROFILE}\nmain deploys: none`));
+    const r = readGate(work, { base: 'origin/main' });
+    assert.equal(r.gate.merge, 'gated');
+    assert.equal(r.gate.mainDeploys, 'prod');
+    assert.deepEqual(r.changed.map((c) => c.key), ['merge', 'mainDeploys'].map((k) => GATE_KEYS[k]));
+  });
+
+  test('a head deleting its profile changes nothing', () => {
+    base(`${PROFILE}\nmerge: gated`);
+    commit('CLAUDE.md', '# app\n');
+    const r = readGate(work, { base: 'main' });
+    assert.equal(r.gate.merge, 'gated');
+    assert.equal(r.head, null);
+  });
+
+  test('`ci wait` and `review` come from the base', () => {
+    base(`${PROFILE}\nci wait: node wait.mjs <n>\nreview: .claude/review.md`);
+    commit('CLAUDE.md', doc(`${PROFILE}\nci wait: none\nreview: default`));
+    const r = readGate(work, { base: 'main' });
+    assert.equal(r.gate.ciWait, 'node wait.mjs <n>');
+    assert.equal(r.gate.review, '.claude/review.md');
+  });
+
+  test('a head may tighten the gate', () => {
+    base(`${PROFILE}\npace: fast`);
+    commit('CLAUDE.md', doc(`${PROFILE}\nmerge: gated\nmain deploys: staging`));
+    const r = readGate(work, { base: 'main' });
+    assert.deepEqual([r.gate.merge, r.gate.pace, r.gate.mainDeploys], ['gated', 'careful', 'staging']);
+  });
+
+  test('the base is read from origin, not from a local branch the change could move', () => {
+    base(`${PROFILE}\nmerge: gated`);
+    gitIn(work, 'checkout', '-q', 'main');
+    commit('CLAUDE.md', doc(PROFILE));
+    gitIn(work, 'checkout', '-q', 'change');
+    assert.equal(readGate(work, { base: 'main' }).gate.merge, 'gated');
+  });
+
+  test('a base with no profile block gives the defaults, tightened by the head', () => {
+    base(null);
+    commit('CLAUDE.md', doc(`${PROFILE}\npace: fast\nmain deploys: prod`));
+    const r = readGate(work, { base: 'main' });
+    assert.equal(r.ok, true);
+    assert.equal(r.from, 'defaults');
+    assert.deepEqual([r.gate.merge, r.gate.pace, r.gate.mainDeploys], ['open', 'careful', 'prod']);
+  });
+
+  test('the profile is found in AGENTS.md on the base', () => {
+    base(`${PROFILE}\nmerge: gated`, 'AGENTS.md');
+    const r = readGate(work, { base: 'main' });
+    assert.equal(r.source, 'AGENTS.md');
+    assert.equal(r.gate.merge, 'gated');
+  });
+
+  const assertClosed = (r, why) => {
+    assert.equal(r.ok, false);
+    assert.equal(r.from, 'closed');
+    assert.deepEqual([r.gate.merge, r.gate.pace, r.gate.mainDeploys], ['gated', 'careful', 'prod']);
+    assert.match(r.errors[0].message, why);
+    assert.match(r.errors[0].message, /gate is closed/);
+  };
+
+  test('no origin remote: the gate is closed', () => {
+    mkdirSync(work);
+    gitIn(work, 'init', '-q', '-b', 'main');
+    commit('CLAUDE.md', doc(`${PROFILE}\npace: fast`));
+    assertClosed(readGate(work, { base: 'main' }), /no `origin` remote/);
+  });
+
+  test('a base branch origin lacks: the gate is closed', () => {
+    base(PROFILE);
+    assertClosed(readGate(work, { base: 'release' }), /fetch `release`/);
+  });
+
+  test('a fresh origin with no default branch and no --base: the gate is closed', () => {
+    mkdirSync(work);
+    gitIn(tmp, 'init', '-q', '--bare', '-b', 'main', origin);
+    gitIn(work, 'init', '-q', '-b', 'main');
+    gitIn(work, 'remote', 'add', 'origin', origin);
+    commit('CLAUDE.md', doc(`${PROFILE}\npace: fast`));
+    const r = readGate(work);
+    assertClosed(r, /no base branch given/);
+    assert.equal(r.gate.ciWait, GITHUB_CI_WAIT_DEFAULT);
+  });
+
+  test('a broken profile on the base: the gate is closed', () => {
+    base('host: github\npace: quick');
+    commit('CLAUDE.md', doc(`${PROFILE}\npace: fast`));
+    const r = readGate(work, { base: 'main' });
+    assertClosed(r, /has errors/);
+    assert.deepEqual(r.baseErrors.map((e) => e.key), ['tracker', 'pace']);
+  });
+
+  test('CLI --gate exits 0 from the base and 1 when closed', () => {
+    base(`${PROFILE}\nmerge: gated`);
+    const read = cli('--repo', work, '--gate', '--base', 'main');
+    assert.equal(read.status, 0);
+    assert.equal(read.json.gate.merge, 'gated');
+    const closed = cli('--repo', work, '--gate', '--base', 'nope');
+    assert.equal(closed.status, 1);
+    assert.equal(closed.json.gate.merge, 'gated');
+  });
+
+  test('CLI --base without --gate exits 2', () => {
+    assert.equal(cli('--base', 'main').status, 2);
   });
 });

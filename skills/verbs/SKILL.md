@@ -38,6 +38,10 @@ node ~/.claude/swf/bin/swf-profile.mjs [--repo <dir>]
 A skill that only needs an optional line (`verify`, `seed data`, `benches`) and gets `null` asks for it
 and offers to add the line the same way; it never guesses a command.
 
+This profile is the working tree's, so a change can edit it. Anything that decides whether or how a
+change merges (`merge`, `pace`, `main deploys`, `ci wait`, `review`) is read from the base branch
+instead: see [Merging](#merging).
+
 ## Words
 
 - **Card:** a Jira work item or a GitHub issue. Its **key** is its id (`APP-123`, `#42`).
@@ -86,25 +90,40 @@ leftovers step in `~/.claude/swf/on-demand/leftovers.md`.
 | `approve-change <change>` | Approve a change, only where the host requires an approval before merge, and only for a change the human (or a standing yes, see [Merging](#merging)) said to land. Never approve your own change where the host forbids self-approval: report that a reviewer is needed | `read-change` shows your approval at the head commit you meant |
 | `merge-change <change>` | Merge an open, non-draft change you have the go-ahead to merge (see [Merging](#merging)), in the repo's allowed way, only at the head commit that was read, and only when every check has finished green. Refuse when its target is another change's branch that has already merged: retarget it first | `read-change` shows it merged, and its merge commit is an ancestor of the branch the work is meant for (normally the repo's main branch) |
 | `stop-auto-merge <change>` | Turn off auto-merge and take the change out of any merge queue, so nothing merges it without a person. Where the host has neither, say so | `read-change` shows no auto-merge armed and the change not queued |
-| `ci-wait <change>` | Wait for the change's checks with the profile's `ci wait` command, `<n>` replaced by the change number, run on its own as one background command: no `cd`, redirect, `echo $?` or polling loop. The exit notification is the result. With `ci wait: none`, there is no CI: say so and skip; a full local run on the head stands in ([the gate](../full-send/references/merge-gate.md#the-gate), item 2) | You hold the final state of every check (pass, fail, stopped) at the head commit you meant |
+| `ci-wait <change>` | Wait for the change's checks with the base profile's `ci wait` command ([Merging](#merging)), `<n>` replaced by the change number, run on its own as one background command: no `cd`, redirect, `echo $?` or polling loop. The exit notification is the result. With `ci wait: none`, there is no CI: say so and skip; a full local run on the head stands in ([the gate](../full-send/references/merge-gate.md#the-gate), item 2) | You hold the final state of every check (pass, fail, stopped) at the head commit you meant |
 | `ci-logs <change>` | Get the logs of the failed steps or jobs of the change's latest run | You hold each failed step's name and the log lines around its failure |
 
 ## Merging
 
 Merging is never implied.
 
+Read the **base profile**, the merge-deciding lines on the change's target branch, before `ci-wait`
+and again right before each merge decision:
+
+```sh
+node ~/.claude/swf/bin/swf-profile.mjs --gate --base <target branch> [--repo <dir>]
+```
+
+It fetches the target from `origin` and reads the profile there. Its `gate` holds `merge`, `pace`,
+`mainDeploys`, `ciWait` and `review`; every rule below, `ci-wait` and
+[the merge gate](../full-send/references/merge-gate.md#the-gate) use those values, never Step 0's. The
+change's own profile can only make `merge`, `pace` and `main deploys` stricter. Each entry in `changed`
+is a gating line the change edits: list it under **Heads up**; it takes effect once merged. Exit 1: the
+base couldn't be read (no `origin`, no such branch, a broken profile there), so `gate` falls closed:
+`merge: gated` and `main deploys: prod`, whatever the change says.
+
 - Each `merge-change` needs the human's go-ahead: a yes for that change, a "full send" for the task it
   belongs to (`swf:full-send`), or a standing yes the task's brief grants in so many words (for example
   "merge each slice's change when it's green"). A general go-ahead to build is not one, and a yes for one
   change is not a yes for the next. "Full stop" (`swf:full-stop`) means never merge.
-- With `pace: fast` in the profile, the line is a standing yes for every change a run-plan or full-send
+- With `pace: fast` in the base profile, the line is a standing yes for every change a run-plan or full-send
   task opens, except a merge that is a production deploy (`main deploys: prod`) and never under a full stop.
-- With `merge: gated` in the profile, only a yes for that change counts (a land request naming that one
+- With `merge: gated` in the base profile, only a yes for that change counts (a land request naming that one
   change is one; a queue request isn't): a full send or a standing yes stops at
   [the merge gate](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) with a handoff.
 - Merge only when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; a change you
   don't merge is handed off with one of its verdicts.
-- With `main deploys: prod` in the profile, a merge to main is a production deploy: ask for it as one,
+- With `main deploys: prod` in the base profile, a merge to main is a production deploy: ask for it as one,
   naming what ships. `staging` says the merge deploys to staging.
 - Read the change again right before merging. A change that merged, closed, moved to a new head commit or
   lost a green check since it was read is read and offered again, not merged.
