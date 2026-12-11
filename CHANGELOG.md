@@ -2,10 +2,16 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.54.0 (2026-12-11)
+## 0.56.0 (2026-12-11)
 
 - **find-reinvention counts imports of a workspace package that is built before use** (#186). When every entry of a package's `package.json` points at untracked build output (`main: dist/index.js`, `exports` naming `dist/index.mjs` and `dist/index.d.cts`, or `main: ./dist`), the inventory maps it back to the git-tracked source it was built from: under the package's own `tsconfig.json` `outDir`, the same path under its `rootDir`; else `dist/`, `lib/` or `build/` to `src/`, with any built extension read as any source one. A target that is already a tracked source file still wins, and a mapping that finds no tracked file leaves the importers at 0.
 - **upkeep's run record and settled decisions are appended by a tool** (#178). Every entry's run-record step and R12's `settled.jsonl` line now go through `node ~/.claude/swf/bin/upkeep-append.mjs ledger|settled`, which finds the ledger home the way the other upkeep tools do and checks the file grew by exactly that line. From a worktree session the desktop app refused the hand-written line in the main checkout and pointed the agent at a second ledger in the worktree, which removing the worktree lost.
+
+By hand: nothing
+
+## 0.54.0 (2026-12-11)
+
+- **A change can no longer loosen its own merge gate** (#182). Merge decisions used to read the profile from the working tree, which is the change's own branch, so a branch adding `pace: fast` or dropping `merge: gated` changed the rules it was judged by. Now `swf-profile.mjs --gate --base <branch>` fetches the target branch from `origin` and reads `merge`, `pace`, `main deploys`, `ci wait` and `review` there; swf:verbs "Merging", `ci-wait` and the merge gate use those values. The change's own lines can only make `merge`, `pace` and `main deploys` stricter, and each gating line it edits is listed for the report. A base that can't be read (no `origin`, no such branch, the change's own branch, a broken profile there) closes the gate: `merge: gated` and `main deploys: prod`, so every merge needs a yes for that change. A base with no profile block counts as the defaults. `--head <ref>` names the change when the reader runs outside its checkout. land-pr, batch and the pre-PR review rule read `review:` and `ci wait` from the base too. The other keys still come from the working tree.
 
 By hand: nothing
 
