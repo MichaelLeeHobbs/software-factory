@@ -72,7 +72,7 @@ Regenerate again, from step 1, after anything that changes a generated file's in
 
 Every fix below is made on the owning card's branch by that card's builder, sent by SendMessage ([builder worktrees](../../run-plan/references/isolated-agent-rules.md#builder-worktrees)); you merge the branch in again.
 
-- **Review** the batch diff against the base once (the profile's `review:` step), giving the reviewer each card's acceptance criteria and which merge brought it in, not the build narrative. Tell it to check commit messages' claims against the code. Fix each finding on the owning card's branch and merge that branch in again; a fix committed on the batch lands under no card. A finding that spans cards goes to the card whose change made it true.
+- **Review** the batch diff against the base once (the base profile's `review:` step), giving the reviewer each card's acceptance criteria and which merge brought it in, not the build narrative. Tell it to check commit messages' claims against the code. Fix each finding on the owning card's branch and merge that branch in again; a fix committed on the batch lands under no card. A finding that spans cards goes to the card whose change made it true.
 - **Test run:** every test any card wrote or changed, plus typecheck and lint of each touched package, in one run on the batch, redirected to a file with the exit status recorded. Fix a failure on its card's branch, merge again, rerun only what failed.
 - **PR:** push only when ready, since each push reruns CI. One PR to the base, title naming every card key then the theme, description in the shape below. Fix a CI failure on the owning card's branch, merge it in and push once.
 

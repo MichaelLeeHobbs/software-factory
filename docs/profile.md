@@ -52,6 +52,16 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 
 `load` and `max parallel` are read by the manager's room check (`swf-capacity.mjs --repo <dir>`) before it starts a session in the repo. A heavy or very heavy repo counts against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps (README, Configuration), and its sessions are told to run the full suite once, at the end.
 
+## Merge decisions read the base branch
+
+`merge`, `pace`, `main deploys`, `ci wait` and `review` decide whether and how a change lands, so a merge decision reads them from the change's target branch on `origin`, never from the change itself. Otherwise a branch could add `pace: fast` or drop `merge: gated` and loosen the gate it is judged by. `node ~/.claude/swf/bin/swf-profile.mjs --gate --base <branch>` fetches that branch and prints its values as `gate`. It compares them with the change at `HEAD`, or at the commit `--head <ref>` names:
+
+- A change that edits these lines is judged by the base's values until it merges. It can make `merge`, `pace` and `main deploys` stricter, never looser; each line it edits is listed under `changed`, and the skill reports it.
+- A base with no profile block counts as the defaults: the host's `ci wait` default and `review: default`, with `merge`, `pace` and `main deploys` tightened by the change's own lines.
+- When the base can't be read (no `origin` remote, no such branch or it can't be fetched, the base named is the change's own branch, its profile file isn't a regular file, or its profile has errors), the gate falls closed: `merge: gated`, `pace: careful`, `main deploys: prod`, so every merge needs a yes for that change. The reader exits 1 and says why.
+
+Every other key, and everything that isn't a merge decision, is read from the working tree.
+
 ## When the block is missing or broken
 
 A skill that needs the tracker or the host (anything that creates, reads, moves or links a card, or opens, checks or merges a PR) first reads the profile. If a required line is missing, or any line is in error (unknown or repeated key, a value the table doesn't allow):

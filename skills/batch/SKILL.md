@@ -17,7 +17,7 @@ Every card and PR step is done **with the verbs** ([verbs](../verbs/SKILL.md)); 
 
 ## 0. Load the project
 
-- Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile). You use `finish`, `main deploys`, `merge`, `ci wait` (through `ci-wait`), `review`, `verify`, `seed data`, and the batch keys: `builders`, `max builders`, `generated`, `batch notes` ([profile](../../docs/profile.md#keys)). If `verify:` or `seed data:` isn't declared, ask once before building and offer the line; never guess a command.
+- Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile). You use `finish`, `main deploys`, `merge`, `ci wait` (through `ci-wait`), `review` (these five from the base profile, swf:verbs "Merging"), `verify`, `seed data`, and the batch keys: `builders`, `max builders`, `generated`, `batch notes` ([profile](../../docs/profile.md#keys)). If `verify:` or `seed data:` isn't declared, ask once before building and offer the line; never guess a command.
 - **A project copy of `batch`** (`.claude/skills/` or `.agents/skills/`) wins over this file; check every time. A repo that wants to retire its own copy turns it into notes: [references/notes.md](references/notes.md).
 - **Read the batch notes** the profile's `batch notes:` names, if any: the repo's commands, CI quirks and board rules. They add to this skill; where they contradict it, they win and you say so in the report.
 - Run the [conventions pass](../debate-plan/references/conventions-pass.md), short: the owning skill and pattern per area, enough to brief builders.
@@ -77,7 +77,7 @@ Read each card's diff, merge it into the batch with `--no-ff`, and send wrong wo
 
 ## 5. One review, one test run, one PR
 
-As [branches.md](references/branches.md#one-review-one-test-run-one-pr) says: the profile's `review:` step once over the batch diff, every fix made by the owning card's builder on its branch; one test run on the batch through `node ~/.claude/swf/bin/swf-load.mjs run -- "<command>"`, redirected to a file with the exit status recorded; the profile's `verify:` step per card on `seed data:`; one PR whose title lists every card key, with per-card evidence.
+As [branches.md](references/branches.md#one-review-one-test-run-one-pr) says: the base profile's `review:` step once over the batch diff, every fix made by the owning card's builder on its branch; one test run on the batch through `node ~/.claude/swf/bin/swf-load.mjs run -- "<command>"`, redirected to a file with the exit status recorded; the profile's `verify:` step per card on `seed data:`; one PR whose title lists every card key, with per-card evidence.
 
 - A card whose change can't be seen until it's in production ("not observable in prod yet") is reported as **not verified**, with what will show it, never as verified.
 - With `ci wait: none`, the full local run on the final head is the CI.
