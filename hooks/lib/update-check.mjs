@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
+import { readJson } from '../../bin/swf-sessions.mjs';
 
 const DAY = 864e5;
 export const TELLS_PER_DAY = 3;
@@ -14,14 +15,6 @@ export function compareVersions(a, b) {
   for (let i = 1; i <= 3; i++) if (Number(pa[i]) !== Number(pb[i])) return Number(pa[i]) > Number(pb[i]) ? 1 : -1;
   return 0;
 }
-
-const readJson = (file) => {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-};
 
 export const defaultClaudeDir = () => process.env.SWF_HOOK_CLAUDE_DIR || join(homedir(), '.claude');
 export const pluginVersion = (root) => readJson(join(root, '.claude-plugin', 'plugin.json'))?.version ?? null;

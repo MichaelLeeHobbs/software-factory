@@ -12,13 +12,17 @@ export const UI_LINE =
 
 const FRAMEWORKS = new Set(['react', 'vue', 'svelte', '@angular/core', 'solid-js', 'preact', 'astro', 'lit', 'next', 'nuxt', '@sveltejs/kit', '@remix-run/react']);
 const NOT_SOURCE = /(^|\/)(node_modules|vendor|dist|build|coverage|fixtures|__fixtures__|tests?|e2e)\//i;
+// HTML alone is as often docs, reports, templates or vendored pages as a screen.
+const HTML = /\.html?$/i;
 const COVERED = /modern-web-guidance|\b(create|refactor)-ui(?![\w-])/;
+const DECLINE = /^[ \t>*_+#-]*(?:\d+[.)][ \t]+)?(?:\[[ xX]\][ \t]+)?[*_]*No UI line[*_]*[ \t]*:/im;
+const FENCED = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[^\n]*$/gm;
 
 export function uiCoverage(repoDir = process.cwd()) {
   const dir = resolve(repoDir);
   const root = resolve(git(dir, ['rev-parse', '--show-toplevel']) ?? dir);
   const tracked = (git(root, ['ls-files', '-z']) ?? '').split('\0').filter(Boolean).map(slash);
-  const uiFiles = tracked.filter((p) => isUiPath(p) && !NOT_SOURCE.test(p));
+  const uiFiles = tracked.filter((p) => isUiPath(p) && !HTML.test(p) && !NOT_SOURCE.test(p));
   const frameworks = new Set();
   for (const p of tracked.filter((f) => basename(f) === 'package.json' && !NOT_SOURCE.test(f))) {
     const pkg = readJson(join(root, p));
@@ -26,8 +30,12 @@ export function uiCoverage(repoDir = process.cwd()) {
       for (const name of Object.keys(pkg?.[field] ?? {})) if (FRAMEWORKS.has(name)) frameworks.add(name);
     }
   }
-  const contextFiles = tracked.filter((p) => SOURCES.includes(basename(p)) && !NOT_SOURCE.test(p));
-  const coveredBy = contextFiles.find((p) => existsSync(join(root, p)) && COVERED.test(readFileSync(join(root, p), 'utf8'))) ?? null;
+  const contexts = tracked
+    .filter((p) => SOURCES.includes(basename(p)) && !NOT_SOURCE.test(p) && existsSync(join(root, p)))
+    .map((p) => ({ p, text: readFileSync(join(root, p), 'utf8') }));
+  const coveredBy = contexts.find(({ text }) => COVERED.test(text.split('\n').filter((l) => !DECLINE.test(l)).join('\n')))?.p ?? null;
+  // A nested package's decline speaks for that package only; the root file is the one setup writes the line to.
+  const declinedBy = contexts.find(({ p, text }) => !p.includes('/') && DECLINE.test(text.replace(FENCED, '')))?.p ?? null;
   const source = SOURCES.find((name) => existsSync(join(root, name))) ?? 'CLAUDE.md';
   return {
     root,
@@ -37,6 +45,8 @@ export function uiCoverage(repoDir = process.cwd()) {
     frameworks: [...frameworks].sort(),
     covered: Boolean(coveredBy),
     coveredBy,
+    declined: Boolean(declinedBy),
+    declinedBy,
     file: join(root, source),
     line: UI_LINE,
   };
@@ -62,7 +72,7 @@ function main(argv) {
   }
   const result = uiCoverage(repo);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  return result.frontEnd && !result.covered ? 1 : 0;
+  return result.frontEnd && !result.covered && !result.declined ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) {

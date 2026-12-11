@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
-import { DELIVERED, RULES, shellCommand, slash } from './swf-rule-triggers.mjs';
+import { DELIVERED, REFUSED, RULES, shellCommand, slash } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
 function readsRule(c) {
@@ -45,10 +45,15 @@ async function scanFile(file, since, home) {
     }
     if (!Array.isArray(e.message?.content)) return;
     for (const c of e.message.content) {
+      const text = c?.type !== 'tool_result' ? '' : typeof c.content === 'string' ? c.content : (c.content ?? []).map((x) => x.text ?? '').join('\n');
+      // A refused call delivered its rule before it could run, like a PreToolUse delivery.
+      for (const [, rule] of text.matchAll(REFUSED)) {
+        const at = callIndex.has(c.tool_use_id) ? callIndex.get(c.tool_use_id) - 0.5 : index + 0.5;
+        if (firstRead[rule] === undefined || at < firstRead[rule]) firstRead[rule] = at;
+      }
       if (c?.type === 'tool_result' && pending.has(c.tool_use_id)) {
         const { rule, check, trigger } = pending.get(c.tool_use_id);
         pending.delete(c.tool_use_id);
-        const text = typeof c.content === 'string' ? c.content : (c.content ?? []).map((x) => x.text ?? '').join('\n');
         if (firstTrigger[rule] === undefined && check(text)) firstTrigger[rule] = trigger;
       }
       if (e.type !== 'assistant' || c?.type !== 'tool_use') continue;

@@ -33,6 +33,7 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 | `finish` | Jira: `done` or `review`. GitHub issues: `closed` | no | `done` (Jira), `closed` (GitHub issues) | The state a finished card is moved to. With `review`, a card in Review whose work is merged and verified counts as finished; nobody moves it further. Any other pairing is an error. |
 | `main deploys` | `prod`, `staging` or `none` | no | `none` | What a merge to the main branch sets off. With `prod`, merging is a production deploy and needs the same yes as one. |
 | `merge` | `open` or `gated` | no | `open` | Who may merge. `open`: the human's word for the task decides, so a "full send" (`swf:full-send`) merges once the merge gate passes. `gated`: every merge needs the human's yes for that change, and a full send stops at the gate as a full stop does. |
+| `pace` | `careful` or `fast` | no | `careful` | How much go-ahead a merge needs. `careful`: as `merge` says. `fast`: the line is a standing yes, so run-plan and full-send merge each change of their task once the merge gate passes, with no "full send" or yes per change. The gate, the review and every other ask stay as they are; a merge that is a production deploy (`main deploys: prod`) still needs its yes, and "full stop" still never merges. For a repo with no production users, where merging needs no human. Can't be combined with `merge: gated`. |
 | `ci wait` | a command, or `none` | no | GitHub: `gh pr checks <n> --watch --fail-fast`. Bitbucket: the factory's waiter, `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --pr <n>` | How to wait for a PR's checks. `<n>` is replaced with the PR number. `none` means the repo has no CI, or has it switched off: nothing is waited on, and the merge gate is a full local run of the checks on the exact head being merged. Nothing may follow `none` on the line; give the reason in prose under the block. |
 | `review` | `default`, or a path to the repo's own review skill or doc | no | `default` | The pre-PR review step. `default` is the single fresh-context review in `rules.md`. A path means the repo's own step wins. |
 | `verify` | a command or a path to a skill or doc, or `none` | no | not declared | How an agent runs the app or the end-to-end tests to see a change working. |
@@ -73,6 +74,7 @@ host: bitbucket acme/app
 finish: done
 main deploys: prod
 merge: gated
+pace: careful
 ci wait: node tools/wait-pipeline.mjs --pr <n>
 review: .claude/skills/review/SKILL.md
 verify: pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)

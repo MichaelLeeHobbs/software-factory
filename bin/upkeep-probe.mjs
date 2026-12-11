@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isMain } from './swf-cli.mjs';
+import { globToRegExp, isMain } from './swf-cli.mjs';
+import { readJson } from './swf-sessions.mjs';
 
 const usage = () => `Usage: node upkeep-probe.mjs <repo> [--entry <name>]...
 
@@ -134,14 +135,6 @@ export function listFiles(root) {
   return walk(root).sort();
 }
 
-const readJson = (path) => {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8'));
-  } catch {
-    return null;
-  }
-};
-
 const unquote = (s) => s.trim().replace(/^['"]|['"]$/g, '');
 
 // The `packages:` list of pnpm-workspace.yaml: block items, indented or not, or one flow sequence on one or more lines.
@@ -181,17 +174,9 @@ export function expandBraces(glob) {
   return m[1].split(',').flatMap((alt) => expandBraces(glob.slice(0, m.index) + alt + glob.slice(m.index + m[0].length)));
 }
 
-const GLOB_TOKENS = [
-  [/\/\*\*$/, '@@TAIL@@', '(?:/[^/]+)*'],
-  [/\*\*\//g, '@@DIRS@@', '(?:[^/]+/)*'],
-  [/\*\*/g, '@@ANY@@', '.*'],
-];
-export function globRegex(glob) {
-  let re = glob.replace(/^\.\/(?=.)/, '').replace(/\/+$/, '').replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  for (const [from, mark] of GLOB_TOKENS) re = re.replace(from, mark);
-  re = re.replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]');
-  for (const [, mark, to] of GLOB_TOKENS) re = re.split(mark).join(to);
-  return new RegExp(`^${re}$`);
+// Matches the manifest path, as pnpm does, so a trailing `/**` also takes the folder it names.
+export function manifestRegExp(glob) {
+  return globToRegExp(`${glob}/package.json`.replace(/\/{2,}/g, '/').replace(/^(?:\.\/)+/, ''));
 }
 
 // Folders holding a package manifest that the workspace config lists (the root, as ".", when it lists the root), or
@@ -199,12 +184,11 @@ export function globRegex(glob) {
 export function workspacePackages(root, files = listFiles(root)) {
   const globs = workspaceGlobs(root).flatMap(expandBraces);
   if (!globs.length) return ['.'];
-  const include = globs.filter((g) => !g.startsWith('!')).map(globRegex);
-  const exclude = globs.filter((g) => g.startsWith('!')).map((g) => globRegex(g.slice(1)));
+  const include = globs.filter((g) => !g.startsWith('!')).map(manifestRegExp);
+  const exclude = globs.filter((g) => g.startsWith('!')).map((g) => manifestRegExp(g.slice(1)));
   const dirs = files
-    .filter((p) => base(p) === 'package.json')
-    .map((p) => (p === 'package.json' ? '.' : p.slice(0, -'/package.json'.length)))
-    .filter((d) => include.some((r) => r.test(d)) && !exclude.some((r) => r.test(d)));
+    .filter((p) => base(p) === 'package.json' && include.some((r) => r.test(p)) && !exclude.some((r) => r.test(p)))
+    .map((p) => (p === 'package.json' ? '.' : p.slice(0, -'/package.json'.length)));
   return dirs.length ? [...new Set(dirs)].sort() : ['.'];
 }
 

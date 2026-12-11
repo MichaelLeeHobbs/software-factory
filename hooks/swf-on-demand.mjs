@@ -1,11 +1,12 @@
 // When a call matches an on-demand rule (bin/swf-rule-triggers.mjs), adds that rule's text to the context,
-// once per rule per session and per subagent (subagents share the parent's session_id). PreToolUse delivers;
+// once per rule per session and per subagent (subagents share the parent's session_id). PreToolUse delivers, a
+// `refuse` rule as the reason for refusing that call once (#180);
 // PostToolUse delivers a rule that waits on the call's result (a Jira transition to a finish status).
 // Any error lets the call through with nothing added: this hook runs on every shell call and file write.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deliveryHeader, rulesToDeliver } from '../bin/swf-rule-triggers.mjs';
+import { deliveryHeader, refusalHeader, RULES, rulesToDeliver } from '../bin/swf-rule-triggers.mjs';
 import { hookState, log } from './lib/manager-session.mjs';
 
 const HOOK = 'swf-on-demand';
@@ -37,9 +38,15 @@ try {
     const sent = new Set(state.sent ?? []);
     const fresh = hits.filter(([rule]) => !sent.has(rule));
     if (fresh.length) {
-      const text = fresh.map(([rule, label]) => `${deliveryHeader(rule, label)}\n\n${ruleBody(rule)}`).join('\n\n');
-      save({ sent: [...sent, ...fresh.map(([rule]) => rule)] });
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
+      const saved = save({ sent: [...sent, ...fresh.map(([rule]) => rule)] });
+      // Refusing without a saved state would refuse every retry, so then the rule only arrives as context.
+      const refuse = saved && event === 'PreToolUse' && fresh.some(([rule]) => RULES[rule].refuse);
+      const header = refuse ? refusalHeader : deliveryHeader;
+      const text = fresh.map(([rule, label]) => `${header(rule, label)}\n\n${ruleBody(rule)}`).join('\n\n');
+      const out = refuse
+        ? { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: text }
+        : { hookEventName: event, additionalContext: text };
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
     }
   }
 } catch (err) {

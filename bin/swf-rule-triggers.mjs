@@ -132,7 +132,8 @@ const firstCardCall = (c) => simpleCommands(shellCommand(c)).map(cardCall).find(
 // Each rule, keyed by its on-demand file's name, matches the tool calls the rule is for. `call` takes
 // { name, input } and returns a short label for a match, else null. Where `confirm` returns a check, the
 // match counts only once the call's result passes it: the hook delivers such a rule after the call, the
-// scan counts it as triggered only then.
+// scan counts it as triggered only then. A `refuse` rule shapes the call's own input (a session's brief), which
+// is written before any context arrives, so the hook delivers it by refusing that call once.
 export const RULES = {
   deps: {
     call: (c) => {
@@ -149,7 +150,7 @@ export const RULES = {
       return GITIGNORE_APPEND.test(shellCommand(c)) ? '>> .gitignore' : null;
     },
   },
-  sessions: { call: (c) => (/(^|__)start_session$/.test(String(c.name ?? '')) ? 'start_session' : null) },
+  sessions: { call: (c) => (/(^|__)start_session$/.test(String(c.name ?? '')) ? 'start_session' : null), refuse: true },
   leftovers: {
     call: (c) => firstCardCall(c)?.label ?? null,
     confirm: (c) => Boolean(firstCardCall(c)?.transition) && ((text) => FINISH_STATUS.test(text)),
@@ -174,3 +175,7 @@ export const rulesToDeliver = (c, { after = false, result = '', home = homedir()
 // The hook opens each delivery with this line; the scan finds it in the transcript and counts the rule read.
 export const deliveryHeader = (rule, label) => `swf on-demand rule \`${rule}\` (for \`${label}\`). It applies to this work; no need to read the file:`;
 export const DELIVERED = /^swf on-demand rule `([a-z-]+)`/gm;
+// A refusal's reason reaches the transcript inside the harness's own error text, not at a line start.
+export const REFUSED = /swf on-demand rule `([a-z-]+)` \(for `[^`]*`\)\. This call was refused once/g;
+export const refusalHeader = (rule, label) =>
+  `swf on-demand rule \`${rule}\` (for \`${label}\`). This call was refused once so its input can follow the rule: send it again, rewritten to follow it. The rule:`;

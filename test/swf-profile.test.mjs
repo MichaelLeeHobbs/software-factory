@@ -58,6 +58,7 @@ describe('docs/profile.md examples', () => {
       finish: 'done',
       mainDeploys: 'prod',
       merge: 'gated',
+      pace: 'careful',
       ciWait: 'node tools/wait-pipeline.mjs --pr <n>',
       review: '.claude/skills/review/SKILL.md',
       verify: 'pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)',
@@ -87,7 +88,8 @@ describe('docs/profile.md examples', () => {
     assert.equal(p.review, 'default');
     assert.equal(p.seedData, 'none');
     assert.equal(p.merge, 'open');
-    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'merge', 'ci wait', 'review', 'builders']);
+    assert.equal(p.pace, 'careful');
+    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'merge', 'pace', 'ci wait', 'review', 'builders']);
     assert.match(p.notes[0], /gh repo view/);
   });
 
@@ -111,6 +113,14 @@ describe('defaults', () => {
     assert.equal(p.verify, null);
     assert.equal(p.seedData, null);
     assert.equal(p.benches, 'none');
+  });
+
+  test('pace is careful unless the repo says fast, which an open merge allows', () => {
+    assert.equal(ok(parseBlock('tracker: github-issues\nhost: github')).pace, 'careful');
+    const p = ok(parseBlock('tracker: github-issues\nhost: github\npace: fast'));
+    assert.equal(p.pace, 'fast');
+    assert.ok(!p.defaulted.includes('pace'));
+    assert.equal(ok(parseBlock('tracker: github-issues\nhost: github\nmerge: open\npace: fast')).pace, 'fast');
   });
 
   test('without load or max parallel lines the factory learns the class and caps nothing', () => {
@@ -145,6 +155,15 @@ describe('defaults', () => {
     assert.equal(matchesGenerated('lint/x.json', g)?.command, 'b');
     assert.equal(matchesGenerated('lint/deep/x.json', g), null);
     assert.equal(matchesGenerated('lint/xjson', g), null);
+  });
+
+  test('matchesGenerated: a repeated **/ glob misses a deep path at once instead of backtracking for seconds', () => {
+    const g = [{ path: `src/${'**/'.repeat(8)}x.ts`, command: 'g' }];
+    const deep = `src/${Array.from({ length: 30 }, (_, i) => `d${i}`).join('/')}`;
+    const started = performance.now();
+    assert.equal(matchesGenerated(`${deep}/y.ts`, g), null);
+    assert.ok(performance.now() - started < 500, `took ${Math.round(performance.now() - started)} ms`);
+    assert.equal(matchesGenerated(`${deep}/x.ts`, g)?.command, 'g');
   });
 
   test('a generated line in Windows form matches the paths git prints', () => {
@@ -195,6 +214,8 @@ describe('errors', () => {
     ['finish closed on jira', 'tracker: jira APP\nhost: github\nfinish: closed', ['finish'], /`done` or `review`/],
     ['bad main deploys', 'tracker: github-issues\nhost: github\nmain deploys: yes', ['main deploys'], /prod/],
     ['bad merge', 'tracker: github-issues\nhost: github\nmerge: never', ['merge'], /`open` or `gated`/],
+    ['bad pace', 'tracker: github-issues\nhost: github\npace: reckless', ['pace'], /`careful` or `fast`/],
+    ['fast pace on a gated repo', 'tracker: github-issues\nhost: github\nmerge: gated\npace: fast', ['pace'], /`merge: gated` forbids/],
     ['bad load', 'tracker: github-issues\nhost: github\nload: huge', ['load'], /`light`, `heavy` or `very heavy`/],
     ['max parallel zero', 'tracker: github-issues\nhost: github\nmax parallel: 0', ['max parallel'], /whole number/],
     ['max parallel fraction', 'tracker: github-issues\nhost: github\nmax parallel: 1.5', ['max parallel'], /whole number/],

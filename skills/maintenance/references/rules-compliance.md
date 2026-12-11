@@ -19,7 +19,7 @@ It also prints the UI skill adoption line: of the transcripts that edited a UI f
   - narrow the trigger in `bin/swf-rule-triggers.mjs` if it was a false match.
 - **Read late:** the agent found the file after acting, so the hook missed the call. Same fix as a miss.
 - **Fewer than 3 sessions for a rule over 7 days:** too few to judge; say so.
-- **UI skill adoption:** no bar; it tracks whether the UI line in repos' CLAUDE.md and UI briefs works. Compare it with last week's JSON. A repo with many UI-editing transcripts and few loads: check its CLAUDE.md with `node ~/.claude/swf/bin/swf-ui-line.mjs --repo <repo>` and propose the line if it's missing.
+- **UI skill adoption:** no bar; it tracks whether the UI line in repos' CLAUDE.md and UI briefs works. Compare it with last week's JSON. A repo with many UI-editing transcripts and few loads: check its CLAUDE.md with `node ~/.claude/swf/bin/swf-ui-line.mjs --repo <repo>` and propose the line only when it exits 1 (exit 0 includes a repo that declined it with a `No UI line:` line).
 
 Don't edit `rules.md` or the scan from here; proposals go to the human.
 
