@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, canaryCache, crossPartLinks, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
+import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, canaryCache, crossPartLinks, keepPairs, mergeGroups, normalSignature, readStore, recordRunCosts, runRatio, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/upkeep-run.mjs', import.meta.url));
@@ -1033,6 +1033,40 @@ describe('upkeep-run estimate', () => {
     assert.deepEqual(e.summary.hours, [Math.round(e.summary.total.range[0] / 400000) / 10, Math.round((2 * e.summary.total.estimate) / 400000) / 10]);
     assert.deepEqual([e.summary.lines, e.summary.usd, e.summary.weekly], [[], undefined, undefined]);
     assert.deepEqual(JSON.parse(text(join(work, 'plan-start.json'))).tokens, { low: e.summary.total.range[0], point: e.summary.total.estimate, high: e.summary.total.range[1] });
+  });
+
+  it('counts one split call for a class of copies over the group cap, at least what group plans, and none once the split is stored (#173)', () => {
+    const paths = setup();
+    const big = ['amber', 'basil', 'cedar', 'dune', 'ember', 'fjord', 'grove', 'heron'];
+    for (const [i, n] of big.entries())
+      writeFileSync(join(paths.root, 'src', `${n}.ts`), `export const ${n} = (s: string): string => ' '.repeat(${i + 1}) + s + '${'x'.repeat(19000)}'.slice(0, 0);\n`);
+    git(paths.root, 'add', '-A');
+    assert.equal(stage(['init', '--root', paths.root, '--work', paths.work]).status, 0);
+    const idOf = (n) => `src/${n}.ts:1:${n}`;
+    const pads = Array.from({ length: 14 }, (_, i) => `src/pads.ts:${i + 1}:padLeft${String(i + 1).padStart(2, '0')}`);
+    answer(paths.work, { extra: [{ contains: SPLIT, reply: JSON.stringify({ parts: [[...big.slice(0, 4).map(idOf), ...pads], big.slice(4).map(idOf)] }) }] });
+    const before = ctx.calls().length;
+    const guessed = stage(['estimate', '--work', paths.work]).summary.group;
+    assert.deepEqual([guessed.calls, guessed.from, guessed.range], [1, 'prior', [0.8, 1.5].map((f) => Math.round(guessed.estimate * f))]);
+    assert.deepEqual(callsSince(before), []);
+
+    assert.equal(stage(['describe', '--work', paths.work, '--cap', '100000']).status, 0);
+    assert.equal(stage(['map', '--work', paths.work, '--cap', '100000']).status, 0);
+    const plan = stage(['group', '--work', paths.work]).summary;
+    assert.deepEqual([plan.plan, plan.calls], [true, 1]);
+    assert.ok(guessed.estimate >= plan.estimate, `the guess ${guessed.estimate} is under group's plan ${plan.estimate}`);
+    assert.equal(stage(['group', '--work', paths.work, '--cap', '100000']).status, 0);
+    assert.deepEqual(stage(['estimate', '--work', paths.work]).summary.group, { calls: 0, estimate: 0, range: [0, 0], from: 'prior' });
+  });
+
+  it('learns 0 from a stage that spent nothing, so a split guess that never happened is corrected, and never learns from a stopped stage (#173)', () => {
+    setup();
+    const last = (stage, weighted, stopped = null) => ({ stage, weighted, stopped });
+    recordRunCosts(ctx.env, { id: 'r1', calibration: { group: 5000, judge: 1000, map: 300 } }, { byStage: { judge: 2000, map: 100 }, last: { judge: last('judge', 2000), map: last('map', 100, 'cap') } });
+    assert.deepEqual(
+      ['group', 'judge', 'map'].map((s) => runRatio(ctx.env, s)),
+      [{ ratio: 0, from: 'history' }, { ratio: 2, from: 'history' }, { ratio: 2.29, from: 'prior' }],
+    );
   });
 
   it('scales a stage by whole finished runs only: per-call history leaves it on the prior', () => {

@@ -32,10 +32,13 @@ declaration, vendored and build, per whole file, counting its named callables. A
 record covers each file not excluded whole: parser is its named callables before any
 exclusion. importers counts the in-scope files that import a row, directly, through a
 re-export, by a namespace import or by a top-level require, resolving relative
-specifiers only; a .js or .jsx specifier finds a .ts or .tsx file first, as TypeScript
-does. module.exports = f (or a named function) is the default export; module.exports =
-{ a, b: c } and exports.x = f are named exports. calls
-lists the other rows a row's body calls or renders as a JSX tag, each name resolved
+specifiers and the names of workspace packages: a git-tracked package.json under the
+package folder, outside excluded folders, whose name no other one shares, through its
+exports (any condition that names a tracked source file), else main, module, types,
+typings or index. A .js or .jsx specifier finds a .ts or .tsx file first, as
+TypeScript does. module.exports = f (or a named function) is the default export;
+module.exports = { a, b: c } and exports.x = f are named exports. calls lists the
+other rows a row's body calls or renders as a JSX tag, each name resolved
 from where it stands: a function in scope there, an import or require binding, a
 namespace's member, a class's static member, or this.method() in its own class;
 f.call() and f.apply() call f. Calls inside a callback count for the row around it, a
@@ -294,14 +297,84 @@ function listFiles(root, pkg) {
 // TypeScript's own order for a JavaScript specifier under bundler, node16 and nodenext resolution.
 const TS_FOR_JS = { js: [['ts', 'tsx'], ['jsx']], jsx: [['tsx', 'ts'], ['js']], mjs: [['mts'], []], cjs: [['cts'], []] };
 
-function resolveSpecifier(from, spec, files) {
-  if (!spec.startsWith('./') && !spec.startsWith('../') && spec !== '.' && spec !== '..') return null;
-  const base = posix.normalize(posix.join(posix.dirname(from), spec));
+function resolvePath(base, files) {
   const js = base.match(/^(.*)\.(js|jsx|mjs|cjs)$/);
   const [before, after] = js ? TS_FOR_JS[js[2]] : [[], []];
   const stems = [...before.map((e) => `${js[1]}.${e}`), base, ...after.map((e) => `${js[1]}.${e}`)];
   const candidates = [...stems, ...RESOLVE_EXTS.map((e) => base + e), ...RESOLVE_EXTS.map((e) => `${base}/index${e}`)];
   return candidates.find((c) => files.has(c)) ?? null;
+}
+
+const isRelative = (spec) => spec.startsWith('./') || spec.startsWith('../') || spec === '.' || spec === '..';
+
+function resolveSpecifier(from, spec, files) {
+  return isRelative(spec) ? resolvePath(posix.normalize(posix.join(posix.dirname(from), spec)), files) : null;
+}
+
+// Every target a package.json `exports` value names, each condition in the file's order: the inventory reads source,
+// so whichever condition points at a tracked source file (a `types` or `source` one, often) is the one that counts.
+function targetsOf(value) {
+  if (typeof value === 'string') return value.startsWith('./') ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap(targetsOf);
+  if (value && typeof value === 'object') return Object.values(value).flatMap(targetsOf);
+  return [];
+}
+
+// Node's subpath rules: an exact key first, else the `*` pattern with the longest prefix before its star, then the
+// longest key.
+function exportTargets(exp, sub) {
+  const keys = exp && typeof exp === 'object' && !Array.isArray(exp) ? Object.keys(exp) : [];
+  if (!keys.length || !keys.every((k) => k.startsWith('.'))) return sub === '.' ? targetsOf(exp) : [];
+  if (Object.hasOwn(exp, sub)) return targetsOf(exp[sub]);
+  let best = null;
+  for (const k of keys) {
+    const star = k.indexOf('*');
+    if (star < 0 || k.indexOf('*', star + 1) >= 0) continue;
+    const [pre, post] = [k.slice(0, star), k.slice(star + 1)];
+    if (sub.length < k.length || !sub.startsWith(pre) || !sub.endsWith(post)) continue;
+    if (!best || pre.length > best.pre.length || (pre.length === best.pre.length && k.length > best.k.length)) best = { k, pre, post };
+  }
+  if (!best) return [];
+  const match = sub.slice(best.pre.length, sub.length - best.post.length);
+  return targetsOf(exp[best.k]).map((t) => t.replaceAll('*', match));
+}
+
+// The workspace packages under the package folder, by name: each git-tracked package.json with a string name, outside
+// the folders a whole file is excluded from (a test fixture reusing a real package's name), with its folder and
+// fields. A name two of them share is left out, since an import of it could mean either.
+function scopePackages(root, pkg = '.') {
+  const listed = listFiles(root, pkg);
+  if (!listed) return new Map();
+  const byName = new Map();
+  for (const path of byteSort(listed.filter((p) => posix.basename(p) === 'package.json' && !fileExclusion(p, '')))) {
+    let json;
+    try {
+      json = JSON.parse(readText(join(root, path)));
+    } catch {
+      continue;
+    }
+    if (typeof json?.name !== 'string' || !json.name) continue;
+    byName.set(json.name, byName.has(json.name) ? null : { dir: posix.dirname(path), json });
+  }
+  return new Map([...byName].filter(([, p]) => p));
+}
+
+// A bare specifier naming a workspace package (`@acme/utils`, `@acme/utils/format`): through its `exports` when it has
+// them, else a subpath as a path in its folder and the package itself through `main`, `module`, `types`, `typings`,
+// then index.
+function resolvePackage(spec, packages, files) {
+  const m = spec.match(/^((?:@[^/]+\/)?[^/@.][^/]*)(\/.+)?$/);
+  const p = m && packages.get(m[1]);
+  if (!p) return null;
+  const sub = m[2] ? `.${m[2]}` : '.';
+  const { exports: exp } = p.json;
+  const fields = ['main', 'module', 'types', 'typings'].map((f) => p.json[f]).filter((t) => typeof t === 'string');
+  const targets = exp != null ? exportTargets(exp, sub) : sub === '.' ? [...fields, './index'] : [sub];
+  for (const t of targets) {
+    const hit = resolvePath(posix.normalize(posix.join(p.dir, t)), files);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 // Binds the files already parsed, so the checker answers which declaration a name means from where it stands. Nothing
@@ -342,7 +415,7 @@ export function scopeFiles(root, pkg = '.') {
   });
 }
 
-export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root, pkg) }) {
+export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root, pkg), packages = scopePackages(root, pkg) }) {
   if (!scope) return null;
   const excluded = new Map();
   const bump = (reason, n = 1) => n && excluded.set(reason, (excluded.get(reason) ?? 0) + n);
@@ -396,6 +469,7 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
   }
 
   const files = new Set(parsed.keys());
+  const resolveImport = (from, spec) => resolveSpecifier(from, spec, files) ?? resolvePackage(spec, packages, files);
   const exportsOf = new Map();
   for (const [path, { sf, fileRows }] of parsed) {
     const own = new Map();
@@ -422,7 +496,7 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
     const stars = [];
     for (const st of sf.statements) {
       if (!ts.isExportDeclaration(st) || !st.moduleSpecifier) continue;
-      const target = resolveSpecifier(path, st.moduleSpecifier.text, files);
+      const target = resolveImport(path, st.moduleSpecifier.text);
       if (!target) continue;
       if (st.exportClause && ts.isNamedExports(st.exportClause))
         for (const el of st.exportClause.elements) named.set(el.name.text, { target, name: (el.propertyName ?? el.name).text });
@@ -467,7 +541,7 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
   const aliases = [];
   const required = (path, init) =>
     init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'require' && init.arguments.length === 1 && ts.isStringLiteral(init.arguments[0])
-      ? resolveSpecifier(path, init.arguments[0].text, files)
+      ? resolveImport(path, init.arguments[0].text)
       : null;
   for (const [path, entry] of parsed) {
     const { sf } = entry;
@@ -489,7 +563,7 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
     };
     for (const st of sf.statements) {
       if (ts.isImportDeclaration(st) && st.importClause && ts.isStringLiteral(st.moduleSpecifier)) {
-        const target = resolveSpecifier(path, st.moduleSpecifier.text, files);
+        const target = resolveImport(path, st.moduleSpecifier.text);
         if (!target) continue;
         const clause = st.importClause;
         if (clause.name) bind(clause, target, 'default');
@@ -514,7 +588,7 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
             }
         }
       if (ts.isExportDeclaration(st) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
-        const target = resolveSpecifier(path, st.moduleSpecifier.text, files);
+        const target = resolveImport(path, st.moduleSpecifier.text);
         if (!target) continue;
         if (st.exportClause && ts.isNamedExports(st.exportClause)) {
           for (const el of st.exportClause.elements) {

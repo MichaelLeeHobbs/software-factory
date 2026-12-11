@@ -321,6 +321,50 @@ describe('inventory regressions', () => {
     assert.deepEqual(rowNamed(recs, 'D').calls, ['src/C.jsx:1:C']);
   });
 
+  it('counts importers of a workspace package imported by its name, through exports and a subpath pattern (#172)', () => {
+    const exports = { '.': { types: './src/index.ts', import: './dist/index.js' }, './*': { types: './src/*.ts' } };
+    const recs = repoWith({
+      'package.json': '{ "name": "acme", "private": true }\n',
+      'packages/utils/package.json': JSON.stringify({ name: '@acme/utils', exports }),
+      'packages/utils/src/index.ts': "export * from './format';\n",
+      'packages/utils/src/format.ts': 'export function formatBytes(n: number) {\n  return `${n} B`;\n}\nexport function kb(n: number) {\n  return n / 1024;\n}\n',
+      'apps/web/src/a.ts': "import { formatBytes } from '@acme/utils';\n\nexport const a = () => formatBytes(1);\n",
+      'apps/admin/src/b.ts': "import { formatBytes } from '@acme/utils';\n\nexport const b = () => formatBytes(2);\n",
+      'apps/admin/src/c.ts': "import { kb } from '@acme/utils/format';\nimport { nope } from '@acme/utils/missing';\n\nexport const c = () => kb(nope);\n",
+    });
+    assert.deepEqual(rowNamed(recs, 'formatBytes').imported_by, ['apps/admin/src/b.ts', 'apps/web/src/a.ts', 'packages/utils/src/index.ts']);
+    assert.deepEqual(rowNamed(recs, 'kb').imported_by, ['apps/admin/src/c.ts', 'packages/utils/src/index.ts']);
+    assert.deepEqual(rowNamed(recs, 'a').calls, ['packages/utils/src/format.ts:1:formatBytes']);
+  });
+
+  it('resolves a package with no exports through main, a subpath as a path in its folder, and skips a name two packages share (#172)', () => {
+    const recs = repoWith({
+      'libs/text/package.json': JSON.stringify({ name: 'text', main: './lib/main.js' }),
+      'libs/text/lib/main.ts': 'export function shout(s: string) {\n  return s.toUpperCase();\n}\n',
+      'libs/text/lib/extra.ts': 'export function whisper(s: string) {\n  return s.toLowerCase();\n}\n',
+      'libs/twin/a/package.json': '{ "name": "twin", "main": "index.ts" }\n',
+      'libs/twin/a/index.ts': 'export function one() {\n  return 1;\n}\n',
+      'libs/twin/b/package.json': '{ "name": "twin", "main": "index.ts" }\n',
+      'libs/twin/b/index.ts': 'export function two() {\n  return 2;\n}\n',
+      'app/use.js': "const { shout } = require('text');\nconst { whisper } = require('text/lib/extra');\nconst { one } = require('twin');\nexports.u = (s) => shout(whisper(s)) + one();\n",
+    });
+    assert.deepEqual(rowNamed(recs, 'shout').imported_by, ['app/use.js']);
+    assert.deepEqual(rowNamed(recs, 'whisper').imported_by, ['app/use.js']);
+    assert.deepEqual([rowNamed(recs, 'one').importers, rowNamed(recs, 'two').importers], [0, 0]);
+  });
+
+  it('falls back to main for exports: null, takes the longer of two patterns with one prefix, and ignores a fixture reusing a name (#172)', () => {
+    const recs = repoWith({
+      'pkgs/a/package.json': JSON.stringify({ name: 'a', exports: null, main: './index.ts' }),
+      'pkgs/a/index.ts': 'export function alpha() {\n  return 1;\n}\n',
+      'pkgs/b/package.json': JSON.stringify({ name: 'b', exports: { './*': './nowhere/*', './*.js': './src/*.ts' } }),
+      'pkgs/b/src/beta.ts': 'export function beta() {\n  return 2;\n}\n',
+      'test/fixtures/copy/package.json': JSON.stringify({ name: 'a', main: './index.ts' }),
+      'app/use.ts': "import { alpha } from 'a';\nimport { beta } from 'b/beta.js';\n\nexport const u = () => alpha() + beta();\n",
+    });
+    assert.deepEqual([rowNamed(recs, 'alpha').imported_by, rowNamed(recs, 'beta').imported_by], [['app/use.ts'], ['app/use.ts']]);
+  });
+
   const callsById = (recs) => Object.fromEntries(recs.filter((r) => r.t === 'row').map((r) => [r.id, r.calls]));
 
   it('reads f.call() and f.apply() as calls to f (#112)', () => {
