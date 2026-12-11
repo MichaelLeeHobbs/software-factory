@@ -1,12 +1,12 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hookStateDir } from '../../bin/swf-config.mjs';
 import { findLedgers, isOpen, ledgerHome } from '../../bin/swf-manager-ledger.mjs';
 import { appRecord, findAppDirs, runningSessions } from '../../bin/swf-sessions.mjs';
 
 export { appRecord, findAppDirs };
 
-const stateDir = process.env.SWF_HOOK_STATE_DIR ?? join(tmpdir(), 'swf-manager-hooks');
+const stateDir = hookStateDir();
 
 const MAX_BLOCKS_PER_TURN = 3;
 

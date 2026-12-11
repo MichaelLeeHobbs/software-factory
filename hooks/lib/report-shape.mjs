@@ -2,7 +2,7 @@
 // skills/where-we-stand/references/end-of-turn.md. A wrong refusal costs the session a whole turn, so each
 // check is written to miss a doubtful case, never to flag one.
 import { localDate } from '../../bin/swf-cli.mjs';
-import { clip } from './manager-session.mjs';
+import { blocks, clip, isTool, resultText } from './manager-session.mjs';
 
 const FENCE = /^\s*(```|~~~)/;
 const BOLD = '(?:\\*\\*|__)';
@@ -127,12 +127,38 @@ const hasLabel = (lines, words) =>
 // swf:manager runs.md section 5), so that line stands in for the label. A ledger path with a space is written <…>.
 export const OPEN_ASKS = /\b\d+ open asks?\b[^\n]*?\[[^\]\n]*\b(?:asks|ledger)\b[^\]\n]*\]\((?:<[^>\n]+>|[^)\s]+)\)/i;
 
+// The asks the desktop app shows beside the message, from this turn's transcript entries: the `wrap_up`
+// question its next-step box drew, and each `start_session` proposal card. A call whose result is not on disk
+// yet counts; one the app refused or did not draw does not. An offer's card is answered before its call returns.
+// The result's opening words decide: card titles later in it ("Also still waiting: …") can hold any words.
+const NOT_DRAWN = {
+  question: /^\s*(?:not shown|the app draws no box)\b/i,
+  card: /^\s*(?:no card|not (?:shown|proposed)|refused?|started session)\b/i,
+};
+export const appAsks = (turnEntries) => {
+  const calls = new Map();
+  for (const e of turnEntries) {
+    if (e.isSidechain) continue;
+    for (const u of e.type === 'assistant' ? blocks(e, 'tool_use') : []) {
+      const input = u.input ?? {};
+      if (isTool(u.name, 'wrap_up') && typeof input.ask === 'string' && input.ask.trim()) calls.set(u.id, 'question');
+      else if (isTool(u.name, 'start_session') && input.initiation === 'own_initiative') calls.set(u.id, 'card');
+    }
+    for (const r of e.type === 'user' ? blocks(e, 'tool_result') : []) {
+      const kind = calls.get(r.tool_use_id);
+      if (kind && (r.is_error || NOT_DRAWN[kind].test(resultText(r)))) calls.delete(r.tool_use_id);
+    }
+  }
+  return [...calls.values()];
+};
+
 // "**1. shared-config PR #25**" or "## 2. Cards": a title inside the bold. "**1.** Merge PR 12?" is a numbered ask.
 const NUMBERED_SECTION = new RegExp(`^\\s{0,3}(?:#{1,6}\\s+(?:${BOLD})?|${BOLD})\\s*\\d{1,2}[.)]\\s+[^*_\\s]`);
 
 // Returns null when the message has no single Where we stand block of its own, else the problems found:
-// [{ check: 'undated' | 'no-ask-label' | 'numbered-sections', fix }].
-export const shapeProblems = (message, { today = localDate().slice(5) } = {}) => {
+// [{ check: 'undated' | 'no-ask-label' | 'numbered-sections', fix }]. `shownAsks` is how many asks the app
+// showed this turn (appAsks): one is taken as the ask, since which waiting item it covers can't be told.
+export const shapeProblems = (message, { today = localDate().slice(5), shownAsks = 0 } = {}) => {
   const lines = readLines(message);
   const headers = lines.flatMap((l, i) => (l.kind === 'own' && isBlockHeader(l.text) ? [i] : []));
   if (headers.length !== 1) return null;
@@ -158,12 +184,14 @@ export const shapeProblems = (message, { today = localDate().slice(5) } = {}) =>
   const waits = entries.length > 0 || WAITING_ON_YOU.test(state);
   const linksAsks = lines.some((l) => l.kind !== 'code' && OPEN_ASKS.test(l.text));
   if (waits && !linksAsks && !hasLabel(above, ASK_WORDS)) {
-    problems.push({
-      check: 'no-ask-label',
-      fix:
-        `${entries.length ? 'Left open has `You:` entries' : 'The State says it is waiting on the human'}, but no **Needs you:** or **Decide:** line comes before the block. ` +
-        'Put every open ask at the top: a yes/no under **Needs you:** with the fact that makes yes safe, a choice under **Decide:** with its choices, your pick and the why.',
-    });
+    if (!shownAsks) {
+      problems.push({
+        check: 'no-ask-label',
+        fix:
+          `${entries.length ? 'Left open has `You:` entries' : 'The State says it is waiting on the human'}, but no **Needs you:** or **Decide:** line comes before the block, and the app showed no ask this turn (a \`wrap_up\` question or a proposal card). ` +
+          'Put every open ask at the top: a yes/no under **Needs you:** with the fact that makes yes safe, a choice under **Decide:** with its choices, your pick and the why.',
+      });
+    }
     // Only with something waiting: a numbered answer to the human's own question has the same form.
     const sections = ownAbove.filter((l) => NUMBERED_SECTION.test(l));
     if (sections.length >= 2 && !hasLabel(above, SHAPE_WORDS)) {

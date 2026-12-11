@@ -27,6 +27,8 @@ An ask stays at the top until the human answers it. Every turn puts each open as
 
 Never point at another part of the message ("see Decide", "the decisions above"): put the thing itself there.
 
+An ask the app already shows is not asked again. In the turn that puts up a `start_session` proposal card, the card is the ask for its step: no `wrap_up` question or button for that step, no Needs you line and no closing question. Left open names it once, with no `You:` owner ("APP-124 Order desk filters build: proposal card above, starts on your click"), and waiting on that click can be the State. Failing: a card, then a `wrap_up` "Start the APP-124 build now?" with Start it and Not now, so the human sees two sets of start buttons for one run. A later turn carries it like any other ask, without a button. When the turn's only ask is the `wrap_up` question, the next-step box shows it: it needs no Needs you line, only the closing question.
+
 A skill may add its own labels after Done (where-we-stand's **Couldn't verify** and **Tidied**). A manager's digest keeps the groups in `swf:manager`'s `references/runs.md` section 5, which its Stop hook reads; "Every line" below applies to it too. There a manager says each ask once, then carries it on one linked open-asks line instead of repeating it here or in Left open.
 
 ## Every line
@@ -100,7 +102,7 @@ Last in the message, before the closing question. One line each for State, New c
 
 ### Left open accumulates
 
-- Every item the human owns is its own entry, starting `You:`, with the date it was first asked: `You: PR #25 merge (asked 12-08).` One ask, one entry: two deploys are two entries and four decisions are four, never "the two deploys" or "the four decisions", unless one yes covers them all and the entry says so.
+- Every item the human owns is its own entry, starting `You:` (except a proposal card in the turn that puts it up, above), with the date it was first asked: `You: PR #25 merge (asked 12-08).` One ask, one entry: two deploys are two entries and four decisions are four, never "the two deploys" or "the four decisions", unless one yes covers them all and the entry says so.
 - It stays, every turn, with its first date, until the human answers it or the live check shows it is no longer true. A turn that raised nothing new still lists every unanswered ask. Never "the decisions from my last message": that sends the human scrolling.
 - An entry is a short name, because its question is above in this message: `You: APP-130 amber (asked 12-06).` One the human acts on in another session keeps that session's link ("Link what you hand off").
 - Make the "Waiting on you" state and the `You:` entries stand out. A personal style (the human's own `~/.claude/CLAUDE.md`) may set how: an emoji per state, a colour word, a prefix. Without one, plain bold is enough.
@@ -146,4 +148,4 @@ Only when it was refused after their yes, or truly needs their interactive sign-
 The same message, with these additions:
 
 - **Done** says what was delivered in the card's own terms. If any scope was not delivered (split off, deferred, dropped), say so plainly in the same line: "APP-123 closed with 2 of its 3 parts; the colour part moved to APP-130 and needs your decision." Never shorthand that hides a gap ("parts 1 and 3"). Split work goes on a sub-card (`nest`) or a blocking `link`, so the original card's state stays honest.
-- What comes next is a Left open entry with its owner (a manager session, a follow-up card), as cards with titles. When the next step is the human's to start, it is a Needs you ask: "Start APP-124 \"Order desk filters\" next?"
+- What comes next is a Left open entry with its owner (a manager session, a follow-up card), as cards with titles. When the next step is the human's to start, it is a Needs you ask: "Start APP-124 \"Order desk filters\" next?", or a proposal card and nothing else.

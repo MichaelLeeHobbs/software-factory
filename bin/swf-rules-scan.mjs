@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
-import { maintenanceHome } from './swf-config.mjs';
+import { hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
 import { DELIVERED, REFUSED, RULES, shellCommand, slash } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
@@ -84,7 +84,30 @@ async function scanFile(file, since, home) {
   return { ...info, sessionId, cwd, badLines, results, ui };
 }
 
-export async function scanRules({ projectsDir, hours = 168, now = Date.now(), files, home = homedir() }) {
+const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)$`);
+
+// null when the log can't be read: the hook never refused on this machine, or the temp folder was cleared.
+export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now() }) {
+  let text;
+  try {
+    text = readFileSync(join(dir, `${SHAPE_HOOK}.log`), 'utf8');
+  } catch {
+    return null;
+  }
+  const out = { total: 0, byDay: {}, byCheck: {} };
+  for (const line of text.split(/\r?\n/)) {
+    const m = REFUSAL_LINE.exec(line);
+    const at = m ? Date.parse(m[1]) : NaN;
+    if (!(at >= since && at <= now)) continue;
+    out.total++;
+    const day = localDate(new Date(at));
+    out.byDay[day] = (out.byDay[day] ?? 0) + 1;
+    for (const check of m[2].split(',')) out.byCheck[check] = (out.byCheck[check] ?? 0) + 1;
+  }
+  return out;
+}
+
+export async function scanRules({ projectsDir, hours = 168, now = Date.now(), files, home = homedir(), hookDir = hookStateDir() }) {
   const since = now - hours * 3600_000;
   const skipped = [];
   const transcripts = [];
@@ -130,13 +153,14 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   for (const [rule, set] of Object.entries(sessionsByRule)) rules[rule].sessions = set.size;
   misses.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   const badLines = transcripts.reduce((n, t) => n + t.badLines, 0);
-  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, uiSkill, misses };
+  const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now });
+  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, uiSkill, endOfTurnRefusals, misses };
 }
 
 const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '-');
 
 export function renderMarkdown(result, { top = 15, outFile } = {}) {
-  const { hours, rules, uiSkill, misses, transcriptCount, skipped = [], badLines = 0 } = result;
+  const { hours, rules, uiSkill, endOfTurnRefusals: refusals, misses, transcriptCount, skipped = [], badLines = 0 } = result;
   const out = [`# On-demand rules, last ${hours}h: ${transcriptCount} transcripts`, ''];
   out.push('| Rule | Transcripts | Sessions | Read first | Read late | Missed | Read-first rate |', '|---|---|---|---|---|---|---|');
   for (const [rule, r] of Object.entries(rules)) {
@@ -150,6 +174,11 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
     );
     const repos = Object.entries(uiSkill.repos).sort(([a, x], [b, y]) => y.transcripts - x.transcripts || a.localeCompare(b));
     for (const [repo, r] of repos.slice(0, 5)) out.push(`- ${repo}: ${r.loaded} of ${r.transcripts}`);
+  }
+  if (refusals) {
+    const list = (counts) => Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ');
+    const days = Object.fromEntries(Object.entries(refusals.byDay).sort(([a], [b]) => a.localeCompare(b)));
+    out.push('', `End-of-turn report check: ${refusals.total} ${refusals.total === 1 ? 'refusal' : 'refusals'}${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`);
   }
   if (misses.length) {
     out.push('', `## Not read first (newest ${Math.min(top, misses.length)} of ${misses.length})`, '');

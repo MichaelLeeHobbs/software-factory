@@ -37,13 +37,19 @@ const transition = (id, status) => [
 const bash = (command, at) => call('Bash', { command }, at);
 const readRule = (rule) => call('Read', { file_path: `C:\\Users\\dev\\.claude\\swf\\on-demand\\${rule}.md` });
 
+const realHookDir = process.env.SWF_HOOK_STATE_DIR;
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), 'swf-rules-'));
   projects = join(work, 'projects');
   mkdirSync(projects);
+  process.env.SWF_HOOK_STATE_DIR = join(work, 'hook-state');
 });
 
-afterEach(() => rmSync(work, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(work, { recursive: true, force: true });
+  if (realHookDir === undefined) delete process.env.SWF_HOOK_STATE_DIR;
+  else process.env.SWF_HOOK_STATE_DIR = realHookDir;
+});
 
 test('every on-demand rule file has a trigger, every trigger a file, and rules.md names the folder', () => {
   const files = readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
@@ -254,6 +260,18 @@ test('UI skill adoption: transcripts that edit a UI file, how many load a UI ski
   const md = renderMarkdown(r);
   assert.match(md, /loaded in 2 of 4 UI-editing transcripts \(50%\), 1 before the first UI edit; subagents 0 of 1\./);
   assert.ok(md.indexOf('- app: 2 of 3') < md.indexOf('- site: 0 of 1'));
+});
+
+test("the report counts the end-of-turn report check's refusals by day and by check, and says when it has no log", async () => {
+  const hookDir = join(work, 'hooks');
+  mkdirSync(hookDir, { recursive: true });
+  const at = new Date(Date.now() - 3600_000);
+  writeFileSync(join(hookDir, 'end-of-turn-shape.log'), `${at.toISOString()} refused undated,no-ask-label\n${at.toISOString()} refused no-ask-label\n`);
+  const md = renderMarkdown(await scanRules({ projectsDir: projects, home: HOME, hookDir }));
+  assert.ok(md.includes(`End-of-turn report check: 2 refusals (by day: ${localDate(at)} 2; by check: undated 1, no-ask-label 2).`), md);
+  const none = await scanRules({ projectsDir: projects, home: HOME, hookDir: join(work, 'no-hooks') });
+  assert.equal(none.endOfTurnRefusals, null);
+  assert.doesNotMatch(renderMarkdown(none), /End-of-turn report check/);
 });
 
 test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
