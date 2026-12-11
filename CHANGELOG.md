@@ -2,7 +2,7 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.59.0 (2026-12-11)
+## 0.60.0 (2026-12-11)
 
 - **A crashed session's record no longer counts as live when another process takes its pid** (#196). The capacity check, the worktree prune, the commit guard and the manager hooks read live sessions from `~/.claude/sessions`. A record now counts only while its pid is alive and that process started when the record's `procStart` says: a Windows FILETIME, read for every pid in one PowerShell call; Linux start ticks from `/proc`; a macOS start from one `ps` call. When the start time can't be read, the live pid alone decides, as before. The commit guard and the manager hooks ask only about the records they need, and a hook asking for its own session's id skips the query.
 - **A compaction no longer starts a new turn for the per-turn hooks** (#200). Claude Code logs a compaction's summary as a plain user entry carrying the turn's origin, as often mid-turn as between turns. The end-of-turn report check, the manager hooks and their once-a-turn caps took it for the turn's start, so they lost the calls made before it and counted a second turn. They now keep the turn of the prompt before the summary.
