@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findAppDirs, isTool } from '../hooks/lib/manager-session.mjs';
+import { findAppDirs, isTool, turnKey, turnStart } from '../hooks/lib/manager-session.mjs';
 
 const sessions = (...parts) => {
   const dir = join(...parts, 'claude-code-sessions');
@@ -70,4 +70,24 @@ test('takeBlock grants no block when the count cannot be saved, so a hook fails 
   const fileIsFolder = join(root, 'writable');
   mkdirSync(join(fileIsFolder, 'cap-cli-1.json'), { recursive: true });
   assert.deepEqual(takeBlocks(fileIsFolder, ['t1', 't1']), [false, false], 'the folder exists but the state file cannot be written');
+});
+
+const prompt = (uuid, turnOrigin = 'human') => ({ type: 'user', uuid, turnOrigin, origin: { kind: turnOrigin }, message: { role: 'user', content: 'do the thing' } });
+const call = (id) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: {} }] } });
+const result = (id) => ({ type: 'user', uuid: `r-${id}`, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+// The shape Claude Code logs: a plain user entry with string content and the turn's turnOrigin, no isMeta.
+const compactSummary = (uuid, turnOrigin) => ({ type: 'user', uuid, isCompactSummary: true, isVisibleInTranscriptOnly: true, ...(turnOrigin ? { turnOrigin } : {}), message: { role: 'user', content: 'This session is being continued from a previous conversation.' } });
+
+test('a compaction in the middle of a turn keeps the turn and its key on the prompt before it', () => {
+  const before = [prompt('p1'), call('a'), result('a')];
+  const after = [...before, { type: 'system', subtype: 'compact_boundary' }, compactSummary('c1', 'human'), call('b'), result('b'), call('c')];
+  assert.equal(turnStart(after)?.uuid, 'p1');
+  assert.equal(turnKey(turnStart(after)), turnKey(turnStart(before)));
+});
+
+test('a compaction between turns, with or without a turnOrigin, gives way to the prompt that follows it', () => {
+  for (const origin of ['human', 'peer', undefined]) {
+    const entries = [prompt('p1'), call('a'), result('a'), compactSummary('c1', origin), prompt('p2', 'peer'), call('b')];
+    assert.equal(turnKey(turnStart(entries)), 'p2', `summary turnOrigin ${origin}`);
+  }
 });

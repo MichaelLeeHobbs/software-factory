@@ -30,7 +30,7 @@ function sharers(top, dir, sessionId) {
     .split(/\r?\n/)
     .filter((l) => l.startsWith('worktree '))
     .map((l) => norm(l.slice('worktree '.length)));
-  return runningSessions().filter((s) => s.sessionId !== sessionId && typeof s.cwd === 'string' && worktreeOf(norm(s.cwd), worktrees) === top);
+  return runningSessions(process.env, { where: (s) => s.sessionId !== sessionId && typeof s.cwd === 'string' && worktreeOf(norm(s.cwd), worktrees) === top });
 }
 
 const sessionLabel = (s) => [s.name ? `"${s.name}"` : null, s.hostSessionId ?? s.sessionId].filter(Boolean).join(' ');
