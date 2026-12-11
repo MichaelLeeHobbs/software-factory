@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.53.0 (2026-12-11)
+
+- **The end-of-turn eval's pass mark is relative** (#169). A case now passes when it scores no more than 0.4 below the same case under the base rules, and the run passes when every case does; the absolute 8.0 is gone, since the judge's offset moved by 0.6 to 2.6 per case between 2026-12-08 and 2026-12-10. Score `origin/main` first, then pass its folder as `--base`: the runner refuses a base scored another way or judged more than 24 hours from the change, prints each case's delta and the worst, and takes `--margin` to change the 0.4. Under the judge of 2026-12-10, main fails this mark against itself on per-case noise (#192), so read a single FAIL as a reason to score both sides again.
+
+By hand: nothing
+
 ## 0.52.0 (2026-12-10)
 
 - **find-reinvention counts imports of a workspace package by its name** (#172). The inventory now resolves `@acme/utils` and `@acme/utils/format` through the git-tracked `package.json` of that name in scope: its `exports` (exact subpaths and `*` patterns, whichever condition names a tracked source file), else `main`, `module`, `types` or `typings`. In a pnpm or Turborepo workspace, a shared package's functions now show their importers, so `finish`'s `jobs_cross_file_shared` and the job ranking no longer understate copies already in a shared module. A package whose entry points only at untracked built output (`dist/`) still resolves nothing.
