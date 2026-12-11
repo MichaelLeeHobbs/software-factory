@@ -54,11 +54,11 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 
 ## Merge decisions read the base branch
 
-`merge`, `pace`, `main deploys`, `ci wait` and `review` decide whether and how a change lands, so a merge decision reads them from the change's target branch on `origin`, never from the change itself. Otherwise a branch could add `pace: fast` or drop `merge: gated` and loosen the gate it is judged by. `node ~/.claude/swf/bin/swf-profile.mjs --gate --base <branch>` fetches that branch and prints its values as `gate`:
+`merge`, `pace`, `main deploys`, `ci wait` and `review` decide whether and how a change lands, so a merge decision reads them from the change's target branch on `origin`, never from the change itself. Otherwise a branch could add `pace: fast` or drop `merge: gated` and loosen the gate it is judged by. `node ~/.claude/swf/bin/swf-profile.mjs --gate --base <branch>` fetches that branch and prints its values as `gate`. It compares them with the change at `HEAD`, or at the commit `--head <ref>` names:
 
 - A change that edits these lines is judged by the base's values until it merges. It can make `merge`, `pace` and `main deploys` stricter, never looser; each line it edits is listed under `changed`, and the skill reports it.
-- A base with no profile block counts as the defaults (tightened by the change's own lines).
-- When the base can't be read (no `origin` remote, no such branch or it can't be fetched, or its profile has errors), the gate falls closed: `merge: gated`, `pace: careful`, `main deploys: prod`, so every merge needs a yes for that change. The reader exits 1 and says why.
+- A base with no profile block counts as the defaults: the host's `ci wait` default and `review: default`, with `merge`, `pace` and `main deploys` tightened by the change's own lines.
+- When the base can't be read (no `origin` remote, no such branch or it can't be fetched, the base named is the change's own branch, its profile file isn't a regular file, or its profile has errors), the gate falls closed: `merge: gated`, `pace: careful`, `main deploys: prod`, so every merge needs a yes for that change. The reader exits 1 and says why.
 
 Every other key, and everything that isn't a merge decision, is read from the working tree.
 

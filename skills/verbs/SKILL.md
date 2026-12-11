@@ -101,16 +101,18 @@ Read the **base profile**, the merge-deciding lines on the change's target branc
 and again right before each merge decision:
 
 ```sh
-node ~/.claude/swf/bin/swf-profile.mjs --gate --base <target branch> [--repo <dir>]
+node ~/.claude/swf/bin/swf-profile.mjs --gate --base <target branch> [--head <ref>] [--repo <dir>]
 ```
 
-It fetches the target from `origin` and reads the profile there. Its `gate` holds `merge`, `pace`,
+Run it in the change's checkout, or pass the change's head commit as `--head` from any other. It
+fetches the target from `origin` and reads the profile there. Its `gate` holds `merge`, `pace`,
 `mainDeploys`, `ciWait` and `review`; every rule below, `ci-wait` and
 [the merge gate](../full-send/references/merge-gate.md#the-gate) use those values, never Step 0's. The
 change's own profile can only make `merge`, `pace` and `main deploys` stricter. Each entry in `changed`
 is a gating line the change edits: list it under **Heads up**; it takes effect once merged. Exit 1: the
-base couldn't be read (no `origin`, no such branch, a broken profile there), so `gate` falls closed:
-`merge: gated` and `main deploys: prod`, whatever the change says.
+base couldn't be read (no `origin`, no such branch, the change's own branch, a broken profile there),
+so `gate` falls closed: `merge: gated` and `main deploys: prod`, whatever the change says. Ask for a
+yes for that change, giving `errors` as the reason; `prod` there means "may deploy", not a known deploy.
 
 - Each `merge-change` needs the human's go-ahead: a yes for that change, a "full send" for the task it
   belongs to (`swf:full-send`), or a standing yes the task's brief grants in so many words (for example

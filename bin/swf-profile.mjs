@@ -444,9 +444,9 @@ export function parseProfile(text, { remoteUrl = null, fileName = 'CLAUDE.md' } 
   return parseBlock(lines.slice(block.start, block.end), { firstLine: block.start + 1, remoteUrl });
 }
 
-export function git(dir, args, { timeout } = {}) {
+export function git(dir, args, { timeout, env } = {}) {
   try {
-    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout }).trim();
+    return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout, env: env && { ...process.env, ...env } }).trim();
   } catch {
     return null;
   }
@@ -494,40 +494,74 @@ const CLOSED_GATE = { merge: 'gated', pace: 'careful', mainDeploys: 'prod' };
 const gateOf = (profile) => Object.fromEntries(Object.keys(GATE_KEYS).map((k) => [k, profile[k] ?? null]));
 const stricter = (key, a, b) => (STRICTNESS[key].indexOf(b) > STRICTNESS[key].indexOf(a) ? b : a);
 
+const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+
+class Unreadable extends Error {}
+
+// A root file at a commit, or null when absent. Anything but a regular file (a symlink) may not hold what
+// the working tree shows, so it throws, as does a read that fails.
+function fileAt(root, rev, name) {
+  const entry = git(root, ['ls-tree', rev, '--', name]);
+  if (!entry) return null;
+  if (!/^1006[0-7]{2} blob /.test(entry)) throw new Unreadable(`${name} on ${rev} is not a regular file`);
+  const text = git(root, ['cat-file', 'blob', `${rev}:${name}`]);
+  if (text === null) throw new Unreadable(`couldn't read ${name} on ${rev}`);
+  return text;
+}
+
 // The merge-gating keys come from the profile on origin/<base>, so a change can't loosen the gate it is
 // judged by. With no readable base the gate is closed: every merge needs a yes for that change.
-export function readGate(repoDir = process.cwd(), { base } = {}) {
+export function readGate(repoDir = process.cwd(), { base, head: headRev = 'HEAD' } = {}) {
   const root = repoRoot(repoDir);
   const remoteUrl = git(root, ['config', '--get', 'remote.origin.url']);
-  const atRev = (rev) => pickSource((name) => git(root, ['cat-file', 'blob', `${rev}:${name}`]), remoteUrl);
-  const headRead = atRev('HEAD');
-  const head = headRead.ok ? gateOf(headRead.profile) : null;
+  const atRev = (rev) => pickSource((name) => fileAt(root, rev, name), remoteUrl);
+  const headCommit = headRev.startsWith('-') ? null : git(root, ['rev-parse', '--verify', '--quiet', `${headRev}^{commit}`]);
+  let head = null;
+  try {
+    const headRead = headCommit ? atRev(headCommit) : {};
+    if (headRead.ok) head = gateOf(headRead.profile);
+  } catch (e) {
+    if (!(e instanceof Unreadable)) throw e;
+  }
+  const hostDefaults = {
+    ciWait: { github: GITHUB_CI_WAIT_DEFAULT, bitbucket: BITBUCKET_CI_WAIT_DEFAULT }[parseRemote(remoteUrl)?.kind] ?? null,
+    review: 'default',
+  };
   const branch = (base ?? git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || null;
   const result = { root, base: branch, commit: null, source: null, from: 'closed', head };
 
-  const closed = (message) => ({
+  const closed = (message, extra = {}) => ({
     ...result,
     ok: false,
-    gate: { ...CLOSED_GATE, ciWait: head?.ciWait ?? null, review: head?.review ?? 'default' },
+    gate: { ...CLOSED_GATE, ...hostDefaults },
     changed: [],
     errors: [{ message: `${message}, so the gate is closed: every merge needs a yes for that change` }],
+    ...extra,
   });
   if (!remoteUrl) return closed('no `origin` remote to read the base branch\'s profile from');
   if (!branch) return closed('no base branch given and origin has no default branch (pass --base <branch>)');
+  if (!headCommit) {
+    return closed(`no commit \`${headRev}\` for the change's head`);
+  }
+  if (branch === (git(root, ['rev-parse', '--abbrev-ref', headRev]) ?? '').replace(/^origin\//, '')) return closed(`the base \`${branch}\` is the change's own branch`);
   const ref = `refs/remotes/origin/${branch}`;
-  if (git(root, ['fetch', '--quiet', 'origin', `+refs/heads/${branch}:${ref}`], { timeout: 60_000 }) === null) {
+  if (git(root, ['fetch', '--quiet', 'origin', `+refs/heads/${branch}:${ref}`], { timeout: 60_000, env: NO_PROMPT }) === null) {
     return closed(`couldn't fetch \`${branch}\` from origin`);
   }
   result.commit = git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
   if (!result.commit) return closed(`origin has no branch \`${branch}\``);
 
-  const baseRead = atRev(result.commit);
-  if (baseRead.found && !baseRead.ok) {
-    return { ...closed(`the profile in ${baseRead.source} on origin/${branch} has errors`), source: baseRead.source, baseErrors: baseRead.errors };
+  let baseRead;
+  try {
+    baseRead = atRev(result.commit);
+  } catch (e) {
+    if (e instanceof Unreadable) return closed(e.message);
+    throw e;
   }
-  const atBase = baseRead.found
-    ? gateOf(baseRead.profile)
-    : { ...DEFAULT_GATE, ciWait: head?.ciWait ?? null, review: head?.review ?? 'default' };
+  if (baseRead.found && !baseRead.ok) {
+    return closed(`the profile in ${baseRead.source} on origin/${branch} has errors`, { source: baseRead.source, baseErrors: baseRead.errors });
+  }
+  const atBase = baseRead.found ? gateOf(baseRead.profile) : { ...DEFAULT_GATE, ...hostDefaults };
   const gate = { ...atBase };
   for (const key of Object.keys(STRICTNESS)) if (head) gate[key] = stricter(key, atBase[key], head[key]);
   const changed = head
@@ -538,16 +572,18 @@ export function readGate(repoDir = process.cwd(), { base } = {}) {
   return { ...result, ok: true, from: baseRead.found ? 'base' : 'defaults', source: baseRead.found ? baseRead.source : null, gate, changed };
 }
 
-const USAGE = 'usage: swf-profile.mjs [--repo <dir>] [--gate [--base <branch>]]\n';
+const USAGE = 'usage: swf-profile.mjs [--repo <dir>] [--gate [--base <branch>] [--head <ref>]]\n';
 
 function main(argv) {
   let repo;
   let gate = false;
   let base;
+  let head;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--repo' && argv[i + 1]) repo = argv[++i];
     else if (argv[i] === '--gate') gate = true;
     else if (argv[i] === '--base' && argv[i + 1]) base = argv[++i];
+    else if (argv[i] === '--head' && argv[i + 1]) head = argv[++i];
     else if (argv[i] === '--help' || argv[i] === '-h') {
       process.stdout.write(USAGE);
       return 0;
@@ -556,15 +592,15 @@ function main(argv) {
       return 2;
     }
   }
-  if (base !== undefined && !gate) {
-    process.stderr.write(`swf-profile: --base goes with --gate\n${USAGE}`);
+  if ((base !== undefined || head !== undefined) && !gate) {
+    process.stderr.write(`swf-profile: --base and --head go with --gate\n${USAGE}`);
     return 2;
   }
   if (repo && !existsSync(repo)) {
     process.stderr.write(`swf-profile: no such directory: ${repo}\n`);
     return 2;
   }
-  const result = gate ? readGate(repo, { base }) : readProfile(repo);
+  const result = gate ? readGate(repo, { base, head }) : readProfile(repo);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   return result.ok ? 0 : 1;
 }
