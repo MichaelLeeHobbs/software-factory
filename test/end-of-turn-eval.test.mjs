@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,6 +113,7 @@ test('a case passes no more than the margin below the base, judged on the two de
   assert.equal(r.pass, false);
   assert.equal(compare(base, rowsOf({ a: 6.6, b: 6.6, c: 6.25, d: 7.38 })).pass, true);
   assert.equal(compare(base, rowsOf({ a: 6.6, b: 6.59, c: 6.25, d: 7.38 }), 0.5).pass, true, 'the margin is a parameter');
+  assert.equal(compare(rowsOf({ e: 6.4375 }), rowsOf({ e: 6.0625 })).cases[0].delta, -0.38, 'the delta of the printed means 6.44 and 6.06');
 });
 
 test('a case missing from either run fails, and the worst delta is over the cases both runs have', () => {
@@ -131,7 +132,9 @@ test('a comparison whose judge answers span more than a day, or whose start is u
   const rows = rowsOf({ a: 7 });
   assert.equal(compareWithBase(null, rows, MARGIN, null, at), null);
   assert.equal(compareWithBase(base, rows, MARGIN, new Date(at).toISOString(), at).stale, null);
-  assert.match(compareWithBase(base, rows, MARGIN, new Date(at).toISOString(), at + MAX_BASE_AGE_HOURS * 3_600_000).stale, /span 25\.0 hours/);
+  const late = compareWithBase(base, rows, MARGIN, new Date(at).toISOString(), at + MAX_BASE_AGE_HOURS * 3_600_000);
+  assert.match(late.stale, /span 25\.0 hours/);
+  assert.equal(late.comparison.pass, false, 'a stale comparison never records a pass');
   assert.match(compareWithBase(base, rows, MARGIN, new Date(at - 30 * 3_600_000).toISOString(), at).stale, /span 30\.0 hours/);
   assert.match(compareWithBase(base, rows, MARGIN, null, at).stale, /no recorded time/);
 });
@@ -160,7 +163,7 @@ test('a base run is refused when it is over a day old, has no judging time, was 
 
 const scoresAnswer = (scores) => scores.map((s, i) => `c${i + 1}: ${s} | why`).join('\n');
 
-test('a run with --base prints each delta and the worst, exits 0 within the margin and 1 past it; a stale base spends nothing', (t) => {
+test('a run with --base prints each delta and the worst, exits 0 within the margin and 1 past it; a stale base or untimed folder spends nothing, and a run that ends past a day exits 3', (t) => {
   const ctx = fakeClaudeEnv({});
   const saved = Object.fromEntries(['SWF_CLAUDE', 'FAKE_CLAUDE_STATE', 'SWF_CONFIG'].map((k) => [k, process.env[k]]));
   Object.assign(process.env, { SWF_CLAUDE: ctx.env.SWF_CLAUDE, FAKE_CLAUDE_STATE: ctx.env.FAKE_CLAUDE_STATE, SWF_CONFIG: ctx.env.SWF_CONFIG });
@@ -186,6 +189,7 @@ test('a run with --base prints each delta and the worst, exits 0 within the marg
   assert.equal(within.code, EXIT.pass, within.text);
   assert.match(within.text, new RegExp(`${id} +8\\.0 +8\\.0 +8\\.0 +8\\.0 +8\\.0 +8\\.0 +8\\.0 +4\\.8 +7\\.60 +8\\.00 +-0\\.40 +pass`));
   assert.match(within.text, new RegExp(`worst delta: ${id} -0\\.40; a case fails more than 0\\.40 below the base\\. Every case passes\\.`));
+  assert.match(within.text, /WARNING: the base scored the same rules as this run/);
 
   judgeAnswers([8, 8, 8, 8, 8, 8, 8, 4]);
   const past = run(join(ctx.dir, 'past'), ['--base', base]);
@@ -199,6 +203,20 @@ test('a run with --base prints each delta and the worst, exits 0 within the marg
   assert.match(stale.text, /the judge drifts between days/);
   assert.equal(ctx.calls().length, calls, 'a refused base spends no model call');
   assert.equal(existsSync(join(ctx.dir, 'stale')), false, 'a refused base writes nothing');
+
+  const untimed = join(ctx.dir, 'untimed');
+  run(untimed, []);
+  rmSync(join(untimed, 'judged.json'));
+  const refused = run(untimed, ['--base', base]);
+  assert.equal(refused.code, EXIT.usage, refused.text);
+  assert.match(refused.text, /scores-1\) with no recorded time/);
+  assert.equal(ctx.calls().length, calls + 2, 'an untimed folder is refused before its run spends');
+
+  let clock = 0;
+  const slow = run(join(ctx.dir, 'slow'), ['--base', base], () => Date.now() + (++clock > 2 ? (MAX_BASE_AGE_HOURS + 1) * 3_600_000 : 0));
+  assert.equal(slow.code, EXIT.runFailed, slow.text);
+  assert.match(slow.text, /no pass mark: the judge answers of this run and the base span 25\.\d hours/);
+  assert.equal(JSON.parse(readFileSync(join(ctx.dir, 'slow', 'summary.json'), 'utf8')).comparison.pass, false);
 });
 
 test('the runner refuses bad arguments before any model call', () => {
@@ -214,6 +232,10 @@ test('the runner refuses bad arguments before any model call', () => {
     ['--out', out, '--cap', '1000', '--as-written', '--rules-only'],
     ['--out', out, '--cap', '1000', '--ref', 'no-such-revision'],
     ['--out', out, '--cap', '1000', '--nonsense'],
+    ['--out', out, '--cap', '1000', '--margin', '0.5'],
+    ['--out', out, '--cap', '1000', '--base', join(out, 'b'), '--margin', '0.405'],
+    ['--out', out, '--cap', '1000', '--base', `${out}/`],
+    ['--out', out, '--cap', '1000', '--base', join(out, 'no-such-run')],
   ]) {
     const q = quiet();
     assert.equal(main(argv, q.io), EXIT.usage, argv.join(' '));
