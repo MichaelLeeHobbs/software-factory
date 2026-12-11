@@ -2,7 +2,7 @@
 
 ## Where
 
-Use `clean-code/` inside your agent's project configuration folder, or `.clean-code/` at the repo root if your agent has none. If a `clean-code/` folder already exists in another folder at the repo root, use that one; if two exist, stop and name both. This skill's files go in `clean-code/debt-ledger/`; for a package scope, in `clean-code/debt-ledger/<repo path of the package>/` (for example `clean-code/debt-ledger/apps/web/`). Write this folder and the shared `clean-code/ledger.jsonl` and nothing else in the repo; never commit.
+Use `clean-code/` inside your agent's project configuration folder, or `.clean-code/` at the repo root if your agent has none. If a `clean-code/` folder already exists in another folder at the repo root, use that one; if two exist, stop and name both. This skill's files go in `clean-code/debt-ledger/`; for a package scope, in `clean-code/debt-ledger/<repo path of the package>/` (for example `clean-code/debt-ledger/apps/web/`). Write this folder and the shared `clean-code/ledger.jsonl` and nothing else in the repo; never commit. Write each file there with `upkeep-append.mjs` (`write` for a whole file, `line` for one JSONL line), never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)).
 
 **Two different ledgers.** In this skill, "the ledger" always means this skill's own catalog: the files in `clean-code/debt-ledger/` listed below. The shared `clean-code/ledger.jsonl` one folder up is the run record every clean-code skill appends to (see Run record). It is not part of this ledger: never read it as `history.jsonl`, never feed it to `reuse`, `baseline` or `tally`, and never name a catalog file `ledger.jsonl`.
 
@@ -29,7 +29,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `comparable` | `mode=full` or `mode=degraded`, then `;` and this skill's fields sorted by key: `patterns` (the pattern-set hash in this run's `tally` `history` record), `spec` (the spec version passed to `tally`) |
 | `report` | repo-relative path of this run's `report.md` |
 
-Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#appending)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in the file does not matter. This line is separate from the `history.jsonl` line the Re-running steps append to the ledger: write both.
+Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in the file does not matter. This line is separate from the `history.jsonl` line the Re-running steps append to the ledger: write both.
 
 ## What goes in it
 

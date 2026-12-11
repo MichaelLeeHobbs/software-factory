@@ -509,12 +509,35 @@ function fileAt(root, rev, name) {
   return text;
 }
 
+const profileAtRev = (root, rev, remoteUrl) => pickSource((name) => fileAt(root, rev, name), remoteUrl);
+
+// The profile as committed at `rev`, never the working tree, for a check a change must not loosen by
+// editing the profile it is judged by. Not ok when the commit, the file or its profile can't be read.
+export function readProfileAt(repoDir, rev) {
+  const root = repoRoot(repoDir);
+  const commit = rev.startsWith('-') ? null : git(root, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]);
+  const fail = (message, extra = {}) => ({ root, rev, commit, found: false, ok: false, errors: [{ message }], ...extra });
+  if (!commit) return fail(`no commit \`${rev}\``);
+  let read;
+  try {
+    read = profileAtRev(root, commit, git(root, ['config', '--get', 'remote.origin.url']));
+  } catch (e) {
+    if (e instanceof Unreadable) return fail(e.message);
+    throw e;
+  }
+  const { found, present, ...result } = read;
+  if (!found) {
+    return fail(present.length ? `no \`## Factory profile\` section in ${present.join(' or ')} on ${rev}` : `no CLAUDE.md or AGENTS.md on ${rev}`, { source: result.source });
+  }
+  return { root, rev, commit, found, ...result };
+}
+
 // The merge-gating keys come from the profile on origin/<base>, so a change can't loosen the gate it is
 // judged by. With no readable base the gate is closed: every merge needs a yes for that change.
 export function readGate(repoDir = process.cwd(), { base, head: headRev = 'HEAD' } = {}) {
   const root = repoRoot(repoDir);
   const remoteUrl = git(root, ['config', '--get', 'remote.origin.url']);
-  const atRev = (rev) => pickSource((name) => fileAt(root, rev, name), remoteUrl);
+  const atRev = (rev) => profileAtRev(root, rev, remoteUrl);
   const headCommit = headRev.startsWith('-') ? null : git(root, ['rev-parse', '--verify', '--quiet', `${headRev}^{commit}`]);
   let head = null;
   try {

@@ -73,3 +73,22 @@ test('the entry count in SKILL.md matches the index rows', () => {
   const rows = text.split(/\r?\n/).filter((l) => /^\| \[[^\]]+\]\(references\/(finders|censuses|gardeners)\//.test(l));
   assert.equal(claimed, rows.length, `SKILL.md says "${m[1]}" but the index has ${rows.length} rows`);
 });
+
+test('every entry that keeps files in the ledger home writes them with upkeep-append.mjs, never Edit or Write (#195)', () => {
+  const unpointed = [];
+  for (const group of ['finders', 'censuses', 'gardeners']) {
+    for (const e of readdirSync(join(skill, 'references', group), { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const dir = join(skill, 'references', group, e.name);
+      const docs = readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => readFileSync(join(dir, f), 'utf8'));
+      const keepsFiles = docs.some((d) => /`report\.md`|clean-code\/[a-z-]+\/report\.md/.test(d));
+      if (keepsFiles && !docs.some((d) => /upkeep-append\.mjs(` \(`| )write`[^.]*never with Edit or Write/.test(d))) unpointed.push(e.name);
+    }
+  }
+  assert.deepEqual(unpointed, []);
+  const router = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+  assert.match(router, /\*\*R10\.[^\n]*\n[^\n]*upkeep-append\.mjs write/, 'R10 sends the report and catalog through the tool');
+  assert.match(router, /scorecard\.md` only when the user asks, with `upkeep-append\.mjs write/);
+  const ledger = readFileSync(join(skill, 'references', 'ledger', 'LEDGER.md'), 'utf8');
+  for (const command of ['ledger', 'settled', 'line', 'write']) assert.match(ledger, new RegExp(`upkeep-append\.mjs ${command} --root`), command);
+});

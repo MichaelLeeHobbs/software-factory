@@ -205,9 +205,42 @@ describe('batch-check', () => {
     assert.match(f, /^8: regeneration branch batch-regen has commits not merged/m);
   });
 
-  test('10 fails when the profile is missing, since the protected files are unknown', () => {
+  test('10 fails when the base has no profile, since the protected files are unknown', () => {
+    git('checkout', '-q', 'main');
     git('rm', '-q', 'CLAUDE.md');
-    assert.match(failures(runChecks(opts())).join('\n'), /^10: can't read the repo profile/m);
+    git('commit', '-q', '-m', 'drop the profile');
+    git('checkout', '-q', 'batch');
+    git('merge', '-q', '--no-ff', 'main', '-m', 'Merge main into batch');
+    assert.match(failures(runChecks(opts())).join('\n'), /^10: can't read the profile on main.*no CLAUDE\.md or AGENTS\.md on main/m);
+  });
+
+  test('10 still fails when the card that edits a generated file also drops its generated: line (#194)', () => {
+    git('checkout', '-q', '-b', 'app-3-unprotect');
+    writeFileSync(join(repo, 'CLAUDE.md'), PROFILE.replace('generated: snapshots/** -> npm test -- -u\n', ''));
+    git('add', 'CLAUDE.md');
+    git('commit', '-q', '-m', 'APP-3: drop the snapshot protection');
+    commit('snapshots/grid.snap', 'APP-3: snapshot updated by hand');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-3-unprotect', 'APP-3');
+    const f = failures(runChecks(parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1], '--card', 'APP-3=app-3-unprotect'])));
+    assert.match(f.join('\n'), /^10: merge \w+ \(APP-3\) changes generated snapshots\/grid\.snap/m);
+  });
+
+  test('10 protects a file a card adds a generated: line for', () => {
+    git('checkout', '-q', '-b', 'app-3-protect');
+    writeFileSync(join(repo, 'CLAUDE.md'), PROFILE.replace('-u\n', '-u\ngenerated: base.txt -> npm run gen\n'));
+    git('add', 'CLAUDE.md');
+    git('commit', '-q', '-m', 'APP-3: protect base.txt');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-3-protect', 'APP-3');
+    git('checkout', '-q', '-b', 'app-4-edit');
+    commit('base.txt', 'APP-4: edit base.txt by hand');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-4-edit', 'APP-4');
+    const f = failures(runChecks(parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1], '--card', 'APP-3=app-3-protect', '--card', 'APP-4=app-4-edit'])));
+    assert.deepEqual(f.filter((l) => l.startsWith('10')).map((l) => l.replace(/merge \w+/, 'merge <sha>')), [
+      '10: merge <sha> (APP-4) changes generated base.txt; builders leave it alone and the batch regenerates it once (npm run gen)',
+    ]);
   });
 
   test('the CLI exits 0 on pass, 1 on a failed check, 2 on bad arguments', () => {

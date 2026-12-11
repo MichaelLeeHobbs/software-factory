@@ -16,6 +16,7 @@ import {
   proposeProfile,
   readGate,
   readProfile,
+  readProfileAt,
 } from '../bin/swf-profile.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -692,5 +693,18 @@ describe('readGate: the merge gate comes from the base branch', () => {
   test('CLI --base or --head without --gate exits 2', () => {
     assert.equal(cli('--base', 'main').status, 2);
     assert.equal(cli('--head', 'HEAD').status, 2);
+  });
+
+  test('readProfileAt reads the profile committed at a rev, not the working tree, and is not ok when it can\'t', () => {
+    base(`${PROFILE}\ngenerated: snapshots/** -> npm test -- -u`);
+    writeFileSync(join(work, 'CLAUDE.md'), doc(PROFILE));
+    const at = readProfileAt(work, 'main');
+    assert.equal(at.ok, true);
+    assert.deepEqual(at.profile.generated, [{ path: 'snapshots/**', command: 'npm test -- -u' }]);
+    assert.deepEqual(readProfile(work).profile.generated, []);
+    assert.match(readProfileAt(work, 'nope').errors[0].message, /no commit `nope`/);
+    assert.match(readProfileAt(work, '--all').errors[0].message, /no commit/);
+    commit('CLAUDE.md', '# app\n');
+    assert.match(readProfileAt(work, 'HEAD').errors[0].message, /no `## Factory profile` section in CLAUDE\.md on HEAD/);
   });
 });
