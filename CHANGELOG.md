@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.54.0 (2026-12-11)
+
+- **A change can no longer loosen its own merge gate** (#182). Merge decisions used to read the profile from the working tree, which is the change's own branch, so a branch adding `pace: fast` or dropping `merge: gated` changed the rules it was judged by. Now `swf-profile.mjs --gate --base <branch>` fetches the target branch from `origin` and reads `merge`, `pace`, `main deploys`, `ci wait` and `review` there; swf:verbs "Merging", `ci-wait` and the merge gate use those values. The change's own lines can only make `merge`, `pace` and `main deploys` stricter, and each gating line it edits is listed for the report. A base that can't be read (no `origin`, no such branch, the change's own branch, a broken profile there) closes the gate: `merge: gated` and `main deploys: prod`, so every merge needs a yes for that change. A base with no profile block counts as the defaults. `--head <ref>` names the change when the reader runs outside its checkout. land-pr, batch and the pre-PR review rule read `review:` and `ci wait` from the base too. The other keys still come from the working tree.
+
+By hand: nothing
+
 ## 0.53.0 (2026-12-11)
 
 - **The end-of-turn eval's pass mark is relative** (#169). A case now passes when it scores no more than 0.4 below the same case under the base rules, and the run passes when every case does; the absolute 8.0 is gone, since the judge's offset moved by 0.6 to 2.6 per case between 2026-12-08 and 2026-12-10. Score `origin/main` first, then pass its folder as `--base`: the runner refuses a base scored another way or judged more than 24 hours from the change, prints each case's delta and the worst, and takes `--margin` to change the 0.4. Under the judge of 2026-12-10, main fails this mark against itself on per-case noise (#192), so read a single FAIL as a reason to score both sides again.

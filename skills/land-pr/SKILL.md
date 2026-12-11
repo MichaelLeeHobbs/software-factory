@@ -13,7 +13,7 @@ metadata:
 
 You take each PR all the way: review, fix, update, merge, deploy where that is the route, close out. Every card and PR step is done **with the verbs** ([verbs](../verbs/SKILL.md)); never call a tracker or host CLI directly. The repo's own rules (CLAUDE.md, contributor guide, review or release skill) win where they differ.
 
-**Asking for a review is asking for this.** The request that names the PR (or the teammate) is the human's go-ahead to push fixes to its branch, `approve-change` it where the host requires an approval, and `merge-change` it once green, for each PR in that set, where main doesn't deploy to production. Only "review only", "don't merge" or "don't push" in the human's words narrows it: then review, `comment-change` the findings, and stop. With `merge: gated`, a request naming one PR is its yes; a queue request isn't: hand off each PR at the gate. "Full stop" narrows it to everything but the merge: land it up to [the merge gate](../full-send/references/merge-gate.md#the-gate) and hand off with a verdict. With `main deploys: prod` a merge is a production deploy, and the land request doesn't cover it: step 6's production gate asks once per PR.
+**Asking for a review is asking for this.** The request that names the PR (or the teammate) is the human's go-ahead to push fixes to its branch, `approve-change` it where the host requires an approval, and `merge-change` it once green, for each PR in that set, where the base profile (swf:verbs "Merging") doesn't say `main deploys: prod`. Only "review only", "don't merge" or "don't push" in the human's words narrows it: then review, `comment-change` the findings, and stop. With `merge: gated`, a request naming one PR is its yes; a queue request isn't: hand off each PR at the gate. "Full stop" narrows it to everything but the merge: land it up to [the merge gate](../full-send/references/merge-gate.md#the-gate) and hand off with a verdict. With `main deploys: prod` a merge is a production deploy, and the land request doesn't cover it: step 6's production gate asks once per PR.
 
 ## Handing it to another session
 
@@ -29,7 +29,7 @@ Don't, in the hand-off or the run:
 
 ## 1. Take it in hand
 
-- Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for the PR's repo. You use `finish`, `main deploys`, `merge`, `ci wait`, `review`, `verify`, `seed data`.
+- Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for the PR's repo. You use `finish`, `verify`, `seed data`, and from the base profile (swf:verbs "Merging"; the PR's branch can't set them) `main deploys`, `merge`, `ci wait`, `review`.
 - `read-change` it: description, author, branches, checks, conflicts, commits, diff. Closed, merged or a draft: report that and stop.
 - A teammate's queue: `search-changes` for their open PRs in the named repo. Land them one at a time, each after those it depends on (stacked on its branch, or "merge after #12"), otherwise oldest first. Independent ones can run side by side.
 - Check out its source branch in this session's own worktree (`git fetch origin <branch>`, then `git switch -c land-<n> origin/<branch>`, pushing with `git push origin HEAD:<branch>`), never a second worktree: the desktop app refuses edits outside the session's own ([builder worktrees](../run-plan/references/isolated-agent-rules.md#builder-worktrees)).
@@ -38,7 +38,7 @@ Don't, in the hand-off or the run:
 
 ## 2. Review it
 
-Use the profile's `review:` path if it names one. Otherwise one fresh-context reviewer on the strongest model reviews the diff once, adversarially, given the diff, its test delta (`node ~/.claude/swf/bin/swf-test-delta.mjs`), the goal and the repo's CLAUDE.md (not your reading of the change), with a scratch folder of its own: correctness, missed criteria, broken rules, security and data handling, missing, vacuous or duplicate tests (`swf:write-tests`). Brief it in rules.md's review shape, and copy its couldn't-check line into the final PR comment verbatim. If you can't start a fresh reviewer, review in a separate pass from those inputs alone and say in the final PR comment that the review wasn't independent.
+Use the base profile's `review:` path if it names one. Otherwise one fresh-context reviewer on the strongest model reviews the diff once, adversarially, given the diff, its test delta (`node ~/.claude/swf/bin/swf-test-delta.mjs`), the goal and the repo's CLAUDE.md (not your reading of the change), with a scratch folder of its own: correctness, missed criteria, broken rules, security and data handling, missing, vacuous or duplicate tests (`swf:write-tests`). Brief it in rules.md's review shape, and copy its couldn't-check line into the final PR comment verbatim. If you can't start a fresh reviewer, review in a separate pass from those inputs alone and say in the final PR comment that the review wasn't independent.
 
 Check each finding against the code and sort it: **fix** or **dismiss** (with the reason).
 
@@ -68,7 +68,7 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 ## 6. Merge and deploy
 
 - `merge-change` at the head you checked, once [the merge gate](../full-send/references/merge-gate.md#the-gate) passes. A PR you don't merge is handed off as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. A required approval you can't give is a stop.
-- **Production gate.** With `main deploys: prod`, a merge is a production deploy (swf:verbs, "Merging"). Before `merge-change`, ask once for that PR, naming what ships (the PR, its card, the behaviour users will see), unless the human's own words for this PR already said deploy ("merge and deploy"). A queue request is not a deploy yes for each PR in it, and a yes for one PR is not a yes for the next. Any other production change (a manual deploy, a migration, a secret or a flag) also needs the human's yes: ask it.
+- **Production gate.** With `main deploys: prod` in the base profile, a merge is a production deploy (swf:verbs, "Merging"). Before `merge-change`, ask once for that PR, naming what ships (the PR, its card, the behaviour users will see), unless the human's own words for this PR already said deploy ("merge and deploy"). A queue request is not a deploy yes for each PR in it, and a yes for one PR is not a yes for the next. Any other production change (a manual deploy, a migration, a secret or a flag) also needs the human's yes: ask it.
 - With `main deploys: prod` or `staging`, watch the deploy to the end, then verify: the running build is the merge commit, its health check passes, its logs show no new errors since the rollout, and the profile's `verify:` step (on `seed data:` data) shows the change working. With `main deploys: none`, merge and name under **Left open** any manual release step the repo documents, if one exists.
 - A PR stacked on another: after its parent merges, `update-change` it to target the base, then `read-change` it again.
 
