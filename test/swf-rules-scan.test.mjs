@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, RULES } from '../bin/swf-rule-triggers.mjs';
+import { deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,6 +64,14 @@ test("the hook's delivery counts as read-first, though it is logged after the ca
   const r = await scanRules({ projectsDir: projects, home: HOME });
   assert.deepEqual(r.rules.ui, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
   assert.equal(r.rules.deps['read-first'], 1);
+});
+
+test('sessions: a refused start_session counts as read-first; a start with no refusal or delivery is missed', async () => {
+  const refused = `PreToolUse:mcp__ccd_session__start_session hook error: ${refusalHeader('sessions', 'start_session')}\n\n# Rule`;
+  transcript('p/refused.jsonl', [call('mcp__ccd_session__start_session', { title: 'a' }, ago(1), 's1'), result('s1', refused), call('mcp__ccd_session__start_session', { title: 'a' }, ago(1), 's2')]);
+  transcript('p/bare.jsonl', [call('mcp__ccd_session__start_session', { title: 'b' }, ago(1), 's3'), result('s3', 'started')]);
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(r.rules.sessions, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
 });
 
 test('leftovers: closing, merging or filing a card counts; reading a card or a PR does not', async () => {
