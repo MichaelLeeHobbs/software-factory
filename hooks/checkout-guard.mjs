@@ -4,32 +4,13 @@
 // asked for exactly that.
 // Any error lets the call through: this hook runs on every shell call.
 import { existsSync, readFileSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
 import { git } from '../bin/swf-profile.mjs';
-import { simpleCommands, slash } from '../bin/swf-rule-triggers.mjs';
+import { commandsWithDir, gitCall, slash, within } from '../bin/swf-rule-triggers.mjs';
 import { hookState, log } from './lib/manager-session.mjs';
 
 const HOOK = 'checkout-guard';
 const SHELLS = new Set(['Bash', 'PowerShell']);
-const CD = new Set(['cd', 'pushd', 'Set-Location', 'sl', 'chdir']);
 const MOVES_HEAD = new Set(['-b', '-B', '--orphan', '--detach']);
-
-// Git Bash hands native tools `/c/x` as `C:/x`; a hook resolving the same text must do the same.
-const nativePath = (p) => (process.platform === 'win32' ? p.replace(/^\/([a-z])(?=\/|$)/i, '$1:') : p);
-const within = (dir, p) => (isAbsolute(nativePath(p)) ? nativePath(p) : resolve(dir, nativePath(p)));
-
-// The directory a git call runs in and its subcommand's words, past global options, or null when an option
-// (`--git-dir`, `--work-tree`) makes the target unclear.
-function gitCall(words, dir) {
-  let at = dir;
-  let i = 1;
-  for (; i < words.length && words[i].startsWith('-'); i++) {
-    if (words[i] === '-C') at = within(at, words[++i] ?? '.');
-    else if (words[i] === '-c') i++;
-    else if (/^--(git-dir|work-tree)\b/.test(words[i])) return null;
-  }
-  return words[i] ? { dir: at, verb: words[i], args: words.slice(i + 1) } : null;
-}
 
 const FILE_MODE = new Set(['--', '-p', '--patch', '--ours', '--theirs', '-m', '--merge', '--pathspec-from-file']);
 
@@ -53,26 +34,15 @@ function mainCheckout(dir) {
   return git(dir, ['remote'], { timeout: 2000 }) ? slash(out.split(/\r?\n/)[2]) : null;
 }
 
-const cdTarget = ([, ...args]) => {
-  const named = args.findIndex((a) => /^-(Path|LiteralPath)$/i.test(a));
-  return named >= 0 ? args[named + 1] : args.find((a) => !a.startsWith('-'));
-};
-
-// A heredoc's body is data (a commit message), not commands.
-const withoutHeredocs = (command) => command.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g, '');
-
 // The git or gh call's directory when it moves the branch of the checkout it runs in, else null.
 function switchCall(words, dir) {
   if (words[0] === 'gh') return (words[1] === 'pr' && words[2] === 'checkout') || words[1] === 'co' ? { dir } : null;
-  if (words[0] !== 'git') return null;
   const call = gitCall(words, dir);
   return call && switchesBranch(call) ? call : null;
 }
 
 function refusal(command, cwd) {
-  let dir = cwd;
-  for (const words of simpleCommands(withoutHeredocs(command))) {
-    if (CD.has(words[0]) && cdTarget(words)) dir = within(dir, cdTarget(words));
+  for (const { words, dir } of commandsWithDir(command, cwd)) {
     const switching = switchCall(words, dir);
     if (!switching) continue;
     const top = mainCheckout(switching.dir);
