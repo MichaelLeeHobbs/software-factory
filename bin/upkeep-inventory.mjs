@@ -35,8 +35,13 @@ re-export, by a namespace import or by a top-level require, resolving relative
 specifiers and the names of workspace packages: a git-tracked package.json under the
 package folder, outside excluded folders, whose name no other one shares, through its
 exports (any condition that names a tracked source file), else main, module, types,
-typings or index. A .js or .jsx specifier finds a .ts or .tsx file first, as
-TypeScript does. module.exports = f (or a named function) is the default export;
+typings or index. When no target is a tracked source file, one in build output
+counts through the tracked source it was built from: under the package's own
+tsconfig.json outDir, the same path under its rootDir; else under dist, lib or
+build, the same path under src (a path already under src/ keeps it). A .d.ts,
+.d.mts or .d.cts target reads as its .js, .mjs or .cjs twin, then any built
+extension as any source one. A .js or .jsx specifier finds a .ts or .tsx file
+first, as TypeScript does. module.exports = f (or a named function) is the default export;
 module.exports = { a, b: c } and exports.x = f are named exports. calls lists the
 other rows a row's body calls or renders as a JSX tag, each name resolved
 from where it stands: a function in scope there, an import or require binding, a
@@ -339,12 +344,28 @@ function exportTargets(exp, sub) {
   return targetsOf(exp[best.k]).map((t) => t.replaceAll('*', match));
 }
 
+// A package's own tracked tsconfig.json `outDir` and `rootDir`, as repo paths; null for one it leaves out. `extends`
+// is not followed.
+function buildDirs(ts, root, dir, tracked) {
+  const path = posix.join(dir, 'tsconfig.json');
+  if (!ts || !tracked.has(path)) return { outDir: null, rootDir: null };
+  let options;
+  try {
+    options = ts.parseConfigFileTextToJson(path, readText(join(root, path))).config?.compilerOptions;
+  } catch {}
+  const at = (v) => (typeof v === 'string' && v.trim() ? posix.normalize(posix.join(dir, v.trim().replace(/\\/g, '/'))).replace(/\/$/, '') : null);
+  const outDir = at(options?.outDir);
+  // An outDir that is the package folder itself would map every target, sources included.
+  return { outDir: outDir === posix.normalize(dir) ? null : outDir, rootDir: at(options?.rootDir) };
+}
+
 // The workspace packages under the package folder, by name: each git-tracked package.json with a string name, outside
-// the folders a whole file is excluded from (a test fixture reusing a real package's name), with its folder and
-// fields. A name two of them share is left out, since an import of it could mean either.
-function scopePackages(root, pkg = '.') {
+// the folders a whole file is excluded from (a test fixture reusing a real package's name), with its folder, fields
+// and build folders. A name two of them share is left out, since an import of it could mean either.
+function scopePackages(root, pkg = '.', ts = null) {
   const listed = listFiles(root, pkg);
   if (!listed) return new Map();
+  const tracked = new Set(listed);
   const byName = new Map();
   for (const path of byteSort(listed.filter((p) => posix.basename(p) === 'package.json' && !fileExclusion(p, '')))) {
     let json;
@@ -354,14 +375,42 @@ function scopePackages(root, pkg = '.') {
       continue;
     }
     if (typeof json?.name !== 'string' || !json.name) continue;
-    byName.set(json.name, byName.has(json.name) ? null : { dir: posix.dirname(path), json });
+    const dir = posix.dirname(path);
+    byName.set(json.name, byName.has(json.name) ? null : { dir, json, build: buildDirs(ts, root, dir, tracked) });
   }
   return new Map([...byName].filter(([, p]) => p));
 }
 
+const BUILD_DIRS = ['dist', 'lib', 'build'];
+const DECLARATION = { '.d.ts': '.js', '.d.mts': '.mjs', '.d.cts': '.cjs' };
+
+// The paths, for resolvePath, of the source a build-output target was compiled from: under the tsconfig's outDir, the
+// same path under its rootDir; else under dist, lib or build in the package folder, the same path under src (or the
+// package folder, for a path that already starts with src/). A declaration file maps to its .js twin, which
+// resolvePath reads as .ts first; then the path without its extension, since a bundler builds src/index.ts into
+// index.mjs and index.cjs, which TypeScript's own order reads only as .mts and .cts.
+function sourceOf(target, { dir, build }) {
+  const decl = Object.keys(DECLARATION).find((ext) => target.endsWith(ext));
+  const path = decl ? target.slice(0, -decl.length) + DECLARATION[decl] : target;
+  const under = (base) => (!base ? null : path === base ? '' : path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null);
+  let source = null;
+  const fromOut = under(build.outDir);
+  if (fromOut != null) source = build.rootDir ? posix.join(build.rootDir, fromOut) : fallbackSource(dir, fromOut);
+  for (const out of BUILD_DIRS) {
+    const rest = source == null ? under(posix.join(dir, out)) : null;
+    if (rest != null) source = fallbackSource(dir, rest);
+  }
+  if (source == null) return [];
+  const stem = source.replace(/\.[cm]?[jt]sx?$/, '');
+  return stem === source ? [source] : [source, stem];
+}
+
+const fallbackSource = (dir, rest) => (rest === 'src' || rest.startsWith('src/') ? posix.join(dir, rest) : posix.join(dir, 'src', rest));
+
 // A bare specifier naming a workspace package (`@acme/utils`, `@acme/utils/format`): through its `exports` when it has
 // them, else a subpath as a path in its folder and the package itself through `main`, `module`, `types`, `typings`,
-// then index.
+// then index. A target that is a tracked source file wins; only when none is, a target in build output counts through
+// the tracked source it was built from (#186).
 function resolvePackage(spec, packages, files) {
   const m = spec.match(/^((?:@[^/]+\/)?[^/@.][^/]*)(\/.+)?$/);
   const p = m && packages.get(m[1]);
@@ -369,11 +418,16 @@ function resolvePackage(spec, packages, files) {
   const sub = m[2] ? `.${m[2]}` : '.';
   const { exports: exp } = p.json;
   const fields = ['main', 'module', 'types', 'typings'].map((f) => p.json[f]).filter((t) => typeof t === 'string');
-  const targets = exp != null ? exportTargets(exp, sub) : sub === '.' ? [...fields, './index'] : [sub];
+  const targets = (exp != null ? exportTargets(exp, sub) : sub === '.' ? [...fields, './index'] : [sub]).map((t) => posix.normalize(posix.join(p.dir, t)));
   for (const t of targets) {
-    const hit = resolvePath(posix.normalize(posix.join(p.dir, t)), files);
+    const hit = resolvePath(t, files);
     if (hit) return hit;
   }
+  for (const t of targets)
+    for (const source of sourceOf(t, p)) {
+      const hit = resolvePath(source, files);
+      if (hit) return hit;
+    }
   return null;
 }
 
@@ -415,7 +469,7 @@ export function scopeFiles(root, pkg = '.') {
   });
 }
 
-export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root, pkg), packages = scopePackages(root, pkg) }) {
+export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root, pkg), packages = scopePackages(root, pkg, ts) }) {
   if (!scope) return null;
   const excluded = new Map();
   const bump = (reason, n = 1) => n && excluded.set(reason, (excluded.get(reason) ?? 0) + n);
