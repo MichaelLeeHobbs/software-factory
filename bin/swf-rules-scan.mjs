@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
-import { hookStateDir, maintenanceHome } from './swf-config.mjs';
+import { hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
 import { DELIVERED, REFUSED, RULES, shellCommand, slash } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
@@ -84,16 +84,13 @@ async function scanFile(file, since, home) {
   return { ...info, sessionId, cwd, badLines, results, ui };
 }
 
-// hooks/end-of-turn-shape.mjs logs each refusal as "<ISO time> refused <check>,<check>".
-export const SHAPE_LOG = 'end-of-turn-shape.log';
-export const SHAPE_REFUSED = 'refused';
 const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)$`);
 
 // null when the log can't be read: the hook never refused on this machine, or the temp folder was cleared.
 export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now() }) {
   let text;
   try {
-    text = readFileSync(join(dir, SHAPE_LOG), 'utf8');
+    text = readFileSync(join(dir, `${SHAPE_HOOK}.log`), 'utf8');
   } catch {
     return null;
   }
@@ -181,7 +178,7 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
   if (refusals) {
     const list = (counts) => Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ');
     const days = Object.fromEntries(Object.entries(refusals.byDay).sort(([a], [b]) => a.localeCompare(b)));
-    out.push('', `End-of-turn report check: ${refusals.total} refusals${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`);
+    out.push('', `End-of-turn report check: ${refusals.total} ${refusals.total === 1 ? 'refusal' : 'refusals'}${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`);
   }
   if (misses.length) {
     out.push('', `## Not read first (newest ${Math.min(top, misses.length)} of ${misses.length})`, '');

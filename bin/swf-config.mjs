@@ -25,6 +25,11 @@ export function hookStateDir(env = process.env) {
   return env.SWF_HOOK_STATE_DIR ?? join(tmpdir(), 'swf-manager-hooks');
 }
 
+// The end-of-turn report check logs to `<hookStateDir>/<SHAPE_HOOK>.log`, each refusal as
+// "<ISO time> refused <check>,<check>"; the rules scan counts those lines.
+export const SHAPE_HOOK = 'end-of-turn-shape';
+export const SHAPE_REFUSED = 'refused';
+
 export function maintenanceHome(env = process.env) {
   const home = readConfig(configPath(env)).maintenance?.home;
   return home ? expandHome(home) : join(homedir(), '.claude', 'swf', 'maintenance');

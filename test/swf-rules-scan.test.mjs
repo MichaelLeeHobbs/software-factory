@@ -37,13 +37,19 @@ const transition = (id, status) => [
 const bash = (command, at) => call('Bash', { command }, at);
 const readRule = (rule) => call('Read', { file_path: `C:\\Users\\dev\\.claude\\swf\\on-demand\\${rule}.md` });
 
+const realHookDir = process.env.SWF_HOOK_STATE_DIR;
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), 'swf-rules-'));
   projects = join(work, 'projects');
   mkdirSync(projects);
+  process.env.SWF_HOOK_STATE_DIR = join(work, 'hook-state');
 });
 
-afterEach(() => rmSync(work, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(work, { recursive: true, force: true });
+  if (realHookDir === undefined) delete process.env.SWF_HOOK_STATE_DIR;
+  else process.env.SWF_HOOK_STATE_DIR = realHookDir;
+});
 
 test('every on-demand rule file has a trigger, every trigger a file, and rules.md names the folder', () => {
   const files = readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));

@@ -345,6 +345,10 @@ test('appAsks: a wrap_up question the box drew and a proposal card count; anythi
   assert.deepEqual(appAsks(card()), ['card']);
   assert.deepEqual(appAsks(card(null)), ['card'], 'its result not on disk yet');
   assert.deepEqual(appAsks([...card(), ...question()]), ['card', 'question']);
+  for (const title of ['Fix checkout guard refusals', 'Toast not shown on save', 'Empty state when there is no card']) {
+    assert.deepEqual(appAsks(card(`Proposed "${title}" (task_id: task_1a2b3c4d). The user sees a card.`)), ['card'], title);
+  }
+  assert.deepEqual(appAsks(card(`${PROPOSED} Also still waiting: task_9 "Handle refused merges".`)), ['card'], "another card's title");
   assert.deepEqual(appAsks([...question('Not shown: merge does not hold right now, so the app would drop your question.', true), ...question()]), ['question'], 'a retry after a refusal');
   for (const [name, entries] of Object.entries({
     'a wrap_up with no question': [USE(WRAP, { recap: 'PR 12 is open.' }, 'w-1'), RESULT('w-1', 'Nothing is pending, so the app draws no box.')],
@@ -352,6 +356,7 @@ test('appAsks: a wrap_up question the box drew and a proposal card count; anythi
     'a wrap_up the app refused': question('Not shown: merge does not hold right now (app actions available: none).', true),
     'a wrap_up the app drew no box for': question('The app draws no box for this call; the recap is the session\'s status.'),
     'a started session': card('Started session "APP-124 Order desk filters build" (session_id: local_1).', { initiation: 'user_asked' }),
+    'a card the app started at once': card('Started session "APP-124 Order desk filters build" (session_id: local_1).'),
     'a proposal started by its id': [USE(START, { proposal_id: 'task_1a2b3c4d' }, 's-1'), RESULT('s-1', 'Started session "APP-124" (session_id: local_1).')],
     'an offer': card('No card was shown: this turn did not come from someone at the composer.', { initiation: 'offer' }),
     'a card the app refused': card('Not proposed: the app caps how many cards a turn shows.', {}, true),
@@ -368,7 +373,7 @@ test('no-ask-label: an ask the app showed this turn stands in for the label; an 
   assert.deepEqual(checks(cardOnly), ['no-ask-label']);
   assert.deepEqual(shapeProblems(cardOnly, { shownAsks: 1 }), []);
   const numbered = report({ top: '**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.', state: 'Waiting on you: the merge.', leftOpen: 'You: PR 25 merge.' });
-  assert.deepEqual(shapeProblems(numbered, { shownAsks: 1 }).map((p) => p.check), ['undated']);
+  assert.deepEqual(shapeProblems(numbered, { shownAsks: 1 }).map((p) => p.check), ['undated', 'numbered-sections'], 'an app ask is not one of the labels');
 });
 
 test('the hook accepts a turn whose only ask the app showed, and refuses the near misses', () => {
@@ -392,7 +397,8 @@ test('a refusal asks for only the missing lines and the block, unless the body i
   const dir = scratch();
   const missingLabel = run(dir, { lastMessage: report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge (asked 12-08).' }), session: 'label' });
   assert.match(missingLabel.reason, /already on screen, so don't repeat its body\. Send only what the fixes below add, then the Where we stand block/);
-  assert.doesNotMatch(missingLabel.reason, /rewrite your final message/);
+  assert.doesNotMatch(missingLabel.reason, /rewrite your final message|send the message again/);
+  assert.match(missingLabel.reason, /reply with one line saying so/);
   assert.match(run(dir, { lastMessage: BAD, session: 'both' }).reason, /don't repeat its body/, 'undated and no label: still only the block');
   const numbered = report({ top: '**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.', state: 'Waiting on you: the merge.', leftOpen: 'You: PR 25 merge (asked 12-08).' });
   const sections = run(dir, { lastMessage: numbered, session: 'sections' });

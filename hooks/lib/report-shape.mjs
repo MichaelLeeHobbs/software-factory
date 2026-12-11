@@ -129,8 +129,12 @@ export const OPEN_ASKS = /\b\d+ open asks?\b[^\n]*?\[[^\]\n]*\b(?:asks|ledger)\b
 
 // The asks the desktop app shows beside the message, from this turn's transcript entries: the `wrap_up`
 // question its next-step box drew, and each `start_session` proposal card. A call whose result is not on disk
-// yet counts; one the app refused or did not draw does not.
-const NOT_DRAWN = { question: /^\s*not shown\b|\bdraws no box\b/i, card: /\bno card\b|\bnot (?:shown|proposed)\b|\brefus/i };
+// yet counts; one the app refused or did not draw does not. An offer's card is answered before its call returns.
+// The result's opening words decide: card titles later in it ("Also still waiting: …") can hold any words.
+const NOT_DRAWN = {
+  question: /^\s*(?:not shown|the app draws no box)\b/i,
+  card: /^\s*(?:no card|not (?:shown|proposed)|refused?|started session)\b/i,
+};
 export const appAsks = (turnEntries) => {
   const calls = new Map();
   for (const e of turnEntries) {
@@ -179,13 +183,15 @@ export const shapeProblems = (message, { today = localDate().slice(5), shownAsks
 
   const waits = entries.length > 0 || WAITING_ON_YOU.test(state);
   const linksAsks = lines.some((l) => l.kind !== 'code' && OPEN_ASKS.test(l.text));
-  if (waits && !linksAsks && !shownAsks && !hasLabel(above, ASK_WORDS)) {
-    problems.push({
-      check: 'no-ask-label',
-      fix:
-        `${entries.length ? 'Left open has `You:` entries' : 'The State says it is waiting on the human'}, but no **Needs you:** or **Decide:** line comes before the block, and the app showed no ask this turn (a \`wrap_up\` question or a proposal card). ` +
-        'Put every open ask at the top: a yes/no under **Needs you:** with the fact that makes yes safe, a choice under **Decide:** with its choices, your pick and the why.',
-    });
+  if (waits && !linksAsks && !hasLabel(above, ASK_WORDS)) {
+    if (!shownAsks) {
+      problems.push({
+        check: 'no-ask-label',
+        fix:
+          `${entries.length ? 'Left open has `You:` entries' : 'The State says it is waiting on the human'}, but no **Needs you:** or **Decide:** line comes before the block, and the app showed no ask this turn (a \`wrap_up\` question or a proposal card). ` +
+          'Put every open ask at the top: a yes/no under **Needs you:** with the fact that makes yes safe, a choice under **Decide:** with its choices, your pick and the why.',
+      });
+    }
     // Only with something waiting: a numbered answer to the human's own question has the same form.
     const sections = ownAbove.filter((l) => NUMBERED_SECTION.test(l));
     if (sections.length >= 2 && !hasLabel(above, SHAPE_WORDS)) {
