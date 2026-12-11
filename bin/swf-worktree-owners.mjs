@@ -25,13 +25,13 @@ const RECORD_PATHS = [
 ];
 
 // Git Bash records /c/Users/... where the app records C:\Users\...
-const norm = (p) =>
+export const norm = (p) =>
   String(p)
     .replaceAll('\\', '/')
     .replace(/^\/([a-z])\//i, '$1:/')
     .replace(/\/+$/, '')
     .toLowerCase();
-const isInside = (path, worktree) => path === worktree || path.startsWith(`${worktree}/`);
+export const isInside = (path, worktree) => path === worktree || path.startsWith(`${worktree}/`);
 
 // A desktop session's live process and its app record are one session, keyed by the app's local_ id. Each reason the
 // list may be incomplete goes in `unknown`.
