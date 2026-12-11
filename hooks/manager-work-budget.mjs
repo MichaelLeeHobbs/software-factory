@@ -118,8 +118,7 @@ const currentTurn = (path) => {
       const start = Math.max(0, size - bytes);
       const buf = Buffer.alloc(size - start);
       readSync(fd, buf, 0, buf.length, start);
-      // A compaction mid-turn logs its summary with the turn's origin; it continues the turn, not starts one.
-      const entries = parseLines(buf.toString('utf8')).filter((e) => !e.isSidechain && !e.isCompactSummary);
+      const entries = parseLines(buf.toString('utf8')).filter((e) => !e.isSidechain);
       const first = turnStart(entries);
       if (first || start === 0) return { start: first, entries: first ? entries.slice(entries.indexOf(first) + 1) : entries };
     }

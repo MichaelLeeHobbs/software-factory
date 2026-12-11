@@ -20,10 +20,12 @@ export const log = (hook, msg) => {
 // The user-type entry that opened the current turn: a person, a peer message,
 // a task notification or a timer. Tool results are mid-turn.
 // Peer messages and scheduled check-ins are logged isMeta, yet each starts a turn: they carry origin or turnOrigin.
+// A compaction summary is a plain user entry carrying the turn's turnOrigin, logged mid-turn as often as between
+// turns; it never starts one, so the turn and its turnKey stay those of the prompt before it.
 export const turnStart = (entries) => {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (e.type !== 'user' || e.isSidechain || (e.isMeta && !e.origin?.kind && !e.turnOrigin)) continue;
+    if (e.type !== 'user' || e.isSidechain || e.isCompactSummary || (e.isMeta && !e.origin?.kind && !e.turnOrigin)) continue;
     const content = e.message?.content;
     if (Array.isArray(content) && content.every((b) => b.type === 'tool_result')) continue;
     return e;
@@ -157,9 +159,11 @@ export const loadsManager = (entry) => {
 };
 
 // A session file maps a CLI session id (the hook's session_id) to the app's local_ id (hostSessionId).
-export const liveSessions = () => runningSessions().filter((s) => s.hostSessionId);
+export const liveSessions = () => runningSessions(process.env, { where: (s) => s.hostSessionId });
 
-export const hostSessionId = (cliSessionId) => liveSessions().find((s) => s.sessionId === cliSessionId)?.hostSessionId ?? null;
+// The hook's own session is live, so its record needs no start-time check.
+export const hostSessionId = (cliSessionId) =>
+  runningSessions(process.env, { where: (s) => s.hostSessionId && s.sessionId === cliSessionId, verify: false })[0]?.hostSessionId ?? null;
 
 const LINK = /\[([^\]]*)\]\(#(local_[0-9a-f-]{36})\)/g;
 const CARD_KEY = /^(?:[A-Za-z][A-Za-z0-9]*-\d+|(?:[\w.-]+\/[\w.-]+)?#\d+)$/;
