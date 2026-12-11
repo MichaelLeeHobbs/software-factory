@@ -256,6 +256,18 @@ test('UI skill adoption: transcripts that edit a UI file, how many load a UI ski
   assert.ok(md.indexOf('- app: 2 of 3') < md.indexOf('- site: 0 of 1'));
 });
 
+test("the report counts the end-of-turn report check's refusals by day and by check, and says when it has no log", async () => {
+  const hookDir = join(work, 'hooks');
+  mkdirSync(hookDir, { recursive: true });
+  const at = new Date(Date.now() - 3600_000);
+  writeFileSync(join(hookDir, 'end-of-turn-shape.log'), `${at.toISOString()} refused undated,no-ask-label\n${at.toISOString()} refused no-ask-label\n`);
+  const md = renderMarkdown(await scanRules({ projectsDir: projects, home: HOME, hookDir }));
+  assert.ok(md.includes(`End-of-turn report check: 2 refusals (by day: ${localDate(at)} 2; by check: undated 1, no-ask-label 2).`), md);
+  const none = await scanRules({ projectsDir: projects, home: HOME, hookDir: join(work, 'no-hooks') });
+  assert.equal(none.endOfTurnRefusals, null);
+  assert.doesNotMatch(renderMarkdown(none), /End-of-turn report check/);
+});
+
 test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
   transcript('p/s5.jsonl', [bash('pnpm add a')]);
   const out = join(work, 'out');

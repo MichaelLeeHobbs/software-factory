@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 export function configPath(env = process.env) {
@@ -19,6 +19,10 @@ export function expandHome(path) {
   if (path === '~') return homedir();
   if (/^~[\\/]/.test(path)) return join(homedir(), path.slice(2));
   return isAbsolute(path) ? path : resolve(path);
+}
+
+export function hookStateDir(env = process.env) {
+  return env.SWF_HOOK_STATE_DIR ?? join(tmpdir(), 'swf-manager-hooks');
 }
 
 export function maintenanceHome(env = process.env) {

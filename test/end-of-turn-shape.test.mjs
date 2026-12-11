@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadCases } from '../evals/end-of-turn/run.mjs';
-import { shapeProblems } from '../hooks/lib/report-shape.mjs';
+import { shapeRefusals } from '../bin/swf-rules-scan.mjs';
+import { appAsks, shapeProblems } from '../hooks/lib/report-shape.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hook = join(root, 'hooks', 'end-of-turn-shape.mjs');
@@ -326,6 +327,93 @@ test('the hook fails open: bad input, a missing transcript and an unwritable sta
   const blocked = scratch();
   writeFileSync(join(blocked, 'state'), 'a file where the state folder should be');
   assert.equal(run(blocked, { lastMessage: BAD }), null, 'with no way to count refusals, it refuses nothing');
+});
+
+const USE = (name, input, id = `t-${name}`) => ({ type: 'assistant', timestamp: '2026-12-08T15:00:30.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+const RESULT = (id, content, isError = false) => ({ type: 'user', timestamp: '2026-12-08T15:00:40.000Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } });
+const WRAP = 'mcp__ccd_turn__wrap_up';
+const START = 'mcp__ccd_session__start_session';
+const SHOWN = 'Shown in the next-step box. Your closing message is your answer to the user: write it now. The box shows your question here, but someone following this session over Remote Control may see no box, so end the message with the question too.';
+const PROPOSED = 'Proposed "APP-124 Order desk filters build" (task_id: task_1a2b3c4d). The user sees a card and nothing runs until they start it.';
+const question = (result = SHOWN, isError = false) => [USE(WRAP, { recap: 'PR 12 is open.', ask: 'Merge PR 12?', actions: [{ label: 'Merge it' }] }, 'w-1'), ...(result === null ? [] : [RESULT('w-1', result, isError)])];
+const card = (result = PROPOSED, input = {}, isError = false) => [USE(START, { initiation: 'own_initiative', context: 'fresh', title: 'APP-124 Order desk filters build', prompt: 'Build APP-124.', ...input }, 's-1'), ...(result === null ? [] : [RESULT('s-1', result, isError)])];
+
+test('appAsks: a wrap_up question the box drew and a proposal card count; anything near them does not', () => {
+  assert.deepEqual(appAsks(question()), ['question']);
+  assert.deepEqual(appAsks(question('The user is working over Remote Control and may not see the next-step box. Write your closing message as if there were no box.')), ['question']);
+  assert.deepEqual(appAsks(question(null)), ['question'], 'its result not on disk yet');
+  assert.deepEqual(appAsks(card()), ['card']);
+  assert.deepEqual(appAsks(card(null)), ['card'], 'its result not on disk yet');
+  assert.deepEqual(appAsks([...card(), ...question()]), ['card', 'question']);
+  assert.deepEqual(appAsks([...question('Not shown: merge does not hold right now, so the app would drop your question.', true), ...question()]), ['question'], 'a retry after a refusal');
+  for (const [name, entries] of Object.entries({
+    'a wrap_up with no question': [USE(WRAP, { recap: 'PR 12 is open.' }, 'w-1'), RESULT('w-1', 'Nothing is pending, so the app draws no box.')],
+    'a wrap_up with a blank question': [USE(WRAP, { recap: 'PR 12 is open.', ask: '  ' }, 'w-1')],
+    'a wrap_up the app refused': question('Not shown: merge does not hold right now (app actions available: none).', true),
+    'a wrap_up the app drew no box for': question('The app draws no box for this call; the recap is the session\'s status.'),
+    'a started session': card('Started session "APP-124 Order desk filters build" (session_id: local_1).', { initiation: 'user_asked' }),
+    'a proposal started by its id': [USE(START, { proposal_id: 'task_1a2b3c4d' }, 's-1'), RESULT('s-1', 'Started session "APP-124" (session_id: local_1).')],
+    'an offer': card('No card was shown: this turn did not come from someone at the composer.', { initiation: 'offer' }),
+    'a card the app refused': card('Not proposed: the app caps how many cards a turn shows.', {}, true),
+    "a subagent's call": card().map((e) => ({ ...e, isSidechain: true })),
+    'a tool of the same name from another server': [USE('mcp__other__wrap_upx', { ask: 'Merge PR 12?' }, 'w-1')],
+  })) assert.deepEqual(appAsks(entries), [], name);
+});
+
+test('no-ask-label: an ask the app showed this turn stands in for the label; an undated You: entry is still flagged', () => {
+  const waiting = report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge (asked 12-08).' });
+  assert.deepEqual(checks(waiting), ['no-ask-label']);
+  assert.deepEqual(shapeProblems(waiting, { shownAsks: 1 }), []);
+  const cardOnly = report({ state: 'Waiting on you: your click on the APP-124 card.', leftOpen: 'APP-124 Order desk filters build: proposal card above, starts on your click.' });
+  assert.deepEqual(checks(cardOnly), ['no-ask-label']);
+  assert.deepEqual(shapeProblems(cardOnly, { shownAsks: 1 }), []);
+  const numbered = report({ top: '**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.', state: 'Waiting on you: the merge.', leftOpen: 'You: PR 25 merge.' });
+  assert.deepEqual(shapeProblems(numbered, { shownAsks: 1 }).map((p) => p.check), ['undated']);
+});
+
+test('the hook accepts a turn whose only ask the app showed, and refuses the near misses', () => {
+  const dir = scratch();
+  const waiting = report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge (asked 12-08).' });
+  const cardOnly = report({ state: 'Waiting on you: your click on the APP-124 card.', leftOpen: 'APP-124 Order desk filters build: proposal card above, starts on your click.' });
+  let turn = 0;
+  const stop = (message, calls, before = []) => {
+    turn += 1;
+    return run(dir, { lastMessage: message, transcript: [...before, TURN(`u-${turn}`), ...calls, SAID(message)] });
+  };
+  assert.equal(stop(waiting, question()), null, 'a wrap_up question');
+  assert.equal(stop(cardOnly, card()), null, 'a proposal card (#189)');
+  assert.equal(run(dir, { transcript: [TURN('u-read'), ...card(), SAID(cardOnly)] }), null, 'read from the transcript with no last message given');
+  assert.equal(stop(waiting, [])?.decision, 'block', 'no ask anywhere');
+  assert.equal(stop(cardOnly, [], [TURN('u-old'), ...card()])?.decision, 'block', "an earlier turn's card");
+  assert.equal(stop(waiting, question('Not shown: merge does not hold right now.', true))?.decision, 'block', 'a question the app refused');
+});
+
+test('a refusal asks for only the missing lines and the block, unless the body is organised by workstream', () => {
+  const dir = scratch();
+  const missingLabel = run(dir, { lastMessage: report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge (asked 12-08).' }), session: 'label' });
+  assert.match(missingLabel.reason, /already on screen, so don't repeat its body\. Send only what the fixes below add, then the Where we stand block/);
+  assert.doesNotMatch(missingLabel.reason, /rewrite your final message/);
+  assert.match(run(dir, { lastMessage: BAD, session: 'both' }).reason, /don't repeat its body/, 'undated and no label: still only the block');
+  const numbered = report({ top: '**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.', state: 'Waiting on you: the merge.', leftOpen: 'You: PR 25 merge (asked 12-08).' });
+  const sections = run(dir, { lastMessage: numbered, session: 'sections' });
+  assert.match(sections.reason, /rewrite your final message/);
+  assert.doesNotMatch(sections.reason, /don't repeat its body/);
+});
+
+test('each refusal is logged with its checks, and the rules scan counts them by day and by check', () => {
+  const dir = scratch();
+  run(dir, { lastMessage: BAD, session: 'a' });
+  run(dir, { lastMessage: BAD, session: 'a' });
+  run(dir, { lastMessage: report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge (asked 12-08).' }), session: 'b' });
+  const state = join(dir, 'state');
+  const counted = shapeRefusals({ dir: state, since: Date.now() - 3600_000 });
+  assert.equal(counted.total, 2, 'the second stop of a turn is let through, not refused');
+  assert.deepEqual(counted.byCheck, { undated: 1, 'no-ask-label': 2 });
+  assert.deepEqual(Object.values(counted.byDay), [2]);
+  const log = readFileSync(join(state, 'end-of-turn-shape.log'), 'utf8');
+  writeFileSync(join(state, 'end-of-turn-shape.log'), `2020-01-01T00:00:00.000Z refused undated\n${log}${new Date().toISOString()} failed open: refused x\n`);
+  assert.equal(shapeRefusals({ dir: state, since: Date.now() - 3600_000 }).total, 2, 'old refusals and other lines are not counted');
+  assert.equal(shapeRefusals({ dir: join(dir, 'none'), since: 0 }), null);
 });
 
 test('hooks.json runs the check on Stop, in every session, through the plugin root', () => {
