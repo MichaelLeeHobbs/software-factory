@@ -476,7 +476,8 @@ describe('readGate: the merge gate comes from the base branch', () => {
     origin = join(tmp, 'origin.git');
     work = join(tmp, 'work');
   });
-  afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+  // A failed local fetch can leave git's upload-pack holding the folder on Windows for a moment.
+  afterEach(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
   const gitIn = (dir, ...args) =>
     execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' });
