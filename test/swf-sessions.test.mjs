@@ -108,6 +108,17 @@ test('runningSessions counts a live pid alone when its start time cannot be read
   assert.deepEqual(names, ['old-record', 'unreadable']);
 });
 
+test('runningSessions trusts a mismatch in an unconfirmed format only once another record in that format matched', () => {
+  const pid = process.pid;
+  const live = () => new Map([[pid, { exact: '4500', ms: 1_800_000_045_000 }]]);
+  const linux = (...records) => runningSessions(sessionsEnv(records), { starts: live }).map((s) => s.sessionId);
+  assert.deepEqual(linux({ sessionId: 'stale', pid, procStart: '9999' }), ['stale'], 'no record shows the ticks format holds here');
+  assert.deepEqual(linux({ sessionId: 'me', pid, procStart: '4500' }, { sessionId: 'stale', pid, procStart: '9999' }), ['me']);
+  const epoch = (...records) => runningSessions(sessionsEnv(records), { starts: () => new Map([[pid, { ms: 1_800_000_045_000 }]]) }).map((s) => s.sessionId);
+  assert.deepEqual(epoch({ sessionId: 'stale', pid, procStart: '1799000000000' }), ['stale']);
+  assert.deepEqual(epoch({ sessionId: 'me', pid, procStart: '1800000045000' }, { sessionId: 'stale', pid, procStart: '1799000000000' }), ['me']);
+});
+
 test('runningSessions queries start times once, only for the records `where` keeps, and not at all with verify off', () => {
   const env = sessionsEnv([
     { sessionId: 'a', pid: process.pid, procStart: FILETIME, cwd: '/repo' },
@@ -133,7 +144,7 @@ test('this machine: the live start query reads this process, and a record with a
   }
   assert.ok(Math.abs(own.ms - (Date.now() - process.uptime() * 1000)) < 5000, `start ${new Date(own.ms).toISOString()} is not this process's`);
   const procStart = own.exact ?? String(Math.round(own.ms));
-  const reused = own.exact && process.platform === 'win32' ? filetimePlus(-86_400_000) : own.exact ? String(Number(own.exact) - 100) : String(Math.round(own.ms) - 86_400_000);
+  const reused = process.platform === 'win32' ? String(BigInt(own.exact) - 864_000_000_000n) : own.exact ? String(Number(own.exact) - 100) : String(Math.round(own.ms) - 86_400_000);
   const env = sessionsEnv([
     { sessionId: 'me', pid: process.pid, procStart },
     { sessionId: 'reused', pid: process.pid, procStart: reused },

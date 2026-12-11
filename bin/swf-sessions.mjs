@@ -85,15 +85,28 @@ export const processStarts = (pids, { platform = process.platform, run = spawnSy
   return new Map();
 };
 
-// procStart to epoch ms, by magnitude: a FILETIME (Windows), epoch microseconds or milliseconds. Anything smaller is
-// a since-boot count (Linux ticks) that only `exact` can match.
-const recordedMs = (digits) => {
+// procStart to epoch ms, by magnitude: a FILETIME (Windows; the band holds years 1981-2234, not .NET DateTime ticks),
+// epoch microseconds or milliseconds. Anything smaller is a since-boot count (Linux ticks) that only `exact` can match.
+const formatOf = (digits) => {
+  if (!/^\d+$/.test(digits)) return null;
   const n = Number(digits);
-  if (n >= 1e17 && n < 1e18) return filetimeMs(digits);
-  if (n >= 1e15 && n < 1e16) return n / 1000;
-  if (n >= 1e12 && n < 1e13) return n;
+  if (n >= 1.2e17 && n < 2e17) return 'filetime';
+  if (n >= 1e15 && n < 1e16) return 'us';
+  if (n >= 1e12 && n < 1e13) return 'ms';
+  return n < 1e12 ? 'since-boot' : null;
+};
+
+const recordedMs = (digits) => {
+  const format = formatOf(digits);
+  if (format === 'filetime') return filetimeMs(digits);
+  if (format === 'us') return Number(digits) / 1000;
+  if (format === 'ms') return Number(digits);
   return null;
 };
+
+// Checked against real records on Windows. The others are inferred, so a mismatch in one counts only once another
+// checked record in the same format matched, which shows the format holds on this machine.
+const CONFIRMED_FORMATS = new Set(['filetime']);
 
 // true: the record's process is the live one. false: the pid now belongs to another process. null: can't tell
 // (no procStart, an unknown format, or a start time that couldn't be read).
@@ -109,7 +122,8 @@ export const sameProcess = (procStart, live) => {
 
 // <sessionsDir>/<pid>.json holds one record per Claude Code session, CLI and desktop alike. A crashed session
 // leaves its file behind and the OS reuses pids, so a record counts only while its pid is alive and that process
-// started when the record says (procStart). When the start can't be read, the live pid alone decides: a session
+// started when the record says (procStart). When the start can't be read or the format isn't shown to hold (see
+// CONFIRMED_FORMATS), the live pid alone decides: a session
 // wrongly dropped would let the worktree prune and the commit guard act on a live session's checkout.
 // `where` narrows the records before the start-time query, so a caller that needs a few pays for a few.
 // `verify: false` skips that query, for a caller asking about its own session, which is live by definition.
@@ -125,7 +139,9 @@ export const runningSessions = (env = process.env, { where = () => true, verify 
   const toCheck = verify ? [...new Set(alive.filter((s) => s.procStart != null).map((s) => s.pid))] : [];
   if (!toCheck.length) return alive;
   const live = starts(toCheck);
-  return alive.filter((s) => sameProcess(s.procStart, live.get(s.pid)) !== false);
+  const checked = alive.map((s) => ({ s, same: sameProcess(s.procStart, live.get(s.pid)), format: formatOf(String(s.procStart)) }));
+  const shown = new Set(checked.filter((c) => c.same === true).map((c) => c.format));
+  return checked.filter((c) => c.same !== false || !(CONFIRMED_FORMATS.has(c.format) || shown.has(c.format))).map((c) => c.s);
 };
 
 // Electron's appData folder, where the desktop app keeps its session records.

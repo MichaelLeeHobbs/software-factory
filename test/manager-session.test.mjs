@@ -85,9 +85,10 @@ test('a compaction in the middle of a turn keeps the turn and its key on the pro
   assert.equal(turnKey(turnStart(after)), turnKey(turnStart(before)));
 });
 
-test('a compaction between turns, with or without a turnOrigin, gives way to the prompt that follows it', () => {
-  for (const origin of ['human', 'peer', undefined]) {
-    const entries = [prompt('p1'), call('a'), result('a'), compactSummary('c1', origin), prompt('p2', 'peer'), call('b')];
-    assert.equal(turnKey(turnStart(entries)), 'p2', `summary turnOrigin ${origin}`);
+test('a compaction between turns, with or without a turnOrigin, is never the turn start: the turn stays the one before until the next prompt', () => {
+  for (const origin of ['human', 'peer', 'scheduled', undefined]) {
+    const compacted = [prompt('p1'), call('a'), result('a'), compactSummary('c1', origin)];
+    assert.equal(turnKey(turnStart(compacted)), 'p1', `newest entry a summary with turnOrigin ${origin}`);
+    assert.equal(turnKey(turnStart([...compacted, prompt('p2', 'peer'), call('b')])), 'p2', `summary turnOrigin ${origin}, then a prompt`);
   }
 });
