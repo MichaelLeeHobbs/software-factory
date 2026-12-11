@@ -60,6 +60,8 @@ test('from a linked worktree whose catalog git ignores, the report, catalog file
   const items = '{"path":"a.ts","kind":"todo"}\n{"path":"b.ts","kind":"todo"}\n';
   assert.equal(append(['write', ...at, '--file', 'items.jsonl'], items).exit, 0);
   assert.equal(readFileSync(join(folder, 'items.jsonl'), 'utf8'), items);
+  assert.equal(append(['write', ...at, '--file', 'items.jsonl', '--empty'], '').exit, 0);
+  assert.equal(readFileSync(join(folder, 'items.jsonl'), 'utf8'), '', '--empty lets a catalog be emptied on purpose');
 
   const run = '{"date":"2026-12-10","commit":"abc","blanket":4}';
   assert.deepEqual(append(['line', ...at, '--file', 'history.jsonl'], run).out, { t: 'appended', path: join(folder, 'history.jsonl'), line: 1, shared: true });
@@ -118,6 +120,15 @@ test('appends nothing for input that is not one object with its key, a bad entry
     [['write', '--root', main, '--entry', 'a', '--file', 'items.jsonl'], `${RECORD}\n\n[1]\n`, 'not_object', 3],
     [['write', '--root', main, '--entry', 'a', '--file', 'items.jsonl'], `${RECORD}\n{"a":\n`, 'bad_json', 2],
     [['write', '--root', main, '--entry', 'a', '--file', 'report.md'], Buffer.from([0x23, 0xff, 0x0a]), 'not_utf8'],
+    [['write', '--root', main, '--entry', 'a', '--file', 'report.md'], '', 'empty'],
+    [['write', '--root', main, '--entry', 'a', '--file', 'items.jsonl'], String.fromCharCode(0xfeff), 'empty'],
+    [['write', '--root', main, '--entry', 'a', '--file', 'settled.jsonl.'], 'x', 'usage'],
+    [['write', '--root', main, '--entry', 'guard', '--file', 'rules.jsonl'], RECORD, 'usage'],
+    [['line', '--root', main, '--entry', 'guard', '--file', 'rules.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'find-reinvention', '--file', 'accepted.jsonl'], RECORD, 'usage'],
+    [['line', '--root', main, '--entry', 'find-dead-code', '--file', 'keep.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'theme-parity', '--file', 'allowlist.jsonl'], RECORD, 'usage'],
+    [['settled', '--root', main, '--entry', 'a', '--empty'], '{"decision":"x"}', 'usage'],
   ];
   for (const [args, input, reason, line] of refused) {
     const r = append(args, input);

@@ -18,7 +18,7 @@ records `"shared": true` in `run.json`; say in the report header that the catalo
 checkout's and why. A committed catalog, or a run in the main checkout, uses its own folder as above.
 
 A run writes this folder (`finish`), one line in `clean-code/.gitignore` (`init`), the shared
-`clean-code/ledger.jsonl` and nothing else in the repo; it never commits. Write `report.md` with `upkeep-append.mjs write`, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)).
+`clean-code/ledger.jsonl` and nothing else in the repo; it never commits. Write `report.md` with `upkeep-append.mjs write` and the `history.jsonl` line with `upkeep-append.mjs line --file history.jsonl`, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)).
 
 **Legacy folder.** Before the first `init`, if `reinvention/` exists beside `clean-code/` (or
 `.reinvention/` at the repo root), copy the whole folder into the new home: catalogs, history and

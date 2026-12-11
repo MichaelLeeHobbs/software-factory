@@ -12,7 +12,7 @@ import { CatalogHomeError, ToolError, catalogHome, entryFolder, runTool } from '
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo>
        upkeep-append.mjs settled --root <repo> --entry <entry> [--package <repo path, default .>]
        upkeep-append.mjs line --root <repo> --entry <entry> [--package <path>] --file <name>.jsonl
-       upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name>
+       upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name> [--empty]
 
 ledger, settled and line read one JSON object, on one line, from standard input and append it to
   ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill")
@@ -21,11 +21,13 @@ ledger, settled and line read one JSON object, on one line, from standard input 
   line:    <ledger home>/<entry>/<package>/<name>.jsonl, such as a history line
 write reads a whole file from standard input and replaces <ledger home>/<entry>/<package>/<name>
 (<ledger home>/<name> without --entry), such as report.md or a catalog file. A .jsonl file
-must hold one JSON object per non-empty line.
+must hold one JSON object per non-empty line. Empty input is refused unless --empty says
+the file is meant to be empty.
 The ledger home is the one LEDGER.md "Where" names: in a linked worktree whose
 clean-code folder git ignores, the main checkout's. The folders are created as needed.
-<name> is one file name; line and write refuse ledger.jsonl and settled.jsonl, which
-have their own commands.
+<name> is one file name. line and write refuse ledger.jsonl and settled.jsonl (their own
+commands), the guard entry (swf-guard.mjs add), and accepted.jsonl, keep.jsonl and
+allowlist.jsonl, which only the owner writes.
 
   {"t":"appended","path":"<file>","line":12,"shared":true}
   {"t":"written","path":"<file>","bytes":5120,"shared":true}
@@ -39,9 +41,9 @@ are trimmed of surrounding whitespace and a byte order mark; a written file lose
 a leading byte order mark.
 
 Exit codes: 0 done; 1 done, but the file is not what it should be (something else wrote
-it meanwhile), and line is null: check it; 2 nothing written: usage, input that is not
-UTF-8, not one JSON object on one line, lacking its key, or a .jsonl line that is not an
-object (line names it), or two catalog homes (named on stderr); 3 internal error, such
+it meanwhile; an appended record's line is null): check it; 2 nothing written: usage,
+input that is empty, not UTF-8, not one JSON object on one line, lacking its key, or a
+.jsonl line that is not an object (line names it), or two catalog homes (named on stderr); 3 internal error, such
 as a folder it may not write.`;
 
 const PLACE = { entry: { type: 'string' }, package: { type: 'string' }, file: { type: 'string' } };
@@ -49,12 +51,16 @@ const KINDS = {
   ledger: { key: 'skill', options: {} },
   settled: { key: 'decision', entry: 'required', options: PLACE },
   line: { entry: 'required', file: 'jsonl', options: PLACE },
-  write: { entry: 'optional', file: 'any', options: PLACE },
+  write: { entry: 'optional', file: 'any', options: { ...PLACE, empty: { type: 'boolean' } } },
 };
 
 const ENTRY = /^[a-z0-9][a-z0-9-]*$/;
-const FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const OWN_COMMAND = new Set(['ledger.jsonl', 'settled.jsonl']);
+// No trailing dot: Windows keeps it on a `\\?\` path, making a file most tools can't open.
+const FILE = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9_-])?$/;
+// Files another flow owns: the two with their own commands, the guard rules (`swf-guard.mjs add`), and the ones
+// only the owner writes.
+const NOT_HERE = new Set(['ledger.jsonl', 'settled.jsonl', 'accepted.jsonl', 'keep.jsonl', 'allowlist.jsonl']);
+const NOT_HERE_ENTRIES = new Set(['guard']);
 
 const usage = () => new ToolError(0, 'usage');
 
@@ -77,18 +83,20 @@ export function parse(argv) {
   if (kind === 'ledger') return { kind, root };
   if (spec.file) {
     const file = values.file ?? '';
-    if (!FILE.test(file) || OWN_COMMAND.has(file.toLowerCase())) throw usage();
+    if (!FILE.test(file) || NOT_HERE.has(file.toLowerCase())) throw usage();
     if (spec.file === 'jsonl' && !file.endsWith('.jsonl')) throw usage();
-  } else if (values.file !== undefined) throw usage();
+    if (NOT_HERE_ENTRIES.has(values.entry)) throw usage();
+  } else if (values.file !== undefined || values.empty !== undefined) throw usage();
+  const empty = values.empty === true;
   if (values.entry === undefined && spec.entry === 'optional') {
     if (values.package !== undefined) throw usage();
-    return { kind, root, file: values.file };
+    return { kind, root, file: values.file, empty };
   }
   if (!ENTRY.test(values.entry ?? '')) throw usage();
   const raw = (values.package ?? '.').replace(/\\/g, '/');
   const pkg = posix.normalize(raw).replace(/\/$/, '');
   if (!pkg || posix.isAbsolute(raw) || /[:*?"<>|]/.test(pkg) || pkg.split('/').includes('..')) throw usage();
-  return { kind, root, entry: values.entry, pkg, file: values.file };
+  return { kind, root, entry: values.entry, pkg, file: values.file, empty };
 }
 
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -120,8 +128,10 @@ function lineOf(bytes, key) {
   return text;
 }
 
-function fileOf(bytes, name) {
+// A forgotten redirect gives empty input; replacing a report or catalog with nothing needs --empty.
+function fileOf(bytes, name, empty) {
   const body = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(3) : bytes;
+  if (!body.length && !empty) throw new ToolError(0, 'empty');
   const text = decode(body, 'not_utf8');
   if (name.endsWith('.jsonl')) {
     text.split('\n').forEach((line, i) => {
@@ -160,7 +170,7 @@ function append(parsed, stdin) {
 
 // Through a temporary file and a rename, so a reader never sees half a report.
 function write(parsed, stdin) {
-  const body = fileOf(stdin, parsed.file);
+  const body = fileOf(stdin, parsed.file, parsed.empty);
   const { path, shared } = home(parsed.root, parsed);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;

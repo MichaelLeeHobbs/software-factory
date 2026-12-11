@@ -82,7 +82,7 @@ test('every entry that keeps files in the ledger home writes them with upkeep-ap
       const dir = join(skill, 'references', group, e.name);
       const docs = readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => readFileSync(join(dir, f), 'utf8'));
       const keepsFiles = docs.some((d) => /`report\.md`|clean-code\/[a-z-]+\/report\.md/.test(d));
-      if (keepsFiles && !docs.some((d) => /upkeep-append\.mjs(` \(`| )write`[^.]*never with Edit or Write/.test(d))) unpointed.push(e.name);
+      if (keepsFiles && !docs.some((d) => /upkeep-append\.mjs(` \(`| )write`[^\n]*never with Edit or Write/.test(d))) unpointed.push(e.name);
     }
   }
   assert.deepEqual(unpointed, []);

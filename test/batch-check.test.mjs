@@ -226,6 +226,17 @@ describe('batch-check', () => {
     assert.match(f.join('\n'), /^10: merge \w+ \(APP-3\) changes generated snapshots\/grid\.snap/m);
   });
 
+  test('10 fails when a card breaks the profile, which would reach the base', () => {
+    git('checkout', '-q', '-b', 'app-3-broken');
+    writeFileSync(join(repo, 'CLAUDE.md'), PROFILE.replace('-u\n', '-u\ngenerated: snapshots/\n'));
+    git('add', 'CLAUDE.md');
+    git('commit', '-q', '-m', 'APP-3: half a generated line');
+    git('checkout', '-q', 'batch');
+    mergeCard('app-3-broken', 'APP-3');
+    const f = failures(runChecks(parseArgs(['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1], '--card', 'APP-3=app-3-broken'])));
+    assert.match(f.join('\n'), /^10: the profile on batch has errors/m);
+  });
+
   test('10 protects a file a card adds a generated: line for', () => {
     git('checkout', '-q', '-b', 'app-3-protect');
     writeFileSync(join(repo, 'CLAUDE.md'), PROFILE.replace('-u\n', '-u\ngenerated: base.txt -> npm run gen\n'));

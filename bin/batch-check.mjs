@@ -153,6 +153,9 @@ export function runChecks(opts) {
     return out;
   }
   const atBatch = readProfileAt(opts.repo, opts.batch);
+  if (atBatch.found && !atBatch.ok) {
+    out[10].push(`the profile on ${opts.batch} has errors, which would reach the base: ${atBatch.errors.map((e) => e.message).join('; ')}`);
+  }
   const generated = [...atBase.profile.generated];
   for (const g of atBatch.ok ? atBatch.profile.generated : []) {
     if (!generated.some((b) => b.path === g.path)) generated.push(g);
