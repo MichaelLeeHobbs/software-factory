@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.70.0 (2026-12-12)
+
+- **The end-of-turn eval averages three runs a side** (#192). One case's mean moves by up to 1.5 between fresh rewrites, so a single run of main scored against another run of main failed the 0.4 per-case mark in every pairing. `evals/end-of-turn/run.mjs` now rewrites and scores every case three times, each run in its own `run-<k>` folder, and compares each case's mean of the three with the base's, still at 0.4. `--runs <n>` changes the count; `--base` needs at least three runs and the same number as the base, and refuses a base scored before this change. A comparison costs about three times what it did, about 1.1 million weighted tokens. `blind.mjs` takes one `run-<k>` folder a side.
+
+By hand: nothing
+
 ## 0.68.0 (2026-12-12)
 
 - **The test delta counts Go subtests** (#217). `swf-test-delta.mjs` counted a Go `func TestXxx` but not the `t.Run("name", ...)` subtests inside it, so a Go change that added cases the usual way reported `cases +0`. Each subtest with a literal name now counts as a case alongside its parent function, as `go test -v` reports both. A table-driven `t.Run(tc.name, ...)` still isn't counted, since its name isn't written on the line.

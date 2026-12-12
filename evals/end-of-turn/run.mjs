@@ -15,30 +15,37 @@ const CRITERIA = 8;
 // Criteria every candidate can be scored on: a judge may not answer n/a to these, or the guard (8) could be skipped.
 const ALWAYS_SCORED = [1, 2, 7, 8];
 export const MARGIN = 0.4;
+// One case's mean moves by up to 1.5 between fresh rewrites, far past MARGIN, so a comparison averages this many runs a side (#192).
+export const RUNS = 3;
 export const MAX_BASE_AGE_HOURS = 24;
 export const EXIT = { pass: 0, belowMark: 1, usage: 2, runFailed: 3 };
 
 export const USAGE = `Usage:
   run.mjs --out <dir> --cap <weighted tokens> [--ref <git rev> | --as-written]
-          [--base <a base run's --out folder>] [--margin <points>]
+          [--base <a base run's --out folder>] [--margin <points>] [--runs <n>]
           [--rules-only] [--judges <n>] [--model <name>] [--judge-model <name>] [--cases <a,b>]
 
 Rewrites each case in cases/ under the end-of-turn rules, then scores each rewrite
 against judge.md. The rules are the "Ending a turn" section of ${RULES_FILE} plus
 ${REFERENCE_FILE}, from the working tree or from --ref.
 
---as-written  score the reports as the sessions wrote them, with no rewrite
+--runs        how many times to rewrite and score every case, each run with fresh
+              rewrites in its own run-<k> folder (default ${RUNS}); a case's mean is the mean
+              of its runs. --base needs at least ${RUNS}, the same number on both sides
+--as-written  score the reports as the sessions wrote them, with no rewrite (one run)
 --rules-only  give the writers the rules.md section alone, as a session that has not
               opened the reference file has it
 --judges      score each candidate this many times, each with a fresh judge (default 1)
---cap         passed to every bin/swf-model.mjs run this starts (one for the writers,
-              one per judge pass), so the most a full run spends is (1 + judges) x cap
+--cap         passed to every bin/swf-model.mjs run this starts (per run, one for the
+              writers and one per judge pass), so the most a full run spends is
+              runs x (1 + judges) x cap
 --out         answers are kept there, so the same command run again resumes; a folder
               that holds another run's answers (other rules, mode or models) is refused
 --base        compare with a run of the base rules (usually --ref origin/main) kept in
               that folder. It is refused before any model call unless it used the same
-              mode, models and eval files and its judging began within ${MAX_BASE_AGE_HOURS} hours; this
-              run must also finish within ${MAX_BASE_AGE_HOURS} hours of that start, or it ends with no mark
+              mode, models, eval files and number of runs and its judging began within
+              ${MAX_BASE_AGE_HOURS} hours; this run must also finish within ${MAX_BASE_AGE_HOURS} hours of that start, or it
+              ends with no mark
 --margin      how far below the base a case may score and still pass, to two decimals
               (default ${MARGIN}); needs --base
 
@@ -143,7 +150,7 @@ export function readBase(dir, expect, nowMs) {
     throw refuse('summary.json is not JSON');
   }
   if (typeof s.judgedFrom !== 'string') throw refuse('records no judging time (it was scored before --base existed, or resumed from such a folder): score the base again');
-  const differ = ['asWritten', 'rulesOnly', 'model', 'judgeModel', 'evalHash'].filter((k) => s[k] !== expect[k]);
+  const differ = ['asWritten', 'rulesOnly', 'model', 'judgeModel', 'evalHash', 'runs'].filter((k) => s[k] !== expect[k]);
   if (differ.length) throw refuse(`differs from this run in ${differ.join(', ')}: score the base again with the same options and eval files`);
   const age = hoursSince(s.judgedFrom, nowMs);
   if (!(age >= 0 && age <= MAX_BASE_AGE_HOURS)) throw refuse(`its judging began ${Number.isNaN(age) ? 'at an unreadable time' : `${age.toFixed(1)} hours ago`}, and the judge drifts between days: score the base again within ${MAX_BASE_AGE_HOURS} hours of this run`);
@@ -164,13 +171,33 @@ export function compareWithBase(base, rows, margin, judgedFrom, nowMs) {
   return { stale, comparison: stale ? { ...comparison, pass: false } : comparison };
 }
 
+export const runDir = (out, k) => join(out, `run-${k}`);
+
 // A pass whose answers predate judged.json can never be compared, so a run with --base refuses it before spending.
-export function untimedPasses(dir, judges) {
-  const file = join(dir, 'judged.json');
-  const judged = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-  return Array.from({ length: judges }, (_, k) => `scores-${k + 1}`).filter((pass) => {
-    const scores = join(dir, `${pass}.jsonl`);
-    return existsSync(scores) && readFileSync(scores, 'utf8').trim() && !judged[pass];
+export function untimedPasses(out, runs, judges) {
+  return Array.from({ length: runs }, (_, r) => r + 1).flatMap((k) => {
+    const dir = runDir(out, k);
+    const file = join(dir, 'judged.json');
+    const judged = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+    return Array.from({ length: judges }, (_, j) => `scores-${j + 1}`)
+      .filter((pass) => {
+        const scores = join(dir, `${pass}.jsonl`);
+        return existsSync(scores) && readFileSync(scores, 'utf8').trim() && !judged[pass];
+      })
+      .map((pass) => `run-${k}/${pass}`);
+  });
+}
+
+const average = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
+// One row per case from each run's judge passes: a criterion averages over passes, then over runs; the case's mean is the
+// mean of its run means, so each run counts once however many criteria a judge left n/a.
+export function caseRows(cases, runs) {
+  return cases.map((c) => {
+    const perRun = runs.map((passes) => Array.from({ length: CRITERIA }, (_, i) => average(passes.map((p) => p.get(c.id)[i]).filter((s) => s !== null))));
+    const runMeans = perRun.map(caseMean);
+    const scores = Array.from({ length: CRITERIA }, (_, i) => average(perRun.map((s) => s[i]).filter((s) => s !== null)));
+    return { id: c.id, skill: c.skill, scores, mean: average(runMeans), perRun: runMeans };
   });
 }
 
@@ -260,12 +287,17 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
           cases: { type: 'string' },
           base: { type: 'string' },
           margin: { type: 'string' },
+          runs: { type: 'string' },
         },
       }));
     } catch (e) {
       throw new UsageError(e.message);
     }
     if (!values.out || !/^[1-9]\d*$/.test(values.cap ?? '') || !/^[1-9]\d*$/.test(values.judges)) throw new UsageError('needs --out, a whole --cap and a whole --judges');
+    if (values.runs !== undefined && !/^[1-9]\d*$/.test(values.runs)) throw new UsageError('--runs takes a whole number of runs');
+    if (values['as-written'] && values.runs !== undefined) throw new UsageError('--as-written has no rewrites to repeat, so it takes no --runs: use --judges');
+    const runs = values['as-written'] ? 1 : Number(values.runs ?? RUNS);
+    if (values.base && runs < RUNS) throw new UsageError(`--base compares the mean of at least ${RUNS} runs a side, since one case moves by more than the margin between runs: drop --runs or give ${RUNS} or more`);
     if (values.margin !== undefined && (!values.base || !/^\d+(\.\d{1,2})?$/.test(values.margin))) throw new UsageError('--margin takes --base and a number of points to two decimals, such as 0.4');
     if (values['as-written'] && (values.ref || values['rules-only'] || values.base)) throw new UsageError('--as-written scores the reports themselves, so it takes no --ref, --rules-only or --base');
     if (values.base && resolve(values.base) === resolve(values.out)) throw new UsageError('--base names this run\'s own --out folder: give the folder of a run of the base rules');
@@ -285,46 +317,48 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
       model: asWritten ? null : values.model,
       judgeModel: values['judge-model'],
       evalHash: createHash('sha256').update(JSON.stringify([writer, judge, reference, loadCases()])).digest('hex'),
+      runs,
     };
     const rulesHash = createHash('sha256').update(rules).digest('hex');
     const base = values.base ? readBase(values.base, settings, now()) : null;
-    const untimed = base ? untimedPasses(values.out, Number(values.judges)) : [];
+    const untimed = base ? untimedPasses(values.out, runs, Number(values.judges)) : [];
     if (untimed.length) throw new UsageError(`${values.out} holds judge answers (${untimed.join(', ')}) with no recorded time, so it can't be compared: use a new --out folder`);
     claimFolder(values.out, JSON.stringify({ asWritten, model: settings.model, judgeModel: values['judge-model'], hash }));
 
-    let candidates;
-    if (asWritten) candidates = new Map(cases.map((c) => [c.id, { actions: [], message: c.notes }]));
-    else {
-      writeJsonl(join(values.out, 'writer-jobs.jsonl'), cases.map((c) => ({ id: c.id, prompt: writerPrompt(writer, rules, c) })));
-      io.err(`writing ${cases.length} rewrites on ${values.model}\n`);
-      model(join(values.out, 'writer-jobs.jsonl'), join(values.out, 'candidates.jsonl'), { cap: values.cap, name: values.model, label: 'eval-end-of-turn-write' });
-      candidates = new Map(readJsonl(join(values.out, 'candidates.jsonl')).map((r) => [r.id, splitActions(r.answer)]));
-    }
-    writeJsonl(join(values.out, 'judge-jobs.jsonl'), cases.map((c) => ({ id: c.id, prompt: judgePrompt(judge, reference, c, candidates.get(c.id)) })));
-
-    const passes = [];
+    const runPasses = [];
     const starts = [];
-    for (let k = 1; k <= Number(values.judges); k++) {
-      const file = join(values.out, `scores-${k}.jsonl`);
-      starts.push(recordJudgeStart(values.out, `scores-${k}`, now()));
-      io.err(`judge pass ${k} of ${values.judges} on ${values['judge-model']}\n`);
-      model(join(values.out, 'judge-jobs.jsonl'), file, { cap: values.cap, name: values['judge-model'], label: 'eval-end-of-turn-judge' });
-      const byId = new Map(readJsonl(file).map((r) => [r.id, parseScores(r.answer)]));
-      const bad = cases.filter((c) => !byId.get(c.id)).map((c) => c.id);
-      if (bad.length) throw new RunError(`judge pass ${k}: no usable scores for ${bad.join(', ')}; delete their lines from ${file} and run again`);
-      passes.push(byId);
+    for (let r = 1; r <= runs; r++) {
+      const dir = runDir(values.out, r);
+      mkdirSync(dir, { recursive: true });
+      let candidates;
+      if (asWritten) candidates = new Map(cases.map((c) => [c.id, { actions: [], message: c.notes }]));
+      else {
+        writeJsonl(join(dir, 'writer-jobs.jsonl'), cases.map((c) => ({ id: c.id, prompt: writerPrompt(writer, rules, c) })));
+        io.err(`run ${r} of ${runs}: writing ${cases.length} rewrites on ${values.model}\n`);
+        model(join(dir, 'writer-jobs.jsonl'), join(dir, 'candidates.jsonl'), { cap: values.cap, name: values.model, label: 'eval-end-of-turn-write' });
+        candidates = new Map(readJsonl(join(dir, 'candidates.jsonl')).map((x) => [x.id, splitActions(x.answer)]));
+      }
+      writeJsonl(join(dir, 'judge-jobs.jsonl'), cases.map((c) => ({ id: c.id, prompt: judgePrompt(judge, reference, c, candidates.get(c.id)) })));
+
+      const passes = [];
+      for (let k = 1; k <= Number(values.judges); k++) {
+        const file = join(dir, `scores-${k}.jsonl`);
+        starts.push(recordJudgeStart(dir, `scores-${k}`, now()));
+        io.err(`run ${r} of ${runs}: judge pass ${k} of ${values.judges} on ${values['judge-model']}\n`);
+        model(join(dir, 'judge-jobs.jsonl'), file, { cap: values.cap, name: values['judge-model'], label: 'eval-end-of-turn-judge' });
+        const byId = new Map(readJsonl(file).map((x) => [x.id, parseScores(x.answer)]));
+        const bad = cases.filter((c) => !byId.get(c.id)).map((c) => c.id);
+        if (bad.length) throw new RunError(`run ${r}, judge pass ${k}: no usable scores for ${bad.join(', ')}; delete their lines from ${file} and run again`);
+        passes.push(byId);
+      }
+      runPasses.push(passes);
     }
 
-    const rows = cases.map((c) => {
-      const scores = Array.from({ length: CRITERIA }, (_, i) => {
-        const got = passes.map((p) => p.get(c.id)[i]).filter((s) => s !== null);
-        return got.length ? got.reduce((a, b) => a + b, 0) / got.length : null;
-      });
-      return { id: c.id, skill: c.skill, scores, mean: caseMean(scores), perPass: passes.map((p) => caseMean(p.get(c.id))) };
-    });
+    const rows = caseRows(cases, runPasses);
     const judgedFrom = starts.includes(null) ? null : starts.reduce((a, b) => (a < b ? a : b));
-    const overall = rows.reduce((a, r) => a + r.mean, 0) / rows.length;
-    const passMeans = passes.map((_, k) => rows.reduce((a, r) => a + r.perPass[k], 0) / rows.length);
+    const overall = average(rows.map((r) => r.mean));
+    const runMeans = runPasses.map((_, r) => average(rows.map((x) => x.perRun[r])));
+    const passMeans = Array.from({ length: Number(values.judges) }, (_, k) => average(runPasses.flatMap((passes) => cases.map((c) => caseMean(passes[k].get(c.id))))));
     const result = compareWithBase(base, rows, margin, judgedFrom, now());
     const width = Math.max(...rows.map((r) => r.id.length), ...(result?.comparison.missing ?? []).map((id) => id.length));
     const lines = [`${'case'.padEnd(width)}   c1   c2   c3   c4   c5   c6   c7   c8   mean${result ? '   base  delta' : ''}`];
@@ -334,7 +368,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
       lines.push(`${r.id.padEnd(width)} ${r.scores.map(fmt).join(' ')}  ${r.mean.toFixed(2)}${x ? `  ${x.base === null ? '  n/a' : x.base.toFixed(2).padStart(5)}  ${x.delta === null ? '  n/a' : x.delta.toFixed(2).padStart(5)}  ${x.pass ? 'pass' : 'FAIL'}` : ''}`);
     }
     for (const id of result?.comparison.missing.filter((id) => !rows.some((r) => r.id === id)) ?? []) lines.push(`${id.padEnd(width)} not in this run, only in the base: FAIL`);
-    lines.push(`mean of cases: ${overall.toFixed(2)}${passes.length > 1 ? `   per judge pass: ${passMeans.map((m) => m.toFixed(2)).join(', ')}` : ''}`);
+    lines.push(`mean of cases: ${overall.toFixed(2)}${runs > 1 ? `   per run: ${runMeans.map((m) => m.toFixed(2)).join(', ')}` : ''}${passMeans.length > 1 ? `   per judge pass: ${passMeans.map((m) => m.toFixed(2)).join(', ')}` : ''}`);
     if (!base) lines.push(`no --base, so no pass mark: compare with a base run judged within ${MAX_BASE_AGE_HOURS} hours`);
     else if (result.stale) lines.push(`no pass mark: ${result.stale}`);
     else {
@@ -346,7 +380,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
     io.out(lines.join('\n') + '\n');
     writeFileSync(
       join(values.out, 'summary.json'),
-      JSON.stringify({ ref: values.ref ?? 'working tree', rev, rulesHash, ...settings, judgedFrom, overall, passMeans, rows, ...(result && { base: { dir: values.base, ref: base.ref, rev: base.rev ?? null, judgedFrom: base.judgedFrom }, margin, ...result }) }, null, 1),
+      JSON.stringify({ ref: values.ref ?? 'working tree', rev, rulesHash, ...settings, judgedFrom, overall, runMeans, passMeans, rows, ...(result && { base: { dir: values.base, ref: base.ref, rev: base.rev ?? null, judgedFrom: base.judgedFrom }, margin, ...result }) }, null, 1),
     );
     if (result?.stale) {
       io.err(`${result.stale}\n`);
