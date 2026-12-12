@@ -1,20 +1,20 @@
 // Stop hook: a session whose final message holds a Where we stand block is refused once per turn while the
 // message breaks a part of the report's shape a script can check (hooks/lib/report-shape.mjs): a `You:` entry
 // with no date, or something waiting on the human with no ask label above the block and no ask the app showed
-// this turn (and, then, numbered per-workstream sections in place of the labels). A message with no block is
-// not read further. In a manager session only a turn the human started is checked: a turn a child, a timer or
+// this turn (and, then, numbered per-workstream sections in place of the labels). Any final message, block or
+// not, is also refused once for a step left until a condition with no card named beside it. In a manager session only a turn the human started is checked: a turn a child, a timer or
 // another session woke ends in one change line or nothing (swf:manager runs.md section 5).
 // Any error or missing data lets the turn end: this hook runs in every session.
 import { existsSync, readFileSync } from 'node:fs';
 import { humanStarted, lastAssistantText, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
 import { SHAPE_HOOK as HOOK, SHAPE_REFUSED } from '../bin/swf-config.mjs';
-import { appAsks, shapeProblems } from './lib/report-shape.mjs';
+import { appAsks, deferralProblems, shapeProblems } from './lib/report-shape.mjs';
 
 const BLOCKS_PER_TURN = 1;
 
 const decide = (input) => {
   const given = typeof input.last_assistant_message === 'string' && input.last_assistant_message.trim() ? input.last_assistant_message : null;
-  if (given && !/where we stand/i.test(given)) return null;
+  if (given && !/where we stand/i.test(given) && !deferralProblems(given).length) return null;
   const path = typeof input.transcript_path === 'string' ? input.transcript_path : '';
   let raw;
   let entries;
@@ -27,7 +27,8 @@ const decide = (input) => {
   const message = given ?? lastAssistantText(thisTurn());
   let problems = shapeProblems(message);
   if (problems?.some((p) => p.check === 'no-ask-label')) problems = shapeProblems(message, { shownAsks: appAsks(thisTurn()).length });
-  if (!problems?.length) return null;
+  problems = [...(problems ?? []), ...deferralProblems(message)];
+  if (!problems.length) return null;
   const start = turnStart(transcript());
   if (mayBeManager(raw) && transcript().some(loadsManager) && !humanStarted(start)) return null;
   // The message is on screen before this hook runs, so a full rewrite shows the human the report twice. Only a

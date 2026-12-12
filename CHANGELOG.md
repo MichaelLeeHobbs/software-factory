@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.71.0 (2026-12-12)
+
+- **A manager hand-off that names a card starts it** (#219). Only `/swf:run-plan` claimed and started its own card, so a child sent to settle, close or investigate a card left it unclaimed and in its old status. The manager now runs `start <KEY>` at hand-off when the child will work the card (planning or editing leaves the status alone), and every child brief carries a card line telling the child to claim each card with the verbs and read the claim back. The ledger row notes the status, and the manager checks the cards on the child's first report (`skills/manager/references/runs.md`, A card starts when its child does). `/swf:run-plan` now reads its claims back too.
+- **A step left until a condition becomes a card blocked by it** (#218). "The flag stays off until security signs off" lived only in a report. The leftovers rule now files the step as a card assigned to whoever takes it, linked as blocked by the condition's card. The `close` verb's read-back lists the open cards a closed card blocks, so whoever closes the condition names each as unblocked. The end-of-turn hook refuses a final message once a turn when it leaves a step until a condition ("stays off until", "until … signs off", "once … confirms", "after the backfill runs") and names no card other than the condition's. Waits inside the session (a suite, CI, a merge) are left out.
+
+By hand: nothing
+
 ## 0.70.0 (2026-12-12)
 
 - **The end-of-turn eval averages three runs a side** (#192). One case's mean moves by up to 1.5 between fresh rewrites, so a single run of main scored against another run of main failed the 0.4 per-case mark in every pairing. `evals/end-of-turn/run.mjs` now rewrites and scores every case three times, each run in its own `run-<k>` folder, and compares each case's mean of the three with the base's, still at 0.4. `--runs <n>` changes the count; `--base` needs at least three runs and the same number as the base, and refuses a base scored before this change. A comparison costs about three times what it did, about 1.1 million weighted tokens. `blind.mjs` takes one `run-<k>` folder a side.

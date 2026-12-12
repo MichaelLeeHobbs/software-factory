@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadCases } from '../evals/end-of-turn/run.mjs';
 import { shapeRefusals } from '../bin/swf-rules-scan.mjs';
-import { appAsks, shapeProblems } from '../hooks/lib/report-shape.mjs';
+import { appAsks, deferralProblems, shapeProblems } from '../hooks/lib/report-shape.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hook = join(root, 'hooks', 'end-of-turn-shape.mjs');
@@ -43,6 +43,24 @@ test('the real reports in the eval set: each is flagged only for what it breaks'
     'shape-plan-filed': ['no-ask-label'],
     'upkeep-marathon': [],
   });
+  const deferred = loadCases().filter((c) => deferralProblems(c.notes).length).map((c) => c.id);
+  assert.deepEqual(deferred, ['run-plan-dropped-asks'], 'its "After a release, a real session confirms" step has no card');
+});
+
+test('deferral: a step left until a condition needs a card named beside it other than the condition', () => {
+  const flagged = (text) => deferralProblems(text).length > 0;
+  const deferral = 'FEATURE_X stays unset until the security reviewer signs off APP-12.';
+  assert.ok(flagged(deferral));
+  assert.equal(flagged(`${deferral} APP-15 (set the flag) is blocked by APP-12.`), false, 'the action card is named');
+  assert.equal(flagged(`APP-15: ${deferral}`), false);
+  assert.ok(flagged(`${deferral} APP-12 is in review.`), 'the condition card named again is still the condition');
+  assert.ok(flagged(`- ${deferral}\n- APP-15 is the deploy card.`), 'each list entry is read on its own');
+  for (const text of ['Turn the switch on after the backfill runs.', 'Enable it once the partner confirms.', 'The job stays off until the owner of #40 signs off.']) assert.ok(flagged(text), text);
+  for (const text of ['I will open the PR after the full suite runs.', 'Merge PR 12 once CI is green.', 'The tests stay green.', `\`\`\`\n${deferral}\n\`\`\``, `> ${deferral}`]) assert.equal(flagged(text), false, text);
+  const [problem] = deferralProblems(`${deferral}\n\nEnable it once the partner confirms.`);
+  assert.equal(problem.check, 'deferral');
+  assert.match(problem.fix, /^2 steps are left until a condition/);
+  assert.match(problem.fix, /leftovers\.md/);
 });
 
 test("a manager's digest from the template, with numbered Needs you items, trips nothing", () => {
@@ -264,10 +282,23 @@ test('the hook refuses a bad report once, names each fix, and lets the same turn
   assert.equal(run(dir, { lastMessage: BAD, session: 'cli-2' })?.decision, 'block', 'another session has its own count');
 });
 
+test('the hook refuses a deferral with no card once a turn, with or without a block', () => {
+  const dir = scratch();
+  const deferral = 'Shipped. FEATURE_X stays unset until the security reviewer signs off APP-12.';
+  const out = run(dir, { lastMessage: deferral });
+  assert.equal(out?.decision, 'block');
+  assert.match(out.reason, /left until a condition[\s\S]*leftovers\.md/);
+  assert.match(out.reason, /don't repeat its body/);
+  assert.equal(run(dir, { lastMessage: deferral }), null, 'one refusal a turn');
+  assert.deepEqual(run(dir, { lastMessage: report({ top: `**Done:** ${deferral.slice(9)}` }), session: 'block' })?.decision, 'block');
+  assert.match(readFileSync(join(dir, 'state', 'end-of-turn-shape.log'), 'utf8'), /refused deferral/);
+});
+
 test('the hook says nothing for a good report, a message with no block, or a turn with no message', () => {
   const dir = scratch();
   assert.equal(run(dir, { lastMessage: GOLD }), null);
   assert.equal(run(dir, { lastMessage: 'Renamed the helper and ran the tests: 12 pass.' }), null);
+  assert.equal(run(dir, { lastMessage: 'FEATURE_X stays unset until the security reviewer signs off APP-12: APP-15 holds that step, blocked by APP-12.' }), null);
   assert.equal(run(dir, { lastMessage: '' }), null);
   assert.equal(run(dir, {}), null);
   assert.deepEqual(readdirSync(dir).filter((f) => f === 'state'), [], 'nothing was written for them');
