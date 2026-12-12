@@ -170,9 +170,49 @@ test('a worktree with a tracked change is kept untouched, its junction still in 
   outsideIntact();
 });
 
+test("--builder removes a builder's worktree with its scratch files, unlinking every junction out of it instead of following one (#223)", () => {
+  put('scratch/review.md');
+  junction('scratch/linked');
+  junction('tmp');
+  junction('node_modules');
+  const r = run(['--builder', repo, wt]);
+  assert.equal(r.code, 0, JSON.stringify(r.json ?? r.err));
+  assert.equal(r.json.how, 'git');
+  assert.equal(r.json.unlinked, 3);
+  assert.ok(!existsSync(wt));
+  assert.ok(!registered());
+  outsideIntact();
+});
+
+test('--builder still keeps a worktree with a tracked change, its junction in place', () => {
+  junction('node_modules');
+  put('scratch/review.md');
+  writeFileSync(join(wt, 'a.txt'), 'changed\n');
+  const r = run(['--builder', repo, wt]);
+  assert.equal(r.code, 2);
+  assert.equal(r.json.reason, 'not clean');
+  assert.deepEqual(r.json.clean.changes, ['a.txt']);
+  assert.ok(lstatSync(join(wt, 'node_modules')).isSymbolicLink());
+  assert.ok(registered());
+  outsideIntact();
+});
+
+test('git is asked to force only for a builder worktree', () => {
+  const forced = [];
+  const refuse = (repoDir, worktree, { force }) => {
+    forced.push(force);
+    return { status: 128, stderr: 'fatal: stub\n' };
+  };
+  run([repo, wt], { remove: refuse });
+  run(['--builder', repo, wt], { remove: refuse });
+  assert.deepEqual(forced, [false, true]);
+});
+
 test('usage errors and a folder that is not a repo exit 1', () => {
   assert.equal(run([wt]).code, 1);
   assert.equal(run([repo, wt, '--force']).code, 1);
+  assert.equal(run([repo, wt, '--builder']).code, 1);
+  assert.equal(run(['--builder', wt]).code, 1);
   const plain = mkdtempSync(join(tmpdir(), 'swf-worktree-remove-plain-'));
   try {
     assert.equal(run([plain, wt]).code, 1);

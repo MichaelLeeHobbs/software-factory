@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.67.0 (2026-12-11)
+
+- **Cleaning up a builder's worktree no longer deletes what a junction in it points at** (#223). run-plan, batch and upkeep removed their builder worktrees with `git worktree remove --force`, which on Windows follows an NTFS junction, such as an install's `node_modules` link, out of the worktree and empties its target. They now call `swf-worktree-remove.mjs --builder`, the same remover the worktree prune uses (#220): it unlinks every link git doesn't track, then has git remove the worktree with its scratch files, and still keeps one with a tracked change.
+
+By hand: nothing
+
 ## 0.66.0 (2026-12-11)
 
 - **The upkeep-run tests build each pipeline state once per file** (#133). Most of them rebuilt the find-reinvention pipeline from an empty repo, spawning every stage again, before asserting one thing about it. Now a state (after init, after group, after judge, after finish) is built the first time a test needs it, saved, and copied back to the same paths for each later test that starts from it, so every test still starts from the same files and model state a fresh build leaves. The tests are also split across five files that `node --test` runs in parallel, with their shared helpers in `test/fixtures/upkeep-run/harness.mjs`. On this repo's dev machine those tests went from 290 s in one file to 61 s, with the same 94 tests and assertions.

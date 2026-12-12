@@ -121,4 +121,4 @@ After a merged batch breaks in production, each card is still its own merge comm
 
 ## Clean up
 
-After the merge: fetch the base, remove every builder worktree and its `worktree-agent-<id>` branch, move your own worktree off the batch (`git switch --detach <base>`), and delete the merged card branches, the regeneration branch and the batch, locally and on the remote. Keep dropped cards' branches.
+After the merge: fetch the base, remove every builder worktree (`node ~/.claude/swf/bin/swf-worktree-remove.mjs --builder <repo> <path>`, never `git worktree remove`: [why](../../run-plan/references/isolated-agent-rules.md#builder-worktrees)) and its `worktree-agent-<id>` branch, move your own worktree off the batch (`git switch --detach <base>`), and delete the merged card branches, the regeneration branch and the batch, locally and on the remote. Keep dropped cards' branches.
