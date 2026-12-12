@@ -7,6 +7,9 @@
 // The base defaults to origin's default branch; the whole repo is counted from any folder in it. Cases are
 // counted by their declaration line, so the count is an estimate for suites that generate cases in a loop,
 // and a test-named fixture counts as a test file. Exit 1: it couldn't count (not a repo, no base).
+//
+// Go counts `func TestXxx` and each `t.Run("literal", ...)` inside it, as `go test -v` reports both (issue #217).
+// A table-driven `t.Run(tc.name, ...)` has no literal and is not counted: Go's common loop-generated case.
 import { execFileSync } from 'node:child_process';
 import { isMain } from './swf-cli.mjs';
 import { isTestPath } from './swf-rule-triggers.mjs';
@@ -19,6 +22,7 @@ const DECLARATIONS = [
   /^\s*(?:it|test|specify)\s+(['"])(.*?)\1\s*(?:,|do\b|\{)/,
   /^\s*(?:async\s+)?def\s+(test\w*)\s*\(/,
   /^func\s+(Test\w+)\s*\(/,
+  /^\s*t\.Run\(\s*(["`])(.*?)\1/,
   /^\s*(?:@Test\b|@ParameterizedTest\b|\[(?:Test|Fact|Theory|TestMethod|TestCase)\b)/,
 ];
 

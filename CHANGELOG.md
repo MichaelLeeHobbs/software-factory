@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.68.0 (2026-12-12)
+
+- **The test delta counts Go subtests** (#217). `swf-test-delta.mjs` counted a Go `func TestXxx` but not the `t.Run("name", ...)` subtests inside it, so a Go change that added cases the usual way reported `cases +0`. Each subtest with a literal name now counts as a case alongside its parent function, as `go test -v` reports both. A table-driven `t.Run(tc.name, ...)` still isn't counted, since its name isn't written on the line.
+
+By hand: nothing
+
 ## 0.67.0 (2026-12-11)
 
 - **Cleaning up a builder's worktree no longer deletes what a junction in it points at** (#223). run-plan and upkeep (and batch, which follows run-plan's rule) removed builder worktrees with `git worktree remove --force`, which on Windows follows an NTFS junction, such as an install's `node_modules` link, out of the worktree and empties its target. They now call `swf-worktree-remove.mjs --builder`, the same remover the worktree prune uses (#220): it unlinks every link git doesn't track, then has git remove the worktree with its scratch files, and still keeps one with a tracked change, including uncommitted work inside a submodule.
