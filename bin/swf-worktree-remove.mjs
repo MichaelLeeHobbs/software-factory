@@ -80,7 +80,7 @@ export function removeTree(dir) {
 
 const kept = (worktree, reason, more = {}) => ({ worktree, removed: false, reason, ...more });
 
-export function removeWorktree(repo, wt, { extra = [], remove = gitRemove } = {}) {
+export function removeWorktree(repo, wt, { extra = [], remove = gitRemove, finish = removeTree } = {}) {
   const list = listWorktrees(repo);
   const entry = list.find((w) => norm(w.path) === norm(wt));
   if (!entry) return kept(wt, `not a worktree of ${repo}`);
@@ -112,18 +112,29 @@ export function removeWorktree(repo, wt, { extra = [], remove = gitRemove } = {}
   for (const path of links) unlinkLink(join(worktree, path));
 
   const r = remove(repo, worktree);
-  const registered = listWorktrees(repo).some((w) => norm(w.path) === norm(worktree));
+  // From here git may already have dropped the registration, so a failure must still be reported as a folder left
+  // behind: git never lists it again.
+  const leftBehind = (reason, more = {}) => kept(worktree, reason, { unlinked: links.length, leftBehind: existsSync(worktree), ...more });
+  let registered;
+  try {
+    registered = listWorktrees(repo).some((w) => norm(w.path) === norm(worktree));
+  } catch (e) {
+    return leftBehind(`could not tell whether git still lists it: ${e.message}`);
+  }
   if (registered) return kept(worktree, `git refused: ${firstLine(r) || `exit ${r.status}`}`, { unlinked: links.length });
   if (!existsSync(worktree)) return { worktree, removed: true, how: 'git', unlinked: links.length };
 
-  // Git dropped the registration but left a folder.
-  if (lstatSync(worktree).isSymbolicLink()) return kept(worktree, 'folder left behind is a link', { unlinked: links.length, leftBehind: true });
+  if (lstatSync(worktree).isSymbolicLink()) return leftBehind('folder left behind is a link');
   const added = [];
-  walk(worktree, (path) => {
-    if (!before.has(path)) added.push(path);
-  });
-  if (added.length) return kept(worktree, 'folder left behind holds files that were not there before', { unlinked: links.length, leftBehind: true, added: added.slice(0, 20) });
-  removeTree(worktree);
+  try {
+    walk(worktree, (path) => {
+      if (!before.has(path)) added.push(path);
+    });
+    if (added.length) return leftBehind('folder left behind holds files that were not there before', { added: added.slice(0, 20) });
+    finish(worktree);
+  } catch (e) {
+    return leftBehind(`could not delete the folder git left: ${e.message}`);
+  }
   return { worktree, removed: true, how: 'git left the folder; removed here', unlinked: links.length };
 }
 

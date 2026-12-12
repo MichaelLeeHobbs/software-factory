@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -111,6 +111,35 @@ test('a folder git leaves behind holding a file that was not there before is kep
   assert.equal(r.json.leftBehind, true);
   assert.deepEqual(r.json.added.sort(), ['late-link', 'written-meanwhile.md']);
   assert.ok(existsSync(join(wt, 'written-meanwhile.md')));
+  outsideIntact();
+});
+
+test('a folder git leaves behind that cannot be deleted is reported as left behind, exit 2, not as a failed check', () => {
+  put('dist/app.js');
+  const r = run([repo, wt], {
+    remove: (repoDir, worktree) => {
+      unlinkSync(join(worktree, '.git'));
+      git(repoDir, 'worktree', 'prune');
+      return { status: 255, stderr: 'error: failed to delete\n' };
+    },
+    finish: () => {
+      throw new Error('EBUSY: resource busy or locked');
+    },
+  });
+  assert.equal(r.code, 2);
+  assert.equal(r.json.leftBehind, true);
+  assert.match(r.json.reason, /^could not delete the folder git left: EBUSY/);
+  assert.ok(existsSync(join(wt, 'dist/app.js')));
+});
+
+test('a worktree folder that is itself a junction is refused before anything is unlinked', () => {
+  const real = join(dir, 'real-feat');
+  renameSync(wt, real);
+  symlinkSync(real, wt, 'junction');
+  symlinkSync(outside, join(real, 'node_modules'), 'junction');
+  const r = removeWorktree(repo, wt);
+  assert.equal(r.reason, 'the worktree folder is itself a link');
+  assert.ok(lstatSync(join(real, 'node_modules')).isSymbolicLink());
   outsideIntact();
 });
 
