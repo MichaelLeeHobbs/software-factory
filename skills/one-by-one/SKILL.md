@@ -40,7 +40,7 @@ A, B, or something else?
 
 - Decision 9 has the same parts as decision 1. The first message opens with one line giving the count; every later one opens with the answer just taken ("Recorded: A.").
 - **Scale the brief to the stakes.** A small, reversible call is five to eight lines in all. A costly design call gets fuller context, two or three reason bullets under the pick, and what you'd test or fall back to. Never pad.
-- No **Where we stand** block and no summary between decisions; those close the walk.
+- No **Where we stand** block and no summary between decisions; those close the walk. A session another session started reports the walk to it once, at the close-out, not after each decision.
 
 A small one:
 

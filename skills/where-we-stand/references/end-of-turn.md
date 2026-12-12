@@ -2,7 +2,7 @@
 
 The human reads many of these a day and acts from them. Write for that reader: what they must do comes first, and nothing is there that they can't use. The log of the work belongs in the change description and the card.
 
-End every turn that did real work (edits, commits, changes, CI, card writes) this way. A skill's conversation loop is the exception: form-idea's and shape-plan's loop and decision replies end on their questions, without the block, and the block closes the skill's report. The message must answer "What do you need from me?", "Status?", "What's next?", "Are we done?" and "Can we archive?" without the human asking.
+End every turn that did real work (edits, commits, changes, CI, card writes) this way. A skill's conversation loop is the exception: form-idea's and shape-plan's loop and decision replies and one-by-one's decision messages end on their questions, without the block, and the block closes the skill's report. The message must answer "What do you need from me?", "Status?", "What's next?", "Are we done?" and "Can we archive?" without the human asking.
 
 ## The message, top to bottom
 
@@ -19,9 +19,9 @@ Organise by what the human must do, never by workstream: no numbered or titled s
 
 When nothing waits on the human, the first line says so and what was delivered: "**Nothing needs you.** APP-123 Order desk filters is merged (PR 12) and closed."
 
-An ask stays at the top until the human answers it. Every turn puts each open ask under Needs you or Decide, the new ones first, then the ones carried from earlier turns, each with its choices, pick and why again: the human reads the top, and an ask that is only in Left open gets missed. When more than three choices wait, open Decide with the count and the reply that settles them all, then number them, one tight line each (the thing: your pick, not the other choice; the why):
+An ask stays at the top until the human answers it. Every turn puts each open ask under Needs you or Decide, the new ones first, then the ones carried from earlier turns, each with its choices, pick and why again: the human reads the top, and an ask that is only in Left open gets missed. When more than three choices wait, open Decide with the count, the reply that settles them all and the offer to take them one at a time (`swf:one-by-one`), then number them, one tight line each (the thing: your pick, not the other choice; the why):
 
-> **Decide:** six choices, each with my pick. "Your picks" settles all six, or name the numbers to change.
+> **Decide:** six choices, each with my pick. "Your picks" settles all six, name the numbers to change, or say "one by one" to walk them.
 > 1. APP-130 amber: darken the current one, not the orange token; the token fails contrast on white.
 > 2. APP-131 empty state: reuse the shared one, not a new illustration; a new one needs design time.
 
