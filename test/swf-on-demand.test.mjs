@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -117,6 +117,65 @@ test('one call matching two rules gets both; a test file gets the tests rule, no
   assert.equal(run('Write', { file_path: 42 }), null);
   const r = spawnSync(process.execPath, [HOOK], { input: 'not json', encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.deepEqual([r.status, r.stdout], [0, '']);
+});
+
+// A transcript as the harness logs it: each call's reply entry, its hook records and its result.
+const reply = (msg, ...calls) => ({ type: 'assistant', message: { id: msg, role: 'assistant', content: calls.map(([id, command]) => ({ type: 'tool_use', id, name: 'Bash', input: { command } })) } });
+const result = (id, content = 'ok') => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+const cancelled = (id) => ({ type: 'attachment', attachment: { type: 'hook_cancelled', hookName: 'PreToolUse:Bash', toolUseID: id, hookEvent: 'PreToolUse', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs"', durationMs: 7623, timedOut: true, timeoutMs: 5000 } });
+const addedContext = (id, text) => ({ type: 'attachment', attachment: { type: 'hook_additional_context', content: [text], hookName: 'PreToolUse:Bash', toolUseID: id, hookEvent: 'PreToolUse' } });
+function transcript(name, entries) {
+  const file = join(stateDir, name);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, entries.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  return file;
+}
+
+test('a delivery whose run the harness cancelled at its timeout is sent again on the next match, at most twice (#203)', () => {
+  const t = { session_id: 'c1', transcript_path: join(stateDir, 'c1.jsonl') };
+  assert.deepEqual(rulesIn(bash('gh issue create -t x', { ...t, tool_use_id: 'tu1' })), ['leftovers']);
+  const resent = { type: 'api-request-blob', message: { content: reply('m1', ['tu1', 'gh issue create -t x']).message.content } };
+  const log = [reply('m1', ['tu1', 'gh issue create -t x']), cancelled('tu1'), result('tu1'), resent];
+  for (const n of [2, 3, 4]) {
+    log.push(reply(`m${n}`, [`tu${n}`, `gh pr merge ${n}`]));
+    transcript('c1.jsonl', log);
+    const out = bash(`gh pr merge ${n}`, { ...t, tool_use_id: `tu${n}` });
+    assert.deepEqual(rulesIn(out), n < 4 ? ['leftovers'] : [], `call ${n}`);
+    log.push(cancelled(`tu${n}`), result(`tu${n}`));
+  }
+});
+
+test('a delivery the transcript shows reaching the model stays sent', () => {
+  const t = { session_id: 'c2', transcript_path: join(stateDir, 'c2.jsonl') };
+  const first = bash('gh issue create -t x', { ...t, tool_use_id: 'tu1' });
+  transcript('c2.jsonl', [reply('m1', ['tu1', 'gh issue create -t x']), addedContext('tu1', first), result('tu1'), reply('m2', ['tu2', 'gh pr merge 3'])]);
+  assert.equal(bash('gh pr merge 3', { ...t, tool_use_id: 'tu2' }), null);
+  assert.equal(bash('gh pr merge 4', { ...t, tool_use_id: 'tu3' }), null);
+});
+
+test('a lost delivery waits for a later reply: a call made in the same reply settles nothing', () => {
+  const t = { session_id: 'c3', transcript_path: join(stateDir, 'c3.jsonl') };
+  bash('gh issue create -t x', { ...t, tool_use_id: 'tu1' });
+  const sameReply = [reply('m1', ['tu1', 'gh issue create -t x']), result('tu1'), reply('m1', ['tu2', 'gh pr merge 3'])];
+  transcript('c3.jsonl', sameReply);
+  assert.equal(bash('gh pr merge 3', { ...t, tool_use_id: 'tu2' }), null);
+  transcript('c3.jsonl', [...sameReply, result('tu2'), reply('m2', ['tu3', 'gh pr merge 4'])]);
+  assert.deepEqual(rulesIn(bash('gh pr merge 4', { ...t, tool_use_id: 'tu3' })), ['leftovers']);
+});
+
+test('a refusal counts as delivered once the call result carries it', () => {
+  const t = { session_id: 'c4', transcript_path: join(stateDir, 'c4.jsonl') };
+  const reason = refused('mcp__ccd_session__start_session', { title: 'x' }, { ...t, tool_use_id: 'tu1' });
+  transcript('c4.jsonl', [reply('m1', ['tu1', '']), result('tu1', `Hook PreToolUse denied this tool: ${reason}`), reply('m2', ['tu2', ''])]);
+  assert.equal(run('mcp__ccd_session__start_session', { title: 'x' }, { ...t, tool_use_id: 'tu2' }), null);
+});
+
+test("a subagent's lost delivery is found in its own transcript beside the session's", () => {
+  const t = { session_id: 'c5', agent_id: 'a1', transcript_path: join(stateDir, 'c5.jsonl') };
+  transcript('c5.jsonl', [reply('m0', ['tu0', 'ls'])]);
+  bash('gh issue create -t x', { ...t, tool_use_id: 'tu1' });
+  transcript(join('c5', 'subagents', 'agent-a1.jsonl'), [reply('m1', ['tu1', 'gh issue create -t x']), cancelled('tu1'), result('tu1'), reply('m2', ['tu2', 'gh pr merge 3'])]);
+  assert.deepEqual(rulesIn(bash('gh pr merge 3', { ...t, tool_use_id: 'tu2' })), ['leftovers']);
 });
 
 test('each on-demand rule is delivered whole, minus its "Read before" line', () => {

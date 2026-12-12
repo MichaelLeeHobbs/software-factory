@@ -213,6 +213,11 @@ export const rulesToDeliver = (c, { after = false, result = '', home = homedir()
 // The hook opens each delivery with this line; the scan finds it in the transcript and counts the rule read.
 export const deliveryHeader = (rule, label) => `swf on-demand rule \`${rule}\` (for \`${label}\`). It applies to this work; no need to read the file:`;
 export const DELIVERED = /^swf on-demand rule `([a-z-]+)`/gm;
+// The rules a transcript attachment shows the hook delivered.
+export const deliveredRules = (attachment) =>
+  attachment?.type === 'hook_additional_context'
+    ? [].concat(attachment.content ?? []).flatMap((text) => [...String(text).matchAll(DELIVERED)].map((m) => m[1]))
+    : [];
 // A refusal's reason reaches the transcript inside the harness's own error text, not at a line start.
 export const REFUSED = /swf on-demand rule `([a-z-]+)` \(for `[^`]*`\)\. This call was refused once/g;
 export const refusalHeader = (rule, label) =>

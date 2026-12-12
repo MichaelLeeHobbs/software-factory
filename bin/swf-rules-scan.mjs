@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
-import { DELIVERED, REFUSED, RULES, shellCommand, slash } from './swf-rule-triggers.mjs';
+import { deliveredRules, REFUSED, RULES, shellCommand, slash } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
 function readsRule(c) {
@@ -18,11 +18,6 @@ function readsRule(c) {
 const UI_SKILL = /(^|[:/])(modern-web-guidance|create-ui|refactor-ui)$/;
 const loadsUiSkill = (c) => c.name === 'Skill' && UI_SKILL.test(String(c.input?.skill ?? '').trim());
 const repoOf = (folder) => slash(folder).replace(/\/\.claude\/worktrees\/.*$/, '').split('/').filter(Boolean).at(-1) ?? '?';
-
-const deliveredRules = (attachment) =>
-  attachment?.type === 'hook_additional_context'
-    ? [].concat(attachment.content ?? []).flatMap((text) => [...String(text).matchAll(DELIVERED)].map((m) => m[1]))
-    : [];
 
 async function scanFile(file, since, home) {
   const info = transcriptInfo(file);

@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hookStateDir } from '../../bin/swf-config.mjs';
 import { findLedgers, isOpen, ledgerHome } from '../../bin/swf-manager-ledger.mjs';
@@ -79,6 +79,19 @@ export const parseLines = (raw) => {
     }
   }
   return entries;
+};
+
+export const readTail = (path, bytes) => {
+  const fd = openSync(path, 'r');
+  try {
+    const { size } = fstatSync(fd);
+    const start = Math.max(0, size - bytes);
+    const buf = Buffer.alloc(size - start);
+    readSync(fd, buf, 0, buf.length, start);
+    return { text: buf.toString('utf8'), truncated: start > 0 };
+  } finally {
+    closeSync(fd);
+  }
 };
 
 export const userTexts = (entry) => {

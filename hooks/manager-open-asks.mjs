@@ -7,10 +7,10 @@
 // The app relays only a child's recap and last message (400 chars), so a wrap_up
 // ask without blocked: true, or an AskUserQuestion, never reaches the manager.
 // Any error or missing data lets the turn end: this hook must never trap a session.
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { appRecord, blocks, clip, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { appRecord, blocks, clip, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, readTail, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
 import { OPEN_ASKS } from './lib/report-shape.mjs';
 
 const HOOK = 'open-asks';
@@ -23,19 +23,6 @@ const log = (msg) => logTo(HOOK, msg);
 const hhmm = (ts) => {
   const d = new Date(ts);
   return Number.isNaN(d.getTime()) ? '?' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
-
-const readTail = (path) => {
-  const fd = openSync(path, 'r');
-  try {
-    const { size } = fstatSync(fd);
-    const start = Math.max(0, size - TAIL_BYTES);
-    const buf = Buffer.alloc(size - start);
-    readSync(fd, buf, 0, buf.length, start);
-    return { text: buf.toString('utf8'), truncated: start > 0 };
-  } finally {
-    closeSync(fd);
-  }
 };
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -186,7 +173,7 @@ const decide = (input) => {
     let tail;
     let ask;
     try {
-      tail = readTail(path);
+      tail = readTail(path, TAIL_BYTES);
       ask = findAsk(parseLines(tail.text), [...new Set([record.spawnedFrom?.sessionId, myId].filter(Boolean))]);
     } catch (err) {
       log(`skipped ${localId}: ${err?.message ?? err}`);
