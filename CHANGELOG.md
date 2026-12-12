@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.64.0 (2026-12-11)
+
+- **The worktree prune no longer deletes what a junction in a worktree points at** (#220). On Windows, `git worktree remove` follows an NTFS junction out of the worktree and empties its target, exit 0: a `node_modules` or `tmp` junction into another checkout lost that checkout's files. On a pnpm worktree it could also drop the worktree's registration and then stop on "Directory not empty", leaving a folder git no longer knows. The prune now removes each worktree with the new `swf-worktree-remove.mjs`. It refuses anything outside `<repo>/.claude/worktrees/`, a locked worktree, or one that fails the clean check. Then it unlinks every link git doesn't track (the link alone, never its target) and has git remove the worktree. A folder git leaves behind is deleted only when it holds nothing that wasn't there before; otherwise the nightly report raises a `worktrees: folder left` item.
+
+By hand: nothing
+
 ## 0.62.0 (2026-12-11)
 
 - **A report with more than three choices offers to walk them one by one** (#214). The Decide list's opening line now ends with the offer: `"Your picks" settles all six, name the numbers to change, or say "one by one" to walk them.` Saying it starts `swf:one-by-one`. Its decision messages are named among the replies that end without a Where we stand block.

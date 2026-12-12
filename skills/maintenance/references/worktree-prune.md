@@ -27,9 +27,9 @@ A session owns a worktree when its `cwd` is the worktree's path or inside it (co
 
 ## 4. Remove
 
-For a worktree that meets every condition: `git -C <repo> worktree remove <wt>`. Never `--force`, never `rm -rf`. If git refuses (locked, files in use, untracked files), leave it and report git's reason in a few words. Don't run `git worktree prune`: it drops the record of a worktree moved by hand or on an unmounted drive, which frees its branch for the branch prune the same night.
+For a worktree that meets every condition: `node ~/.claude/swf/bin/swf-worktree-remove.mjs <repo> <wt>`. Never call `git worktree remove` yourself, never `--force`, never `rm -rf`: on Windows git follows a junction out of the worktree and deletes what it points at. The script checks condition 2 again, unlinks every link git doesn't track (the link alone), then has git remove the worktree, and deletes a folder git leaves behind only when it holds nothing new. Exit 0: removed. Exit 2: kept, and `reason` says why (`git refused: ...` with git's words, `not clean`, `locked`). With `leftBehind`, git dropped the worktree but left a folder the script didn't delete (new paths in `added`, or the error in `reason`); git won't list it again, so it needs the human. Exit 1: it couldn't check before touching anything; keep it and report the message. The links are already unlinked when git refuses, so a kept worktree may need its install rerun. Don't run `git worktree prune`: it drops the record of a worktree moved by hand or on an unmounted drive, which frees its branch for the branch prune the same night.
 
-Run each git command as its own Bash call with literal paths (no `&&`, `;`, loops or `$VAR`).
+Run each command as its own Bash call with literal paths (no `&&`, `;`, loops or `$VAR`).
 
 ## 5. Branch prune
 
@@ -74,6 +74,7 @@ Then the items for the human, one line each as `- [<label>] <one line>`. The nig
 - `- [worktrees: ignored files <repo>/<name>] remove would delete <up to three otherIgnored paths>; its session is archived.` for one that fails only condition 2 on ignored files.
 - The kept-worktree chore from condition 5, for a kept worktree that passes every other condition.
 - `- [worktrees: no profile <repo>] <n> worktrees kept: the repo has no factory profile, so their PRs can't be checked.`
+- `- [worktrees: folder left <repo>/<name>] git dropped the worktree but left its folder: <reason, and up to three `added` paths>; check it and delete the folder by hand.` for a removal that exits 2 with `leftBehind`.
 - `- [branches: unmerged <repo>] <n> branches hold work that isn't on <base>, such as <up to three names>: push, merge or delete them.` from the branch prune's `unmerged`.
 
 - `- [branches: old git <repo>] only branches already reachable from <base> or merged as a change are pruned until git is 2.39 or later.` when the output has `patchIds`, or when every branch with work comes out `unchecked` two nights running.
