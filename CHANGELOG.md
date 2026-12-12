@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.63.0 (2026-12-12)
+
+- **An on-demand rule whose delivery the harness dropped is sent again** (#203). When a machine stalls, every hook on a call can pass its timeout, this one included, though it takes about 0.1 s alone. Claude Code then drops the hook's output, but the run could still have recorded the rule as sent, so the session never got it. The hook now keeps each delivery open until the session's transcript shows it: the rule's text reaching the model, or a refusal carrying it. If the call has a result and the model has replied since with neither, the rule counts as unsent and its next matching call delivers it. A subagent's calls are checked in its own transcript. While a delivery is open, each hook run reads the transcript's last 2 MB, about 15 ms. A delivery still unsettled after an hour counts as sent.
+
+By hand: nothing
+
 ## 0.62.0 (2026-12-11)
 
 - **A report with more than three choices offers to walk them one by one** (#214). The Decide list's opening line now ends with the offer: `"Your picks" settles all six, name the numbers to change, or say "one by one" to walk them.` Saying it starts `swf:one-by-one`. Its decision messages are named among the replies that end without a Where we stand block.
