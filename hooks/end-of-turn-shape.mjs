@@ -1,8 +1,8 @@
 // Stop hook: a session whose final message holds a Where we stand block is refused once per turn while the
 // message breaks a part of the report's shape a script can check (hooks/lib/report-shape.mjs): a `You:` entry
 // with no date, or something waiting on the human with no ask label above the block and no ask the app showed
-// this turn (and, then, numbered per-workstream sections in place of the labels), or a step left until a
-// condition with no card named beside it. A message with no block is not read further. In a manager session
+// this turn (and, then, numbered per-workstream sections in place of the labels). A step left until a condition
+// with no card named beside it is only logged. A message with no block is not read further. In a manager session
 // only a turn the human started is checked: a turn a child, a timer or another session woke ends in one change
 // line or nothing (swf:manager runs.md section 5).
 // Any error or missing data lets the turn end: this hook runs in every session.
@@ -29,10 +29,12 @@ const decide = (input) => {
   let problems = shapeProblems(message);
   if (problems?.some((p) => p.check === 'no-ask-label')) problems = shapeProblems(message, { shownAsks: appAsks(thisTurn()).length });
   if (!problems) return null;
-  problems = [...problems, ...deferralProblems(message)];
-  if (!problems.length) return null;
+  // Advisory until the logged hits show the phrase list's false-positive rate (#218): logged, never refused.
+  const hits = deferralProblems(message).flatMap((p) => p.hits);
+  const advisory = hits.length ? { hits } : null;
+  if (!problems.length) return advisory;
   const start = turnStart(transcript());
-  if (mayBeManager(raw) && transcript().some(loadsManager) && !humanStarted(start)) return null;
+  if (mayBeManager(raw) && transcript().some(loadsManager) && !humanStarted(start)) return advisory;
   // The message is on screen before this hook runs, so a full rewrite shows the human the report twice. Only a
   // body organised by workstream needs one.
   const rewrite = problems.some((p) => p.check === 'numbered-sections');
@@ -43,7 +45,7 @@ const decide = (input) => {
     ...problems.map((p) => `- ${p.fix}`),
     `This check runs once a turn. If the block it read is an example you were quoting, or a skill's own reply format that puts its asks under another heading, ${rewrite ? 'send the message again as it was' : 'reply with one line saying so'}.`,
   ].join('\n');
-  return { reason, checks: problems.map((p) => p.check), hits: problems.flatMap((p) => p.hits ?? []), turn: turnKey(start) };
+  return { reason, checks: problems.map((p) => p.check), hits, turn: turnKey(start) };
 };
 
 try {
@@ -56,12 +58,12 @@ try {
     await new Promise((r) => setTimeout(r, 400));
     result = decide(input);
   }
-  if (result) {
+  // Not a refusal line, so the scan's refusal count is unchanged; the deferral phrasings are tuned from it.
+  if (result?.hits.length) log(HOOK, `deferral hits (advisory): ${result.hits.map((h) => JSON.stringify(h)).join(' | ')}`);
+  if (result?.reason) {
     if (takeBlock(HOOK, input.session_id ?? 'unknown', result.turn, {}, BLOCKS_PER_TURN)) {
       process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
       log(HOOK, `${SHAPE_REFUSED} ${result.checks.join(',')}`);
-      // Its own line, so the scan's refusal count still parses; it is what the deferral phrasings are tuned from.
-      if (result.hits.length) log(HOOK, `deferral hits: ${result.hits.map((h) => JSON.stringify(h)).join(' | ')}`);
     } else {
       log(HOOK, `allowed stop after the per-turn block cap: ${result.reason.replace(/\n/g, ' | ')}`);
     }

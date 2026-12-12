@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -289,18 +289,19 @@ test('the hook refuses a bad report once, names each fix, and lets the same turn
   assert.equal(run(dir, { lastMessage: BAD, session: 'cli-2' })?.decision, 'block', 'another session has its own count');
 });
 
-test('the hook refuses a report with a deferral and no card once a turn, logs the hit, and leaves a message with no block alone', () => {
+test('the hook only logs a deferral in a report with no card, refusing for the shape checks alone, and leaves a message with no block unread', () => {
   const dir = scratch();
+  const logFile = join(dir, 'state', 'end-of-turn-shape.log');
   const deferral = 'FEATURE_X stays unset until the security reviewer signs off APP-12.';
-  assert.equal(run(dir, { lastMessage: `Shipped. ${deferral}` }), null, 'a message with no block is not read');
-  const out = run(dir, { lastMessage: report({ top: `**Done:** ${deferral}` }) });
+  assert.equal(run(dir, { lastMessage: `Shipped. ${deferral}` }), null);
+  assert.equal(existsSync(logFile), false, 'a message with no block is not read');
+  assert.equal(run(dir, { lastMessage: report({ top: `**Done:** ${deferral}` }) }), null, 'a deferral alone is never refused');
+  assert.match(readFileSync(logFile, 'utf8'), /deferral hits \(advisory\): ".*FEATURE_X stays unset until/);
+  assert.doesNotMatch(readFileSync(logFile, 'utf8'), /refused/);
+  const out = run(dir, { lastMessage: `${deferral}\n\n${BAD}`, session: 'shape' });
   assert.equal(out?.decision, 'block');
-  assert.match(out.reason, /left until a condition[\s\S]*leftovers\.md/);
-  assert.match(out.reason, /don't repeat its body/);
-  assert.equal(run(dir, { lastMessage: report({ top: `**Done:** ${deferral}` }) }), null, 'one refusal a turn');
-  const log = readFileSync(join(dir, 'state', 'end-of-turn-shape.log'), 'utf8');
-  assert.match(log, /refused deferral$/m, 'the refusal line the rules scan counts is unchanged');
-  assert.match(log, /deferral hits: ".*FEATURE_X stays unset until/);
+  assert.doesNotMatch(out.reason, /left until a condition/, 'a shape refusal does not carry the deferral');
+  assert.match(readFileSync(logFile, 'utf8'), /refused [\w,-]+$/m);
 });
 
 test('the hook says nothing for a good report, a message with no block, or a turn with no message', () => {
