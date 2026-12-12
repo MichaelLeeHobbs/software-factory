@@ -236,10 +236,15 @@ test('agents that edit another branch get harness-made worktrees, never a hand-m
   assert.match(land, /this session's own worktree/, 'land-pr edits the PR branch, so it must stay in its own worktree');
 });
 
-test('every skill removes a worktree through swf-worktree-remove, never git worktree remove --force, which follows junctions out of it on Windows (#223)', () => {
-  const docs = [...markdownFiles(skills), ...markdownFiles(join(root, 'rules'))];
-  const forced = docs.filter((p) => /git (-C \S+ )?worktree remove --force/.test(readFileSync(p, 'utf8')));
-  assert.deepEqual(forced.map((p) => relative(root, p)), []);
+test('every skill removes a worktree through swf-worktree-remove and names git worktree remove only to forbid it, since git follows junctions out of the worktree on Windows (#223)', () => {
+  const told = [];
+  for (const p of [...markdownFiles(skills), ...markdownFiles(join(root, 'rules'))]) {
+    const text = readFileSync(p, 'utf8');
+    for (const m of text.matchAll(/git\s+(?:-C\s+\S+\s+)?worktree\s+remove/g)) {
+      if (!/never[^.]{0,20}$/i.test(text.slice(Math.max(0, m.index - 30), m.index))) told.push(`${relative(root, p)}: ${m[0]}`);
+    }
+  }
+  assert.deepEqual(told, []);
   assert.match(doc('skills/run-plan/references/isolated-agent-rules.md'), /swf-worktree-remove\.mjs --builder <repo> <path>/);
   assert.match(doc('skills/batch/references/branches.md'), /swf-worktree-remove\.mjs --builder <repo> <path>/);
 });

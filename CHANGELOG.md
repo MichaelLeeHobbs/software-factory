@@ -4,7 +4,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.67.0 (2026-12-11)
 
-- **Cleaning up a builder's worktree no longer deletes what a junction in it points at** (#223). run-plan, batch and upkeep removed their builder worktrees with `git worktree remove --force`, which on Windows follows an NTFS junction, such as an install's `node_modules` link, out of the worktree and empties its target. They now call `swf-worktree-remove.mjs --builder`, the same remover the worktree prune uses (#220): it unlinks every link git doesn't track, then has git remove the worktree with its scratch files, and still keeps one with a tracked change.
+- **Cleaning up a builder's worktree no longer deletes what a junction in it points at** (#223). run-plan and upkeep (and batch, which follows run-plan's rule) removed builder worktrees with `git worktree remove --force`, which on Windows follows an NTFS junction, such as an install's `node_modules` link, out of the worktree and empties its target. They now call `swf-worktree-remove.mjs --builder`, the same remover the worktree prune uses (#220): it unlinks every link git doesn't track, then has git remove the worktree with its scratch files, and still keeps one with a tracked change, including uncommitted work inside a submodule.
 
 By hand: nothing
 

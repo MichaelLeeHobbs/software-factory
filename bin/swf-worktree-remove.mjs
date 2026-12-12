@@ -9,7 +9,7 @@
 //
 // Only a worktree inside <repo>/.claude/worktrees/ that git lists unlocked, and that swf-worktree-clean passes, is
 // touched. --builder is for a builder agent's worktree (issue #223): its untracked and ignored files are scratch and go
-// with it, so only a tracked change or a submodule keeps it. Prints JSON. Exit 0: removed. Exit 2: kept, `reason`
+// with it, so only a tracked change keeps it; work inside a submodule shows as one. Prints JSON. Exit 0: removed. Exit 2: kept, `reason`
 // says why. Exit 1: it couldn't check.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
@@ -100,7 +100,7 @@ export function removeWorktree(repo, wt, { builder = false, extra = [], remove =
     if (e instanceof CleanError) throw new RemoveError(e.message);
     throw e;
   }
-  if (builder ? clean.changes.length || clean.submodules : !clean.clean) return kept(worktree, 'not clean', { clean });
+  if (builder ? clean.changes.length : !clean.clean) return kept(worktree, 'not clean', { clean });
 
   const tracked = run(['-C', worktree, 'ls-files', '-z']);
   if (tracked.error || tracked.status !== 0) throw new RemoveError(`git ls-files failed in ${worktree}: ${firstLine(tracked)}`);
