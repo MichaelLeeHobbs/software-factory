@@ -158,10 +158,10 @@ export const appAsks = (turnEntries) => {
 const DEFERRALS = [
   /\b(?:stays?|remains?|kept|left|leave|keep)\s+(?:off|unset|dark|on hold)\s+until\b/i,
   /\buntil\b[^.;\n]{0,80}?\bsign(?:s|ed)?\s+off\b/i,
-  /\b(?:after|once)\b(?:(?!\b(?:suite|tests?|ci|checks?|build|lint|re-?runs?|review)\b)[^.;\n]){0,80}?\b(?:confirms|approves|signs off)\b/i,
+  /\b(?:after|once)\b(?:(?!\b(?:suite|tests?|ci|checks?|build|lint|re-?runs?|the review)\b)[^.;\n]){0,80}?\b(?:confirms|approves|signs off)\b/i,
   // "once the backfill runs," but not "once the runs finish" or "after a script runs the server": the subject
-  // follows a determiner and the verb ends the clause.
-  /\b(?:after|once)\s+(?:the|a|an|its|this|that|each)\s+(?:(?!(?:suite|tests?|ci|checks?|build|lint)\b)[\w-]+\s+){0,3}?(?:runs|(?:is|are) (?:applied|deployed|live))(?=\s*(?:[.,;:!?()]|$)|\s[-–—]\s)/i,
+  // follows a determiner and the verb ends the clause, or a place does ("is deployed to staging").
+  /\b(?:after|once)\s+(?:the|a|an|its|this|that|each)\s+(?:(?!(?:suite|tests?|ci|checks?|build|lint)\b)[\w`.-]+\s+){0,3}?(?:runs|(?:is|are) (?:applied|deployed|live)(?:\s+(?:to|in|on)\s+[\w-]+)?)(?=[*_`]*\s*(?:[.,;:!?()]|$)|\s[-–—]\s)/i,
 ];
 // A card key or issue link. "#12" may be a PR; that only lets a doubtful case through.
 const CARD = /(?<![\w/-])[A-Z][A-Z0-9]{1,9}-\d+\b|(?<![\w&])#\d+\b|\/issues\/\d+\b|\/browse\/[A-Z][A-Z0-9]+-\d+\b/g;
@@ -210,7 +210,7 @@ export const deferralProblems = (message) => {
       hits,
       fix:
         `${hits.length === 1 ? 'A step is' : `${hits.length} steps are`} left until a condition with no card of its own named beside ${hits.length === 1 ? 'it' : 'them'}: ${hits.map((t) => `"${t}"`).join(', ')}. ` +
-        'File each step as a card assigned to whoever takes it, blocked by the card that holds the condition, and name it here (`~/.claude/swf/on-demand/leftovers.md`, A step that waits on a condition). A step this session takes before it ends needs no card: say so in one line.',
+        'File each step as a card assigned to whoever takes it, blocked by the card that holds the condition, and name it here (`~/.claude/swf/on-demand/leftovers.md`, A step that waits on a condition). A step this session takes before it ends needs no card, and a sentence that describes how something works leaves no step: say which in one line, and file nothing.',
     },
   ];
 };
