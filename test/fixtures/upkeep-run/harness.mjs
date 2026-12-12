@@ -69,6 +69,7 @@ const copyTree = (from, to, skip) => cpSync(from, to, { recursive: true, preserv
 function snapshot(key, build) {
   const saved = snapshots.get(key);
   if (saved) {
+    assert.notEqual(temp, saved.temp, 'this test already holds a state at these paths: build the second one afresh');
     ctx = saved.ctx;
     temp = saved.temp;
     for (const dir of [temp, ctx.dir]) rmSync(dir, { recursive: true, force: true });
@@ -250,7 +251,7 @@ export const canaryStrings = [...REAL_STRINGS.slice(0, 4), 'size in bytes', ...R
 // Groups with total alone, by its name stem: a unit with one real member.
 export const GET_TOTAL = { path: 'src/lib/getTotal.ts', text: 'export function getTotal(range: number[]): number {\n  return Math.min(range[0], range[1]);\n}\n', source: 'src/store.ts:2:total', expect: 'DIFFERENT' };
 
-export const getTotalAnswers = (work) => answer(work,{ strings: ['bounded number', ...REAL_STRINGS], review: [{ name: 'bounded value', def: 'A number held within limits.' }, INSTANT] });
+export const getTotalAnswers = (work) => answer(work, { strings: ['bounded number', ...REAL_STRINGS], review: [{ name: 'bounded value', def: 'A number held within limits.' }, INSTANT] });
 
 export const CANARY_RULES = { ...RULES, verdicts: { ...RULES.verdicts, humanReadableSize: 'VARIANT', bitCount: 'DIFFERENT' } };
 

@@ -4,7 +4,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 ## 0.66.0 (2026-12-11)
 
-- **The upkeep-run tests build each pipeline state once per file** (#133). Most of them rebuilt the find-reinvention pipeline from an empty repo, spawning every stage again, before asserting one thing about it. Now a state (after init, after group, after judge, after finish) is built the first time a test needs it, saved, and copied back to the same paths for each later test that starts from it, so every test still starts from exactly what a fresh build leaves. The tests are also split across five files that `node --test` runs in parallel, with their shared helpers in `test/fixtures/upkeep-run/harness.mjs`. On this repo's dev machine those tests went from 290 s in one file to 61 s, with the same 94 tests and assertions.
+- **The upkeep-run tests build each pipeline state once per file** (#133). Most of them rebuilt the find-reinvention pipeline from an empty repo, spawning every stage again, before asserting one thing about it. Now a state (after init, after group, after judge, after finish) is built the first time a test needs it, saved, and copied back to the same paths for each later test that starts from it, so every test still starts from the same files and model state a fresh build leaves. The tests are also split across five files that `node --test` runs in parallel, with their shared helpers in `test/fixtures/upkeep-run/harness.mjs`. On this repo's dev machine those tests went from 290 s in one file to 61 s, with the same 94 tests and assertions.
 
 By hand: nothing
 
