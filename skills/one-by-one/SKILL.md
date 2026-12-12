@@ -6,7 +6,7 @@ description: >-
   through the questions". NOT for a single yes/no or a question someone else owns.
 metadata:
   group: "Sessions"
-  summary: "Walk through the session's open decisions one per message, each with options and your pick"
+  summary: "Walk through the session's open decisions one per message, each with options and a recommended pick"
 ---
 
 # One decision at a time
@@ -57,10 +57,11 @@ A small one:
 Replies:
 
 - **Their own answer:** take it. A new question it opens is the next decision; raise the count.
-- **"Your pick", "defaults for the rest":** take your picks and mark them in the summary.
+- **"Your pick", "go with yours":** take your pick for this decision only, then present the next.
+- **"Your picks", "defaults for the rest", "the rest are yours":** take your pick for every decision left and close out.
 - **"Show me them all":** list the rest, one line each with your pick.
 - **"Stop", "later":** stop. The rest stay open.
-- An answer that changes a later decision's facts: rewrite or drop that decision before you present it.
+- An answer that changes a later decision's facts: rewrite or drop that decision before you present it, lowering the count when you drop one.
 
 ## 3. Close out
 
