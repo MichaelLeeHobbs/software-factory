@@ -5,7 +5,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 ## 0.62.0 (2026-12-11)
 
 - **A report with more than three choices offers to walk them one by one** (#214). The Decide list's opening line now ends with the offer: `"Your picks" settles all six, name the numbers to change, or say "one by one" to walk them.` Saying it starts `swf:one-by-one`. Its decision messages are named among the replies that end without a Where we stand block.
-- **A manager walks its pending decisions on request, and relays each answer as it comes.** Ask a manager for its decisions "one by one" and it walks them with `swf:one-by-one`, sending each answer to the run that waits on it in that turn. A manager's digest doesn't make the offer: the asks page is where many are answered at once. A session that another session started reports a walk to it once, at the close-out.
+- **A manager walks its pending decisions on request, and relays each answer as it comes.** Ask a manager for its decisions "one by one" and it walks them with `swf:one-by-one`, sending a run its answers in the turn its last one comes. Each walk message ends with the open-asks line, and an ask that arrives mid-walk joins the walk. A manager's digest doesn't make the offer: the asks page is where many are answered at once. A session that another session started reports a walk to it once, when it closes or stops, and so does one walking a plan's decisions in shape-plan.
 
 By hand: nothing
 

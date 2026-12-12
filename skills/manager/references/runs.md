@@ -151,7 +151,12 @@ Every reference stands on its own: a PR is `<repo> PR <n>: <title>` plus what it
 
 Number decisions so each can be answered with a word ("1 a"). Route a review to the card's owner, not the human, unless they take it.
 
-When the human asks for them "one by one", walk **Decisions pending** with `swf:one-by-one`, and relay each answer as below in the turn it comes, not at the close-out: a run is blocked on it. A turn something else wakes mid-walk still sends its change line, and the walk goes on with the human's next reply. The digest never offers the walk; the asks page is where they answer many at once.
+When the human asks for them "one by one", walk **Decisions pending** with `swf:one-by-one`: only those, so a merge or go-ahead stays where it is.
+
+- Every walk message ends with the open-asks line (section 5), or the open-asks hook asks for the whole list again.
+- Relay a run's answers as below in the turn its last pending decision is answered, not at the close-out: the run is blocked on them.
+- A turn something else wakes mid-walk still sends its change line. A new ask in it joins the walk as a later decision, with the count raised, so the human's next reply answers the decision in front of them.
+- The digest never offers the walk; the asks page is where they answer many at once.
 
 When the human answers, `send_message` that run's `local_…` id, starting `Human's answer:` with their words quoted, all of one run's answers in one message. An answer on the asks page, once the ledger check in [asks-page.md](asks-page.md) accepts it, starts `Human's answer: (asks page, <local HH:MM>) "<option label>"`, with any note quoted after it. Log it under **Relayed** with the time, remove it from **Decisions pending**, and set the row back to `running`, who `claude` (unless it still waits on another answer). A produces `decision` row closes only once the answer is relayed and the child has acted on it or has nothing left to do.
 
