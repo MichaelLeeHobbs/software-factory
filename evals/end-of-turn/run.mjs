@@ -295,11 +295,11 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
     }
     if (!values.out || !/^[1-9]\d*$/.test(values.cap ?? '') || !/^[1-9]\d*$/.test(values.judges)) throw new UsageError('needs --out, a whole --cap and a whole --judges');
     if (values.runs !== undefined && !/^[1-9]\d*$/.test(values.runs)) throw new UsageError('--runs takes a whole number of runs');
+    if (values['as-written'] && (values.ref || values['rules-only'] || values.base)) throw new UsageError('--as-written scores the reports themselves, so it takes no --ref, --rules-only or --base');
     if (values['as-written'] && values.runs !== undefined) throw new UsageError('--as-written has no rewrites to repeat, so it takes no --runs: use --judges');
     const runs = values['as-written'] ? 1 : Number(values.runs ?? RUNS);
     if (values.base && runs < RUNS) throw new UsageError(`--base compares the mean of at least ${RUNS} runs a side, since one case moves by more than the margin between runs: drop --runs or give ${RUNS} or more`);
     if (values.margin !== undefined && (!values.base || !/^\d+(\.\d{1,2})?$/.test(values.margin))) throw new UsageError('--margin takes --base and a number of points to two decimals, such as 0.4');
-    if (values['as-written'] && (values.ref || values['rules-only'] || values.base)) throw new UsageError('--as-written scores the reports themselves, so it takes no --ref, --rules-only or --base');
     if (values.base && resolve(values.base) === resolve(values.out)) throw new UsageError('--base names this run\'s own --out folder: give the folder of a run of the base rules');
     const cases = loadCases(values.cases?.split(',').filter(Boolean));
     const asWritten = !!values['as-written'];

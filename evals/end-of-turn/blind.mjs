@@ -16,8 +16,8 @@ export const USAGE = `Usage:
 
 The blind check: a reader who never sees the rubric is shown two closing messages for the
 same turn and asked which they would rather receive. --new and --against are run-<k>
-folders inside run.mjs --out folders (their candidates.jsonl is read); "as-written" stands for the reports as the
-sessions wrote them. Which message is shown first is fixed per case and differs between
+folders inside run.mjs --out folders (their candidates.jsonl is read); "as-written"
+stands for the reports as the sessions wrote them. Which message is shown first is fixed per case and differs between
 cases, so the reader can't learn a side. One call per case on --model (default opus).
 
 Prints one line per case (which side was picked, and the reader's reasons) and the count.

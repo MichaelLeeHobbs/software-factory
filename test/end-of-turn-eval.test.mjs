@@ -263,6 +263,7 @@ test('the runner refuses bad arguments before any model call', () => {
   }
   for (const [argv, why] of [
     [['--as-written', '--runs', '2'], /takes no --runs/],
+    [['--as-written', '--base', join(out, 'no-such-run')], /takes no --ref, --rules-only or --base/],
     [['--base', join(out, 'no-such-run'), '--runs', '2'], /at least 3 runs a side/],
   ]) {
     const q = quiet();
