@@ -2,9 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.63.0 (2026-12-12)
+## 0.65.0 (2026-12-12)
 
 - **An on-demand rule whose delivery the harness dropped is sent again** (#203). When a machine stalls, every hook on a call can pass its timeout, this one included, though it takes about 0.1 s alone. Claude Code then drops the hook's output, but the run could still have recorded the rule as sent, so the session never got it. The hook now keeps each delivery open until the session's transcript shows it: the rule's text reaching the model, or a refusal carrying it. If the call has a result and the model has replied since with neither, the rule counts as unsent and its next matching call delivers it. A subagent's calls are checked in its own transcript. While a delivery is open, each hook run reads the transcript's last 2 MB, about 15 ms. A delivery still unsettled after an hour counts as sent.
+## 0.64.0 (2026-12-11)
+
+- **The worktree prune no longer deletes what a junction in a worktree points at** (#220). On Windows, `git worktree remove` follows an NTFS junction out of the worktree and empties its target, exit 0: a `node_modules` or `tmp` junction into another checkout lost that checkout's files. On a pnpm worktree it could also drop the worktree's registration and then stop on "Directory not empty", leaving a folder git no longer knows. The prune now removes each worktree with the new `swf-worktree-remove.mjs`. It refuses anything outside `<repo>/.claude/worktrees/`, a locked worktree, or one that fails the clean check. Then it unlinks every link git doesn't track (the link alone, never its target) and has git remove the worktree. A folder git leaves behind is deleted only when it holds nothing that wasn't there before; otherwise the nightly report raises a `worktrees: folder left` item.
 
 By hand: nothing
 
