@@ -2,6 +2,18 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.69.0 (2026-12-12)
+
+- **Planning work keeps the long view** (#212). A request that arrived through one customer, card or first consumer was being scoped to that occasion, and each hand-off narrowed it further.
+  - **rules.md:** a new "The occasion isn't the scope" rule: such a request covers the product unless the human narrows it, and the agent says which it assumed. The always-loaded size cap goes from 10,700 to 10,950 bytes to make room for it.
+  - **shape-plan:** a **Horizon** step before scoping: who uses this in a year or two, and where that comes from.
+  - **debate-plan:** YAGNI trims features, not a foundation's shape. A platform piece designs its one-way doors for the consumers it will likely have in the next one to two years, builds only today's, and the panel gains a seat that argues for those future consumers against the skeptic.
+  - **explore:** stops on a job with no number to hit and points at shape-plan, instead of running with its benchmark and ambition steps skipped.
+  - **manager:** picks the skill by the job, treating a skill named in the request as a hint. Its child briefs carry the card's goal word for word and, for design work, a Horizon line, and it doesn't recast an open question as a fixed set of options.
+  - **form-idea:** another session can now start it, but only when the human asked in their own words for strategic or big-picture work. It does the research first, then waits for the human to open the conversation.
+
+By hand: nothing
+
 ## 0.68.0 (2026-12-12)
 
 - **The test delta counts Go subtests** (#217). `swf-test-delta.mjs` counted a Go `func TestXxx` but not the `t.Run("name", ...)` subtests inside it, so a Go change that added cases the usual way reported `cases +0`. Each subtest with a literal name now counts as a case alongside its parent function, as `go test -v` reports both. A table-driven `t.Run(tc.name, ...)` still isn't counted, since its name isn't written on the line.

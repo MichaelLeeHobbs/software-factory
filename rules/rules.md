@@ -26,6 +26,7 @@ Default: none. Keep one only when code and types can't say it: a reason, an outs
 
 - **So what:** before adding a fix, warning, alarm or card, answer three questions. What's the root cause, and does this stop it recurring? Who acts on it, and what do they do? If nobody, or nothing, don't add it. What else changes? Example of a failure: a warning that a partner's certificate issuer expires in 60 days, which nobody watches and whose only action is telling the partner what they already know.
 - **Assume it's deliberate:** the repo's conventions and designed flows outrank ecosystem habits; to depart from one for a best practice, raise it (Decide by best practice). Treat unusual code or flow as deliberate until you learn otherwise. If a change would bypass a designed flow, gate or failure path, stop and raise it instead of routing around it. Example of a failure: hooking in at an earlier step so a message still goes out when an upstream step fails by design.
+- **The occasion isn't the scope:** a request that comes through one customer, card or first consumer covers the product unless the human narrows it; say which you assumed. Example of a failure: an email foundation sized for its first alert.
 
 ## Corrections become checks
 

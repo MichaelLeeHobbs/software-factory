@@ -35,6 +35,8 @@ Before proposing anything, read what exists in the code and say back, in a few l
 
 The human's vision drives the design. When they explain how they see it ("the worker handles the parsing, the app only gets JSON"), restate it as rules and check every later idea against them.
 
+**Horizon.** Before scoping, say in two lines who will use this in a year or two and where that comes from: the card's context, the product direction (the [systems map](../form-idea/references/systems-map.md), when there is one), or what it replaces. The example or customer that started the request is the first case, not the boundary, unless the human says so. Unknown: ask, as your first question.
+
 **Big ask? Push back first.** When the request is large or bold ("rewrite X", "make it 10x faster"), say how realistic it is, what it would cost and what you'd cut, before scoping. Agree the ambition level: "minimal change" (default) or "exploratory, be bold".
 
 **Replacing a screen?** First list the old screen's jobs: each thing a user does there, per role, with its click path and label. This job inventory grounds the plan.

@@ -20,6 +20,9 @@ Pick from the problem. Typical seats:
   its growth.
 - **The skeptic or minimalist**, always. Argues what not to build, and what the smallest version that
   still meets the stated need looks like.
+- **The product owner's future**, whenever the work is a platform piece. Comes with the consumer list
+  from the shared brief. Argues for the uses coming in the next year or two and against shapes that lock
+  them out, the way the skeptic argues against building them now. The two must rebut each other.
 - **The contrarian**, only when the user asks. Proposes a shape nobody else would.
 
 ### Users (2 to 3, whenever there is a screen)
