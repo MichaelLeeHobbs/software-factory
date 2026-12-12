@@ -40,10 +40,22 @@ test('a declaration line names its case in each stack; other lines are not cases
     ['    def test_parse(self):', 'test_parse'],
     ['async def test_fetch():', 'test_fetch'],
     ['func TestParse(t *testing.T) {', 'TestParse'],
+    ['\tt.Run("a NoAstral target is refused", func(t *testing.T) {', 'a NoAstral target is refused'],
+    ['\t\tt.Run(`raw name`, func(t *testing.T) {', 'raw name'],
     ['    @Test', ''],
     ['    [Fact]', ''],
   ]) assert.equal(caseName(line), name, line);
-  for (const line of ["describe('dates', () => {", 'const test = makeTest();', '// test(\'old\')', 'def helper_test(x):', 'assert.ok(test)'])
+  for (const line of [
+    "describe('dates', () => {",
+    'const test = makeTest();',
+    '// test(\'old\')',
+    'def helper_test(x):',
+    'assert.ok(test)',
+    '\t\tt.Run(tc.name, func(t *testing.T) {',
+    '\tt.Run(fmt.Sprintf("case %d", i), func(t *testing.T) {',
+    '\tb.Run("bench", func(b *testing.B) {',
+    '\t// t.Run("old", func(t *testing.T) {',
+  ])
     assert.equal(caseName(line), null, line);
 });
 
