@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.66.0 (2026-12-11)
+
+- **The upkeep-run tests build each pipeline state once per file** (#133). Most of them rebuilt the find-reinvention pipeline from an empty repo, spawning every stage again, before asserting one thing about it. Now a state (after init, after group, after judge, after finish) is built the first time a test needs it, saved, and copied back to the same paths for each later test that starts from it, so every test still starts from the same files and model state a fresh build leaves. The tests are also split across five files that `node --test` runs in parallel, with their shared helpers in `test/fixtures/upkeep-run/harness.mjs`. On this repo's dev machine those tests went from 290 s in one file to 61 s, with the same 94 tests and assertions.
+
+By hand: nothing
+
 ## 0.65.0 (2026-12-11)
 
 - **An on-demand rule whose delivery the harness dropped is sent again** (#203). When a machine stalls, every hook on a call can pass its timeout, this one included, though alone it takes well under a second. Claude Code then drops the hook's output, but the run could still have recorded the rule as sent, so the session never got it. The hook now keeps each delivery open until the session's transcript shows it: the rule's text reaching the model, or a refusal carrying it. If the call has a result and the model has replied since with neither, the rule counts as unsent and its next matching call delivers it. A subagent's calls are checked in its own transcript. While a delivery is open, each hook run reads the transcript's last 2 MB, about 15 ms. A rule is sent again at most twice a session, and a delivery still unsettled after an hour counts as sent.
