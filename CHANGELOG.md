@@ -2,6 +2,13 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.61.0 (2026-12-11)
+
+- **New skill `swf:one-by-one`: answer a session's open decisions one per message** (#210). Say "/one-by-one", "ask me one by one" or "one question at a time" and the session gathers every question that is yours to answer, checks each is still open, and asks them one per message in plain text: the context, lettered options, its pick and why. A small call takes five to eight lines; a costly one gets more. Questions about what ships come before the merge, deploy or send, which is always its own question. "Your pick" takes its pick for that one decision, "defaults for the rest" takes them for all that remain, "stop" leaves the rest open, and the walk ends with a summary and the answers recorded on the card or PR before anything is acted on.
+- **shape-plan's decisions use the same message format.** `references/decisions.md` keeps the prewritten list and the premise check, and adds its `Rests on:` line to one-by-one's format: the pick now has its own line and each decision carries its context.
+
+By hand: if you keep a personal `one-by-one` skill in `~/.claude/skills/`, delete it so the two don't both answer the same phrases
+
 ## 0.60.0 (2026-12-11)
 
 - **A crashed session's record no longer counts as live when another process takes its pid** (#196). The capacity check, the worktree prune, the commit guard and the manager hooks read live sessions from `~/.claude/sessions`. A record now counts only while its pid is alive and that process started when the record's `procStart` says: a Windows FILETIME, read for every pid in one PowerShell call; Linux start ticks from `/proc`; a macOS start from one `ps` call. Only the Windows format is confirmed against real records. On Linux and macOS a mismatch counts only once another session's record on the machine has matched in the same format. When the start time can't be read, or the format isn't shown to hold, the live pid alone decides, as before. The commit guard and the manager hooks ask only about the records they need, and a hook asking for its own session's id skips the query.

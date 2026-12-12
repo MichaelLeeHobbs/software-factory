@@ -1,6 +1,6 @@
 # Decisions, one at a time
 
-The human answers a plan's decisions one per reply, from a list you wrote first. A wall of decisions gets skimmed; one at a time gets real answers.
+The human answers a plan's decisions one per reply, from a list you wrote first. The message format and what each reply means are [swf:one-by-one](../../one-by-one/SKILL.md)'s section 2, and only that section applies here; this file adds what a plan's decisions need on top.
 
 ## Prewrite them
 
@@ -17,17 +17,12 @@ Before presenting a decision, re-check each fact under its **Rests on** against 
 ## Present them
 
 1. One line first: how many decisions, and the top three by consequence ("16 decisions; the big three are the idle logout, the dial rule and the archive format. Starting with the first.").
-2. Then one decision per reply:
+2. Then one decision per reply, in that format, a single decision included, with one line added between the pick and the closing question:
 
    ```markdown
-   **Decision 4 of 16:** <the question>
-   - **A.** <option> (my pick): <why>
-   - **B.** <option>
-
    Rests on: <fact> (`path:line`, checked); <fact> (not verified: <why>).
    ```
 
 3. Record each answer in the draft, with anything the human added, before presenting the next. An answer that changes a later decision's premise: re-check that premise before you present it.
-4. The human sets the pace. "All defaults", "the rest are yours" or "show me them all" are answers: record them as given.
 
-A decision reply is the loop's own format, with no **Where we stand** block; that block closes the report.
+The walk closes in shape-plan's own steps.
