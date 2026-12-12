@@ -2,6 +2,12 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.72.0 (2026-12-12)
+
+- **The deferral check refuses again, with tightened phrasings** (#233). As an advisory check, about 7 in 10 of its hits in reports were false. Most came from "runs" read as a noun ("once the runs finish") and from "is deployed" in a description. "After/once … runs/is applied/deployed/live" now needs a determiner before the subject ("once the backfill runs") and the verb at the end of the clause, and "has run" is dropped. "After/once … confirms" skips a review or a re-run. Replayed over the same 14 days of final messages, 10 of the 11 hits in reports are real, and every real hit from before is still caught. The hook again refuses a report once a turn for a deferral with no card, and still logs each hit as a `deferral hits` line, which now shows the text around the match.
+
+By hand: nothing
+
 ## 0.71.0 (2026-12-12)
 
 - **A manager hand-off that names a card starts it** (#219). Only `/swf:run-plan` claimed and started its own card, so a child sent to settle, close or investigate a card left it unclaimed and in its old status. The manager now runs `start <KEY>` at hand-off when the child will work the card (planning or editing leaves the status alone), and every child brief carries a card line telling the child to claim each card with the verbs and read the claim back. The ledger row notes the status, and the manager checks the cards on the child's first report (`skills/manager/references/runs.md`, A card starts when its child does). `/swf:run-plan` now reads its claims back too.

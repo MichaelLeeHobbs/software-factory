@@ -158,8 +158,10 @@ export const appAsks = (turnEntries) => {
 const DEFERRALS = [
   /\b(?:stays?|remains?|kept|left|leave|keep)\s+(?:off|unset|dark|on hold)\s+until\b/i,
   /\buntil\b[^.;\n]{0,80}?\bsign(?:s|ed)?\s+off\b/i,
-  /\b(?:after|once)\b[^.;\n]{0,80}?\b(?:confirms|approves|signs off)\b/i,
-  /\b(?:after|once)\b(?:(?!\b(?:suite|tests?|ci|checks?|build|lint)\b)[^.;\n]){0,80}?\b(?:runs|has run|(?:is|are) (?:applied|deployed|live))\b/i,
+  /\b(?:after|once)\b(?:(?!\b(?:suite|tests?|ci|checks?|build|lint|re-?runs?|review)\b)[^.;\n]){0,80}?\b(?:confirms|approves|signs off)\b/i,
+  // "once the backfill runs," but not "once the runs finish" or "after a script runs the server": the subject
+  // follows a determiner and the verb ends the clause.
+  /\b(?:after|once)\s+(?:the|a|an|its|this|that|each)\s+(?:(?!(?:suite|tests?|ci|checks?|build|lint)\b)[\w-]+\s+){0,3}?(?:runs|(?:is|are) (?:applied|deployed|live))(?=\s*(?:[.,;:!?()]|$)|\s[-–—]\s)/i,
 ];
 // A card key or issue link. "#12" may be a PR; that only lets a doubtful case through.
 const CARD = /(?<![\w/-])[A-Z][A-Z0-9]{1,9}-\d+\b|(?<![\w&])#\d+\b|\/issues\/\d+\b|\/browse\/[A-Z][A-Z0-9]+-\d+\b/g;
@@ -184,7 +186,7 @@ const items = (message) => {
 
 // The deferrals in a message whose item names no card outside their conditions: [{ check: 'deferral', hits, fix }] or [].
 export const deferralProblems = (message) => {
-  const hits = items(message).filter((text) => {
+  const hits = items(message).flatMap((text) => {
     const spans = DEFERRALS.flatMap((re) => {
       const m = re.exec(text);
       if (!m) return [];
@@ -192,19 +194,22 @@ export const deferralProblems = (message) => {
       const end = rest.search(CLAUSE_END);
       return [[m.index, m.index + m[0].length + (end < 0 ? rest.length : end)]];
     });
-    if (!spans.length) return false;
+    if (!spans.length) return [];
     const inCondition = (at) => spans.some(([from, to]) => at >= from && at < to);
     const all = [...text.matchAll(CARD)];
     const conditions = new Set(all.filter((m) => inCondition(m.index)).map((m) => m[0]));
-    return !all.some((m) => !inCondition(m.index) && !conditions.has(m[0]));
+    if (all.some((m) => !inCondition(m.index) && !conditions.has(m[0]))) return [];
+    // The hit as the log shows it: the text from a little before the first condition, so the match is in view.
+    const from = Math.max(0, Math.min(...spans.map(([f]) => f)) - 40);
+    return [clip(`${from ? '…' : ''}${text.slice(from)}`, 140)];
   });
   if (!hits.length) return [];
   return [
     {
       check: 'deferral',
-      hits: hits.map((t) => clip(t, 100)),
+      hits,
       fix:
-        `${hits.length === 1 ? 'A step is' : `${hits.length} steps are`} left until a condition with no card of its own named beside ${hits.length === 1 ? 'it' : 'them'}: ${hits.map((t) => `"${clip(t, 100)}"`).join(', ')}. ` +
+        `${hits.length === 1 ? 'A step is' : `${hits.length} steps are`} left until a condition with no card of its own named beside ${hits.length === 1 ? 'it' : 'them'}: ${hits.map((t) => `"${t}"`).join(', ')}. ` +
         'File each step as a card assigned to whoever takes it, blocked by the card that holds the condition, and name it here (`~/.claude/swf/on-demand/leftovers.md`, A step that waits on a condition). A step this session takes before it ends needs no card: say so in one line.',
     },
   ];
