@@ -163,7 +163,7 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 |---|---|---|
 | `jira.sessionsField`, `jira.startDateField` | `swf:jira` | Field ids for claims, found by name with `jira-claude-session.mjs discover` |
 | `formIdea.ideasRepo` | `swf:form-idea`, `swf:shape-plan` | A checkout of a private repo you keep for ideas that span repos or have none yet: they go in its `ideas/<slug>/`, and systems maps in its `systems/` (default none: an idea lives in `docs/ideas/<slug>/` of the repo it's about) |
-| `formIdea.systemsMaps` | `swf:form-idea` | Organization owner to systems-map path, for a map kept elsewhere, such as a private architecture repo (default `systems/<owner>.md` in the ideas repo; with neither set, form-idea asks before the first map edit) |
+| `formIdea.systemsMaps` | `swf:form-idea`, `swf:shape-plan` | Organization owner to systems-map path, for a map kept elsewhere, such as a private architecture repo (default `systems/<owner>.md` in the ideas repo; with neither set, form-idea asks before the first map edit) |
 | `formIdea.home` | `swf:form-idea` | The old ideas folder (default `~/.claude/swf/ideas/`), read only to offer moving its ideas and maps into a repo |
 | `manager.ledgerHome` | `swf:manager` | Where manager ledgers live (default `~/.claude/swf/manager/`) |
 | `manager.repos` | `swf:manager` | Repo folders, to find which repo owns a board |

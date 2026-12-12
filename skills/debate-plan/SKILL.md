@@ -38,7 +38,8 @@ Write one shared brief before any agent starts. Every panel member reads it firs
 - scale: users, rows, traffic, and its pattern (office hours or round the clock);
 - facts checked against the code, each with its file path;
 - the conventions sheet word for word, with the skills or docs each member must read for their part;
-- when a screen is being replaced, the old screen's job inventory.
+- when a screen is being replaced, the old screen's job inventory;
+- for a platform piece, its likely consumers over the next one to two years, each with its source (section 5).
 
 For a whole system, have one agent (`Explore`, or the fast model) map how it works today before the panels start. If grounding finds a real defect, it gets its own card (with the verbs, on the human's yes); fix it only if the human says so. Sensitive data shown to the wrong audience goes to the top.
 
@@ -46,7 +47,7 @@ For a whole system, have one agent (`Explore`, or the fast model) map how it wor
 
 Each brief opens with who the agent is, what their day looks like and what they fight for. [Panels](references/panels.md) has the casting guide, the brief template and the word caps. Panel members and the chair run on the configured model; fact-finding agents run as `Explore` or on the fast model.
 
-- **Builders (3 to 4):** the maintainer, a designer when there is a screen, the operator or data owner, and always one skeptic who argues what not to build.
+- **Builders (3 to 5):** the maintainer, a designer when there is a screen, the operator or data owner, always one skeptic who argues what not to build, and for a platform piece the product owner's future, who argues for its coming consumers.
 - **Users (2 to 3, whenever there is a screen):** real users of this product, cast with their day and stakes.
 - **Guardians:** architecture fit and conventions (always); performance and logic at real volume (always); safety and access (sensitive data or permissions); data steward (data leaving the system).
 

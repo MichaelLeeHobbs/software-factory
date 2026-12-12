@@ -35,7 +35,7 @@ Before proposing anything, read what exists in the code and say back, in a few l
 
 The human's vision drives the design. When they explain how they see it ("the worker handles the parsing, the app only gets JSON"), restate it as rules and check every later idea against them.
 
-**Horizon.** Before scoping, say in two lines who will use this in a year or two and where that comes from: the card's context, the product direction (the [systems map](../form-idea/references/systems-map.md), when there is one), or what it replaces. The example or customer that started the request is the first case, not the boundary, unless the human says so. Unknown: ask, as your first question.
+**Horizon.** Before scoping, say in two lines who will use this in a year or two and where that comes from: a formed idea's `idea.md`, the card's context, the product direction (the [systems map](../form-idea/references/systems-map.md), when there is one), or what it replaces. The example or customer that started the request is the first case, not the boundary, unless the human says so. Unknown: ask, as your first question.
 
 **Big ask? Push back first.** When the request is large or bold ("rewrite X", "make it 10x faster"), say how realistic it is, what it would cost and what you'd cut, before scoping. Agree the ambition level: "minimal change" (default) or "exploratory, be bold".
 
@@ -54,7 +54,7 @@ Keep the details in `<scratchpad>/shape/draft.md` and expand a part when asked (
 ## 3. Bring in other skills when they earn it
 
 - **`swf:thinking`** when the option space is open (brainstorm mode) or one either/or is expensive to get wrong (steelman mode).
-- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the vision rules and the conventions sheet word for word. Bring its report back in the short-loop shape; the full report stays in the draft.
+- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the vision rules, the Horizon lines and the conventions sheet word for word. Bring its report back in the short-loop shape; the full report stays in the draft.
 - **`swf:explore`** when the goal is a number and the path to it is unknown ("cut load time 80%", "halve the test suite"): the plan becomes an explore card, and the distill cards come later. Steps 5 to 7 then take the [explore branch](#explore-card-instead).
 - **Project skills for grounding:** the UI, route, schema or worker skill tells you what is cheap and what is expensive here. Read them before sizing.
 - **`swf:triage-card`** for existing cards the idea touches: fold them in, supersede them or leave them, and say which.

@@ -22,6 +22,6 @@ If it fits neither cleanly, ask once, with your pick. A brainstorm that narrows 
 
 Both modes **build nothing**: no edits, commits or cards until the user says go. Agents you spawn get a scratch folder of their own (`<scratchpad>/thinking/<agent>/`).
 
-An idea nobody has defined yet, across systems and several sittings, is the big version of brainstorm mode: the human starts it with `/swf:form-idea`, which calls this skill as a tool.
+An idea nobody has defined yet, across systems and several sittings, is the big version of brainstorm mode: `swf:form-idea` forms it, and calls this skill as a tool.
 
 Called from `swf:shape-plan`, `swf:debate-plan` or `swf:form-idea`: return the result to it in a few lines (the pick, the strongest losing point, what would change your mind) and let it carry on.

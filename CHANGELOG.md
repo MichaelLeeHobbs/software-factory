@@ -7,8 +7,8 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 - **Planning work keeps the long view** (#212). A request that arrived through one customer, card or first consumer was being scoped to that occasion, and each hand-off narrowed it further.
   - **rules.md:** a new "The occasion isn't the scope" rule: such a request covers the product unless the human narrows it, and the agent says which it assumed. The always-loaded size cap goes from 10,700 to 10,950 bytes to make room for it.
   - **shape-plan:** a **Horizon** step before scoping: who uses this in a year or two, and where that comes from.
-  - **debate-plan:** YAGNI trims features, not a foundation's shape. A platform piece designs its one-way doors for the consumers it will likely have in the next one to two years, builds only today's, and the panel gains a seat that argues for those future consumers against the skeptic.
-  - **explore:** stops on a job with no number to hit and points at shape-plan, instead of running with its benchmark and ambition steps skipped.
+  - **debate-plan:** YAGNI trims features, not a foundation's shape. A platform piece's shared brief lists the consumers it will likely have in the next one to two years. It designs its one-way doors for them and builds only today's. The builders panel (now 3 to 5) gains a seat that argues for those future consumers against the skeptic.
+  - **explore:** stops on a job with no number to hit and none to set with the human, and points at shape-plan, instead of running with its benchmark and ambition steps skipped.
   - **manager:** picks the skill by the job, treating a skill named in the request as a hint. Its child briefs carry the card's goal word for word and, for design work, a Horizon line, and it doesn't recast an open question as a fixed set of options.
   - **form-idea:** another session can now start it, but only when the human asked in their own words for strategic or big-picture work. It does the research first, then waits for the human to open the conversation.
 

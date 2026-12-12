@@ -2,7 +2,7 @@
 name: form-idea
 description: >-
   Take a vague idea to a well-formed idea.md ready to plan, arguing as a peer: what and why, never
-  how. Started with /swf:form-idea, or by a session when the human asked in their own words for
+  how. Started with /swf:form-idea, or by another session when the human asked in their own words for
   strategic work. NOT for one either/or (swf:thinking) or making cards (swf:shape-plan). Never builds.
 metadata:
   group: "Planning"
@@ -29,15 +29,15 @@ You call `swf:thinking` as a tool. You don't call `swf:debate-plan`: its output 
 
 ## 0. Start or resume
 
-**Too small for this?** An idea that is already clear and fits a few cards doesn't need a partner: say so and point at `/swf:shape-plan`, or `/swf:open-card` for one small change. Carry on only if the human still wants to form it.
+**Started by another session?** Go on only when its prompt quotes the human asking, in their own words, for strategic or big-picture work; otherwise tell that session in one line that this needs the human's own ask, and stop. Research first: read what the request points at (cards, code, docs, the web) and keep each finding with its source. Then end your turn with one line saying the research is done and the idea is ready to form here, and wait for the human to write in this session: no questions, idea folder or files before that. When they do, carry on below.
 
-**Started by another session?** Go on only when its prompt quotes the human asking, in their own words, for strategic or big-picture work; otherwise tell that session in one line that this needs the human's own ask, and stop. Research first: read what the request points at (cards, code, docs, the web) and keep each finding with its source. Then end your turn with one line saying the research is done and the idea is ready to form here, and wait for the human to write in this session: no questions, idea folder or files before that. When they do, start at step 1.
+**Too small for this?** An idea that is already clear and fits a few cards doesn't need a partner: say so and point at `/swf:shape-plan`, or `/swf:open-card` for one small change. Carry on only if the human still wants to form it.
 
 1. **Where it lives:** each idea is a folder `<slug>/`, the slug a few kebab-case words, in the repo it's about or your ideas repo, written on its own branch in this session's worktree so every link to it opens ([references/home.md](references/home.md)).
 2. **Which idea:** a slug or path given with the command picks the folder. With none, list the ideas ([home.md](references/home.md#finding-ideas)) with each `idea.md`'s `Status:` line, and ask whether this is one of them before starting a new one. One still in the old `~/.claude/swf/ideas/` folder moves on the human's yes ([home.md](references/home.md#ideas-in-the-old-folder)).
 3. **Resume** an existing folder: read `idea.md`, then `brainstorming.md`, play back where it stands in a few lines, and carry on from its open questions. A `handed off` idea is closed: say where it went and ask before reopening it.
 4. **New:** create both files from [references/files.md](references/files.md), commit and push them. Give the human a link to the folder once, and how to come back: `/swf:form-idea <slug>`.
-5. **Research already done:** when this conversation already holds research for the idea (researched before the human opened it, as above), it is read: put it in `brainstorming.md`'s **Research** with its sources and play it back instead of redoing it.
+5. **Research already done:** when this conversation already holds research for the idea (researched before the human opened it, as started by another session), it is read: put it in `brainstorming.md`'s **Research** with its sources and play it back instead of redoing it.
 6. **Systems map:** load it ([references/systems-map.md](references/systems-map.md)). It seeds your questions; it doesn't answer them.
 7. **Repos you read:** in each, read its `CLAUDE.md` and the project skills it names, so your pushback uses its conventions, and note its `git status --porcelain` before you start, as the baseline for the check.
 

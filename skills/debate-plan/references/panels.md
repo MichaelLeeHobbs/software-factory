@@ -8,7 +8,7 @@ A persona is useful only if it would object to something the others accept. Give
 and a stake. "A user" objects to nothing. Someone clearing 200 items before shift change objects to every
 extra click.
 
-### Builders (3 to 4)
+### Builders (3 to 5)
 
 Pick from the problem. Typical seats:
 
