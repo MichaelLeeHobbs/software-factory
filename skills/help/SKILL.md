@@ -40,6 +40,7 @@ A skill started by "you or Claude" also runs when you ask for it in plain words;
 | `swf:sweep-backlog` | Cards and PRs | you or Claude | Walk a backlog one card at a time: keep, rescope, plan-ready, won't do or duplicate |
 | `swf:land-pr` | Cards and PRs | you or Claude | Review, fix, merge and verify someone else's PR |
 | `swf:where-we-stand` | Sessions | you or Claude | Check a session's work against live state; the end-of-turn "Where we stand" block |
+| `swf:one-by-one` | Sessions | you or Claude | Walk through the session's open decisions one per message, each with options and your pick |
 | `swf:sweep-sessions` | Sessions | you or Claude | Is a session finished; save what's worth keeping; archive it on your yes |
 | `swf:upkeep` | Upkeep | you or Claude | On-demand code health: finders, censuses and gardeners (never scheduled) (costly) |
 | `swf:maintenance` | Upkeep | you or Claude | Nightly token review, stray-process cleanup, worktree and branch prune, and model fit |
