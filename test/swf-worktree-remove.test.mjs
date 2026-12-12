@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { main, removeWorktree } from '../bin/swf-worktree-remove.mjs';
+import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
+
+let dir;
+let repo;
+let wt;
+let outside;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'swf-worktree-remove-'));
+  let commit;
+  ({ wt: repo, commit } = cloneWithOrigin(dir));
+  commit('.gitignore', 'node_modules/\ndist/\ntmp/\n.claude/worktrees/\n', 'ignores');
+  wt = join(repo, '.claude', 'worktrees', 'feat');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'feat', wt);
+  outside = join(dir, 'other-checkout');
+  mkdirSync(join(outside, 'deep'), { recursive: true });
+  writeFileSync(join(outside, 'precious.txt'), 'only copy\n');
+  writeFileSync(join(outside, 'deep', 'notes.md'), 'evidence\n');
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const put = (rel, text = 'x\n') => {
+  mkdirSync(dirname(join(wt, rel)), { recursive: true });
+  writeFileSync(join(wt, rel), text);
+};
+const junction = (rel, target = outside) => {
+  mkdirSync(dirname(join(wt, rel)), { recursive: true });
+  symlinkSync(target, join(wt, rel), 'junction');
+};
+const outsideIntact = () => {
+  assert.equal(readFileSync(join(outside, 'precious.txt'), 'utf8'), 'only copy\n');
+  assert.equal(readFileSync(join(outside, 'deep', 'notes.md'), 'utf8'), 'evidence\n');
+};
+const registered = () => git(repo, 'worktree', 'list', '--porcelain').includes('.claude/worktrees/feat');
+const run = (args, opts) => {
+  const out = [];
+  const err = [];
+  const code = main(args, (s) => out.push(s), (s) => err.push(s), process.env, opts);
+  return { code, json: out[0] && JSON.parse(out[0]), err: err.join('\n') };
+};
+
+test('a junction out of the worktree is unlinked, never followed: its target keeps every file and the worktree is gone', () => {
+  junction('node_modules');
+  put('dist/app.js');
+  junction('dist/vendor');
+  const r = run([repo, wt]);
+  assert.equal(r.code, 0, JSON.stringify(r.json ?? r.err));
+  assert.equal(r.json.how, 'git');
+  assert.equal(r.json.unlinked, 2);
+  assert.ok(!existsSync(wt));
+  assert.ok(!registered());
+  outsideIntact();
+});
+
+test("pnpm-style junctions inside node_modules, into the worktree's own store and out of it, leave nothing behind", () => {
+  put('node_modules/.pnpm/dep@1/node_modules/dep/index.js');
+  junction('node_modules/dep', join(wt, 'node_modules/.pnpm/dep@1/node_modules/dep'));
+  junction('node_modules/.pnpm/dep@1/node_modules/shared');
+  const r = run([repo, wt]);
+  assert.equal(r.code, 0, JSON.stringify(r.json ?? r.err));
+  assert.equal(r.json.unlinked, 2);
+  assert.ok(!existsSync(wt));
+  outsideIntact();
+});
+
+test('a junctioned tmp/ fails the clean check: nothing is unlinked or deleted, and the target keeps its files', () => {
+  junction('tmp');
+  const r = run([repo, wt]);
+  assert.equal(r.code, 2);
+  assert.equal(r.json.reason, 'not clean');
+  assert.deepEqual(r.json.clean.otherIgnored, ['tmp/']);
+  assert.ok(lstatSync(join(wt, 'tmp')).isSymbolicLink());
+  assert.ok(registered());
+  outsideIntact();
+});
+
+test('a folder git leaves behind is finished here, unlinking a link in it instead of following it', () => {
+  junction('node_modules');
+  put('dist/app.js');
+  const r = run([repo, wt], {
+    remove: (repoDir, worktree) => {
+      unlinkSync(join(worktree, '.git'));
+      git(repoDir, 'worktree', 'prune');
+      symlinkSync(outside, join(worktree, 'node_modules'), 'junction');
+      return { status: 255, stderr: 'error: failed to delete: Directory not empty\n' };
+    },
+  });
+  assert.equal(r.code, 0, JSON.stringify(r.json ?? r.err));
+  assert.equal(r.json.how, 'git left the folder; removed here');
+  assert.ok(!existsSync(wt));
+  outsideIntact();
+});
+
+test('a folder git leaves behind holding a file that was not there before is kept, with the file named', () => {
+  junction('node_modules');
+  const r = run([repo, wt], {
+    remove: (repoDir, worktree) => {
+      unlinkSync(join(worktree, '.git'));
+      git(repoDir, 'worktree', 'prune');
+      writeFileSync(join(worktree, 'written-meanwhile.md'), 'new\n');
+      symlinkSync(outside, join(worktree, 'late-link'), 'junction');
+      return { status: 255, stderr: 'error: failed to delete\n' };
+    },
+  });
+  assert.equal(r.code, 2);
+  assert.equal(r.json.leftBehind, true);
+  assert.deepEqual(r.json.added.sort(), ['late-link', 'written-meanwhile.md']);
+  assert.ok(existsSync(join(wt, 'written-meanwhile.md')));
+  outsideIntact();
+});
+
+test("git's refusal keeps the worktree registered and reports git's reason", () => {
+  const r = run([repo, wt], { remove: () => ({ status: 128, stderr: "fatal: cannot remove: file in use\n" }) });
+  assert.equal(r.code, 2);
+  assert.match(r.json.reason, /^git refused: fatal: cannot remove: file in use/);
+  assert.ok(existsSync(wt));
+});
+
+test('the main checkout, a worktree outside .claude/worktrees, a locked one, and a path git does not list are refused', () => {
+  const elsewhere = join(dir, 'elsewhere');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'side', elsewhere);
+  assert.match(removeWorktree(repo, repo).reason, /not inside/);
+  assert.match(removeWorktree(repo, elsewhere).reason, /not inside/);
+  assert.match(removeWorktree(repo, join(dir, 'nope')).reason, /not a worktree/);
+  git(repo, 'worktree', 'lock', wt);
+  assert.equal(removeWorktree(repo, wt).reason, 'locked');
+  assert.ok(existsSync(wt) && existsSync(elsewhere) && existsSync(join(repo, 'a.txt')));
+});
+
+test('a worktree with a tracked change is kept untouched, its junction still in place', () => {
+  junction('node_modules');
+  writeFileSync(join(wt, 'a.txt'), 'changed\n');
+  const r = removeWorktree(repo, wt);
+  assert.equal(r.reason, 'not clean');
+  assert.ok(lstatSync(join(wt, 'node_modules')).isSymbolicLink());
+  outsideIntact();
+});
+
+test('usage errors and a folder that is not a repo exit 1', () => {
+  assert.equal(run([wt]).code, 1);
+  assert.equal(run([repo, wt, '--force']).code, 1);
+  const plain = mkdtempSync(join(tmpdir(), 'swf-worktree-remove-plain-'));
+  try {
+    assert.equal(run([plain, wt]).code, 1);
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+  }
+});
