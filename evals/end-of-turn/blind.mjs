@@ -15,9 +15,9 @@ export const USAGE = `Usage:
   blind.mjs --new <run folder> --against <run folder | as-written> --out <dir> --cap <weighted tokens> [--model <name>]
 
 The blind check: a reader who never sees the rubric is shown two closing messages for the
-same turn and asked which they would rather receive. --new and --against are --out folders
-of run.mjs (their candidates.jsonl is read); "as-written" stands for the reports as the
-sessions wrote them. Which message is shown first is fixed per case and differs between
+same turn and asked which they would rather receive. --new and --against are run-<k>
+folders inside run.mjs --out folders (their candidates.jsonl is read); "as-written"
+stands for the reports as the sessions wrote them. Which message is shown first is fixed per case and differs between
 cases, so the reader can't learn a side. One call per case on --model (default opus).
 
 Prints one line per case (which side was picked, and the reader's reasons) and the count.
@@ -43,7 +43,13 @@ export function parsePick(answer, id) {
 
 const messages = (dir) => {
   const file = join(dir, 'candidates.jsonl');
-  if (!existsSync(file)) throw new Error(`${dir} has no candidates.jsonl: it is not a finished run.mjs --out folder`);
+  if (!existsSync(file)) {
+    throw new Error(
+      existsSync(join(dir, 'run-1'))
+        ? `${dir} holds several runs' rewrites: give one of its run-<k> folders`
+        : `${dir} has no candidates.jsonl: it is not a finished run.mjs run-<k> folder`,
+    );
+  }
   return new Map(readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).map((r) => [r.id, splitActions(r.answer).message]));
 };
 
