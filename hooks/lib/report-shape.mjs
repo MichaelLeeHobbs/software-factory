@@ -153,12 +153,13 @@ export const appAsks = (turnEntries) => {
 };
 
 // A step left until a condition (#218). Phrasings that as often mean a wait inside this session (a suite, CI, a
-// PR's merge) are left out, so a refusal names a step someone has to own. The refusal log is how the list is tuned.
+// PR's merge) are left out, so a refusal names a step someone has to own; so are "when" and UI states
+// ("disabled", "paused"), which as often describe how code behaves. The hook logs each hit to tune the list from.
 const DEFERRALS = [
-  /\b(?:stays?|remains?|kept|left|leave|keep)\s+(?:off|unset|disabled|dark|paused|on hold)\s+until\b/i,
+  /\b(?:stays?|remains?|kept|left|leave|keep)\s+(?:off|unset|dark|on hold)\s+until\b/i,
   /\buntil\b[^.;\n]{0,80}?\bsign(?:s|ed)?\s+off\b/i,
-  /\b(?:after|once|when)\b[^.;\n]{0,80}?\b(?:confirms|approves|signs off)\b/i,
-  /\b(?:after|once)\b(?![^.;\n]{0,80}?\b(?:suite|tests?|ci|checks?|build|lint)\b)[^.;\n]{0,80}?\b(?:runs|has run|(?:is|are) (?:applied|deployed|live))\b/i,
+  /\b(?:after|once)\b[^.;\n]{0,80}?\b(?:confirms|approves|signs off)\b/i,
+  /\b(?:after|once)\b(?:(?!\b(?:suite|tests?|ci|checks?|build|lint)\b)[^.;\n]){0,80}?\b(?:runs|has run|(?:is|are) (?:applied|deployed|live))\b/i,
 ];
 // A card key or issue link. "#12" may be a PR; that only lets a doubtful case through.
 const CARD = /(?<![\w/-])[A-Z][A-Z0-9]{1,9}-\d+\b|(?<![\w&])#\d+\b|\/issues\/\d+\b|\/browse\/[A-Z][A-Z0-9]+-\d+\b/g;
@@ -181,7 +182,7 @@ const items = (message) => {
   return out;
 };
 
-// The deferrals in a message whose item names no card outside their conditions: [{ check: 'deferral', fix }] or [].
+// The deferrals in a message whose item names no card outside their conditions: [{ check: 'deferral', hits, fix }] or [].
 export const deferralProblems = (message) => {
   const hits = items(message).filter((text) => {
     const spans = DEFERRALS.flatMap((re) => {
@@ -201,6 +202,7 @@ export const deferralProblems = (message) => {
   return [
     {
       check: 'deferral',
+      hits: hits.map((t) => clip(t, 100)),
       fix:
         `${hits.length === 1 ? 'A step is' : `${hits.length} steps are`} left until a condition with no card of its own named beside ${hits.length === 1 ? 'it' : 'them'}: ${hits.map((t) => `"${clip(t, 100)}"`).join(', ')}. ` +
         'File each step as a card assigned to whoever takes it, blocked by the card that holds the condition, and name it here (`~/.claude/swf/on-demand/leftovers.md`, A step that waits on a condition). A step this session takes before it ends needs no card: say so in one line.',
