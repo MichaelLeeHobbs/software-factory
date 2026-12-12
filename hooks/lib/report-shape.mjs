@@ -152,6 +152,64 @@ export const appAsks = (turnEntries) => {
   return [...calls.values()];
 };
 
+// A step left until a condition (#218). Phrasings that as often mean a wait inside this session (a suite, CI, a
+// PR's merge) are left out, so a refusal names a step someone has to own; so are "when" and UI states
+// ("disabled", "paused"), which as often describe how code behaves. The hook logs each hit to tune the list from.
+const DEFERRALS = [
+  /\b(?:stays?|remains?|kept|left|leave|keep)\s+(?:off|unset|dark|on hold)\s+until\b/i,
+  /\buntil\b[^.;\n]{0,80}?\bsign(?:s|ed)?\s+off\b/i,
+  /\b(?:after|once)\b[^.;\n]{0,80}?\b(?:confirms|approves|signs off)\b/i,
+  /\b(?:after|once)\b(?:(?!\b(?:suite|tests?|ci|checks?|build|lint)\b)[^.;\n]){0,80}?\b(?:runs|has run|(?:is|are) (?:applied|deployed|live))\b/i,
+];
+// A card key or issue link. "#12" may be a PR; that only lets a doubtful case through.
+const CARD = /(?<![\w/-])[A-Z][A-Z0-9]{1,9}-\d+\b|(?<![\w&])#\d+\b|\/issues\/\d+\b|\/browse\/[A-Z][A-Z0-9]+-\d+\b/g;
+// The condition runs to the end of its clause; a card named there is what the step waits on, not the step's card.
+const CLAUSE_END = /[.;:,(\n]|\s[-–—]\s/;
+
+// One item: a paragraph, or one entry of a list.
+const items = (message) => {
+  const out = [];
+  let item = [];
+  for (const l of readLines(message)) {
+    const blank = !l.text.trim();
+    if (blank || l.kind !== 'own' || isListItem(l.text)) {
+      if (item.length) out.push(item.join('\n'));
+      item = [];
+    }
+    if (!blank && l.kind === 'own') item.push(l.text);
+  }
+  if (item.length) out.push(item.join('\n'));
+  return out;
+};
+
+// The deferrals in a message whose item names no card outside their conditions: [{ check: 'deferral', hits, fix }] or [].
+export const deferralProblems = (message) => {
+  const hits = items(message).filter((text) => {
+    const spans = DEFERRALS.flatMap((re) => {
+      const m = re.exec(text);
+      if (!m) return [];
+      const rest = text.slice(m.index + m[0].length);
+      const end = rest.search(CLAUSE_END);
+      return [[m.index, m.index + m[0].length + (end < 0 ? rest.length : end)]];
+    });
+    if (!spans.length) return false;
+    const inCondition = (at) => spans.some(([from, to]) => at >= from && at < to);
+    const all = [...text.matchAll(CARD)];
+    const conditions = new Set(all.filter((m) => inCondition(m.index)).map((m) => m[0]));
+    return !all.some((m) => !inCondition(m.index) && !conditions.has(m[0]));
+  });
+  if (!hits.length) return [];
+  return [
+    {
+      check: 'deferral',
+      hits: hits.map((t) => clip(t, 100)),
+      fix:
+        `${hits.length === 1 ? 'A step is' : `${hits.length} steps are`} left until a condition with no card of its own named beside ${hits.length === 1 ? 'it' : 'them'}: ${hits.map((t) => `"${clip(t, 100)}"`).join(', ')}. ` +
+        'File each step as a card assigned to whoever takes it, blocked by the card that holds the condition, and name it here (`~/.claude/swf/on-demand/leftovers.md`, A step that waits on a condition). A step this session takes before it ends needs no card: say so in one line.',
+    },
+  ];
+};
+
 // "**1. shared-config PR #25**" or "## 2. Cards": a title inside the bold. "**1.** Merge PR 12?" is a numbered ask.
 const NUMBERED_SECTION = new RegExp(`^\\s{0,3}(?:#{1,6}\\s+(?:${BOLD})?|${BOLD})\\s*\\d{1,2}[.)]\\s+[^*_\\s]`);
 

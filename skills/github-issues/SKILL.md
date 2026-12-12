@@ -42,11 +42,13 @@ Write bodies and comments to a scratch file and pass `--body-file`: shell quotin
 | `nest` | `gh issue edit <child> R --parent <parent>`; fallback: `Parent: #<p>` in the child's body and `- [ ] #<child>` in the parent's | `parent` or both lines |
 | `start` | `label <n> in-progress` | `labels` |
 | `review` | **Refuse:** GitHub issues have no Review state; the open PR that says `Closes #<n>` is the review. Only if the human asks for a marker: `label <n> in-review` | `labels` |
-| `close done` | Prefer `tie` (the merge closes it). By hand: `gh issue close <n> R --reason completed --comment "<reason>"`. Either way then `unlabel in-progress` and `release` | `state` CLOSED, `stateReason` COMPLETED |
-| `close not-planned` | `gh issue close <n> R --reason "not planned" --comment "<reason>"` | `stateReason` NOT_PLANNED |
-| `close duplicate-of <m>` | `gh issue close <n> R --duplicate-of <m> --comment "<reason>"`; old gh: `--reason "not planned" --comment "Duplicate of #<m>"` | `stateReason` DUPLICATE |
+| `close done` | Prefer `tie` (the merge closes it). By hand: `gh issue close <n> R --reason completed --comment "<reason>"`. Either way then `unlabel in-progress` and `release` | `state` CLOSED, `stateReason` COMPLETED; the open issues in `blocking` are now unblocked |
+| `close not-planned` | `gh issue close <n> R --reason "not planned" --comment "<reason>"` | `stateReason` NOT_PLANNED; `blocking`, as above |
+| `close duplicate-of <m>` | `gh issue close <n> R --duplicate-of <m> --comment "<reason>"`; old gh: `--reason "not planned" --comment "Duplicate of #<m>"` | `stateReason` DUPLICATE; `blocking`, as above |
 | `reopen` | `gh issue reopen <n> R --comment "<reason>"` | `state` OPEN |
 | `tie` | A line `Closes #<n>` in the PR body, one line per issue (`Closes #1, #2` closes only #1). Work that only touches the issue: `Part of #<n>` | `gh pr view <pr> R --json closingIssuesReferences` lists it |
+
+Old gh has no `blocking`: `gh issue list R --state open --search "\"Blocked by #<n>\" in:body" --json number,body` finds the issues the `link blocks` fallback marked; keep only those whose body starts with that exact line.
 
 ## Refusals and check
 

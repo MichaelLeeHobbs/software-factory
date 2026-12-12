@@ -33,7 +33,7 @@ One card: one branch, one PR. An epic: each slice on its own branch, merged loca
 
 ## 3. Claim and set up
 
-- `claim` every card you'll work (the epic and each child). A card a running session holds is skipped and reported; anything that needs it waits.
+- `claim` every card you'll work (the epic and each child), and read each back: this session's mark, not only the assignee. A card a running session holds is skipped and reported; anything that needs it waits.
 - `start` the epic now, and each child when its wave starts.
 - Cut the integration branch from a freshly fetched base and check it out in this session's own worktree; slice branches are cut from it by their builders, each in a worktree the Agent tool makes (Agent tool `isolation: "worktree"`, never a `git worktree add` path: [builder worktrees](references/isolated-agent-rules.md#builder-worktrees)), or with the profile's `builders: shared` by you ([shared-worktree.md](references/shared-worktree.md)). Work in another repo gets its own branch and PR there.
 

@@ -1,14 +1,15 @@
 // Stop hook: a session whose final message holds a Where we stand block is refused once per turn while the
 // message breaks a part of the report's shape a script can check (hooks/lib/report-shape.mjs): a `You:` entry
 // with no date, or something waiting on the human with no ask label above the block and no ask the app showed
-// this turn (and, then, numbered per-workstream sections in place of the labels). A message with no block is
-// not read further. In a manager session only a turn the human started is checked: a turn a child, a timer or
-// another session woke ends in one change line or nothing (swf:manager runs.md section 5).
+// this turn (and, then, numbered per-workstream sections in place of the labels). A step left until a condition
+// with no card named beside it is only logged. A message with no block is not read further. In a manager session
+// only a turn the human started is checked: a turn a child, a timer or another session woke ends in one change
+// line or nothing (swf:manager runs.md section 5).
 // Any error or missing data lets the turn end: this hook runs in every session.
 import { existsSync, readFileSync } from 'node:fs';
 import { humanStarted, lastAssistantText, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
 import { SHAPE_HOOK as HOOK, SHAPE_REFUSED } from '../bin/swf-config.mjs';
-import { appAsks, shapeProblems } from './lib/report-shape.mjs';
+import { appAsks, deferralProblems, shapeProblems } from './lib/report-shape.mjs';
 
 const BLOCKS_PER_TURN = 1;
 
@@ -27,9 +28,13 @@ const decide = (input) => {
   const message = given ?? lastAssistantText(thisTurn());
   let problems = shapeProblems(message);
   if (problems?.some((p) => p.check === 'no-ask-label')) problems = shapeProblems(message, { shownAsks: appAsks(thisTurn()).length });
-  if (!problems?.length) return null;
+  if (!problems) return null;
+  // Advisory until the logged hits show the phrase list's false-positive rate (#218): logged, never refused.
+  const hits = deferralProblems(message).flatMap((p) => p.hits);
+  const advisory = hits.length ? { hits } : null;
+  if (!problems.length) return advisory;
   const start = turnStart(transcript());
-  if (mayBeManager(raw) && transcript().some(loadsManager) && !humanStarted(start)) return null;
+  if (mayBeManager(raw) && transcript().some(loadsManager) && !humanStarted(start)) return advisory;
   // The message is on screen before this hook runs, so a full rewrite shows the human the report twice. Only a
   // body organised by workstream needs one.
   const rewrite = problems.some((p) => p.check === 'numbered-sections');
@@ -40,7 +45,7 @@ const decide = (input) => {
     ...problems.map((p) => `- ${p.fix}`),
     `This check runs once a turn. If the block it read is an example you were quoting, or a skill's own reply format that puts its asks under another heading, ${rewrite ? 'send the message again as it was' : 'reply with one line saying so'}.`,
   ].join('\n');
-  return { reason, checks: problems.map((p) => p.check), turn: turnKey(start) };
+  return { reason, checks: problems.map((p) => p.check), hits, turn: turnKey(start) };
 };
 
 try {
@@ -53,7 +58,9 @@ try {
     await new Promise((r) => setTimeout(r, 400));
     result = decide(input);
   }
-  if (result) {
+  // Not a refusal line, so the scan's refusal count is unchanged; the deferral phrasings are tuned from it.
+  if (result?.hits.length) log(HOOK, `deferral hits (advisory): ${result.hits.map((h) => JSON.stringify(h)).join(' | ')}`);
+  if (result?.reason) {
     if (takeBlock(HOOK, input.session_id ?? 'unknown', result.turn, {}, BLOCKS_PER_TURN)) {
       process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
       log(HOOK, `${SHAPE_REFUSED} ${result.checks.join(',')}`);

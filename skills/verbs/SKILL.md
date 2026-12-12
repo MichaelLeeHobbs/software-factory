@@ -70,7 +70,7 @@ instead: see [Merging](#merging).
 | `nest <parent> <child>` | Make one card a child of another | `read <child>` shows the parent |
 | `start <key>` | Mark the card in progress. It doesn't claim: a session that builds the card runs `claim` itself | `read` shows it in progress |
 | `review <key>` | Move the card to the tracker's Review state, with a one-line note of what is waiting there. On a tracker with no Review state (`github-issues`) this is an error: report it, don't fake it with a label | `read` shows it in Review |
-| `close <key> <outcome>` | End the card as `done`, `not-planned` or `duplicate-of <other>`, with a one-line reason. `done` moves it to the profile's `finish:` state (Jira `done` or `review`, GitHub `closed`) | `read` shows it in that state with that outcome |
+| `close <key> <outcome>` | End the card as `done`, `not-planned` or `duplicate-of <other>`, with a one-line reason. `done` moves it to the profile's `finish:` state (Jira `done` or `review`, GitHub `closed`) | `read` shows it in that state with that outcome, and lists the open cards it blocks: name each in the report as unblocked |
 | `reopen <key>` | Reopen a closed card, with a one-line reason | `read` shows it open |
 | `tie <key> <change>` | Put the card's key into a change (branch, title or body) so the tracker links it, and link the change on the card where the tracker needs that done by hand | The change shows the key, and the card shows the change once the tracker sees it |
 

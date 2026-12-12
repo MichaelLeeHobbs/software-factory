@@ -38,8 +38,8 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 | `nest` | `update --id <CHILD> --parent <PARENT>` | the child's parent |
 | `start` | [Transitions](#transitions) to "In Progress", then the Start date | status, Start date |
 | `review` | Transition to "Review"; a board with no Review status: say so, don't pick another | status |
-| `close done` | Transition to the `finish:` status: `done` → "Done", `review` → "Review" | status |
-| `close not-planned` / `duplicate-of <B>` | Duplicate: first `link workitem --id <KEY> --target-id <B> --link-type-id Duplicate`. Then a comment with the reason and the transition to "Done" (ask for a Resolution if the transition requires one) | status, link |
+| `close done` | Transition to the `finish:` status: `done` → "Done", `review` → "Review" | status; then `TJ jira workitem get <KEY> --full`: each open card it "blocks" is now unblocked |
+| `close not-planned` / `duplicate-of <B>` | Duplicate: first `link workitem --id <KEY> --target-id <B> --link-type-id Duplicate`. Then a comment with the reason and the transition to "Done" (ask for a Resolution if the transition requires one) | status, link; the cards it "blocks", as above |
 | `reopen` | Comment the reason, then transition to the board's open status (the one in category "To Do" the human or the card's history names) | status |
 | `tie` | The key in the branch name and PR title; then `link artifact --type pr --id <KEY> --target <pr-url> --title "..."`. The merge won't move the card: transition it | `--remote-links` |
 
