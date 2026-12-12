@@ -170,9 +170,92 @@ test('a worktree with a tracked change is kept untouched, its junction still in 
   outsideIntact();
 });
 
+test("--builder removes a builder's worktree with its scratch files, unlinking every junction out of it instead of following one (#223)", () => {
+  put('scratch/review.md');
+  junction('scratch/linked');
+  junction('tmp');
+  junction('node_modules');
+  const r = run(['--builder', repo, wt]);
+  assert.equal(r.code, 0, JSON.stringify(r.json ?? r.err));
+  assert.equal(r.json.how, 'git');
+  assert.equal(r.json.unlinked, 3);
+  assert.ok(!existsSync(wt));
+  assert.ok(!registered());
+  outsideIntact();
+});
+
+test('--builder still keeps a worktree with a tracked change, its junction in place', () => {
+  junction('node_modules');
+  put('scratch/review.md');
+  writeFileSync(join(wt, 'a.txt'), 'changed\n');
+  const r = run(['--builder', repo, wt]);
+  assert.equal(r.code, 2);
+  assert.equal(r.json.reason, 'not clean');
+  assert.deepEqual(r.json.clean.changes, ['a.txt']);
+  assert.ok(lstatSync(join(wt, 'node_modules')).isSymbolicLink());
+  assert.ok(registered());
+  outsideIntact();
+});
+
+const withSubmodule = () => {
+  const lib = join(dir, 'lib');
+  mkdirSync(lib);
+  git(lib, 'init', '--quiet', '-b', 'main');
+  writeFileSync(join(lib, 'lib.txt'), 'lib\n');
+  git(lib, 'add', 'lib.txt');
+  git(lib, 'commit', '--quiet', '-m', 'lib');
+  git(repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '--quiet', lib, 'sub');
+  git(repo, 'commit', '--quiet', '-m', 'sub');
+  git(wt, 'merge', '--quiet', '--ff-only', 'main');
+};
+const initSubmodule = () => git(wt, '-c', 'protocol.file.allow=always', 'submodule', 'update', '--init', '--quiet');
+
+test('--builder removes a worktree of a repo with submodules, uninitialized or checked out, without following a junction', () => {
+  withSubmodule();
+  const bare = join(repo, '.claude', 'worktrees', 'bare');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'bare', bare, 'main');
+  symlinkSync(outside, join(bare, 'node_modules'), 'junction');
+  initSubmodule();
+  junction('node_modules');
+  assert.equal(removeWorktree(repo, wt).reason, 'not clean', 'without --builder a submodule keeps it, as git does without --force');
+  for (const tree of [bare, wt]) {
+    const r = run(['--builder', repo, tree]);
+    assert.equal(r.code, 0, JSON.stringify(r.json ?? r.err));
+    assert.ok(!existsSync(tree));
+  }
+  assert.ok(!registered());
+  outsideIntact();
+});
+
+test('--builder keeps a worktree whose submodule holds uncommitted work or a link, following nothing', () => {
+  withSubmodule();
+  initSubmodule();
+  writeFileSync(join(wt, 'sub', 'lib.txt'), 'edited in the submodule\n');
+  junction('sub/linked');
+  const r = run(['--builder', repo, wt]);
+  assert.equal(r.code, 2);
+  assert.deepEqual(r.json.clean.changes, ['sub']);
+  assert.equal(readFileSync(join(wt, 'sub', 'lib.txt'), 'utf8'), 'edited in the submodule\n');
+  assert.ok(lstatSync(join(wt, 'sub', 'linked')).isSymbolicLink());
+  outsideIntact();
+});
+
+test('git is asked to force only for a builder worktree', () => {
+  const forced = [];
+  const refuse = (repoDir, worktree, { force }) => {
+    forced.push(force);
+    return { status: 128, stderr: 'fatal: stub\n' };
+  };
+  run([repo, wt], { remove: refuse });
+  run(['--builder', repo, wt], { remove: refuse });
+  assert.deepEqual(forced, [false, true]);
+});
+
 test('usage errors and a folder that is not a repo exit 1', () => {
   assert.equal(run([wt]).code, 1);
   assert.equal(run([repo, wt, '--force']).code, 1);
+  assert.equal(run([repo, wt, '--builder']).code, 1);
+  assert.equal(run(['--builder', wt]).code, 1);
   const plain = mkdtempSync(join(tmpdir(), 'swf-worktree-remove-plain-'));
   try {
     assert.equal(run([plain, wt]).code, 1);

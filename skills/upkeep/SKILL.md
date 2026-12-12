@@ -189,7 +189,8 @@ first command `git -C <its worktree> switch -c <branch> <recorded commit>` (the 
 `<branch>` a name no earlier run left), then a frozen install there. It commits; every later change to
 the branch goes to it by SendMessage. Its worktree and branch outlive the run until the PR is merged or
 dropped: the report lists them as left open. Then, or when the run ends without a PR, remove them:
-`git worktree remove --force <its worktree>`, `git branch -D worktree-agent-<id>`, and without a PR
+`node ~/.claude/swf/bin/swf-worktree-remove.mjs --builder <repo> <its worktree>` (never `git worktree
+remove`: [why](../run-plan/references/isolated-agent-rules.md#builder-worktrees)), `git branch -D worktree-agent-<id>`, and without a PR
 `git branch -D <branch>`. If you can't start such an agent in the target repo (you are a subagent, or
 the session runs in another repo), stop before the first edit and say the run needs a top-level
 session there. With no Agent-tool isolation (another agent runtime) there is no such refusal: make the

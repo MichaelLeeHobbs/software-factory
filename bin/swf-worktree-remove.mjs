@@ -5,10 +5,12 @@
 // first (the link alone, never its target), then git removes the worktree, and a folder git leaves behind is deleted
 // here only when it holds nothing that wasn't there before git ran.
 //
-//   node swf-worktree-remove.mjs <repo> <worktree>
+//   node swf-worktree-remove.mjs [--builder] <repo> <worktree>
 //
 // Only a worktree inside <repo>/.claude/worktrees/ that git lists unlocked, and that swf-worktree-clean passes, is
-// touched. Prints JSON. Exit 0: removed. Exit 2: kept, `reason` says why. Exit 1: it couldn't check.
+// touched. --builder is for a builder agent's worktree (issue #223): its untracked and ignored files are scratch and go
+// with it, so only a tracked change keeps it; work inside a submodule shows as one. Prints JSON. Exit 0: removed. Exit 2: kept, `reason`
+// says why. Exit 1: it couldn't check.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -24,7 +26,7 @@ export class RemoveError extends Error {}
 const run = (args, timeout = 60000) => spawnSync('git', args, { encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
 const firstLine = (r) => (r.error?.message ?? r.stderr ?? '').trim().split('\n')[0];
 
-const gitRemove = (repo, wt) => run(['-C', repo, 'worktree', 'remove', wt], 10 * 60000);
+const gitRemove = (repo, wt, { force = false } = {}) => run(['-C', repo, 'worktree', 'remove', ...(force ? ['--force'] : []), wt], 10 * 60000);
 
 export function listWorktrees(repo) {
   const r = run(['-C', repo, 'worktree', 'list', '--porcelain']);
@@ -80,7 +82,7 @@ export function removeTree(dir) {
 
 const kept = (worktree, reason, more = {}) => ({ worktree, removed: false, reason, ...more });
 
-export function removeWorktree(repo, wt, { extra = [], remove = gitRemove, finish = removeTree } = {}) {
+export function removeWorktree(repo, wt, { builder = false, extra = [], remove = gitRemove, finish = removeTree } = {}) {
   const list = listWorktrees(repo);
   const entry = list.find((w) => norm(w.path) === norm(wt));
   if (!entry) return kept(wt, `not a worktree of ${repo}`);
@@ -98,7 +100,7 @@ export function removeWorktree(repo, wt, { extra = [], remove = gitRemove, finis
     if (e instanceof CleanError) throw new RemoveError(e.message);
     throw e;
   }
-  if (!clean.clean) return kept(worktree, 'not clean', { clean });
+  if (builder ? clean.changes.length : !clean.clean) return kept(worktree, 'not clean', { clean });
 
   const tracked = run(['-C', worktree, 'ls-files', '-z']);
   if (tracked.error || tracked.status !== 0) throw new RemoveError(`git ls-files failed in ${worktree}: ${firstLine(tracked)}`);
@@ -111,7 +113,7 @@ export function removeWorktree(repo, wt, { extra = [], remove = gitRemove, finis
   });
   for (const path of links) unlinkLink(join(worktree, path));
 
-  const r = remove(repo, worktree);
+  const r = remove(repo, worktree, { force: builder });
   // From here git may already have dropped the registration, so a failure must still be reported as a folder left
   // behind: git never lists it again.
   const leftBehind = (reason, more = {}) => kept(worktree, reason, { unlinked: links.length, leftBehind: existsSync(worktree), ...more });
@@ -139,13 +141,15 @@ export function removeWorktree(repo, wt, { extra = [], remove = gitRemove, finis
 }
 
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env, opts = {}) {
-  if (argv.length !== 2 || argv.some((a) => a.startsWith('--'))) {
-    err('usage: swf-worktree-remove.mjs <repo> <worktree>');
+  const builder = argv[0] === '--builder';
+  const paths = builder ? argv.slice(1) : argv;
+  if (paths.length !== 2 || paths.some((a) => a.startsWith('--'))) {
+    err('usage: swf-worktree-remove.mjs [--builder] <repo> <worktree>');
     return 1;
   }
   try {
     const extra = readConfig(configPath(env)).maintenance?.disposableIgnored ?? [];
-    const result = removeWorktree(argv[0], argv[1], { extra, ...opts });
+    const result = removeWorktree(paths[0], paths[1], { builder, extra, ...opts });
     out(JSON.stringify(result, null, 2));
     return result.removed ? 0 : EXIT_KEPT;
   } catch (e) {
