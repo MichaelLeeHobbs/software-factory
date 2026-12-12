@@ -131,12 +131,18 @@ function transcript(name, entries) {
   return file;
 }
 
-test('a delivery whose run the harness cancelled at its timeout is sent again on the next match (#203)', () => {
+test('a delivery whose run the harness cancelled at its timeout is sent again on the next match, at most twice (#203)', () => {
   const t = { session_id: 'c1', transcript_path: join(stateDir, 'c1.jsonl') };
   assert.deepEqual(rulesIn(bash('gh issue create -t x', { ...t, tool_use_id: 'tu1' })), ['leftovers']);
   const resent = { type: 'api-request-blob', message: { content: reply('m1', ['tu1', 'gh issue create -t x']).message.content } };
-  transcript('c1.jsonl', [reply('m1', ['tu1', 'gh issue create -t x']), cancelled('tu1'), result('tu1'), resent, reply('m2', ['tu2', 'gh pr merge 3'])]);
-  assert.deepEqual(rulesIn(bash('gh pr merge 3', { ...t, tool_use_id: 'tu2' })), ['leftovers']);
+  const log = [reply('m1', ['tu1', 'gh issue create -t x']), cancelled('tu1'), result('tu1'), resent];
+  for (const n of [2, 3, 4]) {
+    log.push(reply(`m${n}`, [`tu${n}`, `gh pr merge ${n}`]));
+    transcript('c1.jsonl', log);
+    const out = bash(`gh pr merge ${n}`, { ...t, tool_use_id: `tu${n}` });
+    assert.deepEqual(rulesIn(out), n < 4 ? ['leftovers'] : [], `call ${n}`);
+    log.push(cancelled(`tu${n}`), result(`tu${n}`));
+  }
 });
 
 test('a delivery the transcript shows reaching the model stays sent', () => {

@@ -1,5 +1,6 @@
 // When a call matches an on-demand rule (bin/swf-rule-triggers.mjs), adds that rule's text to the context,
-// once per rule per session and per subagent (subagents share the parent's session_id). PreToolUse delivers, a
+// once per rule per session and per subagent (subagents share the parent's session_id), and again when the transcript
+// shows the harness dropped the delivery (#203). PreToolUse delivers, a
 // `refuse` rule as the reason for refusing that call once (#180);
 // PostToolUse delivers a rule that waits on the call's result (a Jira transition to a finish status).
 // Any error lets the call through with nothing added: this hook runs on every shell call and file write.
@@ -13,6 +14,7 @@ const HOOK = 'swf-on-demand';
 const RULES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'rules', 'on-demand');
 const TAIL_BYTES = 2 * 1024 * 1024;
 const PENDING_MS = 60 * 60 * 1000;
+const MAX_RESENDS = 2;
 
 // The file minus its "Read before ..." line, which only says when to read it.
 const ruleBody = (rule) =>
@@ -56,7 +58,7 @@ function outcome(entries, { rule, id }) {
 }
 
 // Settles the deliveries this session made on earlier calls; a lost one's rule is no longer sent, so its next match
-// delivers it again.
+// delivers it again. The cap keeps a change in how the harness logs context from re-sending a rule on every match.
 function settle(state, input) {
   const pending = (state.pending ?? []).filter((p) => p.id !== input.tool_use_id);
   if (!pending.length) return state;
@@ -70,9 +72,12 @@ function settle(state, input) {
     else if (result === null && Date.now() - p.at < PENDING_MS) open.push(p);
   }
   if (open.length === pending.length) return state;
-  if (lost.size) log(HOOK, `not delivered, will send again: ${[...lost].join(', ')}`);
+  const resent = { ...state.resent };
+  const again = [...lost].filter((rule) => (resent[rule] ?? 0) < MAX_RESENDS);
+  for (const rule of again) resent[rule] = (resent[rule] ?? 0) + 1;
+  if (lost.size) log(HOOK, `not delivered: ${[...lost].join(', ')}; will send again: ${again.join(', ') || 'none, at the cap'}`);
   const current = (state.pending ?? []).filter((p) => p.id === input.tool_use_id);
-  return { sent: (state.sent ?? []).filter((rule) => !lost.has(rule)), pending: [...current, ...open] };
+  return { sent: (state.sent ?? []).filter((rule) => !again.includes(rule)), pending: [...current, ...open], resent };
 }
 
 try {
@@ -90,7 +95,7 @@ try {
     const fresh = hits.filter(([rule]) => !sent.has(rule));
     const track = typeof input.tool_use_id === 'string' && transcriptOf(input) !== null;
     const added = track ? fresh.map(([rule]) => ({ rule, id: input.tool_use_id, at: Date.now() })) : [];
-    const next = { sent: [...sent, ...fresh.map(([rule]) => rule)], pending: [...(state.pending ?? []), ...added] };
+    const next = { sent: [...sent, ...fresh.map(([rule]) => rule)], pending: [...(state.pending ?? []), ...added], resent: state.resent ?? {} };
     const saved = fresh.length || state !== before ? save(next) : true;
     if (fresh.length) {
       // Refusing without a saved state would refuse every retry, so then the rule only arrives as context.
