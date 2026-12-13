@@ -42,6 +42,13 @@ test('a declaration line names its case in each stack; other lines are not cases
     ['func TestParse(t *testing.T) {', 'TestParse'],
     ['\tt.Run("a NoAstral target is refused", func(t *testing.T) {', 'a NoAstral target is refused'],
     ['\t\tt.Run(`raw name`, func(t *testing.T) {', 'raw name'],
+    ['func (s *ParserSuite) TestEmptyInput() {', 'TestEmptyInput'],
+    ['func (suite *ParserSuite) TestEmptyInput() {', 'TestEmptyInput'],
+    ['func (*ParserSuite) TestUnnamedReceiver() {', 'TestUnnamedReceiver'],
+    ['func (s *Suite[T]) TestGeneric() {', 'TestGeneric'],
+    ['\ts.Run("an empty line is skipped", func() {', 'an empty line is skipped'],
+    ['\tsuite.Run(`raw suite name`, func() {', 'raw suite name'],
+    ['\t\tp.Run("any receiver", func() { p.Equal(1, 1) })', 'any receiver'],
     ['    @Test', ''],
     ['    [Fact]', ''],
   ]) assert.equal(caseName(line), name, line);
@@ -55,6 +62,12 @@ test('a declaration line names its case in each stack; other lines are not cases
     '\tt.Run(fmt.Sprintf("case %d", i), func(t *testing.T) {',
     '\tb.Run("bench", func(b *testing.B) {',
     '\t// t.Run("old", func(t *testing.T) {',
+    'func (s *ParserSuite) TestdataPath(name string) string {',
+    'func (s *ParserSuite) SetupTest() {',
+    '\tsuite.Run(t, new(ParserSuite))',
+    '\tr.Run(":8080")',
+    '\tg.Run("serve", handler)',
+    '\ts.Run(tc.name, func() {',
   ])
     assert.equal(caseName(line), null, line);
 });
@@ -135,6 +148,38 @@ test('the delta counts the branch since it left its base, from any folder: adds,
   const r = spawnSync(process.execPath, [CLI, wt, '--base', 'main'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^Test delta vs main: cases \+5 added, -2 removed/);
+});
+
+test('a testify suite counts its methods and s.Run subtests: added, removed and edited (#228)', () => {
+  const suite = (body) => `package parser\n\ntype ParserSuite struct{ suite.Suite }\n\nfunc TestParserSuite(t *testing.T) { suite.Run(t, new(ParserSuite)) }\n\n${body}`;
+  commitFiles(
+    {
+      'parser_test.go': suite(
+        'func (s *ParserSuite) TestKeeps() {}\n\nfunc (s *ParserSuite) TestGoes() {\n\ts.Run("goes too", func() {})\n}\n\nfunc (s *ParserSuite) TestEdited() {\n\ts.Run("inner", func() {})\n}\n'
+      ),
+    },
+    'suite'
+  );
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', '-c', 'work');
+  commitFiles(
+    {
+      'parser_test.go': suite(
+        'func (s *ParserSuite) TestKeeps() {}\n\nfunc (p *ParserSuite) TestEdited() {\n\tp.Run("inner", func() { p.Equal(1, 1) })\n}\n\nfunc (s *ParserSuite) TestNew() {\n\ts.Run("new subtest", func() {})\n}\n'
+      ),
+    },
+    'work'
+  );
+  assert.deepEqual(
+    { ...testDelta(wt), mergeBase: undefined },
+    {
+      base: 'origin/main',
+      mergeBase: undefined,
+      files: { added: 0, deleted: 0, changed: 1 },
+      cases: { added: 2, removed: 2, edited: 2 },
+      suite: { before: { files: 1, cases: 6 }, after: { files: 1, cases: 6 } },
+    }
+  );
 });
 
 test('the CLI exits 1 with the reason outside a repo, for an unknown base and for an unknown option', () => {

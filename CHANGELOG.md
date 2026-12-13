@@ -2,6 +2,14 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.84.0 (2026-12-13)
+
+Fixes #228.
+
+- **The test delta counts testify suites.** `swf-test-delta.mjs` now counts a suite method, `func (s *S) TestXxx()`, and a suite subtest, `s.Run("literal", func() {...})` with any receiver name, as `go test -v` reports both. Before, a testify codebase read `cases +0` for nearly every change, since only the `func TestXxx(t *testing.T)` entry point matched. A receiver method that takes arguments or isn't named `Test…`, and a `.Run` whose second argument isn't `func()` (a benchmark's `b.Run`, a server's `r.Run(":8080")`), still don't count.
+
+By hand: nothing.
+
 ## 0.82.0 (2026-12-12)
 
 - **Planning work keeps the long view** (#212). A request that arrived through one customer, card or first consumer was being scoped to that occasion, and each hand-off narrowed it further.
