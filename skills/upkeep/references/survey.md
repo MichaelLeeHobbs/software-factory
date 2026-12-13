@@ -29,8 +29,6 @@ comparability fields, its report) comes from the skill's own run record in the l
 | find-contract-drift | client and server data shapes | repo | data shapes on more than one side: a client and a server package, DTO or model folders, or schema files (OpenAPI, `.proto`, JSON Schema) | **parser** for every in-scope language | source | 25 commits |
 | debt-ledger | TODOs and suppressions | repo | any `TODO`, `FIXME`, `HACK`, `XXX`, inline lint or type suppression, or a lint baseline file | a runtime with JSON and SHA-256 (version control optional) | source | 25 commits |
 | triage-todos | stale TODOs | repo | any `TODO`, `FIXME`, `HACK` or `XXX` comment, or a "temporary" or "remove once" comment | version control and read-only issue tracker access (each optional; without them the run is partial) | runtime | 30 days |
-| find-dead-code | entry points production never reaches | repo | a router, message consumer registry, scheduler config, feature-flag calls or a client router | **runtime-evidence**: read-only access to a log, trace, analytics or metrics source that returns grouped counts | runtime | 30 days |
-| find-dead-css | unused CSS rules | package | stylesheets in a web app package with a dev or start script | **browser**; a safe running host, a build command and roles the user supplies | runtime | 30 days |
 | asset-garden | static assets | repo | image, font or SVG files outside dependency and build output folders | version control listing plus a filesystem walk; a raster decoder for the raster pass | source | 25 commits |
 | theme-parity | theme contrast | package | a web app with more than one theme (a dark-mode media query, a `data-theme` or theme class, a theme object) | **browser**; a local or test instance the user names | runtime | 30 days |
 | type-rhythm | type scale and spacing | package | a web app with a type or spacing scale (tokens, a theme object, scale variables) | **browser** and a running instance | runtime | 30 days |
@@ -42,5 +40,5 @@ comparability fields, its report) comes from the skill's own run record in the l
 | optimize-docs | prose docs | repo | prose docs beyond agent instruction files (README, `docs/`, guides) | none | none | never |
 | guardrails | lint, dead-code and copy-detection setup | repo | a `package.json` at the root (a JavaScript or TypeScript repo) | dependencies install from the lockfile | none | never |
 
-**Cross-readers.** find-component-reinvention, find-dead-code and vocabulary-drift read
+**Cross-readers.** find-component-reinvention and vocabulary-drift read
 find-reinvention's catalog when it exists. That is why Recommend breaks ties in its favour.

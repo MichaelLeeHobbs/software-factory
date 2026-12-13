@@ -7,8 +7,8 @@ same thing", "find semantic duplicates", "re-run the reinvention audit". **Not f
 Find every job a package implements more than once, prove how the copies differ by running them side by
 side, and draft what stops the next copy. A similarity score or a shared name proposes a group; only
 source and a run decide it. Every model answer is kept in the repo's catalog, so a re-run asks only about
-functions that changed, and [find-component-reinvention](find-component-reinvention.md),
-[find-dead-code](find-dead-code.md) and [vocabulary-drift](vocabulary-drift.md) read the catalog.
+functions that changed, and [find-component-reinvention](find-component-reinvention.md)
+and [vocabulary-drift](vocabulary-drift.md) read the catalog.
 
 Follow the [run protocol](../../SKILL.md#run-protocol-every-entry) (R1 to R12). Catalog and run record:
 [CATALOG.md](find-reinvention/CATALOG.md).

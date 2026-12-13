@@ -2,8 +2,8 @@
 
 **Pick it for** "audit our CSS overrides", "how many !important do we have", "what breaks when we
 upgrade the component library", "how many z-index values do we use", "find selectors reaching into a UI
-library's internals", "re-run the CSS census". **Not for** unused CSS
-([find-dead-css](../finders/find-dead-css.md)), visual regressions, linting one file, or applying the
+library's internals", "re-run the CSS census". **Not for** unused CSS,
+visual regressions, linting one file, or applying the
 fixes.
 
 Count CSS that fights itself across a whole front end (stylesheets, style blocks and CSS-in-JS):

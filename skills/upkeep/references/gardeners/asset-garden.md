@@ -2,8 +2,8 @@
 
 **Pick it for** "clean up our assets", "find unused images", "which icons are duplicates", "same SVG under
 different names", "unused fonts", "oversized images", "we have three icon sets", "audit the public
-folder", "re-run the asset audit". **Not for** unused code ([find-dead-code](../finders/find-dead-code.md)),
-unused CSS rules ([find-dead-css](../finders/find-dead-css.md)), choosing between installed icon packages
+folder", "re-run the asset audit". **Not for** unused code ([guardrails](guardrails.md) wires knip) or unused CSS rules,
+choosing between installed icon packages
 ([find-dependency-overlap](../finders/find-dependency-overlap.md)), colours inside SVGs
 ([find-token-drift](../finders/find-token-drift.md)), duplicate icon wrapper components
 ([find-component-reinvention](../finders/find-component-reinvention.md)), or deleting anything.

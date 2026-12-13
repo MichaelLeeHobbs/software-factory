@@ -80,7 +80,6 @@ const PROBES = {
       'no component or template files',
     ),
   'css-override-census': (pkg) => found(styleSources(pkg), ['style source'], 'no stylesheets, style blocks, CSS-in-JS or utility classes'),
-  'find-dead-css': (pkg) => runtime(pkg, stylesheets, ['stylesheet'], 'no stylesheets or style blocks, its own or in the workspace packages it depends on'),
   'theme-parity': (pkg) =>
     runtime(pkg, ({ files, read }) => files.filter((p) => styled(p) && THEMES.test(read(p))), ['file', 'with a second theme'], 'no dark-mode query, theme attribute, theme class or theme set, its own or in the workspace packages it depends on'),
   'type-rhythm': (pkg) =>
