@@ -31,7 +31,7 @@ Write bodies and comments to a scratch file and pass `--body-file`: shell quotin
 | `read` | `gh issue view <n> R --json number,title,body,state,stateReason,labels,assignees,milestone,comments,parent,subIssues,blockedBy,blocking,url` (old gh: drop the last four relation fields) | None |
 | `file` | `gh issue create R --title "..." --body-file <f> --assignee @me [--label a,b] [--parent <n>]`; the number is the URL's last segment | `read` it |
 | `edit` | `gh issue edit <n> R --title "..." --body-file <f>` | `title`, `body` |
-| `set` | Milestone only: `gh issue edit <n> R --milestone "<title>"`. Issues have no priority, due date, sprint, estimate or component field: refuse, don't fake one with a label | `milestone` |
+| `set` | Milestone: `gh issue edit <n> R --milestone "<title>"`. Size, when the profile says `size: label <prefix>*`: `label` it `<prefix><size in lower case>`, then `unlabel` any other `<prefix>` label `read` shows. Issues have no priority, due date, sprint, estimate or component field: refuse, don't fake one with a label | `milestone`, or `labels` |
 | `comment` | `gh issue comment <n> R --body-file <f>` | last of `comments` |
 | `label` | Create missing labels first (details.md), then `gh issue edit <n> R --add-label a,b` | `labels` |
 | `unlabel` | `gh issue edit <n> R --remove-label a,b`, only labels `read` shows | `labels` |
@@ -40,6 +40,7 @@ Write bodies and comments to a scratch file and pass `--body-file`: shell quotin
 | `link relates` | `gh issue comment <n> R --body "Related: #<m>"` and the mirror comment on `#<m>` | both comments |
 | `link blocks` | `gh issue edit <blocked> R --add-blocked-by <blocker>`; fallback: blocked issue's body starts `Blocked by #<blocker>` | `blockedBy` or the line |
 | `nest` | `gh issue edit <child> R --parent <parent>`; fallback: `Parent: #<p>` in the child's body and `- [ ] #<child>` in the parent's | `parent` or both lines |
+| `ready` | Nothing: the `plan-ready` label is an issue's ready state, and the profile can't name a `ready status` here | None |
 | `start` | `label <n> in-progress` | `labels` |
 | `review` | **Refuse:** GitHub issues have no Review state; the open PR that says `Closes #<n>` is the review. Only if the human asks for a marker: `label <n> in-review` | `labels` |
 | `close done` | Prefer `tie` (the merge closes it). By hand: `gh issue close <n> R --reason completed --comment "<reason>"`. Either way then `unlabel in-progress` and `release` | `state` CLOSED, `stateReason` COMPLETED; the open issues in `blocking` are now unblocked |

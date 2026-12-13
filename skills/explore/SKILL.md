@@ -62,7 +62,7 @@ Write the note ([references/note-template.md](references/note-template.md)) as `
 ## 7. File distill cards
 
 - Rank the wins by gain against size. Each worth shipping becomes one card a builder can finish as a small PR; the bench itself is usually the first.
-- Show the list to the human (title, expected gain, size) and file on their yes: `file` each, `link` it `relates` to the explore card (not `nest`: the explore card closes while its distill cards are still open), `link` blocks where one needs another, `edit` its description to hold a single-card [run brief](../shape-plan/references/run-brief.md) whose **Design** names the findings note and the explore commits, whose **Ambition** is "minimal change", and whose **Verify** includes the bench and the gain the card must hold. `read` each back, then `label` it `plan-ready`.
+- Show the list to the human (title, expected gain, size) and file on their yes: `file` each, `link` it `relates` to the explore card (not `nest`: the explore card closes while its distill cards are still open), `link` blocks where one needs another, `edit` its description to hold a single-card [run brief](../shape-plan/references/run-brief.md) whose **Design** names the findings note and the explore commits, whose **Ambition** is "minimal change", and whose **Verify** includes the bench and the gain the card must hold. `read` each back, then make it plan-ready ([the steps](../shape-plan/references/run-brief.md#making-a-card-plan-ready)).
 - Keep the explore branch until the last distill card is finished; say so on the explore card.
 
 ## 8. Close

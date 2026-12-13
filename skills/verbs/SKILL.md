@@ -59,7 +59,7 @@ instead: see [Merging](#merging).
 | `read <key>` | Get one card: body, comments, labels, state, assignee, links, parent and children | Nothing to check; it writes nothing |
 | `file` | Create a card with title, body, assignee, labels and an optional parent | `read` shows every field as written |
 | `edit <key>` | Replace the title or body | `read` shows the new text |
-| `set <key> <field> <value>` | Change one planning field: priority, due date, sprint, estimate, component or milestone. Report it as `<key> <field> <old> → <new>`, so it can be undone in one step. A field the tracker doesn't have is an error: report it, don't fake it with a label | `read` shows the new value |
+| `set <key> <field> <value>` | Change one planning field: priority, due date, sprint, estimate, component, milestone or size. A size is one of the profile's `sizes`, written where its `size` line says; with no `size` line there is nothing to set. Report it as `<key> <field> <old> → <new>`, so it can be undone in one step. A field the tracker doesn't have is an error: report it, don't fake it with a label | `read` shows the new value |
 | `comment <key>` | Add a comment | The comment shows in `read` |
 | `label <key> <labels>` | Add labels and keep the existing ones; create a label the tracker lacks first | `read` shows the old labels plus the new |
 | `unlabel <key> <labels>` | Remove labels and keep the rest | `read` shows the rest, without those |
@@ -68,6 +68,7 @@ instead: see [Merging](#merging).
 | `release <key>` | Remove this session's mark; the assignee stays | `read` shows no mark for this session |
 | `link <key> <type> <other>` | Relate two cards: `relates` or `blocks`. A duplicate is not a link: use `close <key> duplicate-of <other>` | The link shows from both cards, or the adapter's fallback text is on the card. One of them private: from the private one only |
 | `nest <parent> <child>` | Make one card a child of another | `read <child>` shows the parent |
+| `ready <key>` | Move a plan-ready card to the profile's `ready status`. With no such line, do nothing. A card already started or finished stays where it is | `read` shows it in that status |
 | `start <key>` | Mark the card in progress. It doesn't claim: a session that builds the card runs `claim` itself | `read` shows it in progress |
 | `review <key>` | Move the card to the tracker's Review state, with a one-line note of what is waiting there. On a tracker with no Review state (`github-issues`) this is an error: report it, don't fake it with a label | `read` shows it in Review |
 | `close <key> <outcome>` | End the card as `done`, `not-planned` or `duplicate-of <other>`, with a one-line reason. `done` moves it to the profile's `finish:` state (Jira `done` or `review`, GitHub `closed`) | `read` shows it in that state with that outcome, and lists the open cards it blocks: name each in the report as unblocked |

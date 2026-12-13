@@ -106,7 +106,9 @@ On the human's yes:
 1. `file` it with the assignee and the fields the project's rules name.
 2. `edit` the body to put the new key into the brief's slices row; a card cannot name its own key before
    it exists.
-3. `label` it `plan-ready` plus the project's labels, in one write.
+3. `label` it with the project's labels, then make it plan-ready
+   ([the steps](../shape-plan/references/run-brief.md#making-a-card-plan-ready)): the `plan-ready`
+   label, its size and `ready`.
 4. `link` it to the originating card (`relates`, unless the human says otherwise).
 5. `read` everything back: the fields, the labels, the brief's required parts, the link from
    both cards (from the private one alone, if only it is private). Write the project's record of filed
@@ -145,7 +147,7 @@ we stand block.
 ## Check
 
 Before the report, confirm from the `read` back, not from memory: the card exists with the drafted title;
-it carries `plan-ready`; its description holds the brief's version line, every required part, and
+it carries `plan-ready`, its size and, where the profile names one, its `ready status`; its description holds the brief's version line, every required part, and
 its own key in the slices row; the link shows from both cards (from the private one alone, if only it is
 private); it is unclaimed. Run the verbs check in `swf:verbs`. Any item that fails goes in the report as
 not done.

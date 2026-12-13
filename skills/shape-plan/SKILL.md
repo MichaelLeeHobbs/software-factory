@@ -84,7 +84,7 @@ Follow the project's card conventions for every field, and the verbs' rules for 
 2. `link` the children `blocks` in build order, matching the brief's `Needs` column.
 3. `edit` the epic's description to hold the [run brief](references/run-brief.md), with the real keys in its slices table.
 4. Record architecture decisions where the project keeps them, then `comment` the full design on the epic and point the brief's **Design** line at it. Write SRS rows per section 6 of the conventions pass.
-5. `read` everything back: each child's parent, each `blocks` link from both sides, the brief's [required parts](references/run-brief.md#rules). Only then `label` the epic `plan-ready`.
+5. `read` everything back: each child's parent, each `blocks` link from both sides, the brief's [required parts](references/run-brief.md#rules). Only then make the epic plan-ready ([the steps](references/run-brief.md#making-a-card-plan-ready)).
 
 ### Explore card instead
 
@@ -100,4 +100,4 @@ Under **Done** (`swf:where-we-stand`'s `references/end-of-turn.md`; an ask the b
 
 ## Check
 
-Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`. For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; an `idea.md` this plan started from reads `handed off` with the epic's or card's key, committed and pushed; no main checkout's branch was switched; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.
+Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`, its size and, where the profile names one, its `ready status`. For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; an `idea.md` this plan started from reads `handed off` with the epic's or card's key, committed and pushed; no main checkout's branch was switched; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.

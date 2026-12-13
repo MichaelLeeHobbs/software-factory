@@ -11,13 +11,13 @@ metadata:
 
 # Sweep the backlog
 
-**The goal:** every card the human keeps ends **plan-ready** (a `## Run brief` in its description, the `plan-ready` label and a size), or is closed, rescoped or skipped for now. You present each card and route it. The thinking on a card happens in a separate triage or shape-plan session in the card's repo, not here. **This skill plans; it never builds.** Don't start or offer `swf:run-plan`, here or in the sessions you start.
+**The goal:** every card the human keeps ends **plan-ready** (a `## Run brief` in its description, then [the plan-ready steps](../shape-plan/references/run-brief.md#making-a-card-plan-ready): the `plan-ready` label, a size and the profile's `ready status`), or is closed, rescoped or skipped for now. You present each card and route it. The thinking on a card happens in a separate triage or shape-plan session in the card's repo, not here. **This skill plans; it never builds.** Don't start or offer `swf:run-plan`, here or in the sessions you start.
 
 All tracker work runs with the verbs (`swf:verbs`) against the board's repo profile (`node ~/.claude/swf/bin/swf-profile.mjs --repo <dir>`). If the profile is missing or broken, follow `docs/profile.md` "When the block is missing or broken": stop, propose, add on the human's yes.
 
 ## 0. Scope and log
 
-- **Board:** the current repo's profile `tracker:` by default. Another board only when the human names it; find its repo (the repo whose profile names that board, from `manager.repos` in `~/.claude/swf/config.json` if set, else ask once).
+- **Board:** the current repo's profile `tracker:` by default. Another board when the human names one; its repo is the one whose profile names it, from `manager.repos` in `~/.claude/swf/config.json`, else ask once. From a folder with no profile (a notes or coordinator folder) and no board named, offer the boards the `manager.repos` profiles name; with none, ask once for the board and its repo.
 - **Whose cards:** the human's own not-started cards (`search`: assignee me, not started, not plan-ready). "All" drops the assignee; a name means that person's cards.
 - Leave out boards or labels the human calls historical, even under "all".
 - **Log:** `~/.claude/swf/sweep-backlog/<YYYY-MM-DD>.md`. First line: the board and filter. Then one line per card: key and title, choice, outcome (session link, "skipped", "closed", "left with owner"). At the start, read the newest log and, if its scope matches, offer to resume, skipping the cards it settled. Skipped cards come back next sweep.
@@ -50,7 +50,7 @@ Size: S -> triage (your guess, one reason)
 ```
 
 - Leave out what doesn't apply (no questions: no Questions block, no option 3; no clear pick: no option 2; no candidate original: no option 7), but keep the numbers fixed. Accept a number or a word.
-- **Size decides the route:** S or M goes to `swf:triage-card`; L, or a real choice between approaches, goes to `swf:shape-plan` (sizes as `swf:triage-card` defines them).
+- **Size decides the route:** the largest of the profile's `sizes` (L by default), or a real choice between approaches, goes to `swf:shape-plan`; any smaller size goes to `swf:triage-card` (sizes as `swf:triage-card` defines them).
 - **Questions before routing.** If the human picks a route with the card's questions still open, ask just the questions first, then route with their answers in the brief.
 - **Someone else's card stays theirs.** On "all" and named-person sweeps, leave out options 2, 4 and 5 unless the human says the owner agreed or they're taking it over. What's left: skip, discuss, or (on their yes) `comment` the questions for the owner. Log "left with owner".
 - **One decision per message.** Don't load the next card until this one is settled, and never put a held item in the same message as a card.
@@ -62,7 +62,7 @@ Size: S -> triage (your guess, one reason)
 | **Skip** | Log it, move on. No tracker write. |
 | **Recommend** | Start triage or shape-plan (by size) with your recommendation as the starting position. |
 | **Answer questions** | Take the answers here, then start triage or shape-plan with them quoted, so the session doesn't ask again. |
-| **Plan-ready** | Start triage (S/M) or shape-plan (L). A small card that already names its fix: write the run brief (the template in `swf:shape-plan`'s `references/run-brief.md`) and, on the human's yes, `edit` it in, `label` it `plan-ready` and `read` it back. No session needed. |
+| **Plan-ready** | Start triage or shape-plan (by size). A small card that already names its fix: write the run brief (the template in `swf:shape-plan`'s `references/run-brief.md`) and, on the human's yes, `edit` it in and make it plan-ready ([the steps](../shape-plan/references/run-brief.md#making-a-card-plan-ready)). No session needed. |
 | **Rescope** | Take the new scope in the human's words. Description-only change: on their yes, `edit` and `read` back. Scope that needs re-planning: start triage with the new scope quoted. A part split off: `file` the new card and `link` it. |
 | **Won't do** | On the human's yes: `comment` why, `close <KEY> not-planned`, `read` back. |
 | **Duplicate** | On the human's yes: move anything unique to the original with `comment`, `close <KEY> duplicate-of <original>`, `read` back. |
@@ -78,7 +78,7 @@ The prompt (drop lines that don't apply):
 >
 > Starting position from the backlog sweep: <your recommendation, or the human's answers, verbatim>.
 >
-> Finish with the card plan-ready: a run brief in the description, the `plan-ready` label and a size. An L card is split or shape-planned first, never left unsplit. If it turns out overtaken or a duplicate, close it with the verbs instead and say so. Claim the card while you work it and release it once it reads back.
+> Finish with the card plan-ready: a run brief in the description, the `plan-ready` label, a size and the profile's `ready status`. A card of the largest size is split or shape-planned first, never left unsplit. If it turns out overtaken or a duplicate, close it with the verbs instead and say so. Claim the card while you work it and release it once it reads back.
 >
 > Follow this repo's patterns and style (its CLAUDE.md or AGENTS.md and its skills) and name them in the run brief's Conventions. Where the repo has no rule, follow the documented best practice.
 >

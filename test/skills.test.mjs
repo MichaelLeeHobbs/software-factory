@@ -281,3 +281,30 @@ test('batching lives in swf:batch; run-plan routes a pile of small cards there a
   assert.match(doc('skills/run-plan/references/shared-worktree.md'), /run no writing git command/, "shared-worktree builders never move the coordinator's branch");
   assert.match(doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*Where to work:\*\*.*$/m)?.[0] ?? '', /builders: shared.*shared-worktree\.md/, 'the brief has the shared variant');
 });
+
+const CANT_SET = /\b(?:can'?t|cannot|can not|unable to)\s+(?:be\s+)?set\b/i;
+const NOT_A_TRACKER_FIELD = [/the PR's branch can't set them/];
+
+function unbackedCantSet(text) {
+  const blocks = text.split(/\r?\n/).reduce((out, line) => {
+    if (/^\s*\|/.test(line) || !line.trim()) out.push(line);
+    else if (out.length && out.at(-1).trim() && !/^\s*\|/.test(out.at(-1))) out[out.length - 1] += ` ${line.trim()}`;
+    else out.push(line);
+    return out;
+  }, []);
+  const quotedError = (block) => [...block.matchAll(/`([^`\n]+)`/g)].some(([, span]) => span.trim().split(/\s+/).length >= 3);
+  return blocks.filter((b) => CANT_SET.test(b) && !NOT_A_TRACKER_FIELD.some((re) => re.test(b)) && !/\b20\d\d-\d\d-\d\d\b/.test(b) && !quotedError(b));
+}
+
+test('a "can\'t set" claim about a field carries the tool\'s error text or the date it was tested, so an untested limit can\'t send the human a chore (#208)', () => {
+  assert.equal(unbackedCantSet('- **Priority:** twg can\'t set it: ask the human to.').length, 1);
+  assert.equal(unbackedCantSet('| `set` | A field it doesn\'t list can\'t be set: say so | read |').length, 1);
+  assert.equal(unbackedCantSet('Priority cannot be set there (twg 1.5.0, 2026-12-11).').length, 0);
+  assert.equal(unbackedCantSet('It can\'t be set: twg exits 1 with `Field "priority" is not available`.').length, 0);
+  assert.equal(unbackedCantSet('From the base profile (the PR\'s branch can\'t set them) `merge`.').length, 0);
+  const found = [];
+  for (const p of [...markdownFiles(skills), ...markdownFiles(join(root, 'rules'))]) {
+    for (const block of unbackedCantSet(readFileSync(p, 'utf8'))) found.push(`${relative(root, p)}: ${block.trim().slice(0, 120)}`);
+  }
+  assert.deepEqual(found, []);
+});

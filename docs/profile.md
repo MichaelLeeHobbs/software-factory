@@ -45,10 +45,15 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 | `max builders` | a whole number, 1 or more | no | by load class: light 4, heavy 2, very heavy 1 | At most this many builders running at once in one run-plan or batch run. The load class is the one `load` sets or the factory learned from measured runs on this machine (`node ~/.claude/swf/bin/swf-load.mjs show --repo <dir>`). |
 | `generated` | `<path or glob> -> <command>`; may repeat, one file or glob per line | no | none | A generated file builders must never edit (a lockfile, snapshots, a lint baseline), and the command that regenerates it. The batch regenerates each once, after its last card merges. Paths are repo-relative, with no leading `/`; `*` stays inside one folder, `**` crosses folders, and a whole folder is `<folder>/**`. |
 | `batch notes` | a path to a doc | no | not declared | The repo's batch notes: its commands, CI quirks and board rules for `swf:batch` ([the shape](../skills/batch/references/notes.md)). |
+| `ready status` | a Jira status name | no | not declared | The status a card moves to once it is plan-ready (`Ready`, `Selected for Development`). Not declared: the card stays where it is. Jira only: GitHub issues have no status column, so the `plan-ready` label is their ready state. |
+| `size` | `field <field id>` or `label <prefix>*` | no | not declared | Where a card's size is written. `field`: a Jira field, by the id `update-metadata` lists (`customfield_10100`). `label`: a label made of the prefix and the size in lower case (`size: label size-*` gives `size-xs`); a new size label replaces the card's old one. Not declared: the size is only written in the triage note or the run brief. |
+| `sizes` | two or more size names in capitals, smallest first | no | `S M L` | The size scale. The largest size goes to `swf:shape-plan`; the rest are triaged and built from one card. |
 
 `verify`, `seed data` and `benches` are read by run-plan, explore mode and where-we-stand instead of guessing. `none` says the repo has none; a line that isn't declared means nobody has said. A skill that needs one of these and finds it not declared asks and offers to add the line (the flow below); it never guesses a command.
 
 `builders` and `max builders` are read by `swf:batch` and run-plan; `generated` and `batch notes` by `swf:batch`, and `bin/batch-check.mjs` reads `generated` to fail a card merge that changed a protected file. It reads the lines committed on the batch's base, plus any the batch adds, so a card can add a protection but not drop one.
+
+`ready status`, `size` and `sizes` are read by every skill that makes a card plan-ready (`swf:triage-card`, `swf:open-card`, `swf:shape-plan`, `swf:sweep-backlog`, `swf:explore`), through the steps in [Making a card plan-ready](../skills/shape-plan/references/run-brief.md#making-a-card-plan-ready).
 
 `load` and `max parallel` are read by the manager's room check (`swf-capacity.mjs --repo <dir>`) before it starts a session in the repo. A heavy or very heavy repo counts against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps (README, Configuration), and its sessions are told to run the full suite once, at the end.
 
@@ -97,6 +102,9 @@ max builders: 3
 generated: pnpm-lock.yaml -> pnpm install
 generated: test/__snapshots__/** -> pnpm test -- -u
 batch notes: .claude/batch-notes.md
+ready status: Ready
+size: field customfield_10100
+sizes: XS S M L
 ```
 
 A library on a board where finished cards stop in Review:
