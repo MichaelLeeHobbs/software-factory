@@ -16,7 +16,7 @@ import { expandHome, maintenanceHome } from './swf-config.mjs';
 export class ItemsError extends Error {}
 
 const ITEM = /^\s*-\s*\[([^\]]+)\]\s*(.*)$/;
-const keyOf = (label) => label.replace(/\s+/g, ' ').trim().toLowerCase();
+export const keyOf = (label) => label.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export function parseItems(text) {
   const items = new Map();

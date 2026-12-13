@@ -5,7 +5,7 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 ## 0.82.0 (2026-12-12)
 
 - **Planning work keeps the long view** (#212). A request that arrived through one customer, card or first consumer was being scoped to that occasion, and each hand-off narrowed it further.
-  - **rules.md:** a new "The occasion isn't the scope" rule: such a request covers the product unless the human narrows it, and the agent says which it assumed. The always-loaded size cap goes from 10,700 to 10,950 bytes to make room for it.
+  - **rules.md:** a new "The occasion isn't the scope" rule: such a request covers the product unless the human narrows it, and the agent says which it assumed. The always-loaded size cap goes from 10,750 to 10,950 bytes to make room for it.
   - **shape-plan:** a **Horizon** step before scoping: who uses this in a year or two, and where that comes from.
   - **debate-plan:** YAGNI trims features, not a foundation's shape. A platform piece's shared brief lists the consumers it will likely have in the next one to two years. It designs its one-way doors for them and builds only today's. The builders panel (now 3 to 5) gains a seat that argues for those future consumers against the skeptic.
   - **explore:** stops on a job with no number to hit and none to set with the human, and points at shape-plan, instead of running with its benchmark and ambition steps skipped.
@@ -13,6 +13,18 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
   - **form-idea:** another session can now start it, but only when the human asked in their own words for strategic or big-picture work. It does the research first, then waits for the human to open the conversation.
 
 By hand: nothing
+
+## 0.81.0 (2026-12-12)
+
+Fixes #207.
+
+- **The nightly run raises review findings that repeat across PRs.** A new maintenance step, Repeated review findings (`skills/maintenance/references/review-findings.md`), reads the Review sections of PRs merged in the last 30 days, in the repos this machine's sessions worked in, through the host adapter's `search-changes`. It names each must-change finding's kind of defect and raises one that came up in 3 or more PRs as a `reviews:` item, so "Corrections become checks" can make it a lint rule or check. Items carry classes, counts and PR links only, never the findings' wording.
+  - `bin/swf-review-findings.mjs` does the parts that need no judgment: `repos` (the repos from the last 30 days of transcripts), `sections` (each PR's Review section and its must-change lines), `repeats` (classes found in enough distinct PRs, stored in `<maintenance home>/review-findings/<date>.json`) and `classes` (the last night's class names, reused so an open item keeps its label).
+  - `search-changes` can now list changes merged since a date with their bodies (GitHub and Bitbucket adapters).
+- **The PR lists each must-change finding.** rules.md's pre-PR review now puts each must-change finding in one line in the PR's Review section; full-send, run-plan, land-pr and batch's PR body say the same. Before, only the reviewer's couldn't-check line had to reach the PR.
+- The nightly's hard limits now say "don't write to the tracker or the code host": reading them through the verbs, as the worktree prune already did, is fine.
+
+By hand: nothing.
 
 ## 0.80.0 (2026-12-12)
 
