@@ -61,7 +61,8 @@ the static fallback.
 4. Run the bundler's own executable directly, never through the package manager's scripts, with a
    cleared environment: set only what the build needs, and give every environment variable the
    configuration reads an unreachable loopback value. If the build needs a variable whose name contains
-   `KEY`, `TOKEN`, `SECRET` or `PASSWORD`, stop and take the static fallback.
+   `KEY`, `TOKEN`, `SECRET` or `PASSWORD`, stop and take the static fallback. Run it through R4's load
+   wrapper with `--no-record`, the environment cleared inside the wrapped command.
 5. Put the bundler's cache in the work folder, or turn caching off. Turn network access off for the build
    process. If the platform cannot, take the static fallback.
 6. Build once to files. Repair at most three times, editing harness files only. Then check the bundler's

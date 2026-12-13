@@ -36,6 +36,7 @@ to confirm the call. If the test calls more than one candidate and its name name
 leave it out of `verdict` and count it as unmapped in the report header.
 
 Group candidates by target. Each mutant is applied once per target and the target's tests run together.
+Every test run here goes through R4's load wrapper with `--no-record`.
 
 ## Selecting tests
 

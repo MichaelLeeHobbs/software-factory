@@ -11,7 +11,8 @@ list. Running a build runs the repo's own build configuration code; that is why 
 
 ## Building
 
-1. Build from the user's checkout with the dependencies already installed. Never install, never edit a
+1. Build from the user's checkout with the dependencies already installed, each build through R4's load
+   wrapper with `--no-record`, one at a time. Never install, never edit a
    build config file, never pass a flag that writes outside the work folder except the build cache the
    bundler always writes.
 2. Switch source maps on and send output to the work folder with flags or environment variables only:

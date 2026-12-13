@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // What a repo's verify step costs this machine, learned from its runs.
-//   node swf-load.mjs run [--repo <dir>] -- "<command>"    run the command, sample load while it runs, record the peak
+//   node swf-load.mjs run [--repo <dir>] [--no-record] -- "<command>"
+//                                                         run the command, sample load while it runs, record the peak
 //   node swf-load.mjs show [--repo <dir>]                  print the repo's load class and its recorded runs
 // `run` takes the command as one quoted argument (`-- "npm ci && npm test"`), so the calling shell can't split it,
 // runs it through $SHELL when that is bash, zsh or sh (Git Bash on Windows) and the system shell otherwise, and
-// exits with its code; recording never changes it. Profiles live in load-profiles.json beside
+// exits with its code; recording never changes it. --no-record still marks the step as running, so the room check
+// counts it, but keeps its reading out of the profile: a repo's class is its full suite's, and a part of the suite
+// (one file, a rerun) would read light and pull it down. Profiles live in load-profiles.json beside
 // ~/.claude/swf/config.json (or beside the file SWF_CONFIG names).
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -241,19 +244,20 @@ function samplerFrom(env) {
 
 function parseArgs(argv) {
   const [sub, ...rest] = argv;
-  const opts = { sub, repo: process.cwd(), command: [] };
+  const opts = { sub, repo: process.cwd(), record: true, command: [] };
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--') {
       opts.command = rest.slice(i + 1);
       break;
     }
     if (rest[i] === '--repo' && rest[i + 1]) opts.repo = rest[++i];
+    else if (rest[i] === '--no-record' && sub === 'run') opts.record = false;
     else throw new Error(`unknown argument \`${rest[i]}\``);
   }
   return opts;
 }
 
-const USAGE = 'usage: swf-load.mjs run [--repo <dir>] -- <command...> | swf-load.mjs show [--repo <dir>]';
+const USAGE = 'usage: swf-load.mjs run [--repo <dir>] [--no-record] -- <command...> | swf-load.mjs show [--repo <dir>]';
 
 async function main(argv, env = process.env) {
   let opts;
@@ -318,6 +322,10 @@ async function main(argv, env = process.env) {
   // A failed run may have stopped early and would read light; only a full pass teaches the profile.
   if (code !== 0) {
     process.stderr.write(`swf-load: ${line}; not recorded, the command exited ${code}.\n`);
+    return code;
+  }
+  if (!opts.record) {
+    process.stderr.write(`swf-load: ${line}; not recorded (--no-record).\n`);
     return code;
   }
   try {

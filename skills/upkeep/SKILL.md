@@ -239,6 +239,25 @@ use it for everything. Start workers in waves no larger than your
 agent's concurrency limit. If you cannot start fresh contexts, continue in one and say in the report
 header that steps and calibration passes were not independent.
 
+**The machine is shared.** Right before each wave, and before starting a browser or dev server, run
+`node ~/.claude/swf/bin/swf-capacity.mjs --repo <repo>`, the room check the manager runs before it
+starts a session: CPU, free memory and working sessions across the whole machine, and the repo's load
+class against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps.
+- Exit 0: start the wave.
+- Exit 3 (no room, its `summary` says why): start nothing new. Let the workers already running finish,
+  then check again. With none of yours running, do the next unit yourself, one at a time (R11), and
+  check again before the next wave; say in the report header that some units ran in one context.
+- Exit 1 (a bad `capacity` key in the config): name the key, then go on as if there were room. Exit 2:
+  fix the arguments and rerun.
+
+Every test, build or render-build command the run makes goes through the load wrapper, from wherever
+it runs (R1's clone included), so other sessions' room checks count it:
+`node ~/.claude/swf/bin/swf-load.mjs run --repo <repo> [--no-record] -- "<the whole command, quoted
+as one argument>"`. It passes the exit code through. Add `--no-record` to everything but a run of the
+whole suite: a build, one file, a subset or a mutant's run would teach the repo's load profile the
+wrong class. Run a full suite or a build on its own, never beside another one or a
+wave of workers.
+
 **R5. Build and prove the tool.** Each entry's bookkeeping is a deterministic tool. Where the entry's
 step 0 says the tool ships, don't build it or read its `ALGORITHM.md`. Prove the installed copy against
 this skill's fixtures, which takes seconds and no tokens:
