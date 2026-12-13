@@ -101,12 +101,14 @@ as a "reason". The install turned out to be 2s of a 566s run.
 workers: 1,
 ```
 
-Delete. What the tests share is the repo's state, and it goes false the day each test gets its own
-storage. List `workers: 1` in the report: the setting the comment defended may be wrong too.
+Keep: it explains an isolation choice, so it is a guard comment. Without it, an agent raises `workers`
+and the tests fail against each other. What the tests share is the repo's state, and it goes false the
+day each test gets its own storage, so report the claim and the `workers: 1` it defends: both may be
+wrong, and the owner decides.
 
-Also Delete: "long enough for a cold start" above a timeout, "never flaky, so no retries", "cheap because
-the list is short", "only three callers". If one needs to survive, record the measurement in an issue and
-leave only the link.
+Also Delete: "cheap because the list is short", "only three callers". If one needs to survive, record the
+measurement in an issue and leave only the link. "Long enough for a cold start" above a timeout and
+"never flaky, so no retries" explain a timing or flake-guard choice: guard comments, kept and reported.
 
 Compare, all Keep when checked:
 - "Under the runtime's 10s stop limit, or it kills the process": an outside fact.

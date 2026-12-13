@@ -31,7 +31,7 @@ Keep a comment only when all four hold:
 4. **It is the shortest form that still does the job.** One clause beats a sentence; a sentence beats a
    paragraph.
 
-**Claims about the repo itself are always Delete.** How long something takes, which step dominates, how
+**Claims about the repo itself are always Delete,** except in a guard comment (below). How long something takes, which step dominates, how
 big, how many, "cheap", "long enough", "never flaky", what else shares a server or a file: these go false
 when the repo changes, with no edit near the comment. Delete them whether or not they are true today.
 Delete the clause that makes the claim, and the whole comment unless the rest passes the keep test alone.
@@ -54,11 +54,28 @@ enough" above a limit (how long before giving up) is a claim about the repo.
 - doc comments that are code: type annotations a type checker reads (JSDoc types in checked JavaScript,
   type comments in Python), and runnable examples a test runner executes (doctests).
 
+**Guard comments are never cut.** Another pass acts on them and the code cannot show them: a test purge
+deletes a control test whose marker is gone, a dedupe merges a copy kept on purpose, a "fix" drops a retry.
+A guard comment is one that:
+- marks a test as a control: a baseline, negative case or canary that must keep passing or failing
+  whatever the change;
+- marks a copy as deliberate, with or without its reason;
+- explains a flake guard or a timing choice: a retry, wait, timeout, ordering or isolation step.
+
+Its verdict is Keep, Shorten, Contradiction or Excuse, never Delete or Move to test, even when it fails
+the keep test or makes a claim about the repo. Report what is wrong with it instead of cutting it.
+
 ## Step 1: scope
 
 Use the scope and permissions the user gave. Settle only what changes the work: which files, whether code
 changes (renames, test renames) are allowed, and whether the package is a published library. Generated
 and vendored files are out. Without permission for code changes, edit comments only.
+
+Offer the order and take the user's pick:
+- **Cuts first** (the default): steps 2 to 5, with the findings in the report.
+- **Cards first:** steps 2 and 3 edit nothing. The findings (each Excuse, each Contradiction, each expiry
+  condition that is met) go to the user as cards under R12 first. Steps 4 and 5 run as a second pass on
+  the user's go, after re-reading any file that changed since step 3.
 
 Leave TODO, FIXME, HACK and XXX markers in place and list them for [triage-todos](triage-todos.md).
 
@@ -72,7 +89,7 @@ work, take the files in order.
 | **Delete** | Fails the keep test. This includes narration, doc comments that repeat a name or a type, section banners, commented-out code, history notes, and any comment describing what the code does |
 | **Move to test** | Passes rules 1 and 2, but a test already pins the behaviour. Delete the comment if the test's name or assertion message states the cause; if it does not and code changes are allowed, rename the test to state it, then delete |
 | **Shorten** | Passes the test with more words than it needs |
-| **Keep** | Passes the test, or is a fixed exception. Name its rule-2 kind, the edit it prevents and what that edit breaks, or which exception it is |
+| **Keep** | Passes the test, or is a fixed exception or guard comment. Name its rule-2 kind, the edit it prevents and what that edit breaks, or which exception or guard it is |
 | **Contradiction** | The comment states a fact that the code or a check disproves. Report both readings. Do not delete it to make the conflict disappear: it may be the only record of intended behaviour, and the code may be the bug |
 | **Excuse** | The comment justifies a shortcut instead of stating a fact that forces it. Leave it in place and report it as a finding: the code it excuses, the fix (find the root cause the timer, retry or sleep papers over), or the issue to file (R12). If it calls itself temporary or names an issue, also list it for triage-todos |
 
@@ -83,7 +100,9 @@ typed languages), directives, commented-out code and what looks like a keep but 
 1. A fixed exception, or a TODO, FIXME, HACK or XXX marker: stays.
 2. A security limit: never Delete. Contradiction if a check disproves it, Excuse if it defends a missing
    or weakened limit, otherwise Keep or Shorten. List any expiry condition for triage-todos.
-3. Excuse, then a claim about the repo itself (Delete), then Contradiction, then the keep test.
+3. A guard comment: never Delete or Move to test. Contradiction if a check disproves it, Excuse if it
+   justifies a shortcut, otherwise Keep or Shorten.
+4. Excuse, then a claim about the repo itself (Delete), then Contradiction, then the keep test.
 
 **Check:** every comment in scope has exactly one verdict; every Keep and Shorten names its kind, the edit
 and the breakage, or its exception; every Move to test names the test that now carries it; and every
@@ -98,12 +117,13 @@ Check the claim in every comment you would keep, whatever its kind: run it, read
 or find the issue or commit that recorded the failure. Then:
 - **True:** keep it.
 - **False:** Contradiction, reported with what disproved it.
-- **Cannot be checked:** a caller rule or security limit stays, marked unverified: it sets the contract
-  rather than reporting a fact, so nothing else may state it. A comment that names a lasting source you
-  cannot open stays, marked unverified. If the commit that added it describes the failure, keep it with a
-  pointer to that commit. Otherwise Delete, and list its full text in the report so the author can
-  restore it.
-- **Checked in part:** cut the unchecked part, unless it is a caller rule or security limit.
+- **Cannot be checked:** a caller rule, security limit or guard comment stays, marked unverified: it sets
+  the contract or records intent rather than reporting a fact, so nothing else may state it. A comment
+  that names a lasting source you cannot open stays, marked unverified. If the commit that added it
+  describes the failure, keep it with a pointer to that commit. Otherwise Delete, and list its full text
+  in the report so the author can restore it.
+- **Checked in part:** cut the unchecked part, unless it is a caller rule, security limit or guard
+  comment.
 
 **Expiry conditions** ("revisit if", "until", "once X ships"): check the condition and report whether it
 is met. Keep it, and list it for triage-todos, when it is not met and the claim it bounds passes the keep
@@ -126,13 +146,14 @@ or decision record that holds the rest.
 
 Add a comment only for a deliberate oddity you found evidence for in this pass, such as an issue or a
 commit message that explains it. Never add a doc comment, a summary, a comment that describes the code, or
-a comment that excuses a shortcut. Never shorten an Excuse into something that reads like a Keep.
+a comment that excuses a shortcut. Never shorten an Excuse into something that reads like a Keep. A
+shortened guard comment keeps its mark ("control", "deliberate copy") and its cause.
 
 ## Step 5: verify and report
 
 **Judge the keeps again.** Give every Keep and Shorten except fixed exceptions, with its code but not its
 verdict, to a separate worker; without one, do it yourself as a fresh pass after the edits. If the second
-reader would not keep it, Delete and report. A security limit stays and is reported.
+reader would not keep it, Delete and report. A security limit or guard comment stays and is reported.
 
 Run what reads comments: the type checker, the linter, the formatter, the doc build for a published
 package, and doctests. Any failure means a comment you removed was code: restore it and record it as a
@@ -142,7 +163,8 @@ Show the diff and report everything RUN-RECORD.md "The report" lists. Then appen
 says.
 
 **The pass succeeds when** every comment has one verdict, every Keep names its kind, the edit and the
-breakage or its exception, the keeps were judged twice, no fixed exception was removed, and every check
-above passes. The pass fails when a check fails after restoring, a comment is unaccounted for, a keep was
-judged only once, or the run record is missing or disagrees with this report's commit or check. A pass
-that kept unverified claims is `partial`.
+breakage or its exception, the keeps were judged twice, no fixed exception or guard comment was removed,
+and every check above passes. The pass fails when a check fails after restoring, a comment is unaccounted
+for, a keep was judged only once, a guard comment was cut, or the run record is missing or disagrees with
+this report's commit or check. A pass that kept unverified claims, or a cards-first pass that stopped
+before its cuts, is `partial`.
