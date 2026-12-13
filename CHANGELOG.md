@@ -8,8 +8,9 @@ Fixes #239.
 
 - **The `tally` subcommands of find-reinvention, find-component-reinvention, find-contract-drift and vocabulary-drift count spend and the cap in weighted tokens, the unit of R8's approved cap.** The `spend` and `cap` input records take `tokens` instead of `usd_cents`, and the output `spend` record has `total_tokens` and `cap_tokens` instead of `total_cents` and `cap_cents`.
   - Before, a coordinator without `--usd` had no cents figure to give `tally`. Leaving the cap out made `over_cap` always false, and converting tokens to dollars by guess brought back mixed units.
-  - A record still carrying only `usd_cents` is now a `missing_field` error, so an old coordinator fails loudly instead of tallying nothing. A new fixture per entry proves it.
-  - The tools take no dollar figure at all: no step of a run measures dollars per phase, and the only dollar figure a run reports comes from `upkeep-spend.mjs --usd`.
+  - A record still carrying only `usd_cents` is now a `missing_field` error, so an old coordinator fails loudly instead of tallying nothing. A new fixture per entry pins it; find-reinvention's runs today, and the other three wait for their tools' ports.
+  - The tools take no dollar figure at all: no step of a run measures dollars per phase, and a run's only dollar figure is the run-wide one `upkeep-spend.mjs` measures, shown as dollars only under `--usd`.
+  - vocabulary-drift's ALGORITHM.md now sets `over_cap` only when the cap is above 0, as the other three do. It said "when a cap exists", which made a cap of 0 behave differently there.
 
 By hand: nothing.
 

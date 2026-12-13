@@ -121,8 +121,8 @@ Then `summary` with the four counts. A cell that disappeared is not a reason to 
 - `seeds`: `files` (seed records), `lines` and `read` (sums), `pass` true when every seed has
   `read` equal to `lines` (true with no seeds).
 - `spend`: `total_tokens` sums every `spend`; `cap_tokens` is the `cap` value or 0; `over_cap` is true
-  when a cap exists and `total_tokens` is greater than it; `by_phase` sums per `phase`, keys in
-  byte order.
+  when the cap is above 0 and `total_tokens` is greater than it; `by_phase` sums per `phase`, keys
+  in byte order.
 
 Exit 1 when `seeds` `pass` is false, else 0.
 
