@@ -16,6 +16,14 @@ Part of #124.
 
 By hand: nothing.
 
+## 0.83.0 (2026-12-13)
+
+Fixes #228.
+
+- **The test delta counts testify suites.** `swf-test-delta.mjs` now counts a suite method, `func (s *S) TestXxx()`, and a suite subtest, `s.Run("literal", func() {...})` with any receiver name or the older `s.T().Run("literal", ...)`, as `go test -v` reports both. Before, a testify codebase read `cases +0` for nearly every change, since only the `func TestXxx(t *testing.T)` entry point matched. A receiver method that takes arguments, returns a value (a mock's `TestConnection() error`) or isn't named `Test…`, and a `.Run` whose second argument isn't a plain `func() {` (a benchmark's `b.Run`, a server's `r.Run(":8080")`), still don't count.
+
+By hand: nothing.
+
 ## 0.82.0 (2026-12-12)
 
 - **Planning work keeps the long view** (#212). A request that arrived through one customer, card or first consumer was being scoped to that occasion, and each hand-off narrowed it further.

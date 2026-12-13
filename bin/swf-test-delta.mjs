@@ -8,7 +8,8 @@
 // counted by their declaration line, so the count is an estimate for suites that generate cases in a loop,
 // and a test-named fixture counts as a test file. Exit 1: it couldn't count (not a repo, no base).
 //
-// Go counts `func TestXxx` and each `t.Run("literal", ...)` inside it, as `go test -v` reports both (issue #217).
+// Go counts `func TestXxx` and each `t.Run("literal", ...)` inside it, as `go test -v` reports both (issue #217),
+// and testify's suite methods `func (s *S) TestXxx()` and their `s.Run("literal", func() {...})`, any receiver, or `s.T().Run` (#228).
 // A table-driven `t.Run(tc.name, ...)` has no literal and is not counted: Go's common loop-generated case.
 import { execFileSync } from 'node:child_process';
 import { isMain } from './swf-cli.mjs';
@@ -22,7 +23,9 @@ const DECLARATIONS = [
   /^\s*(?:it|test|specify)\s+(['"])(.*?)\1\s*(?:,|do\b|\{)/,
   /^\s*(?:async\s+)?def\s+(test\w*)\s*\(/,
   /^func\s+(Test\w+)\s*\(/,
-  /^\s*t\.Run\(\s*(["`])(.*?)\1/,
+  /^func\s+\(\s*(?:\w+\s+)?\*?\w+(?:\[[^\]]*\])?\s*\)\s*(Test\w+)\s*\(\s*\)\s*\{/,
+  /^\s*(?:t|\w+\.T\(\))\.Run\(\s*(["`])(.*?)\1/,
+  /^\s*\w+\.Run\(\s*(["`])(.*?)\1\s*,\s*func\s*\(\s*\)\s*\{/,
   /^\s*(?:@Test\b|@ParameterizedTest\b|\[(?:Test|Fact|Theory|TestMethod|TestCase)\b)/,
 ];
 
