@@ -53,8 +53,8 @@ repo.** Fix the scanner, never an expected row. Then scan the package at the com
 ## 4. Close and the gate
 
 Run `close`. Plant the canaries ([MEASURE.md](pattern-census/MEASURE.md)) and scan them in the overlay.
-Estimate the cost from the real counts: hits to resolve, families to audit, 300 escape files, tokens per
-read times the provider's published price.
+Estimate the cost from the real counts: hits to resolve, families to audit, 300 escape files, times the
+weighted tokens per read (R8).
 
 Show the user one gate before any spend: per job the free counts by family, the quoted conventions with
 their keys, the tool's conduit list, exclusions (opaque files, tests and generated code skipped), the

@@ -5,7 +5,7 @@ output, never from memory or a worker's summary: coverage from the `verify --che
 sites and terms from the real `terms` summary; mapping from `verify --check map`; candidates, verdicts,
 strength and seeds from `tally`; canaries from `verify --check evidence`; the since-last-run line from
 `reuse`. The Spend line is the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then
-the cap the owner approved (R8); `tally`'s `spend` and any other spend figure or unit stay off it.
+the cap the owner approved (R8); `tally`'s `spend` and any other model-spend figure or unit stay off it.
 
 ## Header
 

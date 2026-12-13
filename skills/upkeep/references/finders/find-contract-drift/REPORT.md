@@ -5,7 +5,7 @@ appendix. Take every number from tool output, never from memory or a worker's su
 `verify --check coverage` summary; shapes, exclusions, groups, cells, causes and evidence from
 `tally`; reuse from `reuse`; reopened and stale accepts from the `diff` summary. Canary rows never enter `tally`, groups or decisions.
 The Spend line is the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the cap
-the owner approved (R8); `tally`'s `spend` and any other spend figure or unit stay off it.
+the owner approved (R8); `tally`'s `spend` and any other model-spend figure or unit stay off it.
 
 ## Header
 

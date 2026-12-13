@@ -6,8 +6,11 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
 
 Fixes #106.
 
-- **Every upkeep entry's report template now writes its Spend line in R10's form.** The line starts with what `upkeep-spend.mjs` prints, followed by the approved cap; theme-parity's is followed by the machine time and the time cap instead. Five templates (pattern-census, find-component-reinvention, find-contract-drift, vocabulary-drift and theme-parity) still offered "$<total> ... (measured | estimated from tokens)". An agent could read that as an entry-specific override of R10 and bring back mixed units. Their `tally` spend is no longer listed as the source of the Spend figure.
-- **A test fails when any entry's report template has a Spend line in another form.**
+- **Every upkeep report template that has a Spend line now writes it in R10's form.** The line starts with what `upkeep-spend.mjs` prints, followed by the approved cap; theme-parity's is followed by the machine time and the time cap instead.
+  - Five templates (pattern-census, find-component-reinvention, find-contract-drift, vocabulary-drift and theme-parity) still offered "$<total> ... (measured | estimated from tokens)". An agent could read that as an entry-specific override of R10 and bring back mixed units.
+  - The three with a `tally` (find-component-reinvention, find-contract-drift, vocabulary-drift) no longer name its `spend` as the source of the Spend figure.
+- **pattern-census, theme-parity and test-garden estimate model cost in weighted tokens, as R8 does.** Before, they estimated it from the provider's published price. That gave a dollar cap that the report's weighted-token Spend line couldn't match.
+- **A test fails when a report template's header has a spend figure in another form, or names a Spend line without starting it with `<upkeep-spend line>`.**
 
 By hand: nothing.
 

@@ -6,7 +6,7 @@ appendix. Take every number from tool output, never from memory or a worker's su
 families metric from `tally`; the since-last-run line from `reuse`; pairs, looks and boxes from `diff`.
 Canary rows never enter `tally`, groups or decisions. The Spend line is the `line` `upkeep-spend.mjs`
 prints (SKILL.md R10; it starts `Spend:`), then the cap the owner approved (R8); `tally`'s `spend` and
-any other spend figure or unit stay off it.
+any other model-spend figure or unit stay off it.
 
 ## Header
 

@@ -4,7 +4,7 @@ Keep it under 150 lines and save it in the catalog folder as `report.md`. Take e
 output: sites, families and conventions from `census`; hits, blocked and conduits from `close`; audit
 from `audit`; owners from `owners`. Never a number from memory or a reader's summary. The Spend line is
 the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the cap the owner approved
-(R8); no other spend figure or unit goes on it.
+(R8); no other model-spend figure or unit goes on it.
 
 ## Header
 

@@ -27,7 +27,7 @@ Where each number comes from: Coverage and Switch from `verify --check coverage`
 the main `measure` summary; Clusters from `cluster`; Fixed colours from `parity`; Canaries from
 `verify --check canaries`; Ground truth from `verify --check truth`; Fixes by counting the fix lines. The
 Spend line is the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the machine
-time the run took against the time cap the owner approved (R8); no other spend figure or unit goes on it.
+time the run took against the time cap the owner approved (R8); no other model-spend figure or unit goes on it.
 
 If any line says FAIL, say first, above the header, that the run failed and which check. A PARTIAL run
 says above the header which routes were not rendered (or where the list is).

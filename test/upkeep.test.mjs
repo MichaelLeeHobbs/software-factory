@@ -127,10 +127,10 @@ test("every entry's report header starts its Spend line with upkeep-spend's line
       const path = join(skill, 'references', group, e.name, 'REPORT.md');
       if (!e.isDirectory() || !existsSync(path)) continue;
       const text = readFileSync(path, 'utf8');
-      for (const line of text.split(/\r?\n/)) {
-        if (/^Spend:/.test(line)) problems.push(`${e.name}: ${line}`);
-        if (/estimated from tokens|\$<total>/.test(line)) problems.push(`${e.name}: ${line}`);
-      }
+      const header = /## Header\s*```[^\n]*\n([\s\S]*?)```/.exec(text)?.[1] ?? '';
+      for (const line of header.split(/\r?\n/))
+        if (/^(spend|cost|model spend)\b|\$<|usd|cents|estimated from tokens/i.test(line)) problems.push(`${e.name}: ${line}`);
+      if (/Spend line/.test(text) && !/^<upkeep-spend line> /m.test(header)) problems.push(`${e.name}: names a Spend line but its header has no <upkeep-spend line>`);
     }
   assert.deepEqual(problems, [], 'a Spend line is `<upkeep-spend line>` then the cap (SKILL.md R10)');
 });
