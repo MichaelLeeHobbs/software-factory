@@ -2,9 +2,11 @@
 
 Keep it under 150 lines and save it in the catalog folder as `report.md`. Everything else goes in the
 appendix. Take every number from tool output, never from memory or a worker's summary: coverage from
-`verify --check coverage`; rows, exclusions, slices, verdicts, residuals (`formed`, `judged`, `left`), evidence, cells, families, spend and the
+`verify --check coverage`; rows, exclusions, slices, verdicts, residuals (`formed`, `judged`, `left`), evidence, cells, families and the
 families metric from `tally`; the since-last-run line from `reuse`; pairs, looks and boxes from `diff`.
-Canary rows never enter `tally`, groups or decisions.
+Canary rows never enter `tally`, groups or decisions. The Spend line is the `line` `upkeep-spend.mjs`
+prints (SKILL.md R10; it starts `Spend:`), then the cap the owner approved (R8); `tally`'s `spend` and
+any other spend figure or unit stay off it.
 
 ## Header
 
@@ -18,7 +20,7 @@ Groups: <judged> judged of <groups>; <oversize> classes split; residuals judged 
 Visual proof: rendered | FAIL (not run: <trigger>)   Locale <x>, zone <y>, fonts <loaded | fallback>
 Rendered: <ok> of <cells> cells (<unreachable> unreachable, <blocked> blocked by reason, <cut> cut)
 Evidence: <confirmed> CONFIRMED, <refuted> REFUTED, <unproven> BLOCKED
-Spend: $<total> of $<cap> cap (measured | estimated from tokens)
+<upkeep-spend line>  Cap: <cap> weighted tokens
 Canaries: <n> of 4 behaved as planted   PASS | FAIL
 Families implemented 2+ times: <n> (last run: <n> | first run)
 ```

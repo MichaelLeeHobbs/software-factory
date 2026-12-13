@@ -2,6 +2,15 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.77.0 (2026-12-12)
+
+Fixes #106.
+
+- **Every upkeep entry's report template now writes its Spend line in R10's form.** The line starts with what `upkeep-spend.mjs` prints, followed by the approved cap; theme-parity's is followed by the machine time and the time cap instead. Five templates (pattern-census, find-component-reinvention, find-contract-drift, vocabulary-drift and theme-parity) still offered "$<total> ... (measured | estimated from tokens)". An agent could read that as an entry-specific override of R10 and bring back mixed units. Their `tally` spend is no longer listed as the source of the Spend figure.
+- **A test fails when any entry's report template has a Spend line in another form.**
+
+By hand: nothing.
+
 ## 0.76.0 (2026-12-12)
 
 Fixes #114.

@@ -2,8 +2,10 @@
 
 Keep it under 150 lines and save it in the catalog folder as `report.md`. Everything else goes in the
 appendix. Take every number from tool output, never from memory or a worker's summary: coverage from the
-`verify --check coverage` summary; shapes, exclusions, groups, cells, causes, evidence and spend from
+`verify --check coverage` summary; shapes, exclusions, groups, cells, causes and evidence from
 `tally`; reuse from `reuse`; reopened and stale accepts from the `diff` summary. Canary rows never enter `tally`, groups or decisions.
+The Spend line is the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the cap
+the owner approved (R8); `tally`'s `spend` and any other spend figure or unit stay off it.
 
 ## Header
 
@@ -17,7 +19,7 @@ Groups: <total>; judged <n>, reused <n>, cut by cap <n>
 Cells: <BREAKING> breaking, <DISAGREE> disagree, <UNRESOLVED> unresolved, <LATENT> latent, <LOOSE> loose
 Unresolved causes: <cause: cells, the fix> (one per line) | none
 Evidence: <CONFIRMED> confirmed, <REFUTED> refuted, <BLOCKED> blocked (sample <n>, documented-default <n>)
-Spend: $<total> of $<cap> cap (measured | estimated from tokens)
+<upkeep-spend line>  Cap: <cap> weighted tokens
 Canaries: <n> of 7 as expected   PASS | FAIL
 Network off during proof: yes | no
 Since last run: <reused> verdicts reused, <reopened> accepts reopened, <stale> accepts stale (appendix) | first run

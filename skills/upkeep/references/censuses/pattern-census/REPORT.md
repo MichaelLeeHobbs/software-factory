@@ -2,7 +2,9 @@
 
 Keep it under 150 lines and save it in the catalog folder as `report.md`. Take every number from tool
 output: sites, families and conventions from `census`; hits, blocked and conduits from `close`; audit
-from `audit`; owners from `owners`. Never a number from memory or a reader's summary.
+from `audit`; owners from `owners`. Never a number from memory or a reader's summary. The Spend line is
+the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the cap the owner approved
+(R8); no other spend figure or unit goes on it.
 
 ## Header
 
@@ -17,7 +19,7 @@ Audit: <sampled> sampled, <upheld> scanner errors upheld   PASS | FAIL | NOT BLI
 Escape sample: <read> files read over <rounds> rounds, <escapes> escapes   PASS | FAIL
 Canaries: <n> of 5 behaved as planted   PASS | FAIL
 Known sites: <found> of <given> | none given
-Spend: $<total> of $<cap> cap (measured | estimated from tokens)
+<upkeep-spend line>  Cap: <cap> weighted tokens
 Since last run: <per job site and coverage change> | definitions changed, not comparable | first run
 ```
 

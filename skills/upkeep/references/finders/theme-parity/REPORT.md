@@ -20,12 +20,14 @@ Fixed colours: <fixed_failing> failing, <fixed_fg + fixed_bg + fixed_both> in al
 Fixes: <proven> PROVEN, <partial> PARTIAL, <refuted> REFUTED, <blocked> BLOCKED
 Canaries: <behaved> of <expected> behaved; proof canary PROVEN | not   PASS | FAIL
 Ground truth: <off> of <samples> off by more than 2   PASS | FAIL
-Spend: <time> of <cap>, $<total> (measured | estimated from tokens)
+<upkeep-spend line>  Time: <time> of <time cap>
 ```
 
 Where each number comes from: Coverage and Switch from `verify --check coverage`; Nodes and Decided from
 the main `measure` summary; Clusters from `cluster`; Fixed colours from `parity`; Canaries from
-`verify --check canaries`; Ground truth from `verify --check truth`; Fixes by counting the fix lines.
+`verify --check canaries`; Ground truth from `verify --check truth`; Fixes by counting the fix lines. The
+Spend line is the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the machine
+time the run took against the time cap the owner approved (R8); no other spend figure or unit goes on it.
 
 If any line says FAIL, say first, above the header, that the run failed and which check. A PARTIAL run
 says above the header which routes were not rendered (or where the list is).

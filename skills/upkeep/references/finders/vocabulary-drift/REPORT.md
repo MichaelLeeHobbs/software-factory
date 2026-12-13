@@ -3,8 +3,9 @@
 Keep it under 150 lines and save it in the catalog folder as `report.md`. Take every number from tool
 output, never from memory or a worker's summary: coverage from the `verify --check coverage` summary;
 sites and terms from the real `terms` summary; mapping from `verify --check map`; candidates, verdicts,
-strength, seeds and spend from `tally`; canaries from `verify --check evidence`; the since-last-run line
-from `reuse`.
+strength and seeds from `tally`; canaries from `verify --check evidence`; the since-last-run line from
+`reuse`. The Spend line is the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then
+the cap the owner approved (R8); `tally`'s `spend` and any other spend figure or unit stay off it.
 
 ## Header
 
@@ -19,7 +20,7 @@ Concepts: <concepts>   Mapped: <mapped> of <required> required terms   PASS | FA
 Candidates: <judged> judged of <total> (rest cut by rank)
 Verdicts: <SYNONYM> synonym, <DISTINCT> distinct, <HOMONYM> homonym, <GENERIC> generic; <structural> structural
 Calibration: <classes calibrated> | not independent
-Spend: $<total> of $<cap> cap (measured | estimated from tokens)
+<upkeep-spend line>  Cap: <cap> weighted tokens
 Canaries: <passed> of 3 behaved as planted   PASS | FAIL
 Drifting concepts: <n> (last run: <n> | first run)
 ```
