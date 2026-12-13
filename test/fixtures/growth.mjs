@@ -2,6 +2,7 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import { declaredNames } from '../../bin/swf-guard.mjs';
 
 export const LINEAR_BOUND = 3;
+const MIN_SIDE_MS = 1;
 
 const TAIL = 'function f() {}\nexport { f as formatDate };\n';
 const run = (n) => ' '.repeat(n);
@@ -25,11 +26,14 @@ export const files = {
   spacedProperty: longLine((n) => `  name:${run(n)}x\ry`),
 };
 
-// Process CPU time, not wall time: other processes competing for the machine don't add to it.
+// This thread's CPU time, not wall time or the process's: neither other processes nor this process's other
+// threads (the garbage collector's among them) add to it (#248). Node 22, which the engines field allows, may
+// lack process.threadCpuUsage.
 const cpuMs = (run) => {
-  const start = process.cpuUsage();
+  const usage = process.threadCpuUsage?.bind(process) ?? process.cpuUsage.bind(process);
+  const start = usage();
   run();
-  const { user, system } = process.cpuUsage(start);
+  const { user, system } = usage(start);
   return (user + system) / 1000;
 };
 
@@ -46,6 +50,9 @@ export const growth = (fn, file, n) => {
     eightSmall = Math.min(eightSmall, cpuMs(() => Array.from({ length: 8 }, () => fn(small))));
     oneLarge = Math.min(oneLarge, cpuMs(() => fn(large)));
   }
+  // Windows reads a side under one timer step as 0, and the ratio would be Infinity or NaN: a pass for a check
+  // that wants growth, whatever the function does. Elsewhere so short a side is mostly noise.
+  if (Math.min(eightSmall, oneLarge) < MIN_SIDE_MS) throw new Error(`a side of ${file.name ?? 'the file'}(${n}) ran under ${MIN_SIDE_MS} ms of CPU time: raise n`);
   return oneLarge / eightSmall;
 };
 

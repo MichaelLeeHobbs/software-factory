@@ -247,6 +247,10 @@ test('the growth check flags the quadratic import scan the guard used to have', 
   assert.ok(ratio > LINEAR_BOUND, `one 4,000-line file cost only ${ratio.toFixed(2)}x eight 500-line files`);
 });
 
+test('the growth check refuses a side too short for the CPU timer, which would read as endless growth', () => {
+  assert.throws(() => growth(() => {}, files.blankLine, 1), /ms of CPU time: raise n/);
+});
+
 // The patterns #56 replaced, each run on the first line of the shape it was slow on.
 const OLD_METHOD = /^\s+(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\s+)*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<(?:[^<>]|<[^<>]*>)*>)?\s*\(/;
 // Each `n` puts the eight short runs well past the Windows CPU timer's 16 ms step.
