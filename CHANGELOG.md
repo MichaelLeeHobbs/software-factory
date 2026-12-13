@@ -2,6 +2,18 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.79.0 (2026-12-12)
+
+Fixes #241.
+
+- **find-reinvention's `finish` now tallies the run's spend against the approved run cap.** Before, it gave `tally` no `spend` or `cap` records, so `tally.out.jsonl` always showed zero spend and `over_cap` could never be true.
+  - `finish` needs `--run-cap <run cap>`: the cap the owner approved, plus any later approval. It passes `spend.jsonl` to `tally` as one `spend` record per stage, and that cap as the `cap` record.
+  - `finish` prints `run_cap` and `over_cap`. Passing the cap is reported, not a failed Check.
+  - The report's Spend line ends with `OVER the run cap` when the run's measured weighted tokens pass the cap. That figure includes the coordinator and the run workers, so the marker follows it, not `finish`'s `over_cap`, which covers the stages alone.
+  - A coordinator that runs `finish` without `--run-cap` now gets a usage error (exit 2).
+
+By hand: nothing.
+
 ## 0.78.0 (2026-12-12)
 
 Fixes #239.

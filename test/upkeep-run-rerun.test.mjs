@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ctx, temp, jsonl, text, git, stage, rowsOf, eligibleRows, callsSince, RULES, judgeAnswers, grouped, judgeRun, askedIn, CANARIES, CANARY_RULES, judgedRun, planPairs, recordFile, finishedRun, fileHash } from './fixtures/upkeep-run/harness.mjs';
+import { ctx, temp, jsonl, text, git, stage, rowsOf, eligibleRows, callsSince, RULES, judgeAnswers, grouped, judgeRun, askedIn, CANARIES, CANARY_RULES, judgedRun, planPairs, recordFile, finishedRun, fileHash, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
 
 describe('upkeep-run finish: failing runs and partial files', () => {
   it('fails the run when no canary was planted, after writing everything', () => {
@@ -22,7 +22,7 @@ describe('upkeep-run finish: failing runs and partial files', () => {
     assert.equal(stage(['runs', '--work', paths.work]).status, 0);
     const real = planPairs(paths.work).filter((p) => !p.group.startsWith('beside:'));
     assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(real)]).status, 0);
-    const r = stage(['finish', '--work', paths.work]);
+    const r = stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]);
     assert.deepEqual([r.status, r.summary.failing], [1, ['canary src/lib/humanReadableSize.ts: run beside its source not recorded']]);
   });
 
@@ -38,7 +38,7 @@ describe('upkeep-run finish: failing runs and partial files', () => {
     assert.deepEqual([capped.status, capped.summary.weighted], [4, 300000]);
     const unjudged = jsonl(join(work, 'judged.jsonl')).flatMap((j) => Object.entries(j.verdicts).filter(([, v]) => v === null).map(([m]) => m.split(':')[0]));
     assert.deepEqual([...new Set(unjudged)], ['src/pads.ts']);
-    assert.equal(stage(['finish', '--work', work]).status, 1);
+    assert.equal(stage(['finish', '--work', work, '--run-cap', RUN_CAP]).status, 1);
     const judge = jsonl(join(root, '.claude', 'clean-code', 'find-reinvention', 'files.jsonl')).filter((l) => l.check === 'judge');
     assert.deepEqual(judge.filter((l) => l.result !== 'ungrouped').map((l) => [l.path, l.result]), [
       ['src/dates.ts', 'judged'],
@@ -68,7 +68,7 @@ describe('upkeep-run finish: failing runs and partial files', () => {
     const [date, label] = ['src/dates.ts:1:formatDate', 'src/dates.ts:3:toDateLabel'];
     const parts = [date, label].map((id, i) => JSON.stringify({ t: 'part', group: 'G0003', id: `G0003.0${i + 1}`, members: [id], anchor: id }));
     writeFileSync(groupsPath, `${text(groupsPath)}${parts.join('\n')}\n`);
-    stage(['finish', '--work', work]);
+    stage(['finish', '--work', work, '--run-cap', RUN_CAP]);
     const dates = jsonl(join(entry, 'files.jsonl')).find((l) => l.path === 'src/dates.ts' && l.check === 'judge');
     assert.equal(dates.result, 'ungrouped');
   });
@@ -98,7 +98,7 @@ describe('upkeep-run finish: failing runs and partial files', () => {
     const path = join(temp, 'closure-runs.jsonl');
     writeFileSync(path, results.map((l) => `${JSON.stringify(l)}\n`).join(''));
     assert.equal(stage(['runs', '--work', work, '--record', path]).status, 0);
-    const finish = stage(['finish', '--work', work]);
+    const finish = stage(['finish', '--work', work, '--run-cap', RUN_CAP]);
     assert.deepEqual([finish.status, finish.summary.executed, finish.summary.top, finish.summary.not_runnable, finish.summary.failing], [0, 0, 0, 1, []], JSON.stringify(finish.summary));
   });
 
@@ -127,7 +127,7 @@ describe('a re-run', () => {
     assert.deepEqual(callsSince(before).map((c) => c.prompt.slice(0, 60)), []);
     const runs = stage(['runs', '--work', work2]);
     assert.deepEqual([runs.status, runs.summary.pairs, runs.summary.stored], [0, 0, 34]);
-    const again = stage(['finish', '--work', work2]);
+    const again = stage(['finish', '--work', work2, '--run-cap', RUN_CAP]);
     assert.deepEqual([again.status, again.summary.tokens, again.summary.failing], [0, 0, []]);
     assert.equal(text(join(root, '.claude', 'clean-code', 'find-reinvention', 'judgments.jsonl')), catalog);
     assert.equal(text(join(work2, 'verdicts.jsonl')), text(join(work, 'verdicts.jsonl')));
