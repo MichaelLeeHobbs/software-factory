@@ -8,12 +8,12 @@ Fixes #114.
 
 - **find-reinvention's inventory links calls written in five more forms.** A wrapper written in one of them used to count as a copy instead of a wrapper. The forms are:
   - `import lib = require('./lib')`, then `lib.f()`; `export = f` is now a default export, like `module.exports = f`.
-  - The statics of a class that `module.exports`, `exports.x` or `export =` holds, read through a require. They were rows with visibility `inner` and are now `exported`.
+  - The statics of a class that `module.exports`, `exports.x` or `export =` holds, read through a require. Such a class's non-private members, instance ones too, were rows with visibility `inner` and are now `exported`. Members of a class a top-level const holds now take the const's visibility, and statics of a class declaration that `export =` names are `exported`.
   - `ns.Format.bytes()`, a static reached through a namespace import or require.
   - `fmt.bind(null)(x)`.
   - A `require` inside a function body. Before, only top-level requires bound.
 - **A file that imports a class counts as an importer of the class's exported statics.** This covers a named import, a namespace import, a require and a re-export.
-- **A `require` the file declares itself binds nothing.** A local `function require` or a parameter named `require` used to link calls to the module the string names. A `require` made by `createRequire` still binds.
+- **A `require` the file declares itself binds nothing.** A local `function require` used to link calls to the module the string names; a parameter named `require` is skipped the same way now that requires inside functions bind. A `require` made by `createRequire`, a `declare`d one, and a global one from another script file still bind.
 
 By hand: nothing.
 

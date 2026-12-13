@@ -654,9 +654,13 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
   };
   const aliases = [];
   // A file that declares its own `require` (a function, a parameter) calls that, not Node's; createRequire makes Node's.
+  // A `declare` line only types Node's, and a script's global `var require` is seen from every file, so neither shadows.
   const isNodeRequire = (id) =>
     (checker.getSymbolAtLocation(id)?.declarations ?? []).every(
-      (d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && calleeName(ts, d.initializer.expression) === 'createRequire',
+      (d) =>
+        d.getSourceFile() !== id.getSourceFile() ||
+        d.flags & ts.NodeFlags.Ambient ||
+        (ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && calleeName(ts, d.initializer.expression) === 'createRequire'),
     );
   const required = (path, init) =>
     init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'require' && init.arguments.length === 1 && ts.isStringLiteral(init.arguments[0]) && isNodeRequire(init.expression)

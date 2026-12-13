@@ -649,6 +649,19 @@ describe('inventory regressions', () => {
     assert.deepEqual(calls['src/esm.mjs:4:m'], ['src/lib.js:1:f']);
     assert.deepEqual(rowNamed(recs, 'f').imported_by, ['src/esm.mjs']);
   });
+
+  it("keeps binding through a declare'd require or another script's global require (#114)", () => {
+    const recs = repoWith({
+      'src/lib.js': 'exports.f = function (n) {\n  return n;\n};\n',
+      'src/typed.ts': "declare const require: any;\nconst { f } = require('./lib');\nexport function t(n: number) {\n  return f(n);\n}\n",
+      'src/shim.js': 'var require = window.require;\n',
+      'src/use.js': "const { f } = require('./lib');\nfunction u(n) {\n  return f(n);\n}\nexports.u = u;\n",
+    });
+    const calls = callsById(recs);
+    assert.deepEqual(calls['src/typed.ts:3:t'], ['src/lib.js:1:f']);
+    assert.deepEqual(calls['src/use.js:2:u'], ['src/lib.js:1:f']);
+    assert.deepEqual(rowNamed(recs, 'f').imported_by, ['src/typed.ts', 'src/use.js']);
+  });
 });
 
 describe('coverage count pattern', () => {
