@@ -194,7 +194,7 @@ test('the CLI records a passing run under the repo key, beside the config', () =
   assert.match(res.stderr, /now reads light/);
 });
 
-test('--no-record passes the exit code through and records nothing, so a part of the suite never sets the class', () => {
+test('a passing --no-record run records nothing, so a part of the suite never sets the class', () => {
   const res = runCli(['run', '--repo', profiled([]), '--no-record', '--', ...node('process.exit(0)')]);
   assert.equal(res.status, 0, res.stderr);
   assert.equal(existsSync(join(res.home, 'load-profiles.json')), false);

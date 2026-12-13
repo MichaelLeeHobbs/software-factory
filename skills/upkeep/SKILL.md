@@ -208,7 +208,8 @@ reading and running commands there still work. So an entry that commits hands it
 **branch agent**, started with the Agent tool's `isolation: "worktree"` from a session in the target
 repo, its brief carrying [the block](../run-plan/references/isolated-agent-rules.md#the-block), its
 first command `git -C <its worktree> switch -c <branch> <recorded commit>` (the hash without `+dirty`;
-`<branch>` a name no earlier run left), then a frozen install there. It commits; every later change to
+`<branch>` a name no earlier run left), then a frozen install there. The brief also carries R4's
+load-wrapper line, since the branch agent never reads R4, with `<repo>` filled in as the target repo. It commits; every later change to
 the branch goes to it by SendMessage. Its worktree and branch outlive the run until the PR is merged or
 dropped: the report lists them as left open. Then, or when the run ends without a PR, remove them:
 `node ~/.claude/swf/bin/swf-worktree-remove.mjs --builder <repo> <its worktree>` (never `git worktree
@@ -244,19 +245,19 @@ header that steps and calibration passes were not independent.
 starts a session: CPU, free memory and working sessions across the whole machine, and the repo's load
 class against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps.
 - Exit 0: start the wave.
-- Exit 3 (no room, its `summary` says why): start nothing new. Let the workers already running finish,
-  then check again. With none of yours running, do the next unit yourself, one at a time (R11), and
-  check again before the next wave; say in the report header that some units ran in one context.
+- Exit 3 (no room, its `summary` says why): drop to one worker at a time. While any of yours run,
+  start none; when they have finished, start a wave of one, and check again before each wave. Name
+  the reasons in the report header.
 - Exit 1 (a bad `capacity` key in the config): name the key, then go on as if there were room. Exit 2:
   fix the arguments and rerun.
 
-Every test, build or render-build command the run makes goes through the load wrapper, from wherever
-it runs (R1's clone included), so other sessions' room checks count it:
-`node ~/.claude/swf/bin/swf-load.mjs run --repo <repo> [--no-record] -- "<the whole command, quoted
-as one argument>"`. It passes the exit code through. Add `--no-record` to everything but a run of the
-whole suite: a build, one file, a subset or a mutant's run would teach the repo's load profile the
-wrong class. Run a full suite or a build on its own, never beside another one or a
-wave of workers.
+**The load-wrapper line**, which every agent that runs a test or build command gets (R1's branch
+agent's brief carries it word for word): `Run every test, build or render-build command through node
+~/.claude/swf/bin/swf-load.mjs run --repo <repo> [--no-record] -- "<the whole command, quoted as one
+argument>", from wherever it runs, so other sessions' room checks count it; add --no-record to
+everything but a run of the whole suite, and run a whole suite or a build on its own.` It passes the
+exit code through. A build, one file, a subset or a mutant's run would read light and teach the
+repo's load profile the wrong class; a whole suite beside another heavy step reads high.
 
 **R5. Build and prove the tool.** Each entry's bookkeeping is a deterministic tool. Where the entry's
 step 0 says the tool ships, don't build it or read its `ALGORITHM.md`. Prove the installed copy against

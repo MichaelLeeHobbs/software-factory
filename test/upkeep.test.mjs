@@ -80,7 +80,9 @@ test('upkeep checks the machine has room before each wave and runs heavy steps t
   const r4 = router.slice(router.indexOf('**R4.'), router.indexOf('**R5.'));
   assert.match(r4, /Right before each wave[^]*swf-capacity\.mjs --repo <repo>/);
   assert.match(r4, new RegExp(`Exit ${EXIT_NO_ROOM} \\(no room`));
-  assert.match(r4, /swf-load\.mjs run --repo <repo> \[--no-record\] --/);
+  assert.match(r4, /\*\*The load-wrapper line\*\*[^]*swf-load\.mjs run --repo <repo> \[--no-record\] --/);
+  const r1 = router.slice(router.indexOf('**R1.'), router.indexOf('**R2.'));
+  assert.match(r1, /branch agent[^]*carries R4's\s+load-wrapper line/, "R1's branch agent never reads R4, so its brief carries the line");
   const setup = {};
   for (const line of readFileSync(join(skill, 'references', 'survey.md'), 'utf8').split(/\r?\n/)) {
     const cells = line.split('|').map((c) => c.trim());
@@ -92,9 +94,9 @@ test('upkeep checks the machine has room before each wave and runs heavy steps t
     const files = [join(skill, 'references', group, `${entry}.md`), ...(existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f)) : [])];
     return files.map((f) => readFileSync(f, 'utf8')).join('\n');
   };
-  const runsCommands = Object.keys(setup).filter((e) => /suite runs locally|\*\*build\*\*|build toolchain/.test(setup[e]));
+  const runsCommands = Object.keys(setup).filter((e) => /suite runs locally|\*\*build\*\*|build toolchain/.test(setup[e]) || /build command/.test(docsOf(e)));
   const drivesBrowser = Object.keys(setup).filter((e) => /\*\*browser\*\*/.test(setup[e]));
-  assert.ok(runsCommands.length >= 4 && drivesBrowser.length >= 3, 'survey.md Setup column parsed');
+  assert.ok(runsCommands.includes('asset-garden') && runsCommands.length >= 5 && drivesBrowser.length >= 3, 'survey.md Setup column parsed');
   assert.deepEqual(runsCommands.filter((e) => !/R4's load\s+wrapper/.test(docsOf(e))), [], 'entries that run a suite or build');
   assert.deepEqual(drivesBrowser.filter((e) => !/R4's (room check|load\s+wrapper)/.test(docsOf(e))), [], 'entries that drive a browser');
 });

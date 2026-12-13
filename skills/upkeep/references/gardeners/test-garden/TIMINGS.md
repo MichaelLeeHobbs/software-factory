@@ -87,7 +87,7 @@ Say whether the reports carried retry results.
 ## Confirming locally
 
 For the top suspects, or the suspects the user names when there is no CI history, run the single test
-20 times in a row in the work copy. Seeing both a pass and a fail CONFIRMS it. Twenty passes is BLOCKED,
+20 times in a row in the work copy, each through R4's load wrapper with `--no-record`. Seeing both a pass and a fail CONFIRMS it. Twenty passes is BLOCKED,
 reported as "not reproduced in 20 isolated runs: if it fails more often than about 1 run in 7 we would
 probably have seen it". Isolated runs miss flakes that depend on test order; say the runs were isolated.
 Local reruns never feed the `flaky` ranking, which uses CI outcomes only.

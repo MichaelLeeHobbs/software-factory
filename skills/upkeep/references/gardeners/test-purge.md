@@ -40,7 +40,7 @@ Never a candidate:
 4. **Nominate:** fan out cheap workers, one chunk of test files each, each given this file. Each returns candidates as file, test name, category and one line on why. A nomination is not a finding.
 5. **Prove each candidate** with the most capable model: read the test, the code it names and its history (blame or `git log` on the test, for the bug-fix rule), run it green on an unmodified copy, then get the proof its category names. Mutate only in a clone (R1), one per prover, restoring each mutated file before the next mutant; never in the branch agent's worktree. Every test run goes through R4's load wrapper with `--no-record`. No proof: it stays.
 6. **Delete** through R1's branch agent, on the purge branch at the recorded commit after its frozen install: the proven tests, and fixtures and helpers left with no user. One commit per category, its message listing each test and its proof.
-7. **Verify** in the branch agent's worktree: the suite and the repo's CI checks pass. Where the repo measures coverage, any drop is on lines a remaining test or the type checker still guards, or the report names it. Record the new count and suite time.
+7. **Verify** in the branch agent's worktree: the suite (through R4's load wrapper, a whole-suite run) and the repo's CI checks pass. Where the repo measures coverage, any drop is on lines a remaining test or the type checker still guards, or the report names it. Record the new count and suite time.
 8. **Open the change:** the pre-PR review (rules.md), its fixes made by the branch agent; Step 0 in swf:verbs, push the branch, then `open-change` with the report as its body. Tie a card only if the user names one.
 
 ## Report (the PR body)
