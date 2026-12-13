@@ -2,6 +2,16 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.75.0 (2026-12-12)
+
+Fixes #87 (the upkeep half; the manager half shipped in 0.39.0).
+
+- **Upkeep checks the machine has room before each wave of workers.** Right before each wave, and before it starts a browser or dev server, upkeep runs `swf-capacity.mjs --repo <repo>`, the same room check the manager runs before a session. With no room it drops to one worker at a time: it waits for its running workers to finish, then starts waves of one, checking again before each.
+- **Upkeep's test and build steps go through `swf-load.mjs run`.** test-garden's timing and confirming runs and its mutants, test-purge's baseline, proofs and final verify (the branch agent's brief now carries the wrapper line), the dependency-overlap and asset-garden builds and the component render build all run under the load wrapper. Other sessions' room checks now count them against `capacity.maxHeavy` and `capacity.maxVeryHeavy`.
+- **`swf-load.mjs run --no-record`** counts a step as running without recording its reading. Upkeep uses it for everything but a whole-suite run, because one test file, a mutant's run or a build would read light and pull the repo's learned class down.
+
+By hand: nothing.
+
 ## 0.74.0 (2026-12-12)
 
 Part of #124 (slice A: items 6, 4, 7 and 11).

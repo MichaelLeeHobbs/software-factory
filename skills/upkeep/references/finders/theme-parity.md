@@ -27,7 +27,7 @@ folder and never send them to a model.
 
 You hold the plan and the tool's summaries, never the node rows. Render and collect without a model.
 Attribution and choosing a fix: the most capable model. Render several pages at once only in batches
-within your concurrency limit.
+within your concurrency limit, each after R4's room check.
 
 ## 0. Build and prove the tool
 

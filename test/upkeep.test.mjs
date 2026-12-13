@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { EXIT_NO_ROOM } from '../bin/swf-capacity.mjs';
 
 const skill = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'upkeep');
 const fixtures = join(skill, 'assets', 'fixtures');
@@ -72,6 +73,32 @@ test('the entry count in SKILL.md matches the index rows', () => {
   const claimed = /^\d+$/.test(m[1]) ? Number(m[1]) : words.indexOf(m[1].toLowerCase());
   const rows = text.split(/\r?\n/).filter((l) => /^\| \[[^\]]+\]\(references\/(finders|censuses|gardeners)\//.test(l));
   assert.equal(claimed, rows.length, `SKILL.md says "${m[1]}" but the index has ${rows.length} rows`);
+});
+
+test('upkeep checks the machine has room before each wave and runs heavy steps through the load wrapper (#87)', () => {
+  const router = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+  const r4 = router.slice(router.indexOf('**R4.'), router.indexOf('**R5.'));
+  assert.match(r4, /Right before each wave[^]*swf-capacity\.mjs --repo <repo>/);
+  assert.match(r4, new RegExp(`Exit ${EXIT_NO_ROOM} \\(no room`));
+  assert.match(r4, /\*\*The load-wrapper line\*\*[^]*swf-load\.mjs run --repo <repo> \[--no-record\] --/);
+  const r1 = router.slice(router.indexOf('**R1.'), router.indexOf('**R2.'));
+  assert.match(r1, /branch agent[^]*carries R4's\s+load-wrapper line/, "R1's branch agent never reads R4, so its brief carries the line");
+  const setup = {};
+  for (const line of readFileSync(join(skill, 'references', 'survey.md'), 'utf8').split(/\r?\n/)) {
+    const cells = line.split('|').map((c) => c.trim());
+    if (/^\| [a-z]/.test(line)) setup[cells[1]] = cells[5];
+  }
+  const docsOf = (entry) => {
+    const group = ['finders', 'censuses', 'gardeners'].find((g) => existsSync(join(skill, 'references', g, `${entry}.md`)));
+    const dir = join(skill, 'references', group, entry);
+    const files = [join(skill, 'references', group, `${entry}.md`), ...(existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f)) : [])];
+    return files.map((f) => readFileSync(f, 'utf8')).join('\n');
+  };
+  const runsCommands = Object.keys(setup).filter((e) => /suite runs locally|\*\*build\*\*|build toolchain/.test(setup[e]) || /build command/.test(docsOf(e)));
+  const drivesBrowser = Object.keys(setup).filter((e) => /\*\*browser\*\*/.test(setup[e]));
+  assert.ok(runsCommands.includes('asset-garden') && runsCommands.length >= 5 && drivesBrowser.length >= 3, 'survey.md Setup column parsed');
+  assert.deepEqual(runsCommands.filter((e) => !/R4's load\s+wrapper/.test(docsOf(e))), [], 'entries that run a suite or build');
+  assert.deepEqual(drivesBrowser.filter((e) => !/R4's (room check|load\s+wrapper)/.test(docsOf(e))), [], 'entries that drive a browser');
 });
 
 test('every entry that keeps files in the ledger home writes them with upkeep-append.mjs, never Edit or Write (#195)', () => {
