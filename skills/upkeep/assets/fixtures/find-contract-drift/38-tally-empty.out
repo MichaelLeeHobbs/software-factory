@@ -4,4 +4,4 @@
 {"t":"cells","BREAKING":0,"LATENT":0,"LOOSE":0,"DISAGREE":0,"UNRESOLVED":0}
 {"t":"causes","local":0,"by_cause":{}}
 {"t":"evidence","CONFIRMED":0,"REFUTED":0,"BLOCKED":0,"by_basis":{}}
-{"t":"spend","total_cents":0,"cap_cents":0,"over_cap":false,"by_phase":{}}
+{"t":"spend","total_tokens":0,"cap_tokens":0,"over_cap":false,"by_phase":{}}

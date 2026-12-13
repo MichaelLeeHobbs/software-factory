@@ -282,8 +282,9 @@ Input (every type optional, any order):
 - `{"t":"cell","dir":word,"cause":str}` (other `cell` fields ignored)
 - `{"t":"reuse","group":name}`
 - `{"t":"evidence","verdict":word,"basis":word}` (other fields ignored)
-- `{"t":"spend","phase":name,"usd_cents":int}`
-- `{"t":"cap","usd_cents":int}`: at most one; a second is `duplicate`.
+- `{"t":"spend","phase":name,"tokens":int}`
+- `{"t":"cap","tokens":int}`: at most one; a second is `duplicate`. Both count model-weighted
+  tokens, the unit of the cap the owner approved (SKILL.md R8); the tool takes no dollar figure.
 
 Output: exactly seven records in this order.
 ```
@@ -293,7 +294,7 @@ Output: exactly seven records in this order.
 {"t":"cells","BREAKING":2,"LATENT":1,"LOOSE":5,"DISAGREE":1,"UNRESOLVED":3}
 {"t":"causes","local":1,"by_cause":{"config:naming@*":1,"lang-nullability":1}}
 {"t":"evidence","CONFIRMED":1,"REFUTED":0,"BLOCKED":1,"by_basis":{"diffed":1,"run":1}}
-{"t":"spend","total_cents":1025,"cap_cents":2500,"over_cap":false,"by_phase":{"judge":900,"prove":125}}
+{"t":"spend","total_tokens":1025,"cap_tokens":2500,"over_cap":false,"by_phase":{"judge":900,"prove":125}}
 ```
 
 ## Fixtures

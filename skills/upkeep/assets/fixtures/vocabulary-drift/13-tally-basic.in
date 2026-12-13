@@ -8,7 +8,7 @@ tally
 {"t":"candidate","status":"cut"}
 {"t":"seed","file":"domains.jsonl","lines":12,"read":12}
 {"t":"seed","file":"mapping.jsonl","lines":40,"read":40}
-{"t":"spend","phase":"map","usd_cents":125}
-{"t":"spend","phase":"judge","usd_cents":900}
-{"t":"spend","phase":"map","usd_cents":10}
-{"t":"cap","usd_cents":1000}
+{"t":"spend","phase":"map","tokens":125}
+{"t":"spend","phase":"judge","tokens":900}
+{"t":"spend","phase":"map","tokens":10}
+{"t":"cap","tokens":1000}

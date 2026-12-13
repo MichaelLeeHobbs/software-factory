@@ -6,4 +6,4 @@
 {"t":"evidence","CONFIRMED":0,"REFUTED":0,"BLOCKED":0}
 {"t":"cells","ok":0,"unreachable":0,"unstable":0,"blank":0,"blocked":0,"by_reason":{}}
 {"t":"reinvented","groups":0}
-{"t":"spend","total_cents":500,"cap_cents":400,"over_cap":true,"by_phase":{"10":200,"9":300}}
+{"t":"spend","total_tokens":500,"cap_tokens":400,"over_cap":true,"by_phase":{"10":200,"9":300}}

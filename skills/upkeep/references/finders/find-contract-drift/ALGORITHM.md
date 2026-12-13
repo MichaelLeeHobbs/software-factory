@@ -370,7 +370,7 @@ Print the seven records in CONTRACT.md order:
 5. `causes`: `local` counts UNRESOLVED cells with cause `local`; `by_cause` counts every other
    UNRESOLVED cell per cause, keys sorted.
 6. `evidence`: counts of each verdict, always all three keys; `by_basis` per basis, keys sorted.
-7. `spend`: `total_cents` is the sum of `usd_cents`; `cap_cents` is the cap or 0; `over_cap` is true
+7. `spend`: `total_tokens` is the sum of `tokens`; `cap_tokens` is the cap or 0; `over_cap` is true
    when the cap is above 0 and the total exceeds it; `by_phase` sums per `phase`, keys sorted.
 
 An object with no keys prints as `{}`. Exit 0.

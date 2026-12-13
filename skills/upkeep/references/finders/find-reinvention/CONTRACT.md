@@ -269,8 +269,9 @@ Input (every type optional, any order):
 - `{"t":"slice","status":str}`: `done` or `blocked`.
 - `{"t":"verdict","job":name,"verdict":str}`: `SAME`, `VARIANT` or `DIFFERENT`.
 - `{"t":"evidence","result":str}`: `CONFIRMED`, `REFUTED` or `BLOCKED`.
-- `{"t":"spend","phase":name,"usd_cents":int}`
-- `{"t":"cap","usd_cents":int}`: at most one.
+- `{"t":"spend","phase":name,"tokens":int}`
+- `{"t":"cap","tokens":int}`: at most one. Both count model-weighted tokens, the unit of the cap
+  the owner approved (SKILL.md R8); the tool takes no dollar figure.
 - `{"t":"closed","job":name}`: a job the user closed, as `accepted` prints it.
 
 A value outside its closed list is `bad_field`. A second `cap` record, or a second `closed` record for
@@ -284,7 +285,7 @@ Output: exactly seven records in this order.
 {"t":"verdicts","SAME":2,"VARIANT":1,"DIFFERENT":1}
 {"t":"evidence","CONFIRMED":1,"REFUTED":0,"BLOCKED":1}
 {"t":"jobs","reinvented":2,"closed":0}
-{"t":"spend","total_cents":1025,"cap_cents":2500,"over_cap":false,"by_phase":{"describe":125,"judge":900}}
+{"t":"spend","total_tokens":1025,"cap_tokens":2500,"over_cap":false,"by_phase":{"describe":125,"judge":900}}
 ```
 
 ## Fixtures
