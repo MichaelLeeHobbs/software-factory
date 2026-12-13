@@ -176,8 +176,10 @@ and store it with `runs --record <file>`, which plans again.
 `finish` runs `accepted` and `tally`, writes the catalog (CATALOG.md), `canaries.result.jsonl` and
 `jobs.ranked.jsonl` (every open job by reach, REPORT.md "Header"), checks
 this entry's Check, and prints the report's headline numbers and `tokens`: the model-weighted tokens all
-stages of this run spent. Exit 1 means the Check failed; `failing` says how, and the catalog is still
-written. Then R10: the report from [REPORT.md](find-reinvention/REPORT.md), and the run record with
+stages of this run spent. Run it as `finish --work <work folder> --run-cap <run cap>`, the run cap the
+owner approved plus any later approval: `tally` sums `spend.jsonl` per stage against it, and `over_cap`
+is true when `tokens` passed it. Exit 1 means the Check failed; `failing` says how, and the catalog is
+still written. Then R10: the report from [REPORT.md](find-reinvention/REPORT.md), and the run record with
 `tokens` from `finish`. Neither `finish` nor you commit anything.
 
 At any time, free, `coverage --root <repo> [--package <dir>] [--file <path>]` (no `--work`) says per
