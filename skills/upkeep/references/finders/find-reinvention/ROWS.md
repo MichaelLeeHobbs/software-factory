@@ -30,6 +30,10 @@ row they re-export, and count them as importers of it.
 A named function expression bound to no name (`module.exports = function parse() {}`) is a row under its
 own name: `exported` when assigned to `module.exports`, otherwise `private` or `inner`.
 
+A method takes its class's visibility, `private` when the member itself is. A class expression counts as
+a declaration when `module.exports`, `exports.x` or `export =` takes it (`exported`) or a top-level
+const holds it (as that const). A file that imports a class counts as an importer of its exported statics.
+
 For every row record: `id` (`path:line:name`), `path`, `line`, `end` (last line), `name`, `kind`,
 `visibility`, `signature` (the parameter list and return type as written, whitespace collapsed; step 4
 splits oversize groups by it, as find-reinvention.md "4. Group" says), `hash` (the content hash below), `importers` (count),

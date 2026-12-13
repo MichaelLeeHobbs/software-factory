@@ -2,6 +2,21 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.76.0 (2026-12-12)
+
+Fixes #114.
+
+- **find-reinvention's inventory links calls written in five more forms.** A wrapper written in one of them used to count as a copy instead of a wrapper. The forms are:
+  - `import lib = require('./lib')`, then `lib.f()`; `export = f` is now a default export, like `module.exports = f`.
+  - The statics of a class that `module.exports`, `exports.x` or `export =` holds, read through a require. Such a class's non-private members, instance ones too, were rows with visibility `inner` and are now `exported`. Members of a class a top-level const holds now take the const's visibility, and statics of a class declaration that `export =` names are `exported`.
+  - `ns.Format.bytes()`, a static reached through a namespace import or require.
+  - `fmt.bind(null)(x)`.
+  - A `require` inside a function body. Before, only top-level requires bound.
+- **A file that imports a class counts as an importer of the class's exported statics.** This covers a named import, a namespace import, a require and a re-export.
+- **A `require` the file declares itself binds nothing.** A local `function require` used to link calls to the module the string names; a parameter named `require` is skipped the same way now that requires inside functions bind. A `require` made by `createRequire`, a `declare`d one, and a global one from another script file still bind.
+
+By hand: nothing.
+
 ## 0.75.0 (2026-12-12)
 
 Fixes #87 (the upkeep half; the manager half shipped in 0.39.0).
