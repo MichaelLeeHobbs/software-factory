@@ -112,16 +112,21 @@ Plant these, copied from real project files (SVG only, or synthetic rasters, nev
    must pair with it; a mirrored copy must stay apart from it.
 10. Icon pass in scope: a hand-made icon in a button labelled Close must be labelled `close`.
 
-Beyond R9, **the run fails** when:
-- a pass the user put in scope could not run (a declined pass makes no claim and plants no canary);
-- a canary was found in the real tree after the run, a secret-named file entered the snapshot, or the
-  catalog scan in CATALOG.md found a match;
-- the label sample check failed twice in a row on one batch.
+Beyond R9, **the run fails** when a planted file was found in the real tree after the run, a
+secret-named file entered the snapshot, or the catalog scan in CATALOG.md found a match.
+
+**Method** (R9) falls short when:
+- `canary`: a planted file lands other than its line above says; the label sample check failed twice in
+  a row on one batch;
+- `coverage`: a pass the user put in scope could not run (a declined pass makes no claim and plants no
+  canary).
+
+**Empty** (R9): never; the Survey marks a repo with no asset files not applicable.
 
 ## Fallbacks
 
 - **No image viewing:** loose groups and near pairs are confirmed only by a pixel comparison; with
   neither, they are BLOCKED and counted by class. Icon labels use names and usage context only, and the
   report says so.
-- **No raster decoder:** if the raster pass is in scope, the run fails at step 3; ask the user to decline
-  the pass or install a decoder themselves.
+- **No raster decoder:** if the raster pass is in scope, it cannot run at step 3, a `coverage` shortfall
+  (Check); ask the user to decline the pass or install a decoder themselves.

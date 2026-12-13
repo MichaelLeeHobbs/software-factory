@@ -2,6 +2,20 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.84.0 (2026-12-13)
+
+Part of #124.
+
+- **A run's method health is its own ledger field.** `check` now means only that the run finished and its record matches its report. The new `method` field is `ok` or the list of what fell short: `canary`, `coverage`, `process`. A run whose method isn't `ok` shows as `unproven (method:canary)`, never `failed`: its value is shown but never `clean`, and the unit stays due. A record without `method` reads as `ok`, so existing ledgers keep their meaning.
+  - A canary, known-answer or coverage check that fails is a shortfall, never a stop; any other failed `verify` check still fails the run. Every report opens with `Check:` and `Method:` lines, and each catalog's `check` field reads only the `Check:` line.
+  - Each metric entry's Check now lists run failures, method shortfalls and its empty condition apart; `test/upkeep.test.mjs` pins the split.
+  - `upkeep-run.mjs finish` prints `method` and `method_why`. A missed or unplanted canary, or a run where none of the top groups ran, is a method shortfall and no longer fails the run. A short inventory coverage at `init` no longer stops the run either: `init` prints `coverage_short` and goes on, and `finish` records a `coverage` shortfall.
+- **A canary the app can't express is `not_applicable`** (R7), with its reason. It stays out of the canary count and the report header names it. Marking one `not_applicable` while the repo has the construct is a `canary` shortfall. Today that is only type-rhythm's logged-out canary, which its `no_signin` record already handles.
+- **"Nothing to compare" is a status.** `empty` comes from `check: pass`, value 0 and `comparable` carrying `empty=1`. It is never failed and never clean, and it ages like `was_clean`. Each entry names its empty condition, tested before any coverage check; find-reinvention's `init` and `finish` print `empty` (fewer than two functions).
+- **Share limits allow one miss in a small scope** (R9). A limit of L% over n items allows `max(1, floor(L × n))` misses; a limit of 0 allows none. Every share gate (10 entries' tool specs, and find-reinvention's spec and tool) prints n, the misses and the allowance, and the reports show them. `shareAllowance` in `bin/upkeep-lib.mjs` is the one implementation.
+
+By hand: nothing.
+
 ## 0.83.0 (2026-12-13)
 
 Fixes #228.

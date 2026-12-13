@@ -87,8 +87,8 @@ path overlapping it (count its reason). A hit with none is a gap. Use sorted spa
 comparing every hit with every span; the result is the same.
 
 `coverage` is the share of hits accounted for by an occ or token; `ignored_share` is the share ignored.
-`pass` is true when there is at least one hit, no gap, and `floor(ignored * 10000 / hits)` is at most
-`--max-ignored-basis-points`. Print gaps sorted by path then start, then the summary.
+`allowed` is `allowance(max-ignored-basis-points, hits)`, where `allowance(L, n)` is 0 when `L` is 0, else `max(1, floor(L * n / 10000))` (SKILL.md R9's share limits). `pass` is true when there is
+at least one hit, no gap, and `ignored` is at most `allowed`. Print gaps sorted by path then start, then the summary.
 
 ## cluster
 

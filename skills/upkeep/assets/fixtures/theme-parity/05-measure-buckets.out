@@ -8,4 +8,4 @@
 {"t":"pair","id":"b8","screen":"list","theme":"light","key":"list|b8","bucket":"UNDECIDED","reason":"image","ratio":"","need":"","large":false,"fg":"","bg":"","fg_src":"--text","bg_src":"--surface"}
 {"t":"pair","id":"b9","screen":"home","theme":"light","key":"home|b9","bucket":"UNDECIDED","reason":"colour","ratio":"","need":"","large":false,"fg":"","bg":"","fg_src":"--text","bg_src":"--surface"}
 {"t":"pair","id":"b10","screen":"home","theme":"light","key":"home|b10","bucket":"UNDECIDED","reason":"colour","ratio":"","need":"","large":false,"fg":"","bg":"","fg_src":"--text","bg_src":"--surface"}
-{"t":"summary","nodes":10,"PASS":1,"FAIL":0,"UNDECIDED":7,"SKIPPED":1,"EXEMPT":1,"undecided_by_reason":{"canvas":1,"colour":4,"gradient":1,"image":1},"undecided_share":"0.8750","colour_share":"0.5000","result":"FAIL"}
+{"t":"summary","nodes":10,"PASS":1,"FAIL":0,"UNDECIDED":7,"SKIPPED":1,"EXEMPT":1,"undecided_by_reason":{"canvas":1,"colour":4,"gradient":1,"image":1},"undecided_share":"0.8750","colour_share":"0.5000","undecided_allowed":1,"colour_allowed":1,"result":"FAIL"}

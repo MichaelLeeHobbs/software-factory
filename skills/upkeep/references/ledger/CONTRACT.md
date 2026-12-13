@@ -98,6 +98,7 @@ failure deciding:
 | `value` | `int` or `null` |
 | `comparable` | `name` made of `key=value` pairs joined by `;`, split at each pair's first `=`; every key non-empty and distinct, a value may be empty; the first pair `mode=full` or `mode=degraded` |
 | `report` | `name` or `null` |
+| `method` | optional: absent (read as `ok`), `ok`, or a non-empty array of distinct values from `canary`, `coverage`, `process`. Any other value, `null` and `[]` included, is `bad_field` |
 | `tokens` | optional: absent, or an `int`. Absent is never `missing_field`; any other value, `null` included, is `bad_field`. Never printed |
 | `cents` | optional, as `tokens`: the run's list-price spend in US cents. Never printed |
 
@@ -135,8 +136,8 @@ ledger line, sorted by `line`; one `summary`.
 | Field | Meaning |
 |---|---|
 | `unit` | `applies`, `not_applicable`, `no_metric` (kind `none`), or `unknown` (ledger lines but no unit) |
-| `status` | `unmeasured`, `failed`, `unverified`, `unproven`, `needs_setup`, `clean`, `was_clean`, `measured` |
-| `reason` | why, for `failed` (the degraded thing), `unverified`, `unproven`, `needs_setup`; else `null` |
+| `status` | `unmeasured`, `failed`, `unverified`, `unproven`, `needs_setup`, `empty`, `clean`, `was_clean`, `measured` |
+| `reason` | why, for `failed` (the degraded thing), `unverified`, `unproven` (`method:` and the method list for a run whose method is not `ok`), `needs_setup`; else `null` |
 | `metric`, `value`, `at`, `commit` | from the latest valid record, or `null` |
 | `trend` | `down`, `up`, `same`, `new_baseline`, `not_comparable` or `none` |
 | `delta` | latest value minus previous value, for `down`, `up` and `same` |
@@ -147,7 +148,7 @@ ledger line, sorted by `line`; one `summary`.
 | `ratio` | age over threshold, for a measured row of an applicable unit |
 | `due` | whether the row is due |
 | `rank` | the recommendation order among due rows, from 1 |
-| `good_line`, `good_value` | the latest clean-evidence record (pass, full, not dirty) and its value |
+| `good_line`, `good_value` | the latest clean-evidence record (pass, full, not dirty, method `ok`) and its value |
 | `line` | ledger line of the latest valid record; `null` only for `unmeasured` |
 
 `problem` carries `field` only for `missing_field` and `bad_field`, and `of` (the earlier line) only for

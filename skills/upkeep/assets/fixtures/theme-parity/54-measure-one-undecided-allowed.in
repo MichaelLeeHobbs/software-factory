@@ -1,0 +1,5 @@
+measure
+{"t":"node","id":"t1","screen":"home","theme":"light","key":"home|t1","fg":"rgb(0, 0, 0)","layers":[{"color":"rgb(255, 255, 255)","opacity":"1","src":"--surface"}],"canvas":"rgb(255, 255, 255)","size":"16","weight":400,"flags":[],"skip":"","exempt":"","fg_src":"--text"}
+{"t":"node","id":"t3","screen":"home","theme":"light","key":"home|t3","fg":"rgb(0, 0, 0)","layers":[{"color":"rgb(255, 255, 255)","opacity":"1","src":"--surface"}],"canvas":"rgb(255, 255, 255)","size":"16","weight":400,"flags":["gradient"],"skip":"","exempt":"","fg_src":"--text"}
+{"t":"node","id":"t4","screen":"home","theme":"light","key":"home|t4","fg":"rgb(0, 0, 0)","layers":[{"color":"rgb(255, 255, 255)","opacity":"1","src":"--surface"}],"canvas":"rgb(255, 255, 255)","size":"16","weight":400,"flags":[],"skip":"","exempt":"","fg_src":"--text"}
+{"t":"node","id":"t5","screen":"home","theme":"light","key":"home|t5","fg":"rgb(0, 0, 0)","layers":[{"color":"rgb(255, 255, 255)","opacity":"1","src":"--surface"}],"canvas":"rgb(255, 255, 255)","size":"16","weight":400,"flags":[],"skip":"","exempt":"","fg_src":"--text"}

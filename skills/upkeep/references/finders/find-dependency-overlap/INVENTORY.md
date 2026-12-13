@@ -104,4 +104,4 @@ extractor.
 A multi-line import counts once in both. The pattern also matches imports inside comments and strings,
 so a file one or two short for that reason needs no adjustment while its workspace passes. For another
 language, write one pattern per import form before step 2 and list it in the report. If you cannot write
-one, coverage cannot be checked and the run fails.
+one, coverage cannot be checked: a `coverage` shortfall (R9).

@@ -1,0 +1,4 @@
+{"t":"row","skill":"find-token-drift","scope":"apps/web","unit":"applies","status":"measured","reason":null,"metric":"drifted_values","value":3,"trend":"down","delta":-2,"prev_line":1,"trend_key":null,"at":"2026-11-01T10:00:00Z","commit":"cccccccccccccccccccccccccccccccccccccccc","days":14,"commits":2,"ratio":"0.0800","due":false,"rank":null,"good_line":3,"good_value":3,"line":3}
+{"t":"coverage","scope":"apps/web","units":1,"measured":1,"clean":0,"due":0,"needs_setup":0}
+{"t":"total","units":1,"measured":1,"clean":0,"due":0,"needs_setup":0}
+{"t":"summary","read":3,"shown":1,"duplicates":0,"superseded":2,"rejected":0,"rows":1,"due":0,"through":"2026-11-01T10:00:00Z"}

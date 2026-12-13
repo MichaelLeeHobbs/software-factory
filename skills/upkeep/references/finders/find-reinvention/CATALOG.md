@@ -48,11 +48,12 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `scope` | `.` for the whole repo, else the package's repo-relative path with `/` separators |
 | `at` | UTC time the run finished, `YYYY-MM-DDTHH:MM:SSZ` |
 | `commit` | `init`'s `commit`: the full hash, with `+dirty` if the working tree had changes; `none` without version control |
-| `check` | `fail` if the report says the run failed; `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word; otherwise `pass` |
+| `check` | `fail` if the report's `Check:` line says `fail` (a method shortfall alone never does); `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word; otherwise `pass` |
+| `method` | `finish`'s `method`: `ok`, or the sorted list of what fell short under the Check's method conditions (SKILL.md R9) |
 | `degraded` | `false`, or `parser` when `init` printed `degraded: parser`: the run stopped there, so `check` is `fail` and `value` is `null` |
 | `metric` | `jobs_2plus` |
 | `value` | the integer on the report's `Jobs implemented 2+ times` line, or `null` when the run stopped before `finish` produced it |
-| `comparable` | `mode=full`, or `mode=degraded` with `degraded: parser`, then `;` and this skill's fields sorted by key: `accepted` (lines in `accepted.jsonl`, 0 without one; each line can lower `value` without a code change), `domains` (lines in `domains.jsonl`; the list is append-only, so its length is its version), `nojob` (lines in `nojob.jsonl`) |
+| `comparable` | `mode=full`, or `mode=degraded` with `degraded: parser`, then `;` and this skill's fields sorted by key: `accepted` (lines in `accepted.jsonl`, 0 without one; each line can lower `value` without a code change), `domains` (lines in `domains.jsonl`; the list is append-only, so its length is its version), `empty` (`1`, only when `finish` printed `empty: true`), `nojob` (lines in `nojob.jsonl`) |
 | `report` | repo-relative path of this run's `report.md` |
 | `tokens` | `finish`'s `tokens`, the model-weighted tokens this run's stages spent; left out when the run stopped before `finish` |
 

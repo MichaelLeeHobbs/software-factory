@@ -109,15 +109,20 @@ not append a second run record.
 ## Check
 
 **The run fails**, and the report says so above the header, when any of these happens:
-- the marker canary in MARKERS.md is missed, or its planted string literal is counted;
 - the report's marker count differs from the step 2 search count minus the skipped paths;
-- a Delete or Rewrite row lacks its issue state with a read date, or its commit, as EVIDENCE.md requires;
-- a verdict canary lands on a different verdict;
-- a debt-ledger marker in scope is missing from your list (when that list exists);
 - after step 7, an approved marker is still present, an unapproved marker is gone, or the diff touches a
   non-comment line;
 - the run record is missing, or disagrees with this report's commit, value or check.
 
-A check that could not run has failed. The run is `partial` when any marker is Unproven, or when version
+**Method** (R9) falls short when:
+- `canary`: the marker canary in MARKERS.md is missed, or its planted string literal is counted; a
+  verdict canary lands on a different verdict;
+- `coverage`: a debt-ledger marker in scope is missing from your list (when that list exists);
+- `process`: a Delete or Rewrite row lacks its issue state with a read date, or its commit, as
+  EVIDENCE.md requires.
+
+**Empty** (R9): never; no marker in the scope is a clean result.
+
+A condition that could not be checked counts as holding. The run is `partial` when any marker is Unproven, or when version
 control or tracker access was missing. Step 3 is the slow one: look up issues one at a time, write each
 result to the work folder as you go, and resume from there.

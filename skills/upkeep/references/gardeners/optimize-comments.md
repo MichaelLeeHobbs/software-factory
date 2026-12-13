@@ -8,7 +8,7 @@ vendored files.
 Every comment is paid for on every read, and a stale one is worse than none: the agent believes it. So the
 default verdict is **Delete**, and a comment has to earn its place. This entry edits comments (and, with
 permission, renames tests); it builds no tool and plants no canaries. From the run protocol it uses R1
-(work folder, no commits), R3, R9's "a check that could not run has failed" and R12; its report and run
+(work folder, no commits), R3, R9's "a condition that could not be checked counts as holding" and R12; its report and run
 record are in [RUN-RECORD.md](optimize-comments/RUN-RECORD.md).
 
 ## The keep test

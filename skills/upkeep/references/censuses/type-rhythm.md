@@ -66,7 +66,7 @@ profile, or a `no_signin` record when the app has no sign-in; navigation by URL 
 
 Capture 5 routes at one viewport. Run `unmatched`. With the most capable model, propose `rolemap` entries
 for the listed site keys from the keys and the source alone, never from sizes, and seed it with the
-component library's variant classes. Re-run `unmatched` until unassigned is under 5% of text elements, or
+component library's variant classes. Re-run `unmatched` until unassigned is within the tally gate's allowance (5% of text elements, R9), or
 tell the user which keys stay unassigned.
 
 ## 4. Estimate and approve
@@ -100,13 +100,18 @@ R10, with REPORT.md. Give the work folder's path and size and offer to delete it
 Beyond R9, **the run fails** when:
 - the collector's source contains a banned name (COLLECTOR.md "Limits");
 - `verify --check captures` does not pass after the recapture;
-- `verify --check canaries` reports any failed entry: a signed-out capture (on an app with a sign-in)
-  or an impossible route was accepted; an off-scale label (c1) or an inherited off-scale size (c3)
-  graded on, or c3's owner was not its parent; an on-scale heading (c2) graded off; off-scale padding
-  (c4) graded on; screen-reader text (c5) counted; a `display: none` element (c6) seen; a centred block (c7) not graded auto; a planted id
-  (c8) not normalised;
-- `tally` reports a `FAIL` gate in the final run;
 - the user named an inconsistency they see, and no finding in the report covers it.
+
+**Method** (R9) falls short when:
+- `canary`: `verify --check canaries` reports any failed entry: a signed-out capture (on an app with a
+  sign-in) or an impossible route was accepted; an off-scale label (c1) or an inherited off-scale size
+  (c3) graded on, or c3's owner was not its parent; an on-scale heading (c2) graded off; off-scale
+  padding (c4) graded on; screen-reader text (c5) counted; a `display: none` element (c6) seen; a centred
+  block (c7) not graded auto; a planted id (c8) not normalised;
+- `coverage`: `tally` reports a `FAIL` gate in the final run (more unassigned elements than its printed
+  allowance).
+
+**Empty** (R9): never; a route that renders has text to measure.
 
 Without parallel work, a capture is done when its file exists under its final name; resume from the
 `todo` list.

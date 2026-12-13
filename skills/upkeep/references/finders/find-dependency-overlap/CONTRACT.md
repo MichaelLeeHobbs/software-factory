@@ -180,7 +180,7 @@ Input:
 Output, per app in byte order: its `size` records, then its `app` record. Then `summary`.
 ```
 {"t":"size","app":"web","package":"moment","initial":5120,"lazy":0,"copies":1}
-{"t":"app","app":"web","total":10000,"first_party":4000,"unattributed":300,"coverage":"0.9700","pass":true}
+{"t":"app","app":"web","total":10000,"first_party":4000,"unattributed":300,"coverage":"0.9700","allowed":500,"pass":true}
 {"t":"summary","apps":1,"chunks":2,"failed":0}
 ```
 
@@ -201,8 +201,8 @@ Output: `unlisted`, then `short`, then `adjusted`, then `workspace` records, the
 {"t":"unlisted","path":"apps/web/src/Card.vue"}
 {"t":"short","path":"apps/web/src/a.ts","parser":3,"pattern":4}
 {"t":"adjusted","path":"apps/api/gen.py","reason":"pattern matches import inside docstrings"}
-{"t":"workspace","workspace":"apps/web","parser":40,"pattern":41,"covered":40,"coverage":"0.9756","pass":false}
-{"t":"summary","files":12,"adjusted":1,"unlisted":1,"parser":90,"pattern":91,"covered":90,"coverage":"0.9890","adjusted_share":"0.0833","pass":false}
+{"t":"workspace","workspace":"apps/web","parser":40,"pattern":41,"covered":40,"coverage":"0.9756","misses":1,"allowed":1,"pass":true}
+{"t":"summary","files":12,"adjusted":1,"unlisted":1,"parser":90,"pattern":91,"covered":90,"coverage":"0.9890","misses":1,"allowed":1,"adjusted_share":"0.0833","adjusted_allowed":1,"pass":false}
 ```
 
 ## Fixtures

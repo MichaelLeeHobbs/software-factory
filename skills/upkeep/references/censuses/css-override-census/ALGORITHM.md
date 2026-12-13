@@ -207,8 +207,9 @@ Ignore `file` records with `canary` true. Then:
 
 `counted` is the number of `count` records, `parsed` the counted paths whose `file` has `parsed` true,
 `unparsed` and `missing` and `extra` the problem counts, `coverage` the basis-point ratio
-`parsed / counted`. `pass` is true when `missing` and `extra` are 0 and the coverage basis points are at
-least `--min-basis-points`. Print the problems sorted by `path`, then by `kind` in byte order, then the
+`parsed / counted`, `misses` = `counted - parsed`, and `allowed` = 0 when `--min-basis-points` is 10000,
+else `max(1, floor((10000 - min-basis-points) * counted / 10000))` (SKILL.md R9's share limits). `pass` is
+true when `counted` is at least 1, `missing` and `extra` are 0, and `misses` is at most `allowed`. Print the problems sorted by `path`, then by `kind` in byte order, then the
 summary. Exit 0 when `pass`, else 1.
 
 ## verify --check causes

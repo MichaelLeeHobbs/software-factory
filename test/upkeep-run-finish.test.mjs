@@ -143,8 +143,8 @@ describe('upkeep-run finish', () => {
     const spent = jsonl(join(paths.work, 'spend.jsonl')).reduce((n, s) => n + s.weighted, 0);
     assert.ok(spent > 0);
     assert.deepEqual(
-      [r.summary.tokens, r.summary.rows, r.summary.reinvented, r.summary.canaries, r.summary.canaries_ok, r.summary.executed, r.summary.top, r.summary.evidence, r.summary.failing],
-      [spent, 40, 4, 2, 2, 4, 4, { CONFIRMED: 32, REFUTED: 0, BLOCKED: 0 }, []],
+      [r.summary.tokens, r.summary.rows, r.summary.reinvented, r.summary.canaries, r.summary.canaries_ok, r.summary.executed, r.summary.top, r.summary.evidence, r.summary.failing, r.summary.method, r.summary.method_why],
+      [spent, 40, 4, 2, 2, 4, 4, { CONFIRMED: 32, REFUTED: 0, BLOCKED: 0 }, [], 'ok', []],
     );
 
     for (const name of ['rows.jsonl', 'domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'files.jsonl']) sameAs(join(paths.entry, name), name);

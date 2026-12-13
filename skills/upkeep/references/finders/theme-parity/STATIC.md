@@ -30,8 +30,8 @@ set to `#6b7280` in the root or light scope only, declared in one rule with a ba
 `--tp-canary-surface` set to `#ffffff` in light and `#1f2937` in dark (the pair must PASS in light and
 FAIL in dark, at 4.83 and 3.03),
 and a literal `#333333` in a copied component rule (it must appear in the literal list). Run steps 2 to 6
-on the copy as well. **The static run fails** when a fixture fails, a canary is not found, or `measure`
-returns FAIL.
+on the copy as well. **The static run fails** when a fixture fails; a canary not found is a `canary` shortfall and
+`measure` returning FAIL a `coverage` shortfall (R9).
 
 ## Report
 

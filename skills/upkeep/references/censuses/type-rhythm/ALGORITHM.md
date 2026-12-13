@@ -194,5 +194,7 @@ descending, then `owner`. Print the first 30.
 `size` values over used `text` records; `sizes_off` distinct sizes with at least one record graded
 `off`; `scale_sizes` distinct size step values; the same three for weights; `space_in_use` distinct
 `value`s over used `box` records whose `auto` is false; `space_off` distinct values with a record graded
-`off`; `scale_space`; `unassigned_bp` = unassigned elements / text elements; `gate` `FAIL` when that ratio
-in basis points is above `--max-unassigned-basis-points`, else `PASS` (also `PASS` for `"-"`).
+`off`; `scale_space`; `unassigned_bp` = unassigned elements / text elements; `unassigned` elements; `allowed` = 0
+when `--max-unassigned-basis-points` is 0, else `max(1, floor(max-unassigned-basis-points * text / 10000))`
+(SKILL.md R9's share limits); `gate` `FAIL` when `unassigned` exceeds `allowed`, else `PASS` (also `PASS`
+for `"-"`).

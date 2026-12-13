@@ -102,4 +102,4 @@ In this table `\|` stands for a plain `|` (escaped for the table).
 TypeScript classes are not in the pattern, so a file with DTO classes shows parser surplus, which the
 check allows. A Python `class` inside a docstring is matched by the pattern; adjust that file with that
 reason. For another language, write one pattern per declaration form before step 2 and list it in the
-report. If you cannot write one, coverage cannot be checked and the run fails.
+report. If you cannot write one, coverage cannot be checked: a `coverage` shortfall (R9).

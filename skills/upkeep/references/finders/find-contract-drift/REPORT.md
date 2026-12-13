@@ -13,7 +13,7 @@ the owner approved (R8); `tally`'s `spend` and any other model-spend figure or u
 Contract drift audit: <repo>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Routed: <situation -> tool, one per line, or none>
-Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS | FAIL
+Coverage: <coverage> over <files> files, <misses> missed of <allowed> allowed (<adjusted> adjusted of <adjusted_allowed> allowed: <reasons>)   PASS | FAIL
 Shapes: <total> (<by side>; <by origin>)   Excluded: <total> (<by reason>)   Unparsed: <languages> | none
 Groups: <total>; judged <n>, reused <n>, cut by cap <n>
 Cells: <BREAKING> breaking, <DISAGREE> disagree, <UNRESOLVED> unresolved, <LATENT> latent, <LOOSE> loose
@@ -25,8 +25,8 @@ Network off during proof: yes | no
 Since last run: <reused> verdicts reused, <reopened> accepts reopened, <stale> accepts stale (appendix) | first run
 ```
 
-If any line says FAIL, or a check in [find-contract-drift.md](../find-contract-drift.md) failed, say first, above the header, that the run failed
-and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line, and each check in [find-contract-drift.md](../find-contract-drift.md)
+that failed, goes under the list that file's Check names it in.
 
 Each unresolved cause gets its fix in words: `config:naming@*: 214 cells; state the serializer naming
 policy`, `lang-nullability: 90 cells; adopt a null-marking annotation or annotate the fields`.

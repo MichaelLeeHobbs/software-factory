@@ -150,7 +150,7 @@ then a summary. Exit 1 unless `pass`.
 
 ```
 {"t":"gap","path":"a.css","start":30,"len":4,"line":2,"raw":"12px"}
-{"t":"summary","hits":5,"occ":4,"token":1,"ignored":0,"by_reason":{"comment":0,"non-style":0},"gaps":0,"coverage":"1.0000","ignored_share":"0.0000","pass":true}
+{"t":"summary","hits":5,"occ":4,"token":1,"ignored":0,"by_reason":{"comment":0,"non-style":0},"gaps":0,"coverage":"1.0000","ignored_share":"0.0000","allowed":1,"pass":true}
 ```
 
 ### cluster

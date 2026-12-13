@@ -14,6 +14,7 @@ import {
   MAX_INT,
   parseToolArgs,
   readToolInput,
+  shareAllowance,
   ToolError,
 } from '../bin/upkeep-lib.mjs';
 import { git, isolateGit } from './fixtures/git-sandbox.mjs';
@@ -211,4 +212,13 @@ test('basis points floor the ratio and print four decimals', () => {
   assert.equal(basisPointText(basisPoints(1n, 3n)), '0.3333');
   assert.equal(basisPointText(basisPoints(5n, 5n)), '1.0000');
   assert.equal(basisPointText(basisPoints(0n, 0n)), '0.0000');
+});
+
+test('a positive share limit allows at least one miss, and a limit of zero or less allows none', () => {
+  assert.equal(shareAllowance(500n, 4n), 1n);
+  assert.equal(shareAllowance(500n, 0n), 1n);
+  assert.equal(shareAllowance(500n, 100n), 5n);
+  assert.equal(shareAllowance(500n, 119n), 5n);
+  assert.equal(shareAllowance(0n, 1000n), 0n);
+  assert.equal(shareAllowance(-100n, 1000n), 0n);
 });

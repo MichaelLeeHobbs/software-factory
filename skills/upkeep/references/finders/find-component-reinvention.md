@@ -58,7 +58,7 @@ share marks its remaining units BLOCKED `cap_reached`.
 Pack rows into slices with `slice`. Give each worker one slice and the worker brief in ROWS.md. Check each
 returned slice with `verify --check ids` and `verify --check rows`; send rejected rows back once with the
 problem named, then count what is still rejected as BLOCKED. Run `verify --check rows` over all rows at
-the end: two or more `other` rows making up more than 10% fail the step.
+the end: more `other` rows than its printed allowance (10% of rows, R9) fail the step.
 
 ## 3. Group
 
@@ -107,20 +107,24 @@ row qualifies, write a hand-rolled badge and empty state in the package's framew
 and copy from those. They are grouped and rendered with the canaries and, like them, never enter `tally`,
 the report's families or decisions.
 
-With no real group, nothing in the scope is built twice: `families_2plus` is 0, and the canary groups
-alone carry the visual proof. Beyond R9, **the run fails** when:
-- canary 1 is not grouped with its source, not judged VARIANT, or its diff against its source is not
-  noticeable in exactly the changed state;
-- canary 2 is not judged SAME, or any pair with its source has a differing pixel;
-- canary 3 is not grouped with its source, not judged VARIANT, or not noticeable in its default state;
-- canary 4 is judged SAME or VARIANT with any member of canary 1's source's class;
+Beyond R9, **the run fails** when:
 - `diff` reports a problem you could not resolve;
-- the visual half did not run (any static fallback trigger); or real groups exist and none has two
-  members rendered `ok` in one state; or more than half the planned real cells are not `ok`;
 - the after-step check finds a change in the live tree.
+
+**Method** (R9) falls short when:
+- `canary`: canary 1 is not grouped with its source, not judged VARIANT, or its diff against its source
+  is not noticeable in exactly the changed state; canary 2 is not judged SAME, or any pair with its
+  source has a differing pixel; canary 3 is not grouped with its source, not judged VARIANT, or not
+  noticeable in its default state; canary 4 is judged SAME or VARIANT with any member of canary 1's
+  source's class;
+- `coverage`: the inventory's `verify --check coverage` still fails once what can be fixed is fixed (R9); the visual half did not run (any static fallback trigger); or real groups exist and none
+  has two members rendered `ok` in one state; or more than half the planned real cells are not `ok`.
+
+**Empty** (R9): no real group. Nothing in the scope is built twice, `families_2plus` is 0, and the canary
+groups alone carry the visual proof.
 
 ## Static fallback
 
 When the visual half cannot run, still run steps 0 to 4 and 7. Every member's evidence is BLOCKED, every
-finding says "unproven", the header's Visual proof line says FAIL with the trigger, and the run fails.
+finding says "unproven", the header's Visual proof line says FAIL with the trigger, and the method falls short on `coverage` (Check).
 Canaries 1 to 4 are still checked for grouping and verdicts.

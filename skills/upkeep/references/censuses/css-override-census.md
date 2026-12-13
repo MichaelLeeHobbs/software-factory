@@ -92,11 +92,17 @@ Expected `canaries` record: `files` 1, `rules` 4, `bad` 0, `important` 2, `inter
 `dead_tokens` 1, `deep_rules` 1, `id_rules` 1, `max_spec` `[1,4,0]`, `z_uses` 0, `z_named_uses` 0. With the
 component canary: `files` 2, `rules` 6, `important` 3, `internal_rules` 3, `z_uses` 1, the rest unchanged.
 
-Beyond R9, **the run fails** when:
-- the `canaries` record differs from the expected one in any field;
-- a canary declaration gets the wrong cause, or the reduced-motion one is classed `library`;
-- `unchecked_tokens` is above 0 in the census of record;
-- a head that matches an installed UI dependency has neither a prefix nor a reason in the appendix;
-- a known override the user supplied is not flagged as the user described.
+Beyond R9, **the run fails** when a known override the user supplied is not flagged as the user
+described.
+
+**Method** (R9) falls short when:
+- `canary`: the `canaries` record differs from the expected one in any field; a planted declaration gets
+  the wrong cause, or the reduced-motion one is classed `library`;
+- `coverage`: `unchecked_tokens` is above 0 in the census of record, or `verify` reports more unparsed
+  rules than its printed allowance;
+- `process`: a head that matches an installed UI dependency has neither a prefix nor a reason in the
+  appendix.
+
+**Empty** (R9): the scope holds no stylesheet and no style object.
 
 Without parallel work, a slice is done when its returns pass `verify --check causes`.

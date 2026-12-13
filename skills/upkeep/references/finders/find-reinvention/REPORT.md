@@ -15,7 +15,7 @@ decisions.
 Reinvention audit: <package>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <current> files unchanged, <changed> changed, <never> new | first run
-Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS | FAIL
+Coverage: <coverage> over <files> files, <misses> missed of <allowed> allowed (<adjusted> adjusted of <adjusted_allowed> allowed: <reasons>)   PASS | FAIL
 Rows: <total> (<by kind>; <private> private)   Excluded: <total> (<by reason>)
 Files described: <done> done, <blocked> blocked
 Groups: <units> judged on <tier>, <residuals> residual, <residual_left> left after the residual level; unjudged: none | <judge's failing ids>
@@ -54,7 +54,7 @@ The measured spend from `upkeep-spend.mjs` (R8) covers every session of the run:
 step 6 run workers as well as the stages. That is the run's cost, as R8 means it, not the stages' cost,
 which is `finish`'s `tokens`; never compare the two as one figure.
 
-If any line says FAIL, say first, above the header, that the run failed and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line goes under the list this entry's Check names it in.
 
 ## Reopened groups
 

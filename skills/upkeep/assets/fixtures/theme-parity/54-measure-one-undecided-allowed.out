@@ -1,0 +1,5 @@
+{"t":"pair","id":"t1","screen":"home","theme":"light","key":"home|t1","bucket":"PASS","reason":"","ratio":"21.00","need":"4.5","large":false,"fg":"#000000","bg":"#ffffff","fg_src":"--text","bg_src":"--surface"}
+{"t":"pair","id":"t3","screen":"home","theme":"light","key":"home|t3","bucket":"UNDECIDED","reason":"gradient","ratio":"","need":"","large":false,"fg":"","bg":"","fg_src":"--text","bg_src":"--surface"}
+{"t":"pair","id":"t4","screen":"home","theme":"light","key":"home|t4","bucket":"PASS","reason":"","ratio":"21.00","need":"4.5","large":false,"fg":"#000000","bg":"#ffffff","fg_src":"--text","bg_src":"--surface"}
+{"t":"pair","id":"t5","screen":"home","theme":"light","key":"home|t5","bucket":"PASS","reason":"","ratio":"21.00","need":"4.5","large":false,"fg":"#000000","bg":"#ffffff","fg_src":"--text","bg_src":"--surface"}
+{"t":"summary","nodes":4,"PASS":3,"FAIL":0,"UNDECIDED":1,"SKIPPED":0,"EXEMPT":0,"undecided_by_reason":{"gradient":1},"undecided_share":"0.2500","colour_share":"0.0000","undecided_allowed":1,"colour_allowed":1,"result":"PASS"}

@@ -13,7 +13,7 @@ the cap the owner approved (R8); `tally`'s `spend` and any other model-spend fig
 Vocabulary audit: <repo or package>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <reuse> reused, <rejudge> rejudged, <added> added, <removed> removed | first run
-Coverage: <groups> surface/extension groups, <failed> failed, <problems> problems   PASS | FAIL
+Coverage: <groups> surface/extension groups, <failed> failed (each with its `misses` of `allowed`), <problems> problems   PASS | FAIL
 Sites: <sites> (<by surface>)   Terms: <terms>   Tokens: <kept> kept, <stopped> stopped, <short> short
 Contexts: <list or "top-level folders">   Seeds: <files> files, <read> of <lines> lines | none
 Concepts: <concepts>   Mapped: <mapped> of <required> required terms   PASS | FAIL
@@ -25,7 +25,7 @@ Canaries: <passed> of 3 behaved as planted   PASS | FAIL
 Drifting concepts: <n> (last run: <n> | first run)
 ```
 
-If any line says FAIL, say first, above the header, that the run failed and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line goes under the list this entry's Check names it in.
 
 ## Decision list
 

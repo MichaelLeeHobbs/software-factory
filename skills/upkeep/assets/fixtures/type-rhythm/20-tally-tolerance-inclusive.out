@@ -14,4 +14,4 @@
 {"t":"spacesite","family":"margin","value":1005,"site":"div.b","elements":1,"caps":1}
 {"t":"owner","owner":"p.b","sizes":[1406],"elements":1,"caps":1,"screens":1}
 {"t":"owner","owner":"p.d","sizes":[1394],"elements":1,"caps":1,"screens":1}
-{"t":"summary","mode":"browser","caps":1,"screens":1,"text":4,"boxes":2,"skipped":{"excluded":0,"hidden":0,"icon":0},"sizes_in_use":4,"sizes_off":2,"scale_sizes":1,"weights_in_use":1,"weights_off":0,"scale_weights":0,"space_in_use":2,"space_off":2,"scale_space":2,"unassigned_bp":"0.0000","gate":"PASS"}
+{"t":"summary","mode":"browser","caps":1,"screens":1,"text":4,"boxes":2,"skipped":{"excluded":0,"hidden":0,"icon":0},"sizes_in_use":4,"sizes_off":2,"scale_sizes":1,"weights_in_use":1,"weights_off":0,"scale_weights":0,"space_in_use":2,"space_off":2,"scale_space":2,"unassigned_bp":"0.0000","unassigned":0,"allowed":1,"gate":"PASS"}

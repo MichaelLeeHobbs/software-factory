@@ -1,0 +1,2 @@
+{"t":"short","path":"src/a.ts","parser":19,"pattern":20}
+{"t":"summary","files":1,"adjusted":0,"parser":19,"pattern":20,"covered":19,"coverage":"0.9500","misses":1,"allowed":1,"adjusted_share":"0.0000","adjusted_allowed":1,"pass":true}

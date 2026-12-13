@@ -134,3 +134,31 @@ test("every entry's report header starts its Spend line with upkeep-spend's line
     }
   assert.deepEqual(problems, [], 'a Spend line is `<upkeep-spend line>` then the cap (SKILL.md R10)');
 });
+
+test("every entry that records `method` splits its Check into run failures, method shortfalls and an empty condition (#124)", () => {
+  const problems = [];
+  let checked = 0;
+  for (const group of ['finders', 'censuses', 'gardeners'])
+    for (const e of readdirSync(join(skill, 'references', group), { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const dir = join(skill, 'references', group, e.name);
+      const docs = readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => readFileSync(join(dir, f), 'utf8'));
+      if (!docs.some((d) => /^\| `method` \| .*`ok`, or the sorted list/m.test(d))) continue;
+      checked++;
+      const entry = readFileSync(join(skill, 'references', group, `${e.name}.md`), 'utf8');
+      const check = /^## Check\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(entry)?.[1] ?? '';
+      const method = check.indexOf('**Method** (R9) falls short when:');
+      const empty = check.indexOf('**Empty** (R9):');
+      if (method < 0 || empty < method) {
+        problems.push(`${e.name}: Check needs a **Method** (R9) block, then an **Empty** (R9) line`);
+        continue;
+      }
+      const fails = check.search(/\*\*the run fails\*\*/i);
+      if (fails < 0 || fails > method) problems.push(`${e.name}: Check needs its **the run fails** list before **Method**`);
+      else if (/canar/i.test(check.slice(fails, method))) problems.push(`${e.name}: a canary miss is a method shortfall, not a run failure`);
+      for (const label of check.slice(method, empty).matchAll(/^- `([^`]+)`:/gm))
+        if (!['canary', 'coverage', 'process'].includes(label[1])) problems.push(`${e.name}: method label ${label[1]}`);
+    }
+  assert.ok(checked >= 13, `only ${checked} entries record method`);
+  assert.deepEqual(problems, [], 'SKILL.md R9: run failures, then Method (canary, coverage, process), then Empty');
+});

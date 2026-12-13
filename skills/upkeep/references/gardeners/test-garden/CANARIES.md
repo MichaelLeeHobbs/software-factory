@@ -2,7 +2,7 @@
 
 Planted tests with a known answer. Plant them only in the clone in the work folder (R1), never in
 the user's checkout. Keep their ids on a separate list. A canary that
-cannot be planted or run fails its lane.
+cannot be planted or run is a `canary` shortfall for its lane (R9).
 
 ## Slow
 

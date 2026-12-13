@@ -56,7 +56,7 @@ Take the `ledger` records in `line` order. For each, remove one trailing CR from
 1. **Duplicates.** A text equal to an earlier record's text is a duplicate: print a `problem` with
    `reason` `duplicate` and `of` set to the smallest earlier `line` with that text. It takes no further
    part.
-2. **Rejection.** Check the rest as CONTRACT.md "Ledger records" says (`tokens` then `cents` last, each only when present). A failure is a `problem` with its
+2. **Rejection.** Check the rest as CONTRACT.md "Ledger records" says (`method`, `tokens` then `cents` last, each only when present). A failure is a `problem` with its
    reason (and `field` for `missing_field` and `bad_field`). Rejected records take no further part.
 3. The rest are **valid records**. A valid record is **dirty** when `commit` ends in `+dirty`. Its
    **base commit** is `commit` without `+dirty`.
@@ -88,19 +88,24 @@ For each key:
    3. A report mismatch: `unverified`, `reason` the mismatch word.
    4. L is dirty: `unproven`, `reason` `dirty`.
    5. L's `check` is `partial`: `unproven`, `reason` `partial`.
-   6. L's `degraded` is a string: `unproven`, `reason` that string.
-   7. L's `value` is 0: `clean` when `commits` is 0 and, for a `runtime` unit, `days` is less than the
+   6. L's `method` is not `ok`: `unproven`, `reason` `method:` then the method values sorted and joined
+      with `,` (`method:canary,coverage`).
+   7. L's `degraded` is a string: `unproven`, `reason` that string.
+   8. L's `value` is 0 and its `comparable` has the pair `empty=1`: `empty` (the scope had nothing to
+      compare).
+   9. L's `value` is 0: `clean` when `commits` is 0 and, for a `runtime` unit, `days` is less than the
       unit's `due`; otherwise `was_clean`.
-   8. Otherwise `measured`.
+   10. Otherwise `measured`.
    Then, for an `applies` row whose unit's `absent` is not empty and whose status is `unmeasured`,
    `failed` or `unproven`: the status becomes `needs_setup` and `reason` the `absent` values joined
    with `,` in their input order.
-6. **Last good**: the latest valid record with this key whose `check` is `pass`, `degraded` false and
-   that is not dirty, L included. `good_line` and `good_value` are its `line` and `value`, or `null`.
+6. **Last good**: the latest valid record with this key whose `check` is `pass`, `degraded` false,
+   `method` `ok` and that is not dirty, L included. A record without `method` counts as `ok`
+   everywhere. `good_line` and `good_value` are its `line` and `value`, or `null`.
 7. **Trend.** `none`, with `delta`, `prev_line` and `trend_key` all `null`, unless the status is
    `clean`, `was_clean` or `measured`, L's `value` is not `null`, and `commits` is not `null`. Otherwise
    find **P**: the latest valid record with this key that is earlier than L, has `check` `pass`,
-   `degraded` false, is not dirty, has a non-null `value`, a commit other than `none`, and a `git` fact
+   `degraded` false, `method` `ok`, is not dirty, has a non-null `value`, a commit other than `none`, and a `git` fact
    with `ancestor` true.
    - No P: `new_baseline`.
    - P's `comparable` differs from L's: `not_comparable`, `prev_line` P's line, `trend_key` as below.
@@ -110,8 +115,8 @@ For each key:
    **Differing key.** Split each `comparable` on `;` into pairs, and each pair at its first `=` into key
    and value. Over the union of keys in byte order, the first key present in only one of the two, or
    with different values, is `trend_key`. If there is none, `trend_key` is `comparable`.
-8. **Ratio**, only for an `applies` row of kind `source` or `runtime` with status `clean`, `was_clean`
-   or `measured`: for `source`, `commits / due` when `commits` is not `null`; for `runtime`,
+8. **Ratio**, only for an `applies` row of kind `source` or `runtime` with status `empty`, `clean`,
+   `was_clean` or `measured`: for `source`, `commits / due` when `commits` is not `null`; for `runtime`,
    `days / due`. Otherwise `null`. Keep the basis-point integer for ranking.
 9. **Due**, only for an `applies` row of kind `source` or `runtime` whose unit's `absent` is empty;
    every other row is not due:
@@ -135,7 +140,7 @@ Sort the due rows by, in order:
 
 1. Every `row`, sorted by `skill` then `scope`, with the fields in CONTRACT.md order.
 2. For each scope with at least one `applies` row, sorted, a `coverage` record over its `applies` rows:
-   `units` (count), `measured` (status `clean`, `was_clean` or `measured`), `clean` (status `clean`),
+   `units` (count), `measured` (status `empty`, `clean`, `was_clean` or `measured`), `clean` (status `clean`),
    `due`, `needs_setup` (status `needs_setup`).
 3. `total`: the same five counts over every `applies` row, zeros when there is none.
 4. Every `problem`, sorted by `line`.

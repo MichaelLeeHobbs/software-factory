@@ -37,7 +37,7 @@ test('sums past 2^53 stay exact (CONTRACT.md "Output format")', () => {
     { t: 'count', path: 'a.ts', parser: MAX, pattern: MAX },
     { t: 'count', path: 'b.ts', parser: MAX - 1, pattern: MAX },
   ]);
-  assert.equal(coverage.lines.at(-1), '{"t":"summary","files":2,"adjusted":0,"parser":18014398509481981,"pattern":18014398509481982,"covered":18014398509481981,"coverage":"0.9999","adjusted_share":"0.0000","pass":true}');
+  assert.equal(coverage.lines.at(-1), '{"t":"summary","files":2,"adjusted":0,"parser":18014398509481981,"pattern":18014398509481982,"covered":18014398509481981,"coverage":"0.9999","misses":1,"allowed":360287970189639,"adjusted_share":"0.0000","adjusted_allowed":1,"pass":true}');
 });
 
 test('a semantic error on an earlier line wins over a duplicate later on', () => {

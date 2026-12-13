@@ -22,7 +22,8 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `scope` | `.` for the whole repo, else the package's repo-relative path with `/` separators |
 | `at` | UTC time the run finished, `YYYY-MM-DDTHH:MM:SSZ` |
 | `commit` | the full commit hash read at the start of the run, with `+dirty` appended if the working tree had changes; `none` without version control |
-| `check` | `fail` if the report says the run failed; `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word; otherwise `pass` |
+| `check` | `fail` if the report's `Check:` line says `fail` (a method shortfall alone never does); `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word; otherwise `pass` |
+| `method` | `ok`, or the sorted list of what fell short under the Check's method conditions (SKILL.md R9) |
 | `degraded` | `false`, or the one missing thing: `browser`, `runtime-evidence`, `ci-history`, `build`, `parser`. This skill records `build` when no app was built, so every `Bundle` entry reads `not measured`, and otherwise `false` |
 | `metric` | `real_families` |
 | `value` | the integer on the report's `Families` line (the REAL count), or `null` when the run stopped before `families` and judging produced it |

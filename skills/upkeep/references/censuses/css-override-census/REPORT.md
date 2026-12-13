@@ -10,7 +10,7 @@ record. Canary records never enter a count, a proposal or a decision.
 ```
 CSS override census: <package>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
-Coverage: <coverage> over <counted> files (<unparsed> unparsed)   PASS | FAIL
+Coverage: <coverage> over <counted> files (<unparsed> unparsed, <allowed> allowed)   PASS | FAIL
 Rules: <rules> (<bad> bad selectors)   Skipped: <by reason>   Unexpanded: <n> @extend, <n> @include
 !important: <important> in <important_rules> rules  by cause: <by_cause>  (<blocked> BLOCKED)
 Library internals: <internal_rules> rules use <internal_tokens> internal classes; <dead_tokens> dead now
@@ -20,7 +20,7 @@ Canaries: <n> of <m> behaved as planted   PASS | FAIL
 Since last run: <metric changes from history.jsonl> | first run
 ```
 
-If any line says FAIL, say first, above the header, that the run failed and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line goes under the list this entry's Check names it in.
 
 ## Decision list
 

@@ -46,4 +46,4 @@
 {"t":"owner","owner":"main#app div.loose","sizes":[1300],"elements":1,"caps":1,"screens":1}
 {"t":"owner","owner":"main#app small.note","sizes":[1400],"elements":1,"caps":1,"screens":1}
 {"t":"stale","site":"footer.legal","reason":"legal small print"}
-{"t":"summary","mode":"browser","caps":3,"screens":2,"text":29,"boxes":24,"skipped":{"excluded":3,"hidden":2,"icon":1},"sizes_in_use":6,"sizes_off":2,"scale_sizes":5,"weights_in_use":4,"weights_off":1,"scale_weights":3,"space_in_use":6,"space_off":1,"scale_space":4,"unassigned_bp":"0.0344","gate":"PASS"}
+{"t":"summary","mode":"browser","caps":3,"screens":2,"text":29,"boxes":24,"skipped":{"excluded":3,"hidden":2,"icon":1},"sizes_in_use":6,"sizes_off":2,"scale_sizes":5,"weights_in_use":4,"weights_off":1,"scale_weights":3,"space_in_use":6,"space_off":1,"scale_space":4,"unassigned_bp":"0.0344","unassigned":1,"allowed":1,"gate":"PASS"}

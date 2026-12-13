@@ -95,8 +95,13 @@ least two surfaces and at least as many sites as the mapping floor:
 3. **Distinct**: a child or attribute of the concept that shares its tokens and fields (`shipmentItem`
    holding a `shipmentId`) and must not be judged SYNONYM.
 
-Write an `expect` record per canary candidate ID: SYNONYM, HOMONYM, DISTINCT. Beyond R9, **the run
-fails** when:
-- `verify --check evidence` reports `canary_wrong` or `missing`;
-- a canary name is absent from the canary `terms` run on a surface it was planted on;
-- `tally` reports a seed file not read in full.
+Write an `expect` record per canary candidate ID: SYNONYM, HOMONYM, DISTINCT. **The run fails** only
+as R9 says.
+
+**Method** (R9) falls short when:
+- `canary`: `verify --check evidence` reports `canary_wrong` or `missing`; a canary name is absent from
+  the canary `terms` run on a surface it was planted on;
+- `coverage`: `tally` reports a seed file not read in full, or a `group` record's `misses` exceed its
+  `allowed` (`verify --check coverage`).
+
+**Empty** (R9): no concept reaches the mapping floor.

@@ -1,0 +1,14 @@
+reduce
+{"t":"now","at":"2026-11-15T12:00:00Z"}
+{"t":"unit","skill":"find-component-reinvention","scope":"apps/admin","kind":"source","due":25,"applies":true,"absent":[]}
+{"t":"unit","skill":"find-component-reinvention","scope":"apps/web","kind":"source","due":25,"applies":true,"absent":[]}
+{"t":"unit","skill":"find-contract-drift","scope":".","kind":"source","due":25,"applies":true,"absent":[]}
+{"t":"unit","skill":"type-rhythm","scope":"apps/web","kind":"runtime","due":30,"applies":true,"absent":[]}
+{"t":"ledger","line":1,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"find-component-reinvention\",\"scope\":\"apps/web\",\"at\":\"2026-11-01T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"metric\":\"families_2plus\",\"value\":0,\"comparable\":\"mode=full;empty=1;v=1\"}"}
+{"t":"ledger","line":2,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"find-component-reinvention\",\"scope\":\"apps/admin\",\"at\":\"2026-11-01T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"partial\",\"metric\":\"families_2plus\",\"value\":0,\"comparable\":\"mode=full;empty=1;v=1\"}"}
+{"t":"ledger","line":3,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"find-contract-drift\",\"scope\":\".\",\"at\":\"2026-11-01T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"metric\":\"breaking\",\"value\":0,\"comparable\":\"mode=full;empty=0;v=1\"}"}
+{"t":"ledger","line":4,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"type-rhythm\",\"scope\":\"apps/web\",\"at\":\"2026-10-01T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"metric\":\"off_scale\",\"value\":0,\"comparable\":\"mode=full;empty=1\"}"}
+{"t":"git","line":1,"ancestor":true,"commits":3}
+{"t":"git","line":2,"ancestor":true,"commits":3}
+{"t":"git","line":3,"ancestor":true,"commits":0}
+{"t":"git","line":4,"ancestor":true,"commits":12}
