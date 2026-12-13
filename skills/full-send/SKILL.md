@@ -23,7 +23,7 @@ A full send relayed later by another session may be refused: it belongs in the s
 
 With `pace: fast` in the base branch's profile (swf:verbs "Merging"), the profile grants the merge itself, however the words reached you; a production deploy still needs the human's words. If the permission check still refuses the merge, hand off as above.
 
-In a repo whose base branch's profile says `merge: gated`, the words don't grant merging: when the gate passes, ask for a yes for this change ([Asking](references/merge-gate.md#asking)) and merge on it; without one, hand off as `swf:full-stop` does and say the repo gates merges.
+In a repo whose base branch's profile says `merge: gated`, the words don't grant merging: when the gate passes, ask for a yes for this change ([Asking](references/merge-gate.md#asking)) and merge on it; without one, hand off as `swf:full-stop` does and say the repo gates merges. The same holds for a diff that hits a risk flag under `risk gate: ask` ([the gate](references/merge-gate.md#the-gate), item 7), whatever `pace` says.
 
 ## Steps
 
@@ -33,8 +33,8 @@ In a repo whose base branch's profile says `merge: gated`, the words don't grant
 4. **Review it:** the pre-PR review (rules.md, briefed in its shape, or the base profile's `review:` path). Fix must-change findings and prove each fix; its couldn't-check line goes into the change description verbatim.
 5. **Open the change:** rebase on the latest base. If the branch already has an open change, use it, and mark a draft ready with `update-change`; otherwise `open-change`, not as a draft. Either way the body has a Verification note giving the proof, and a card is `tie`d to it.
 6. **See it through:** `ci-wait` as a background command; read failures with `ci-logs`, fix and prove them, push again. With `ci wait: none`, run the full checks locally on the final head instead ([the gate](references/merge-gate.md#the-gate), item 2). Answer every review and bot finding (fix it, or dismiss it with a reason). Keep the branch up to date.
-7. **Merge** with `merge-change` when the gate passes. With `main deploys: prod` or `staging`, watch the deploy and verify it on the running build; a failed check is a blocker ([Asking](references/merge-gate.md#asking)).
-8. **Close out:** a card goes to its finish state only once merged (and, where it deploys, verified), then `release`; leftovers follow the on-demand leftovers rule.
+7. **Merge** with `merge-change` when the gate passes. With `main deploys: prod` or `staging`, run [the deploy check](references/merge-gate.md#deploy-check); a failed check is a blocker ([Asking](references/merge-gate.md#asking)).
+8. **Close out:** a card goes to its finish state only once merged (and, where it deploys, the deploy check's evidence `comment` is on it), then `release`; leftovers follow the on-demand leftovers rule.
 
 Ask only for the reasons in [Asking](references/merge-gate.md#asking).
 
@@ -42,7 +42,7 @@ Ask only for the reasons in [Asking](references/merge-gate.md#asking).
 
 In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Done:** the change link and merge commit; the proof stays in the change description. **Heads up:** every call you made that the human would have made had they been watching, each with a one-line reason (a manager collects them for its digest), then what the merge set off, from the profile's `main deploys`:
 
-- `prod` or `staging`: deployed, and how you verified it.
+- `prod` or `staging`: deployed, with the deploy check's evidence, or unverified and which check you couldn't run.
 - `none`: **"Merged, not deployed: the next deploy ships it"**, naming the repo's release step if it documents one, so whoever deploys next isn't surprised.
 
 End with the Where we stand block.

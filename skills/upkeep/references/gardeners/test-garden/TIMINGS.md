@@ -59,7 +59,8 @@ rows stay ranked with the `ignored` flag; the report lists them apart.
 ## Local runs (rungs b, c, d)
 
 Run the full suite `max(1, min(5, floor(30 / suite minutes)))` times, serially, with the runner's default
-parallelism, in the work copy. When there are two or more runs, drop the first: it is the cold one.
+parallelism, in the work copy, each through R4's load wrapper (a full-suite run, so without
+`--no-record`). When there are two or more runs, drop the first: it is the cold one.
 Record each run as a `run` of one job named `local`, whose `runs` is the CI run-list count of the job
 that runs the full suite (rung b) or the user's runs per day times the window days (rung c).
 
@@ -86,7 +87,7 @@ Say whether the reports carried retry results.
 ## Confirming locally
 
 For the top suspects, or the suspects the user names when there is no CI history, run the single test
-20 times in a row in the work copy. Seeing both a pass and a fail CONFIRMS it. Twenty passes is BLOCKED,
+20 times in a row in the work copy, each through R4's load wrapper with `--no-record`. Seeing both a pass and a fail CONFIRMS it. Twenty passes is BLOCKED,
 reported as "not reproduced in 20 isolated runs: if it fails more often than about 1 run in 7 we would
 probably have seen it". Isolated runs miss flakes that depend on test order; say the runs were isolated.
 Local reruns never feed the `flaky` ranking, which uses CI outcomes only.

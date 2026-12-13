@@ -11,7 +11,8 @@ changes without it, the comment tells the agent something false. Agents act on w
 expected value of a restating comment is negative, so it goes without needing proof of harm.
 
 A false comment is worse. It defends a setting that may be wrong, and a reader who believes it never
-checks. That is why a claim nobody can check is deleted and reported, not kept.
+checks. That is why a claim nobody can check is deleted and reported, not kept, unless it sits in a
+guard comment (optimize-comments.md), which stays marked unverified.
 
 A comment that carries a fact the code does not own has the opposite profile: the agent cannot get the
 fact anywhere else, and the fact does not change when the code does. That is what the keep test
@@ -22,7 +23,8 @@ selects for.
 Ask who owns the fact. If the code owns it (what a function does, what a loop iterates, what a
 variable holds), a comment about it is a second copy that can disagree with the first: Delete. If
 the state of the repo owns it (timings, sizes, counts, which step dominates, what shares a resource, what
-a tool is configured to do), the comment goes false when the repo changes and no diff touches it: Delete.
+a tool is configured to do), the comment goes false when the repo changes and no diff touches it: Delete,
+except a guard comment, which is never cut.
 If something outside the repo owns it (a vendor's limit, a spec, a runtime defect), the comment is the
 only copy in the codebase and no edit here can make it false. It can still be wrong, so check it.
 

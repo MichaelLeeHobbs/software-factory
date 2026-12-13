@@ -36,10 +36,13 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
                       per pair of functions; writes verdicts.jsonl and units.jsonl for tally, wrappers.jsonl
   runs [--record <file>]                plan the side-by-side runs (runs.plan.jsonl), leaving out stored results;
                       --record stores the session's results for planned pairs
-  finish [--weekly <pct>[@<ISO reset>]] [--session <pct>@<ISO reset>]
+  finish --run-cap N [--weekly <pct>[@<ISO reset>]] [--session <pct>@<ISO reset>]
                                         accepted and tally, the catalog files, canaries.result.jsonl, and tokens
-                                        for the ledger line; exit 1 when the entry's Check fails; with an
-                                        end reading, plan_line and a measurement in upkeep/plan.jsonl;
+                                        for the ledger line; tally's spend is spend.jsonl per stage against
+                                        --run-cap, the run cap the owner approved (plus any later approval),
+                                        and over_cap says whether tokens passed it; exit 1 when the
+                                        entry's Check fails; with an end reading, plan_line and a
+                                        measurement in upkeep/plan.jsonl;
                                         each estimated stage's whole spend in upkeep/run-costs.jsonl
   coverage --root <repo> [--package <dir>] [--file <path>]
                       current (with its stored result), changed or never per check, from the
@@ -2391,6 +2394,7 @@ async function finish(opts, env) {
     }
   }
   const inventoryRecords = readJsonl(join(run.work, 'inventory.jsonl'));
+  const spend = spendOf(run.work);
   const tally = toolChecked(['tally'], [
     ...inventoryRecords.filter((r) => r.t === 'row').map((r) => ({ t: 'row', kind: r.kind, visibility: r.visibility })),
     ...inventoryRecords.filter((r) => r.t === 'excluded'),
@@ -2398,6 +2402,8 @@ async function finish(opts, env) {
     ...readJsonl(join(run.work, 'verdicts.jsonl')),
     ...[...evidence.values()].map((result) => ({ t: 'evidence', result })),
     ...accepted.records.filter((r) => r.t === 'closed'),
+    ...Object.entries(spend.byStage).map(([phase, tokens]) => ({ t: 'spend', phase, tokens })),
+    { t: 'cap', tokens: opts.runCap },
   ]);
   writeJsonl(join(run.work, 'tally.out.jsonl'), tally.records);
   const of = (t) => tally.records.find((r) => r.t === t);
@@ -2423,7 +2429,6 @@ async function finish(opts, env) {
   for (const c of canaries.filter((x) => !x.ok)) failing.push(`canary ${c.path}: ${c.why.join('; ')}`);
   if (plan.top.length && !executed) failing.push('runs: none of the top groups ran');
   if (summary && jobs.closed !== summary.accepted + summary.out_of_scope) failing.push(`tally closed ${jobs.closed}, accepted lists ${summary.accepted + summary.out_of_scope}`);
-  const spend = spendOf(run.work);
   const tokens = spend.total;
   const { t: _v, ...verdicts } = of('verdicts');
   const { t: _e, ...evidenceCounts } = of('evidence');
@@ -2460,6 +2465,8 @@ async function finish(opts, env) {
       top: plan.top.length,
       not_runnable: plan.notRunnable,
       tokens,
+      run_cap: opts.runCap,
+      over_cap: of('spend').over_cap,
       ...(planLine ? { plan_line: planLine } : {}),
       weighted: 0,
       cap: null,
@@ -2706,7 +2713,7 @@ const STAGES = {
   group: { run: group, options: ['work', 'cap', 'model'], required: ['work'] },
   judge: { run: judge, options: ['work', 'cap', 'calibration'], required: ['work'] },
   runs: { run: runs, options: ['work', 'record'], required: ['work'] },
-  finish: { run: finish, options: ['work', 'weekly', 'session'], required: ['work'] },
+  finish: { run: finish, options: ['work', 'run-cap', 'weekly', 'session'], required: ['work', 'run-cap'] },
   coverage: { run: coverage, options: ['root', 'package', 'file'], required: ['root'] },
   estimate: { run: estimateStage, options: ['work', 'weekly', 'session', 'usd'], required: ['work'] },
 };
@@ -2727,6 +2734,10 @@ function parseCli(argv) {
   if (values.cap !== undefined) {
     if (!/^[1-9][0-9]*$/.test(values.cap) || !Number.isSafeInteger(Number(values.cap))) throw usage('--cap is a positive whole number of weighted tokens');
     opts.cap = Number(values.cap);
+  }
+  if (values['run-cap'] !== undefined) {
+    if (!/^[1-9][0-9]*$/.test(values['run-cap']) || !Number.isSafeInteger(Number(values['run-cap']))) throw usage('--run-cap is a positive whole number of weighted tokens');
+    opts.runCap = Number(values['run-cap']);
   }
   if (values.model !== undefined && !Object.hasOwn(TIER_RANK, values.model)) throw usage('--model is haiku, sonnet or opus');
   return { spec, opts };

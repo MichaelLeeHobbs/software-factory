@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { storeLine } from '../bin/upkeep-run.mjs';
-import { CLI, SPLIT, JUDGE, ctx, jsonl, text, stage, rowsOf, eligibleRows, writeConfig, sameAs, storeOf, rowId, CANARIES, CANARY_RULES, judgedRun, HUMAN_READABLE, planOf, planPairs, recordFile, finishedRun, catalogFiles } from './fixtures/upkeep-run/harness.mjs';
+import { CLI, SPLIT, JUDGE, ctx, jsonl, text, stage, rowsOf, eligibleRows, writeConfig, sameAs, storeOf, rowId, CANARIES, CANARY_RULES, judgedRun, HUMAN_READABLE, planOf, planPairs, recordFile, finishedRun, catalogFiles, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
 
 describe('upkeep-run runs', () => {
   it('plans the top open groups, the canary pairs of a closed group holding one, and each positive canary beside its source', () => {
@@ -84,7 +84,7 @@ describe('upkeep-run finish', () => {
     assert.equal(stage(['runs', '--work', paths.work]).status, 0);
     assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]).status, 0);
     const endReset = '2099-01-05T08:59:59.120Z';
-    const finish = () => stage(['finish', '--work', paths.work, '--weekly', `14.5@${endReset}`, '--session', '50@2099-01-01T05:00:00Z']);
+    const finish = () => stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP, '--weekly', `14.5@${endReset}`, '--session', '50@2099-01-01T05:00:00Z']);
     const f = finish();
     assert.equal(f.status, 0, f.stderr);
     const since = f.summary.tokens - spentAtSecond;
@@ -128,7 +128,7 @@ describe('upkeep-run finish', () => {
     assert.deepEqual([finish.summary.canaries, finish.summary.canaries_ok], [3, 3]);
   });
 
-  it('writes each catalog file, merges judgments without duplicates, keeps canaries out, and prints the tokens spent', () => {
+  it('writes each catalog file, merges judgments without duplicates, keeps canaries out, prints the tokens spent, and tallies them per stage against --run-cap', () => {
     const paths = judgedRun();
     const old = storeLine({ check: 'describe', inputs: ['0'.repeat(64)], method: 'describe-1', tier: 'sonnet', answer: {}, path: 'src/gone.ts:1:gone', tokens: 3 });
     const kept = text(join(paths.work, 'judgments.jsonl')).split('\n')[0];
@@ -137,7 +137,7 @@ describe('upkeep-run finish', () => {
     assert.equal(stage(['runs', '--work', paths.work]).status, 0);
     assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]).status, 0);
     const before = ctx.calls().length;
-    const r = stage(['finish', '--work', paths.work]);
+    const r = stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]);
     assert.equal(r.status, 0, JSON.stringify(r.summary));
     assert.equal(ctx.calls().length, before);
     const spent = jsonl(join(paths.work, 'spend.jsonl')).reduce((n, s) => n + s.weighted, 0);
@@ -167,10 +167,25 @@ describe('upkeep-run finish', () => {
     ]);
     const tally = jsonl(join(paths.work, 'tally.out.jsonl'));
     assert.deepEqual(tally.find((t) => t.t === 'slices'), { t: 'slices', done: 6, blocked: 0 });
+    const byStage = {};
+    for (const s of jsonl(join(paths.work, 'spend.jsonl'))) byStage[s.stage] = (byStage[s.stage] ?? 0) + s.weighted;
+    assert.ok(Object.keys(byStage).length > 1);
+    assert.deepEqual(tally.find((t) => t.t === 'spend'), { t: 'spend', total_tokens: spent, cap_tokens: Number(RUN_CAP), over_cap: false, by_phase: byStage });
+    assert.deepEqual([r.summary.run_cap, r.summary.over_cap], [Number(RUN_CAP), false]);
 
-    const again = stage(['finish', '--work', paths.work]);
+    const again = stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]);
     assert.equal(again.status, 0);
     assert.deepEqual(text(join(paths.entry, 'judgments.jsonl')).split('\n').filter(Boolean), catalog, 'a second finish changed the judgments');
+
+    const over = stage(['finish', '--work', paths.work, '--run-cap', String(spent - 1)]);
+    assert.equal(over.status, 0, 'passing the run cap is reported, not a failed Check');
+    assert.deepEqual([over.summary.run_cap, over.summary.over_cap, over.summary.failing], [spent - 1, true, []]);
+    assert.equal(jsonl(join(paths.work, 'tally.out.jsonl')).find((t) => t.t === 'spend').over_cap, true);
+    for (const args of [[], ['--run-cap', '0']]) {
+      const refused = spawnSync(process.execPath, [CLI, 'finish', '--work', paths.work, ...args], { encoding: 'utf8', env: ctx.env });
+      assert.equal(refused.status, 2);
+      assert.match(refused.stderr, /--run-cap/);
+    }
   });
 
   it('judges a renamed copy that infers its return type against its source when a split would part them (issue #149)', () => {

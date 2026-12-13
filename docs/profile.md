@@ -34,6 +34,7 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 | `main deploys` | `prod`, `staging` or `none` | no | `none` | What a merge to the main branch sets off. With `prod`, merging is a production deploy and needs the same yes as one. |
 | `merge` | `open` or `gated` | no | `open` | Who may merge. `open`: the human's word for the task decides, so a "full send" (`swf:full-send`) merges once the merge gate passes. `gated`: every merge needs the human's yes for that change, and a full send stops at the gate as a full stop does. |
 | `pace` | `careful` or `fast` | no | `careful` | How much go-ahead a merge needs. `careful`: as `merge` says. `fast`: the line is a standing yes, so run-plan and full-send merge each change of their task once the merge gate passes, with no "full send" or yes per change. The gate, the review and every other ask stay as they are; a merge that is a production deploy (`main deploys: prod`) still needs its yes, and "full stop" still never merges. For a repo with no production users, where merging needs no human. Can't be combined with `merge: gated`. |
+| `risk gate` | `ask` or `note` | no | `ask` | What a change whose diff hits one of [the merge gate's risk flags](../skills/full-send/references/merge-gate.md#risk-flags) gets. Either way the change description carries a `Risk: <flag>, <files>` line. `ask`: that merge needs the human's yes for the change, as under `merge: gated`, whatever `merge`, `pace` or a full send says. `note`: the line is all; pick it where a `pace: fast` repo should keep merging such changes unattended. |
 | `ci wait` | a command, or `none` | no | GitHub: `gh pr checks <n> --watch --fail-fast`. Bitbucket: the factory's waiter, `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --pr <n>` | How to wait for a PR's checks. `<n>` is replaced with the PR number. `none` means the repo has no CI, or has it switched off: nothing is waited on, and the merge gate is a full local run of the checks on the exact head being merged. Nothing may follow `none` on the line; give the reason in prose under the block. |
 | `review` | `default`, or a path to the repo's own review skill or doc | no | `default` | The pre-PR review step. `default` is the single fresh-context review in `rules.md`. A path means the repo's own step wins. |
 | `verify` | a command or a path to a skill or doc, or `none` | no | not declared | How an agent runs the app or the end-to-end tests to see a change working. |
@@ -45,20 +46,25 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 | `max builders` | a whole number, 1 or more | no | by load class: light 4, heavy 2, very heavy 1 | At most this many builders running at once in one run-plan or batch run. The load class is the one `load` sets or the factory learned from measured runs on this machine (`node ~/.claude/swf/bin/swf-load.mjs show --repo <dir>`). |
 | `generated` | `<path or glob> -> <command>`; may repeat, one file or glob per line | no | none | A generated file builders must never edit (a lockfile, snapshots, a lint baseline), and the command that regenerates it. The batch regenerates each once, after its last card merges. Paths are repo-relative, with no leading `/`; `*` stays inside one folder, `**` crosses folders, and a whole folder is `<folder>/**`. |
 | `batch notes` | a path to a doc | no | not declared | The repo's batch notes: its commands, CI quirks and board rules for `swf:batch` ([the shape](../skills/batch/references/notes.md)). |
+| `ready status` | a Jira status name | no | not declared | The status a card moves to once it is plan-ready (`Ready`, `Selected for Development`). Not declared: the card stays where it is. Jira only: GitHub issues have no status column, so the `plan-ready` label is their ready state. |
+| `size` | `field <field id>` or `label <prefix>*` | no | not declared | Where a card's size is written. `field`: a Jira field, by the id `update-metadata` lists (`customfield_10100`). `label`: a label made of the prefix and the size in lower case (`size: label size-*` gives `size-xs`); a new size label replaces the card's old one. Not declared: the size is only written in the triage note or the run brief. |
+| `sizes` | two or more size names in capitals, smallest first | no | `S M L` | The size scale. The largest size goes to `swf:shape-plan`; the rest are triaged and built from one card. |
 
 `verify`, `seed data` and `benches` are read by run-plan, explore mode and where-we-stand instead of guessing. `none` says the repo has none; a line that isn't declared means nobody has said. A skill that needs one of these and finds it not declared asks and offers to add the line (the flow below); it never guesses a command.
 
 `builders` and `max builders` are read by `swf:batch` and run-plan; `generated` and `batch notes` by `swf:batch`, and `bin/batch-check.mjs` reads `generated` to fail a card merge that changed a protected file. It reads the lines committed on the batch's base, plus any the batch adds, so a card can add a protection but not drop one.
 
+`ready status`, `size` and `sizes` are read by every skill that makes a card plan-ready (`swf:triage-card`, `swf:open-card`, `swf:shape-plan`, `swf:sweep-backlog`, `swf:explore`), through the steps in [Making a card plan-ready](../skills/shape-plan/references/run-brief.md#making-a-card-plan-ready).
+
 `load` and `max parallel` are read by the manager's room check (`swf-capacity.mjs --repo <dir>`) before it starts a session in the repo. A heavy or very heavy repo counts against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps (README, Configuration), and its sessions are told to run the full suite once, at the end.
 
 ## Merge decisions read the base branch
 
-`merge`, `pace`, `main deploys`, `ci wait` and `review` decide whether and how a change lands, so a merge decision reads them from the change's target branch on `origin`, never from the change itself. Otherwise a branch could add `pace: fast` or drop `merge: gated` and loosen the gate it is judged by. `node ~/.claude/swf/bin/swf-profile.mjs --gate --base <branch>` fetches that branch and prints its values as `gate`. It compares them with the change at `HEAD`, or at the commit `--head <ref>` names:
+`merge`, `pace`, `risk gate`, `main deploys`, `ci wait` and `review` decide whether and how a change lands, so a merge decision reads them from the change's target branch on `origin`, never from the change itself. Otherwise a branch could add `pace: fast` or drop `merge: gated` and loosen the gate it is judged by. `node ~/.claude/swf/bin/swf-profile.mjs --gate --base <branch>` fetches that branch and prints its values as `gate`. It compares them with the change at `HEAD`, or at the commit `--head <ref>` names:
 
-- A change that edits these lines is judged by the base's values until it merges. It can make `merge`, `pace` and `main deploys` stricter, never looser; each line it edits is listed under `changed`, and the skill reports it.
-- A base with no profile block counts as the defaults: the host's `ci wait` default and `review: default`, with `merge`, `pace` and `main deploys` tightened by the change's own lines.
-- When the base can't be read (no `origin` remote, no such branch or it can't be fetched, the base named is the change's own branch, its profile file isn't a regular file, or its profile has errors), the gate falls closed: `merge: gated`, `pace: careful`, `main deploys: prod`, so every merge needs a yes for that change. The reader exits 1 and says why.
+- A change that edits these lines is judged by the base's values until it merges. It can make `merge`, `pace`, `risk gate` and `main deploys` stricter, never looser; each line it edits is listed under `changed`, and the skill reports it.
+- A base with no profile block counts as the defaults: the host's `ci wait` default and `review: default`, with `merge`, `pace`, `risk gate` and `main deploys` tightened by the change's own lines.
+- When the base can't be read (no `origin` remote, no such branch or it can't be fetched, the base named is the change's own branch, its profile file isn't a regular file, or its profile has errors), the gate falls closed: `merge: gated`, `pace: careful`, `risk gate: ask`, `main deploys: prod`, so every merge needs a yes for that change. The reader exits 1 and says why.
 
 Every other key, and everything that isn't a merge decision, is read from the working tree.
 
@@ -85,6 +91,7 @@ finish: done
 main deploys: prod
 merge: gated
 pace: careful
+risk gate: ask
 ci wait: node tools/wait-pipeline.mjs --pr <n>
 review: .claude/skills/review/SKILL.md
 verify: pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)
@@ -97,6 +104,9 @@ max builders: 3
 generated: pnpm-lock.yaml -> pnpm install
 generated: test/__snapshots__/** -> pnpm test -- -u
 batch notes: .claude/batch-notes.md
+ready status: Ready
+size: field customfield_10100
+sizes: XS S M L
 ```
 
 A library on a board where finished cards stop in Review:

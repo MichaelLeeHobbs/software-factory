@@ -28,6 +28,8 @@ Pick a tier:
 - **Static**: no browser you can drive, or no way to run a script in the page. Follow
   [STATIC.md](type-rhythm/STATIC.md); every finding is `unproven (static)`.
 
+Start the browser, and each batch of captures, after R4's room check.
+
 ## Roles
 
 You hold the plan and the tool's output, never element records: the collector writes them to files and

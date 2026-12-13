@@ -194,21 +194,31 @@ test('the CLI records a passing run under the repo key, beside the config', () =
   assert.match(res.stderr, /now reads light/);
 });
 
-test('the CLI marks the step as running, with its session, only while the command runs', () => {
+test('a passing --no-record run records nothing, so a part of the suite never sets the class', () => {
+  const res = runCli(['run', '--repo', profiled([]), '--no-record', '--', ...node('process.exit(0)')]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(existsSync(join(res.home, 'load-profiles.json')), false);
+  assert.match(res.stderr, /not recorded \(--no-record\)/);
+  assert.equal(runCli(['show', '--no-record']).status, 2);
+});
+
+test('the CLI marks the step as running, with its session, only while the command runs, --no-record too', () => {
   const home = tempDir('swf-load-home-');
   const running = join(home, 'load-running');
   const repo = profiled(['load: heavy']);
   const show = "const fs=require('fs');const d=process.argv[1];for(const f of fs.readdirSync(d))console.log(fs.readFileSync(d+'/'+f,'utf8'))";
   writeFileSync(join(home, 'config.json'), '{}');
   writeFileSync(join(home, 'readings.json'), JSON.stringify([{ cpuPercent: 0, freeBytes: GB }]));
-  const res = spawnSync(process.execPath, [CLI, 'run', '--repo', repo, '--', process.execPath, '-e', show, running], {
-    env: { ...process.env, SWF_CONFIG: join(home, 'config.json'), SWF_LOAD_READINGS: join(home, 'readings.json'), SWF_LOAD_INTERVAL_MS: '10', CLAUDE_CODE_SESSION_ID: 'sess-1' },
-    encoding: 'utf8',
-  });
-  assert.equal(res.status, 0, res.stderr);
-  const step = JSON.parse(res.stdout.trim());
-  assert.deepEqual({ sessionId: step.sessionId, class: step.class, key: step.key }, { sessionId: 'sess-1', class: 'heavy', key: repoKey(repo) });
-  assert.deepEqual(readdirSync(running), []);
+  for (const flags of [[], ['--no-record']]) {
+    const res = spawnSync(process.execPath, [CLI, 'run', '--repo', repo, ...flags, '--', process.execPath, '-e', show, running], {
+      env: { ...process.env, SWF_CONFIG: join(home, 'config.json'), SWF_LOAD_READINGS: join(home, 'readings.json'), SWF_LOAD_INTERVAL_MS: '10', CLAUDE_CODE_SESSION_ID: 'sess-1' },
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, res.stderr);
+    const step = JSON.parse(res.stdout.trim());
+    assert.deepEqual({ sessionId: step.sessionId, class: step.class, key: step.key }, { sessionId: 'sess-1', class: 'heavy', key: repoKey(repo) }, flags.join(' '));
+    assert.deepEqual(readdirSync(running), []);
+  }
 });
 
 test('only steps whose process is alive count as running', () => {

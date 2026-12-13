@@ -26,7 +26,7 @@ tally
 {"t":"family","group":"G0002","member":"w","role":"wrapper","importers":3}
 {"t":"family","group":"G0001","member":"q","role":"reference","importers":0}
 {"t":"family","group":"G0001","member":"r","role":"copy","importers":0}
-{"t":"spend","phase":"describe","usd_cents":110}
-{"t":"spend","phase":"judge","usd_cents":900}
-{"t":"spend","phase":"describe","usd_cents":15}
-{"t":"cap","usd_cents":2500}
+{"t":"spend","phase":"describe","tokens":110}
+{"t":"spend","phase":"judge","tokens":900}
+{"t":"spend","phase":"describe","tokens":15}
+{"t":"cap","tokens":2500}

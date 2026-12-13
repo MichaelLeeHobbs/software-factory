@@ -121,10 +121,15 @@ the most valuable thing a triage does. [references/example.md](references/exampl
 
 ## 6. Size it
 
-- **Small:** fix X, or add a feature to an existing system. One area, a known pattern.
-- **Medium:** several cards or packages, but an existing system and an obvious design.
-- **Large:** a new system or domain, or a major overhaul. Usually the card is really an epic. Large work
+Use the profile's `sizes`, smallest first (default `S M L`):
+
+- **S:** fix X, or add a feature to an existing system. One area, a known pattern.
+- **M:** several cards or packages, but an existing system and an obvious design.
+- **L:** a new system or domain, or a major overhaul. Usually the card is really an epic. Large work
   goes to `swf:shape-plan` before any code.
+
+These describe the default scale. On any scale the largest size is Large and goes to shape-plan; the
+smaller sizes spread over Small and Medium (`XS` for a one-line or config change).
 
 ## 7. Report
 
@@ -140,6 +145,7 @@ numbered, each with a default and its why in a clause, so the human can answer "
 - `link` only what you are sure of, after reading existing links. If a link is refused, name the card in
   the comment instead.
 - `label` each card `triaged`, unless the project's rules say otherwise.
+- `set` each card's size from section 6.
 - `read` each card back after writing.
 - **Touch only cards in the triaged set.** Neighbours you did not triage get no writes.
 
@@ -155,6 +161,9 @@ project's usual docs change. Handed to `swf:shape-plan`, the rows go with its pl
   after the human agreed to take it), `start` it when work begins, and follow
   the project's workflow (worktree, review per the profile's `review`, tests, `open-change`). Keep the claim
   until the card reaches the profile's `finish` state, then `release`.
+- **Plan-ready** (small or medium, built later): write a single-card
+  [run brief](../shape-plan/references/run-brief.md), `edit` it into the description, then follow
+  [Making a card plan-ready](../shape-plan/references/run-brief.md#making-a-card-plan-ready).
 - **Plan it** (large): hand the report, the conventions sheet and the cards to `swf:shape-plan` in this
   session, and `release` once the plan is filed or the cards re-scoped.
 - **Close:** `close` with the outcome (`done` or `not-planned`) and the evidence, then `release`. **Fold:**

@@ -24,6 +24,8 @@ export const DERIVE = 'Derive one list of canonical domains';
 export const MAP = 'Map each numbered string';
 export const REVIEW = 'These strings matched no domain';
 export const SPLIT = 'too large to judge at once';
+// Far above any fixture run's spend, so only a test that sets its own cap sees over_cap.
+export const RUN_CAP = '1000000000';
 export const JUDGE = 'You are given one or more groups of functions';
 
 export let ctx;
@@ -304,7 +306,7 @@ export function finishedRun(opts = {}) {
     assert.equal(stage(['runs', '--work', paths.work]).status, 0);
     const recorded = stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]);
     assert.equal(recorded.status, 0, recorded.stderr);
-    const finish = stage(['finish', '--work', paths.work]);
+    const finish = stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]);
     return { ...paths, finish };
   });
 }

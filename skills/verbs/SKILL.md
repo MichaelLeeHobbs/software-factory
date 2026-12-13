@@ -59,7 +59,7 @@ instead: see [Merging](#merging).
 | `read <key>` | Get one card: body, comments, labels, state, assignee, links, parent and children | Nothing to check; it writes nothing |
 | `file` | Create a card with title, body, assignee, labels and an optional parent | `read` shows every field as written |
 | `edit <key>` | Replace the title or body | `read` shows the new text |
-| `set <key> <field> <value>` | Change one planning field: priority, due date, sprint, estimate, component or milestone. Report it as `<key> <field> <old> → <new>`, so it can be undone in one step. A field the tracker doesn't have is an error: report it, don't fake it with a label | `read` shows the new value |
+| `set <key> <field> <value>` | Change one planning field: priority, due date, sprint, estimate, component, milestone or size. A size is one of the profile's `sizes`, written where its `size` line says; with no `size` line there is nothing to set. Report it as `<key> <field> <old> → <new>`, so it can be undone in one step. A field the tracker doesn't have is an error: report it, don't fake it with a label | `read` shows the new value |
 | `comment <key>` | Add a comment | The comment shows in `read` |
 | `label <key> <labels>` | Add labels and keep the existing ones; create a label the tracker lacks first | `read` shows the old labels plus the new |
 | `unlabel <key> <labels>` | Remove labels and keep the rest | `read` shows the rest, without those |
@@ -68,9 +68,10 @@ instead: see [Merging](#merging).
 | `release <key>` | Remove this session's mark; the assignee stays | `read` shows no mark for this session |
 | `link <key> <type> <other>` | Relate two cards: `relates` or `blocks`. A duplicate is not a link: use `close <key> duplicate-of <other>` | The link shows from both cards, or the adapter's fallback text is on the card. One of them private: from the private one only |
 | `nest <parent> <child>` | Make one card a child of another | `read <child>` shows the parent |
+| `ready <key>` | Move a plan-ready card to the profile's `ready status`. With no such line, do nothing. A card already started or finished stays where it is | `read` shows it in that status |
 | `start <key>` | Mark the card in progress. It doesn't claim: a session that builds the card runs `claim` itself | `read` shows it in progress |
 | `review <key>` | Move the card to the tracker's Review state, with a one-line note of what is waiting there. On a tracker with no Review state (`github-issues`) this is an error: report it, don't fake it with a label | `read` shows it in Review |
-| `close <key> <outcome>` | End the card as `done`, `not-planned` or `duplicate-of <other>`, with a one-line reason. `done` moves it to the profile's `finish:` state (Jira `done` or `review`, GitHub `closed`) | `read` shows it in that state with that outcome |
+| `close <key> <outcome>` | End the card as `done`, `not-planned` or `duplicate-of <other>`, with a one-line reason. `done` moves it to the profile's `finish:` state (Jira `done` or `review`, GitHub `closed`) | `read` shows it in that state with that outcome, and lists the open cards it blocks: name each in the report as unblocked |
 | `reopen <key>` | Reopen a closed card, with a one-line reason | `read` shows it open |
 | `tie <key> <change>` | Put the card's key into a change (branch, title or body) so the tracker links it, and link the change on the card where the tracker needs that done by hand | The change shows the key, and the card shows the change once the tracker sees it |
 
@@ -106,13 +107,14 @@ node ~/.claude/swf/bin/swf-profile.mjs --gate --base <target branch> [--head <re
 
 Run it in the change's checkout, or pass the change's head commit as `--head` from any other. It
 fetches the target from `origin` and reads the profile there. Its `gate` holds `merge`, `pace`,
-`mainDeploys`, `ciWait` and `review`; every rule below, `ci-wait` and
+`riskGate`, `mainDeploys`, `ciWait` and `review`; every rule below, `ci-wait` and
 [the merge gate](../full-send/references/merge-gate.md#the-gate) use those values, never Step 0's. The
-change's own profile can only make `merge`, `pace` and `main deploys` stricter. Each entry in `changed`
-is a gating line the change edits: list it under **Heads up**; it takes effect once merged. Exit 1: the
-base couldn't be read (no `origin`, no such branch, the change's own branch, a broken profile there),
-so `gate` falls closed: `merge: gated` and `main deploys: prod`, whatever the change says. Ask for a
-yes for that change, giving `errors` as the reason; `prod` there means "may deploy", not a known deploy.
+change's own profile can only make `merge`, `pace`, `risk gate` and `main deploys` stricter. Each entry
+in `changed` is a gating line the change edits: list it under **Heads up**; it takes effect once merged.
+Exit 1: the base couldn't be read (no `origin`, no such branch, the change's own branch, a broken profile
+there), so `gate` falls closed: `merge: gated`, `risk gate: ask` and `main deploys: prod`, whatever the
+change says. Ask for a yes for that change, giving `errors` as the reason; `prod` there means "may
+deploy", not a known deploy.
 
 - Each `merge-change` needs the human's go-ahead: a yes for that change, a "full send" for the task it
   belongs to (`swf:full-send`), or a standing yes the task's brief grants in so many words (for example
@@ -123,6 +125,9 @@ yes for that change, giving `errors` as the reason; `prod` there means "may depl
 - With `merge: gated` in the base profile, only a yes for that change counts (a land request naming that one
   change is one; a queue request isn't): a full send or a standing yes stops at
   [the merge gate](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) with a handoff.
+- With `risk gate: ask` in the base profile (the default), a change whose diff hits a
+  [risk flag](../full-send/references/merge-gate.md#risk-flags) is treated as under `merge: gated`, for
+  that change only. With `risk gate: note`, its `Risk:` line is all.
 - Merge only when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; a change you
   don't merge is handed off with one of its verdicts.
 - With `main deploys: prod` in the base profile, a merge to main is a production deploy: ask for it as one,

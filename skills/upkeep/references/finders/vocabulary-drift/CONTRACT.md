@@ -157,8 +157,9 @@ Input (every type optional, any order):
 - `{"t":"seed","file":name,"lines":int,"read":int}`: a file read from a find-reinvention catalog, its
   non-empty line count, and the records parsed from it. A second `seed` with the same `file` is
   `duplicate`.
-- `{"t":"spend","phase":name,"usd_cents":int}`
-- `{"t":"cap","usd_cents":int}`: at most one; a second is `duplicate`.
+- `{"t":"spend","phase":name,"tokens":int}`
+- `{"t":"cap","tokens":int}`: at most one; a second is `duplicate`. Both count model-weighted
+  tokens, the unit of the cap the owner approved (SKILL.md R8); the tool takes no dollar figure.
 
 The `claim` records `verify --check evidence` prints are valid input (extra fields are ignored).
 
@@ -169,10 +170,10 @@ Output: exactly five records in this order.
 {"t":"strength","structural":3,"usage":1}
 {"t":"candidates","judged":4,"total":5}
 {"t":"seeds","files":2,"lines":40,"read":40,"pass":true}
-{"t":"spend","total_cents":1025,"cap_cents":2500,"over_cap":false,"by_phase":{"judge":900,"map":125}}
+{"t":"spend","total_tokens":1025,"cap_tokens":2500,"over_cap":false,"by_phase":{"judge":900,"map":125}}
 ```
 
-With no `cap` record, `cap_cents` is 0 and `over_cap` is false. Exit 1 when `seeds` has `pass` false.
+With no `cap` record, `cap_tokens` is 0 and `over_cap` is false. Exit 1 when `seeds` has `pass` false.
 
 ## verify --check coverage
 

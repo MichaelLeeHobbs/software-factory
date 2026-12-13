@@ -2,7 +2,7 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## 0.69.0 (2026-12-12)
+## 0.82.0 (2026-12-12)
 
 - **Planning work keeps the long view** (#212). A request that arrived through one customer, card or first consumer was being scoped to that occasion, and each hand-off narrowed it further.
   - **rules.md:** a new "The occasion isn't the scope" rule: such a request covers the product unless the human narrows it, and the agent says which it assumed. The always-loaded size cap goes from 10,700 to 10,950 bytes to make room for it.
@@ -11,6 +11,120 @@ Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds 
   - **explore:** stops on a job with no number to hit and none to set with the human, and points at shape-plan, instead of running with its benchmark and ambition steps skipped.
   - **manager:** picks the skill by the job, treating a skill named in the request as a hint. Its child briefs carry the card's goal word for word and, for design work, a Horizon line, and it doesn't recast an open question as a fixed set of options.
   - **form-idea:** another session can now start it, but only when the human asked in their own words for strategic or big-picture work. It does the research first, then waits for the human to open the conversation.
+
+By hand: nothing
+
+## 0.80.0 (2026-12-12)
+
+Part of #207.
+
+- **One definition of "deploy verified".** The merge gate file (`skills/full-send/references/merge-gate.md`) has a Deploy check section: the running build is the merge commit, its health check passes, its logs show no new errors since the rollout, and `verify:` shows the change working. Before, only land-pr listed these; full-send, run-plan and batch said "verify it" with no criteria.
+  - The evidence `comment` on the card carries the build or commit, the health result, the log query and its window, and the verify result. A card reaches its finish state only once that comment is on it.
+  - land-pr, full-send, run-plan, batch and where-we-stand's Deploy row link to the section instead of restating it. land-pr's close-out now waits for that evidence before moving a card to Review too.
+- **A diff that hits a risk flag needs a yes for that change.** The risk flags moved from find-work into the merge gate file, and the gate gains item 7: check the diff, not the card, against them, and add `Risk: <flag>, <files>` to the change description for each hit.
+  - New profile key `risk gate: ask | note`, default `ask`. With `ask`, a hit makes that merge an ask, as `merge: gated` does: a full send, `pace: fast` or a standing yes doesn't cover it. With `note`, the `Risk:` line is all.
+  - `risk gate` is a merge-deciding key: it is read from the base branch, a change can only tighten it, and a base that can't be read falls closed to `ask`.
+  - Only a yes for that change counts, as under `merge: gated`: a land request naming the PR is one; a queue request, a full send, `pace: fast` or the manager's "merge the green ones" isn't. The handoff and the manager's offer show the `Risk:` lines.
+  - Against a diff, "a behaviour change users would notice" means one the card or brief doesn't ask for.
+  - find-work still sorts cards by the same flags, now read from the merge gate file.
+
+By hand: a `pace: fast` repo that should keep merging such diffs unattended adds `risk gate: note` to its profile.
+
+## 0.79.0 (2026-12-12)
+
+Fixes #241.
+
+- **find-reinvention's `finish` now tallies the run's spend against the approved run cap.** Before, it gave `tally` no `spend` or `cap` records, so `tally.out.jsonl` always showed zero spend and `over_cap` could never be true.
+  - `finish` needs `--run-cap <run cap>`: the cap the owner approved, plus any later approval. It passes `spend.jsonl` to `tally` as one `spend` record per stage, and that cap as the `cap` record.
+  - `finish` prints `run_cap` and `over_cap`. Passing the cap is reported, not a failed Check.
+  - The report's Spend line ends with `OVER the run cap` when the run's measured weighted tokens pass the cap. That figure includes the coordinator and the run workers, so the marker follows it, not `finish`'s `over_cap`, which covers the stages alone.
+  - A coordinator that runs `finish` without `--run-cap` now gets a usage error (exit 2).
+
+By hand: nothing.
+
+## 0.78.0 (2026-12-12)
+
+Fixes #239.
+
+- **The `tally` subcommands of find-reinvention, find-component-reinvention, find-contract-drift and vocabulary-drift count spend and the cap in weighted tokens, the unit of R8's approved cap.** The `spend` and `cap` input records take `tokens` instead of `usd_cents`, and the output `spend` record has `total_tokens` and `cap_tokens` instead of `total_cents` and `cap_cents`.
+  - Before, a coordinator without `--usd` had no cents figure to give `tally`. Leaving the cap out made `over_cap` always false, and converting tokens to dollars by guess brought back mixed units.
+  - A record still carrying only `usd_cents` is now a `missing_field` error, so an old coordinator fails loudly instead of tallying nothing. A new fixture per entry pins it; find-reinvention's runs today, and the other three wait for their tools' ports.
+  - The tools take no dollar figure at all: no step of a run measures dollars per phase, and a run's only dollar figure is the run-wide one `upkeep-spend.mjs` measures, shown as dollars only under `--usd`.
+  - vocabulary-drift's ALGORITHM.md now sets `over_cap` only when the cap is above 0, as the other three do. It said "when a cap exists", which made a cap of 0 behave differently there.
+
+By hand: nothing.
+
+## 0.77.0 (2026-12-12)
+
+Fixes #106.
+
+- **Every upkeep report template that has a Spend line now writes it in R10's form.** The line starts with what `upkeep-spend.mjs` prints, followed by the approved cap; theme-parity's is followed by the machine time and the time cap instead.
+  - Five templates (pattern-census, find-component-reinvention, find-contract-drift, vocabulary-drift and theme-parity) still offered "$<total> ... (measured | estimated from tokens)". An agent could read that as an entry-specific override of R10 and bring back mixed units.
+  - The three with a `tally` (find-component-reinvention, find-contract-drift, vocabulary-drift) no longer name its `spend` as the source of the Spend figure.
+- **pattern-census, theme-parity and test-garden estimate model cost in weighted tokens, as R8 does.** Before, they estimated it from the provider's published price. That gave a dollar cap that the report's weighted-token Spend line couldn't match.
+- **A test fails when a report template's header has a spend figure in another form, or names a Spend line without starting it with `<upkeep-spend line>`.**
+
+By hand: nothing.
+
+## 0.76.0 (2026-12-12)
+
+Fixes #114.
+
+- **find-reinvention's inventory links calls written in five more forms.** A wrapper written in one of them used to count as a copy instead of a wrapper. The forms are:
+  - `import lib = require('./lib')`, then `lib.f()`; `export = f` is now a default export, like `module.exports = f`.
+  - The statics of a class that `module.exports`, `exports.x` or `export =` holds, read through a require. Such a class's non-private members, instance ones too, were rows with visibility `inner` and are now `exported`. Members of a class a top-level const holds now take the const's visibility, and statics of a class declaration that `export =` names are `exported`.
+  - `ns.Format.bytes()`, a static reached through a namespace import or require.
+  - `fmt.bind(null)(x)`.
+  - A `require` inside a function body. Before, only top-level requires bound.
+- **A file that imports a class counts as an importer of the class's exported statics.** This covers a named import, a namespace import, a require and a re-export.
+- **A `require` the file declares itself binds nothing.** A local `function require` used to link calls to the module the string names; a parameter named `require` is skipped the same way now that requires inside functions bind. A `require` made by `createRequire`, a `declare`d one, and a global one from another script file still bind.
+
+By hand: nothing.
+
+## 0.75.0 (2026-12-12)
+
+Fixes #87 (the upkeep half; the manager half shipped in 0.39.0).
+
+- **Upkeep checks the machine has room before each wave of workers.** Right before each wave, and before it starts a browser or dev server, upkeep runs `swf-capacity.mjs --repo <repo>`, the same room check the manager runs before a session. With no room it drops to one worker at a time: it waits for its running workers to finish, then starts waves of one, checking again before each.
+- **Upkeep's test and build steps go through `swf-load.mjs run`.** test-garden's timing and confirming runs and its mutants, test-purge's baseline, proofs and final verify (the branch agent's brief now carries the wrapper line), the dependency-overlap and asset-garden builds and the component render build all run under the load wrapper. Other sessions' room checks now count them against `capacity.maxHeavy` and `capacity.maxVeryHeavy`.
+- **`swf-load.mjs run --no-record`** counts a step as running without recording its reading. Upkeep uses it for everything but a whole-suite run, because one test file, a mutant's run or a build would read light and pull the repo's learned class down.
+
+By hand: nothing.
+
+## 0.74.0 (2026-12-12)
+
+Part of #124 (slice A: items 6, 4, 7 and 11).
+
+- **find-dead-code and find-dead-css are gone from upkeep.** Neither could give a clear answer: whether code that something references ever runs is undecidable, and traffic or a crawl only shows non-use within a window or the states it visited, so every finding was "no evidence of use, owner decides". The part that can be decided is covered elsewhere: knip, which the guardrails entry wires in, reports code nothing references. Their references, fixtures, survey rows, Index rows and probe are removed, and the ledger fixtures that named them now use other entries.
+- **optimize-comments never cuts a guard comment.** A comment that marks a test as a control, marks a copy as deliberate, or explains a flake guard or timing choice is kept and reported, even when it fails the keep test or makes a claim about the repo. Cutting one let a later test purge propose deleting control tests. test-purge no longer takes a marked control as a candidate. optimize-comments also offers a cards-first order: the findings go out as cards first, and the comment cuts follow as a second pass on the user's go.
+- **upkeep-append refuses a repo-unit entry at a package scope.** The survey's Scope unit column now has a copy in `bin/upkeep-lib.mjs` (`SCOPE_UNITS`), and a test fails when the two differ. Every write refuses a repo-unit entry such as vocabulary-drift at any scope but `.`, a ledger record's `scope` included. optimize-docs and triage-todos get a new unit, `tree`: one run at `.` or at the folder or file the user names, never per package. `upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>` asks the same question before a run starts and also refuses a folder or file that doesn't exist; it writes nothing and reads no input.
+- **A run started in another context gets a fixed launch block.** It names the entry and scope, makes the scope check its first command, and carries an Approval line quoting the user's own words. The worker copies that line into its report and spends up to its cap without asking again. A coordinator is never the approver: with no line from the user, the worker stops before it spends anything.
+
+By hand: in a repo that ran find-dead-code or find-dead-css, delete their catalog folders under `clean-code/` if you want them gone; their old ledger lines now show as "not in survey.md".
+
+## 0.73.0 (2026-12-12)
+
+- **A board's ready status and size field are profile lines** (#221). Teams restated both in prose rules only some sessions loaded, so planned cards sat in Backlog with their size in a comment. Three optional profile keys now cover it: `ready status` (Jira only: the status a plan-ready card moves to), `size` (`field <id>` for a Jira field, or `label <prefix>*` for a label such as `size-xs`) and `sizes` (the scale, default `S M L`; the largest goes to shape-plan). A new `ready` verb moves a card to the ready status, and `set <key> size <size>` writes where the `size` line says. Triage-card, open-card, shape-plan, sweep-backlog and explore end a card through one shared list of steps ([Making a card plan-ready](skills/shape-plan/references/run-brief.md#making-a-card-plan-ready)), and triage sizes on the profile's scale. A manager's planning child still leaves the status alone until the card is plan-ready, then runs `ready`. Without the new lines nothing changes. Sweep-backlog run from a folder with no profile offers the boards `manager.repos` names, or asks once.
+- **"twg can't set priority" now says why, and asks only for a non-default value** (#208). twg checks each field against the card's edit metadata before sending, so a board whose edit screen lacks Priority fails with `Field "priority" is not available in this Jira field context`; adding Priority to that screen fixes it. The jira adapter quotes that error and asks the human only when a card needs a priority other than the board's default. A test now fails on any "can't set" claim in a skill or rule whose bullet, row or paragraph carries neither a quoted error (``exits 1 with `…` ``) nor the date it was tested; both old lines fail it as written.
+
+By hand: nothing
+
+## 0.72.0 (2026-12-12)
+
+- **The deferral check refuses again, with tightened phrasings** (#233). As an advisory check, about 7 in 10 of its hits in reports were false. Most came from "runs" read as a noun ("once the runs finish") and from "is deployed" in a description. "After/once … runs/is applied/deployed/live" now needs a determiner before the subject ("once the `backfill` job runs") and the verb, or a place after it ("is deployed to staging"), at the end of the clause; "has run" is dropped. "After/once … confirms/approves/signs off" skips a suite, tests, CI, checks, a build, lint, "the review" and a re-run. Replayed over the same 14 days of final messages, 10 of the 11 hits in reports are real, and every real hit from before is still caught. The patterns were judged on the data they were tuned on, since older transcripts hold no reports. The hook again refuses a report once a turn for a deferral with no card. The refusal says a sentence that only describes how something works needs one line and no card. Each hit is still logged as a `deferral hits` line, which now shows the text around the match.
+
+By hand: nothing
+
+## 0.71.0 (2026-12-12)
+
+- **A manager hand-off that names a card starts it** (#219). Only `/swf:run-plan` claimed and started its own card, so a child sent to settle, close or investigate a card left it unclaimed and in its old status. The manager now runs `start <KEY>` at hand-off when the child will work the card (planning or editing leaves the status alone), and every child brief carries a card line telling the child to claim each card with the verbs and read the claim back. The ledger row notes the status, and the manager checks the cards on the child's first report (`skills/manager/references/runs.md`, A card starts when its child does). `/swf:run-plan` now reads its claims back too.
+- **A step left until a condition becomes a card blocked by it** (#218). "The flag stays off until security signs off" lived only in a report. The leftovers rule now files the step as a card assigned to whoever takes it, linked as blocked by the condition's card. The `close` verb's read-back lists the open cards a closed card blocks, so whoever closes the condition names each as unblocked. The end-of-turn hook logs, as advisory, each place a report (a final message with a Where we stand block) leaves a step until a condition ("stays off until", "until … signs off", "once … confirms", "after the backfill runs") and names no card other than the condition's. Waits inside the session (a suite, CI, a merge) are left out. It refuses no turn for this yet: refusing waits until the logged hits have tuned the phrase list.
+
+By hand: nothing
+
+## 0.70.0 (2026-12-12)
+
+- **The end-of-turn eval averages three runs a side** (#192). One case's mean moves by up to 1.5 between fresh rewrites, so a single run of main scored against another run of main failed the 0.4 per-case mark in every pairing. `evals/end-of-turn/run.mjs` now rewrites and scores every case three times, each run in its own `run-<k>` folder, and compares each case's mean of the three with the base's, still at 0.4. `--runs <n>` changes the count; `--base` needs at least three runs and the same number as the base, and refuses a base scored before this change. A comparison costs about three times what it did, about 1.1 million weighted tokens. `blind.mjs` takes one `run-<k>` folder a side.
 
 By hand: nothing
 

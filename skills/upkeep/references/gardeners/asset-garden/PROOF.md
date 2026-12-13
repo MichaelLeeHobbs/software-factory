@@ -39,7 +39,7 @@ A served file's URL is a contract: merging or retiring it needs a redirect.
 
 Only when the user put it in scope, in the snapshot, with the project's own build command read from its
 scripts. Turn install scripts and network access off where the platform allows, and say in the report
-whether it did. Remove build caches first.
+whether it did. Remove build caches first. Every build goes through R4's load wrapper with `--no-record`.
 
 1. Build once unchanged. If it fails, the pass could not run and the run fails.
 2. Remove every static-import-only candidate and build once. Green: all CONFIRMED.

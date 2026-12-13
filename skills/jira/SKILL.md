@@ -29,17 +29,18 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 | `read` | `TJ jira workitem get <KEY> --comments`; a custom field with `--field <id>` | None |
 | `file` | `twg jira workitem create --space <BOARD> --type Task --summary ... --assignee me --description-file <f> --description-format markdown [--parent <KEY>] [--labels a,b]` | `read` the new key |
 | `edit` | `twg jira workitem update --id <KEY> --summary ... / --description-file <f> --description-format markdown` | `read` |
-| `set` | `update --id <KEY>` with one of `--priority <name>` (alone), `--due-date YYYY-MM-DD`, `--sprint <name>`, `--story-points <n>`, `--add-components a` / `--remove-components a` (never `--components`, which replaces the list). A field `update-metadata` doesn't list can't be set: say so | the field, with `--field <id>` |
+| `set` | `update --id <KEY>` with one of `--priority <name>` (alone), `--due-date YYYY-MM-DD`, `--sprint <name>`, `--story-points <n>`, `--add-components a` / `--remove-components a` (never `--components`, which replaces the list). A size: [Sizes](#sizes). A field `update-metadata` doesn't list can't be set through twg, which exits 1 with `Field "<field>" is not available in this Jira field context` (seen for `priority`): say so only when the card needs a value other than the board's default, quoting that error | the field, with `--field <id>` |
 | `comment` | `twg jira workitem comment create --issue-id <KEY> --body "$(cat <f>)" --body-format markdown` | last comment in `read` |
 | `label` / `unlabel` | `update --id <KEY> --add-labels a,b` / `--remove-labels a,b`, one call each | `labels` |
 | `assign` | `update --id <KEY> --assignee <accountId>` (`twg user search <name>`; ask if it matches more than one person) | `assignee` |
 | `claim` / `release` | [Claims](#claims) | the field and assignee |
 | `link relates` / `blocks` | `link workitem --id <A> --target-id <B> [--link-type-id Blocks]` ("A blocks B") | the link phrase on both cards (`--full`) |
 | `nest` | `update --id <CHILD> --parent <PARENT>` | the child's parent |
+| `ready` | No `ready status` in the profile: nothing. Otherwise [Transitions](#transitions) to it, unless the card is already there, in progress, in review or done | status |
 | `start` | [Transitions](#transitions) to "In Progress", then the Start date | status, Start date |
 | `review` | Transition to "Review"; a board with no Review status: say so, don't pick another | status |
-| `close done` | Transition to the `finish:` status: `done` → "Done", `review` → "Review" | status |
-| `close not-planned` / `duplicate-of <B>` | Duplicate: first `link workitem --id <KEY> --target-id <B> --link-type-id Duplicate`. Then a comment with the reason and the transition to "Done" (ask for a Resolution if the transition requires one) | status, link |
+| `close done` | Transition to the `finish:` status: `done` → "Done", `review` → "Review" | status; then `TJ jira workitem get <KEY> --full`: each open card it "blocks" is now unblocked |
+| `close not-planned` / `duplicate-of <B>` | Duplicate: first `link workitem --id <KEY> --target-id <B> --link-type-id Duplicate`. Then a comment with the reason and the transition to "Done" (ask for a Resolution if the transition requires one) | status, link; the cards it "blocks", as above |
 | `reopen` | Comment the reason, then transition to the board's open status (the one in category "To Do" the human or the card's history names) | status |
 | `tie` | The key in the branch name and PR title; then `link artifact --type pr --id <KEY> --target <pr-url> --title "..."`. The merge won't move the card: transition it | `--remote-links` |
 
@@ -56,6 +57,13 @@ Ids differ per board and per state, so discover them on the card every time:
 5. `twg jira workitem transition --id <KEY> --transition-id <id>` (numeric, never a name), then `read` the status.
 
 `start` then sets the Start date to today, in its own call, if it's empty and `jira.startDateField` isn't null: `twg jira workitem update --id <KEY> --field <startDateField>=YYYY-MM-DD`. A card that is only triaged gets no Start date.
+
+## Sizes
+
+`set <key> size <size>` writes where the profile's `size` line says:
+
+- **`field <id>`:** find the field in `update-metadata`. Not listed: say so and stop. Its `schema.type` decides the form (references/twg.md, Writes): `option` takes the `allowedValues` entry that matches the size, ignoring case (none matches: name the allowed values and ask); `string` takes the size as written. Any other type holds no size name: tell the human and stop.
+- **`label <prefix>*`:** `label` the card `<prefix><size in lower case>`, then `unlabel` any other label starting `<prefix>` that `read` shows, so the card keeps one.
 
 ## Claims
 

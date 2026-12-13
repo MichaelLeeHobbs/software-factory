@@ -1,11 +1,11 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { blindPrompt, main as blindMain, newIsFirst, parsePick } from '../evals/end-of-turn/blind.mjs';
-import { caseMean, compare, compareWithBase, EXIT, fill, judgePrompt, loadCases, MARGIN, MAX_BASE_AGE_HOURS, main, parseCase, parseScores, readBase, splitActions, writerPrompt } from '../evals/end-of-turn/run.mjs';
+import { caseMean, caseRows, compare, compareWithBase, EXIT, fill, judgePrompt, loadCases, MARGIN, MAX_BASE_AGE_HOURS, main, parseCase, parseScores, readBase, RUNS, runDir, splitActions, writerPrompt } from '../evals/end-of-turn/run.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -94,6 +94,20 @@ test('a judge answer is no score when a criterion is missing, over 10, or n/a wh
   assert.equal(parseScores(answer.replace('c1: 9 |', 'c1: 90 |')), null);
 });
 
+test("a case's mean is the mean of its run means, each run averaging its judge passes and skipping n/a", () => {
+  const all = (s) => Array(8).fill(s);
+  const runs = [
+    [new Map([['a', all(8)]]), new Map([['a', all(6)]])],
+    [new Map([['a', [9, null, 9, 9, 9, 9, 9, 9]]])],
+  ];
+  const [row] = caseRows([{ id: 'a', skill: 's' }], runs);
+  assert.deepEqual(row.perRun, [7, 9]);
+  assert.equal(row.mean, 8);
+  assert.equal(row.scores[0], 8);
+  assert.equal(row.scores[1], 7, 'a criterion n/a in one run averages over the runs that scored it');
+  assert.equal(RUNS, 3);
+});
+
 const rowsOf = (means) => Object.entries(means).map(([id, mean]) => ({ id, mean }));
 
 test('a case passes no more than the margin below the base, judged on the two decimals the table prints', () => {
@@ -141,7 +155,7 @@ test('a comparison whose judge answers span more than a day, or whose start is u
 
 test('a base run is refused when it is over a day old, has no judging time, was scored another way, or has no rows', () => {
   const at = Date.parse('2026-12-11T12:00:00.000Z');
-  const settings = { asWritten: false, rulesOnly: false, model: 'sonnet', judgeModel: 'sonnet', evalHash: 'h' };
+  const settings = { asWritten: false, rulesOnly: false, model: 'sonnet', judgeModel: 'sonnet', evalHash: 'h', runs: 3 };
   const good = { ref: 'origin/main', ...settings, judgedFrom: new Date(at - MAX_BASE_AGE_HOURS * 3_600_000).toISOString(), rows: rowsOf({ a: 7 }) };
   const baseDir = (summary) => {
     const dir = mkdtempSync(join(tmpdir(), 'eot-base-'));
@@ -156,6 +170,7 @@ test('a base run is refused when it is over a day old, has no judging time, was 
     [{ ...good, judgedFrom: undefined }, /no judging time/],
     [{ ...good, judgeModel: 'opus', rulesOnly: true }, /differs from this run in rulesOnly, judgeModel/],
     [{ ...good, evalHash: 'other' }, /evalHash/],
+    [{ ...good, runs: undefined }, /differs from this run in runs/],
     [{ ...good, rows: [] }, /no case rows/],
   ])
     assert.throws(() => readBase(baseDir(summary), settings, at), why);
@@ -190,6 +205,8 @@ test('a run with --base prints each delta and the worst, exits 0 within the marg
   assert.match(within.text, new RegExp(`${id} +8\\.0 +8\\.0 +8\\.0 +8\\.0 +8\\.0 +8\\.0 +8\\.0 +4\\.8 +7\\.60 +8\\.00 +-0\\.40 +pass`));
   assert.match(within.text, new RegExp(`worst delta: ${id} -0\\.40; a case fails more than 0\\.40 below the base\\. Every case passes\\.`));
   assert.match(within.text, /WARNING: the base scored the same rules as this run/);
+  assert.match(within.text, /per run: 7\.60, 7\.60, 7\.60/);
+  for (let r = 1; r <= RUNS; r++) assert.ok(existsSync(join(runDir(join(ctx.dir, 'within'), r), 'candidates.jsonl')), `run ${r} keeps its rewrites`);
 
   judgeAnswers([8, 8, 8, 8, 8, 8, 8, 4]);
   const past = run(join(ctx.dir, 'past'), ['--base', base]);
@@ -206,14 +223,15 @@ test('a run with --base prints each delta and the worst, exits 0 within the marg
 
   const untimed = join(ctx.dir, 'untimed');
   run(untimed, []);
-  rmSync(join(untimed, 'judged.json'));
+  rmSync(join(runDir(untimed, 2), 'judged.json'));
   const refused = run(untimed, ['--base', base]);
   assert.equal(refused.code, EXIT.usage, refused.text);
-  assert.match(refused.text, /scores-1\) with no recorded time/);
-  assert.equal(ctx.calls().length, calls + 2, 'an untimed folder is refused before its run spends');
+  assert.match(refused.text, /\(run-2\/scores-1\) with no recorded time/);
+  assert.equal(ctx.calls().length, calls + 2 * RUNS, 'an untimed folder is refused before its run spends');
 
+  // now() is read once for the base, once per run's judge pass, then once for the comparison: only the last is late.
   let clock = 0;
-  const slow = run(join(ctx.dir, 'slow'), ['--base', base], () => Date.now() + (++clock > 2 ? (MAX_BASE_AGE_HOURS + 1) * 3_600_000 : 0));
+  const slow = run(join(ctx.dir, 'slow'), ['--base', base], () => Date.now() + (++clock > 1 + RUNS ? (MAX_BASE_AGE_HOURS + 1) * 3_600_000 : 0));
   assert.equal(slow.code, EXIT.runFailed, slow.text);
   assert.match(slow.text, /no pass mark: the judge answers of this run and the base span 25\.\d hours/);
   assert.equal(JSON.parse(readFileSync(join(ctx.dir, 'slow', 'summary.json'), 'utf8')).comparison.pass, false);
@@ -236,10 +254,21 @@ test('the runner refuses bad arguments before any model call', () => {
     ['--out', out, '--cap', '1000', '--base', join(out, 'b'), '--margin', '0.405'],
     ['--out', out, '--cap', '1000', '--base', `${out}/`],
     ['--out', out, '--cap', '1000', '--base', join(out, 'no-such-run')],
+    ['--out', out, '--cap', '1000', '--runs', '0'],
+    ['--out', out, '--cap', '1000', '--runs', 'two'],
   ]) {
     const q = quiet();
     assert.equal(main(argv, q.io), EXIT.usage, argv.join(' '));
     assert.match(q.text(), /Usage:/);
+  }
+  for (const [argv, why] of [
+    [['--as-written', '--runs', '2'], /takes no --runs/],
+    [['--as-written', '--base', join(out, 'no-such-run')], /takes no --ref, --rules-only or --base/],
+    [['--base', join(out, 'no-such-run'), '--runs', '2'], /at least 3 runs a side/],
+  ]) {
+    const q = quiet();
+    assert.equal(main(['--out', out, '--cap', '1000', ...argv], q.io), EXIT.usage, argv.join(' '));
+    assert.match(q.text(), why);
   }
   assert.deepEqual(readdirSync(out), [], 'a refused run writes nothing');
 });
@@ -292,6 +321,11 @@ test('the blind check refuses bad arguments before any model call', () => {
     assert.equal(blindMain(argv, q.io), EXIT.usage, argv.join(' '));
     assert.match(q.text(), /Usage:/);
   }
+  const whole = mkdtempSync(join(tmpdir(), 'eot-blind-whole-'));
+  mkdirSync(runDir(whole, 1));
+  const q = quiet();
+  assert.equal(blindMain(['--new', whole, '--against', 'as-written', '--out', join(out, 'a'), '--cap', '1000'], q.io), EXIT.usage);
+  assert.match(q.text(), /give one of its run-<k> folders/);
   assert.deepEqual(readdirSync(out), [], 'a refused run writes nothing');
 });
 

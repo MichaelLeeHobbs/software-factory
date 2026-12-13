@@ -277,8 +277,8 @@ Print, in this order:
    `copy`), `wrappers` (role `wrapper`), `sites` (sum of `importers` over role `copy`).
 9. `reinvented`: `groups` is the number of distinct `group` values of `verdict` records with at least one
    `SAME` or `VARIANT`.
-10. `spend`: `total_cents` is the sum of `usd_cents`; `cap_cents` is the cap or 0 if there is none;
-    `over_cap` is true when the cap is above 0 and the total exceeds it; `by_phase` sums per `phase`, keys
-    sorted.
+10. `spend`: `total_tokens` is the sum of `tokens`; `cap_tokens` is the cap or 0 if there is none;
+    `over_cap` is true when the cap is above 0 and the total exceeds it; `by_phase` sums per `phase`,
+    keys sorted.
 
 An object with no keys prints as `{}`. Exit 0.

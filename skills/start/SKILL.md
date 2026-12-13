@@ -63,7 +63,7 @@ One line each:
 
 ## 4. Full send or full stop
 
-- **"full send":** take the task to a merged change once the merge gate passes, unattended, asking only for a short fixed list of reasons. It doesn't cover a production deploy unless your words say deploy, and a repo whose profile says `merge: gated` still asks before each merge.
+- **"full send":** take the task to a merged change once the merge gate passes, unattended, asking only for a short fixed list of reasons. It doesn't cover a production deploy unless your words say deploy, and a repo whose profile says `merge: gated` still asks before each merge, as any repo does for a diff that hits one of [the risk flags](../full-send/references/merge-gate.md#risk-flags) unless its profile says `risk gate: note`.
 - **"full stop":** the same work, but never merge: it hands off ready to merge, waiting on approval only, or blocked.
 - **Neither:** a session stops at the open PR and you merge.
 - Say the words yourself in the chat of whichever session will merge: a session you drive, or your manager, which quotes them into the working session's start and merges for it if the permission check refuses the merge there. A full send relayed by any other session doesn't count.

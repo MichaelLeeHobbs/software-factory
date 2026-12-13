@@ -1,6 +1,6 @@
 # guardrails
 
-**Pick it for** "add guardrails to this repo", "set up knip", "check for copied code", "what does our lint miss", "stop floating promises", "lint for import cycles". **Not for** fixing what the tools report (that becomes cards, R12), routes or jobs production never reaches ([find-dead-code](../finders/find-dead-code.md)), one job written under different names ([find-reinvention](../finders/find-reinvention.md)), counting suppressions ([debt-ledger](../censuses/debt-ledger.md)), a rule for one ruled function (R12 step 1), or a repo in a language other than TypeScript or JavaScript.
+**Pick it for** "add guardrails to this repo", "set up knip", "check for copied code", "what does our lint miss", "stop floating promises", "lint for import cycles". **Not for** fixing what the tools report (that becomes cards, R12), whether code that something references ever runs (no tool can decide it), one job written under different names ([find-reinvention](../finders/find-reinvention.md)), counting suppressions ([debt-ledger](../censuses/debt-ledger.md)), a rule for one ruled function (R12 step 1), or a repo in a language other than TypeScript or JavaScript.
 
 Wires tools that already exist and cost no model tokens into one repo, as one PR that only adds to the lint, style and dead-code setup the repo already has: knip for dead code and import cycles, ESLint rules by defect class, stylelint rules, and jscpd for copied blocks. It ships no preset and no config package: what the repo set stays as it is (rules.md, "Assume it's deliberate").
 

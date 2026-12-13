@@ -5,7 +5,7 @@ import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { canaryCache, recordRunCosts, runRatio } from '../bin/upkeep-run.mjs';
-import { CLI, SPLIT, ctx, temp, jsonl, text, git, setup, stage, rowsOf, eligibleRows, INSTANT, REAL_STRINGS, answer, initAndAnswer, callsSince, writeConfig, sameAs, RULES, judgeAnswers, writeCalibration, writeTier, grouped, judgeRun, rowId, CANARIES, canaryStrings, GET_TOTAL, getTotalAnswers, CANARY_RULES, judgedRun, finishedRun } from './fixtures/upkeep-run/harness.mjs';
+import { CLI, SPLIT, ctx, temp, jsonl, text, git, setup, stage, rowsOf, eligibleRows, INSTANT, REAL_STRINGS, answer, initAndAnswer, callsSince, writeConfig, sameAs, RULES, judgeAnswers, writeCalibration, writeTier, grouped, judgeRun, rowId, CANARIES, canaryStrings, GET_TOTAL, getTotalAnswers, CANARY_RULES, judgedRun, finishedRun, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
 
 describe('a run cap above model.maxCap', () => {
   // At maxCap 1 swf-model makes one call per invocation, so every call is its own chunk.
@@ -312,7 +312,7 @@ describe('canaries never sway a real number', () => {
     const unit = jsonl(join(work, 'units.jsonl')).find((u) => u.job === 'G0001');
     const hashes = unit.members.map((id) => eligibleRows(work).find((r) => r.id === id).hash);
     writeFileSync(join(entry, 'accepted.jsonl'), `${JSON.stringify({ group: 'G0001', bucket: 'accepted', members: unit.members, hashes })}\n`);
-    const closed = stage(['finish', '--work', work]);
+    const closed = stage(['finish', '--work', work, '--run-cap', RUN_CAP]);
     assert.deepEqual([closed.summary.closed, closed.summary.evidence], [1, { CONFIRMED: 29, REFUTED: 0, BLOCKED: 0 }], JSON.stringify(closed.summary));
   });
 });

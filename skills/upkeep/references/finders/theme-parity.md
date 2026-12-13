@@ -27,7 +27,7 @@ folder and never send them to a model.
 
 You hold the plan and the tool's summaries, never the node rows. Render and collect without a model.
 Attribution and choosing a fix: the most capable model. Render several pages at once only in batches
-within your concurrency limit.
+within your concurrency limit, each after R4's room check.
 
 ## 0. Build and prove the tool
 
@@ -48,8 +48,8 @@ R6, then:
 ## 1b. Canaries and budget
 
 Plan the canaries in [CANARIES.md](theme-parity/CANARIES.md). Render 5 screens to measure seconds per
-render, then estimate: screens times themes for the sweep, plus about 40% for proof, plus model tokens at
-the provider's published price. Show the route count, render count, projected time and spend; get one
+render, then estimate: screens times themes for the sweep, plus about 40% for proof, plus model tokens as
+weighted tokens (R8). Show the route count, render count, projected time and tokens; get one
 approval and a time cap (R8). Finish every theme of a screen before starting the next screen.
 
 ## 2. Render and collect

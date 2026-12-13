@@ -20,6 +20,7 @@ const KEYS = {
   'main deploys': 'mainDeploys',
   merge: 'merge',
   pace: 'pace',
+  'risk gate': 'riskGate',
   'ci wait': 'ciWait',
   review: 'review',
   verify: 'verify',
@@ -31,6 +32,9 @@ const KEYS = {
   'max builders': 'maxBuilders',
   generated: 'generated',
   'batch notes': 'batchNotes',
+  'ready status': 'readyStatus',
+  size: 'size',
+  sizes: 'sizes',
 };
 
 const REPEATABLE = new Set(['generated']);
@@ -74,8 +78,39 @@ const FINISH = { jira: ['done', 'review'], 'github-issues': ['closed'] };
 const DEPLOYS = ['prod', 'staging', 'none'];
 const MERGE = ['open', 'gated'];
 const PACE = ['careful', 'fast'];
+const RISK_GATE = ['ask', 'note'];
 const LOAD = ['light', 'heavy', 'very heavy'];
 const BUILDERS = ['isolated', 'shared'];
+const DEFAULT_SIZES = ['S', 'M', 'L'];
+const SIZE_TOKEN = /^[A-Z0-9]+$/;
+const FIELD_ID = /^[A-Za-z0-9_.-]+$/;
+const LABEL_PREFIX = /^[A-Za-z0-9_.:-]+$/;
+
+function parseSize(value, trackerKind) {
+  const [kind, arg, ...rest] = value.split(/\s+/);
+  if (kind === 'field' && arg && rest.length === 0 && FIELD_ID.test(arg)) {
+    if (trackerKind === 'github-issues') {
+      return { error: '`size: field` needs a Jira field; GitHub issues have none, so use `size: label <prefix>*`', fix: 'size: label size-*' };
+    }
+    return { size: { kind: 'field', field: arg } };
+  }
+  if (kind === 'label' && arg && rest.length === 0 && arg.endsWith('*') && LABEL_PREFIX.test(arg.slice(0, -1))) {
+    return { size: { kind: 'label', prefix: arg.slice(0, -1) } };
+  }
+  return { error: '`size` must be `field <field id>` or `label <prefix>*`', fix: trackerKind === 'jira' ? null : 'size: label size-*' };
+}
+
+function parseSizes(value) {
+  const tokens = value.split(/\s+/);
+  const upper = tokens.map((t) => t.toUpperCase());
+  const unique = [...new Set(upper)];
+  const fix = unique.length >= 2 ? `sizes: ${unique.join(' ')}` : null;
+  if (!upper.every((t) => SIZE_TOKEN.test(t))) return { error: '`sizes` lists size names of letters and digits, smallest first, split by spaces', fix: null };
+  if (unique.length < 2) return { error: '`sizes` needs two sizes or more, smallest first', fix: null };
+  if (tokens.some((t, i) => t !== upper[i])) return { error: '`sizes` are written in capitals', fix };
+  if (unique.length !== upper.length) return { error: '`sizes` lists each size once', fix };
+  return { sizes: upper };
+}
 
 function parseGenerated(value) {
   const at = value.indexOf(GENERATED_SEP);
@@ -297,6 +332,18 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
     defaulted.push('pace');
   }
 
+  if (values['risk gate']) {
+    const v = values['risk gate'].value;
+    if (RISK_GATE.includes(v)) profile.riskGate = v;
+    else {
+      errors.push({ line: values['risk gate'].line, key: 'risk gate', message: '`risk gate` must be `ask` or `note`' });
+      fixes.set('risk gate', 'risk gate: ask');
+    }
+  } else {
+    profile.riskGate = 'ask';
+    defaulted.push('risk gate');
+  }
+
   if (values['ci wait']) {
     const v = values['ci wait'].value;
     if (v !== 'none' && /^none\b/i.test(v)) {
@@ -368,6 +415,38 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
 
   profile.generated = values.generated ?? [];
   profile.batchNotes = values['batch notes']?.value ?? null;
+
+  profile.readyStatus = null;
+  if (values['ready status']) {
+    if (trackerKind === 'github-issues') {
+      errors.push({
+        line: values['ready status'].line,
+        key: 'ready status',
+        message: 'GitHub issues have no status column; the `plan-ready` label is their ready state, so drop `ready status`',
+      });
+      fixes.set('ready status', null);
+    } else profile.readyStatus = values['ready status'].value;
+  }
+
+  profile.size = null;
+  if (values.size) {
+    const r = parseSize(values.size.value, trackerKind);
+    if (r.error) {
+      errors.push({ line: values.size.line, key: 'size', message: r.error });
+      fixes.set('size', r.fix);
+    } else profile.size = r.size;
+  }
+
+  if (values.sizes) {
+    const r = parseSizes(values.sizes.value);
+    if (r.error) {
+      errors.push({ line: values.sizes.line, key: 'sizes', message: r.error });
+      fixes.set('sizes', r.fix);
+    } else profile.sizes = r.sizes;
+  } else {
+    profile.sizes = [...DEFAULT_SIZES];
+    defaulted.push('sizes');
+  }
 
   if (errors.length) {
     return { ok: false, errors, proposal: buildProposal(kept, fixes) };
@@ -485,11 +564,11 @@ export function readProfile(repoDir = process.cwd()) {
   return { root, source: result.source, file: join(root, result.source), ok: false, errors: [{ message }], proposal: proposeProfile(remoteUrl) };
 }
 
-export const GATE_KEYS = { merge: 'merge', pace: 'pace', mainDeploys: 'main deploys', ciWait: 'ci wait', review: 'review' };
+export const GATE_KEYS = { merge: 'merge', pace: 'pace', riskGate: 'risk gate', mainDeploys: 'main deploys', ciWait: 'ci wait', review: 'review' };
 // Least to most strict; a change's own profile may move these toward strict, never away.
-const STRICTNESS = { merge: ['open', 'gated'], pace: ['fast', 'careful'], mainDeploys: ['none', 'staging', 'prod'] };
-const DEFAULT_GATE = { merge: 'open', pace: 'careful', mainDeploys: 'none' };
-const CLOSED_GATE = { merge: 'gated', pace: 'careful', mainDeploys: 'prod' };
+const STRICTNESS = { merge: ['open', 'gated'], pace: ['fast', 'careful'], riskGate: ['note', 'ask'], mainDeploys: ['none', 'staging', 'prod'] };
+const DEFAULT_GATE = { merge: 'open', pace: 'careful', riskGate: 'ask', mainDeploys: 'none' };
+const CLOSED_GATE = { merge: 'gated', pace: 'careful', riskGate: 'ask', mainDeploys: 'prod' };
 
 const gateOf = (profile) => Object.fromEntries(Object.keys(GATE_KEYS).map((k) => [k, profile[k] ?? null]));
 const stricter = (key, a, b) => (STRICTNESS[key].indexOf(b) > STRICTNESS[key].indexOf(a) ? b : a);

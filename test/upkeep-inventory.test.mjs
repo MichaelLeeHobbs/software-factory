@@ -567,6 +567,101 @@ describe('inventory regressions', () => {
     assert.deepEqual(calls['src/s1.js:6:text1'], ['src/s1.js:2:bytes']);
     assert.deepEqual(calls['src/s2.js:6:text2'], []);
   });
+
+  it('binds import x = require() and export = f the way a require and module.exports bind (#114)', () => {
+    const recs = repoWith({
+      'src/lib.ts': 'export function f(n: number) {\n  return n;\n}\n',
+      'src/fmt.ts': 'function fmt(s: string) {\n  return s;\n}\nexport = fmt;\n',
+      'src/use.ts': "import lib = require('./lib');\nimport fmt = require('./fmt');\n\nexport function u(n: number) {\n  return fmt(`${lib.f(n)}`);\n}\n",
+    });
+    assert.deepEqual(callsById(recs)['src/use.ts:4:u'], ['src/fmt.ts:1:fmt', 'src/lib.ts:1:f']);
+    assert.deepEqual(rowNamed(recs, 'f').imported_by, ['src/use.ts']);
+    assert.deepEqual(rowNamed(recs, 'fmt').imported_by, ['src/use.ts']);
+    assert.equal(rowNamed(recs, 'fmt').visibility, 'exported');
+  });
+
+  it("resolves a module.exports class's statics and ns.Class.member(), and counts a class's importers on its exported statics (#114)", () => {
+    const recs = repoWith({
+      'src/f.js': 'module.exports = class Format {\n  static bytes(n) {\n    return n;\n  }\n  static kb(n) {\n    return Format.bytes(n) / 1024;\n  }\n};\n',
+      'src/g.ts': 'export class Units {\n  static mb(n: number) {\n    return n;\n  }\n  private static hidden() {\n    return 0;\n  }\n}\n',
+      'src/use.js': "const Format = require('./f');\nfunction a(n) {\n  return Format.bytes(n);\n}\nexports.a = a;\n",
+      'src/use2.ts': "import * as g from './g';\n\nexport function b(n: number) {\n  return g.Units.mb(n);\n}\n",
+      'src/use3.ts': "import { Units } from './g';\n\nexport const c = () => Units.mb(1);\n",
+    });
+    const calls = callsById(recs);
+    assert.deepEqual(calls['src/f.js:5:kb'], ['src/f.js:2:bytes']);
+    assert.deepEqual(calls['src/use.js:2:a'], ['src/f.js:2:bytes']);
+    assert.deepEqual(calls['src/use2.ts:3:b'], ['src/g.ts:2:mb']);
+    assert.deepEqual(calls['src/use3.ts:3:c'], ['src/g.ts:2:mb']);
+    assert.deepEqual(
+      ['bytes', 'kb', 'mb', 'hidden'].map((n) => rowNamed(recs, n).visibility),
+      ['exported', 'exported', 'exported', 'private'],
+    );
+    assert.deepEqual(rowNamed(recs, 'bytes').imported_by, ['src/use.js']);
+    assert.deepEqual(rowNamed(recs, 'mb').imported_by, ['src/use2.ts', 'src/use3.ts']);
+    assert.equal(rowNamed(recs, 'hidden').importers, 0);
+  });
+
+  it('reads f.bind(x)() as a call to f, and binds a require inside a function body (#114)', () => {
+    const recs = repoWith({
+      'src/lib.js': 'exports.size = function (n) {\n  return n;\n};\n',
+      'src/use.js': [
+        'function fmt(n) {',
+        '  return `${n}`;',
+        '}',
+        'function viaBind(n) {',
+        '  return fmt.bind(null)(n);',
+        '}',
+        'function lazy(n) {',
+        "  const { size } = require('./lib');",
+        '  return size(n);',
+        '}',
+        'module.exports = { viaBind, lazy };',
+        '',
+      ].join('\n'),
+    });
+    const calls = callsById(recs);
+    assert.deepEqual(calls['src/use.js:4:viaBind'], ['src/use.js:1:fmt']);
+    assert.deepEqual(calls['src/use.js:7:lazy'], ['src/lib.js:1:size']);
+    assert.deepEqual(rowNamed(recs, 'size').imported_by, ['src/use.js']);
+  });
+
+  it("binds nothing through a require the file declares itself, but keeps createRequire's (#114)", () => {
+    const recs = repoWith({
+      'src/lib.js': 'exports.f = function (n) {\n  return n;\n};\n',
+      'src/shadow.js': [
+        'function require(p) {',
+        '  return { f: (n) => n };',
+        '}',
+        "const { f } = require('./lib');",
+        'function s(n) {',
+        '  return f(n);',
+        '}',
+        'exports.s = s;',
+        '',
+      ].join('\n'),
+      'src/param.js': "function load(require) {\n  const { f } = require('./lib');\n  return f(1);\n}\nexports.load = load;\n",
+      'src/esm.mjs': "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);\nconst { f } = require('./lib.js');\nexport function m(n) {\n  return f(n);\n}\n",
+    });
+    const calls = callsById(recs);
+    assert.deepEqual(calls['src/shadow.js:5:s'], []);
+    assert.deepEqual(calls['src/param.js:1:load'], []);
+    assert.deepEqual(calls['src/esm.mjs:4:m'], ['src/lib.js:1:f']);
+    assert.deepEqual(rowNamed(recs, 'f').imported_by, ['src/esm.mjs']);
+  });
+
+  it("keeps binding through a declare'd require or another script's global require (#114)", () => {
+    const recs = repoWith({
+      'src/lib.js': 'exports.f = function (n) {\n  return n;\n};\n',
+      'src/typed.ts': "declare const require: any;\nconst { f } = require('./lib');\nexport function t(n: number) {\n  return f(n);\n}\n",
+      'src/shim.js': 'var require = window.require;\n',
+      'src/use.js': "const { f } = require('./lib');\nfunction u(n) {\n  return f(n);\n}\nexports.u = u;\n",
+    });
+    const calls = callsById(recs);
+    assert.deepEqual(calls['src/typed.ts:3:t'], ['src/lib.js:1:f']);
+    assert.deepEqual(calls['src/use.js:2:u'], ['src/lib.js:1:f']);
+    assert.deepEqual(rowNamed(recs, 'f').imported_by, ['src/typed.ts', 'src/use.js']);
+  });
 });
 
 describe('coverage count pattern', () => {

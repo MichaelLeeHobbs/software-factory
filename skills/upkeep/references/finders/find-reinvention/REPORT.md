@@ -30,8 +30,11 @@ Wrappers left out: <w>
 Since last run is `coverage`'s `describe` counts. Files described is `finish`'s `slices`, one per file
 with a describable row. `<plan_line>` is `finish`'s `plan_line`, the share of each usage window the run
 took, so the header leads with it; leave the line out when the owner gave no end reading. The Spend line is
-the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the run cap the owner approved (plus any later approval) and `estimate`'s `total.range`; `finish`'s `tokens` is the
-stages' part of it. Stored answers cost nothing, so a re-run's spend is what changed. `<n>` is `finish`'s `reinvented`,
+the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the run cap the owner
+approved (plus any later approval) and `estimate`'s `total.range`; `finish`'s `tokens` is the stages'
+part of it. When the Spend line's weighted tokens pass the run cap, end the line with
+`  OVER the run cap`; `finish`'s `over_cap` being true means the stages alone passed it, so the line ends
+that way then too. Stored answers cost nothing, so a re-run's spend is what changed. `<n>` is `finish`'s `reinvented`,
 which leaves out closed groups and wrappers. Without `accepted.jsonl`, end the line after the parenthesis. `<w>` is `finish`'s
 `wrappers`: members that call another member of their group (JUDGE.md), listed in the appendix. Wherever
 the report counts copies or members (decision list, top groups, groups 11 to 30), leave wrappers out and

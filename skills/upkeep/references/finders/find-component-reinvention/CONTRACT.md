@@ -258,8 +258,9 @@ Input (every type optional, any order). A value outside its closed list is `bad_
 - `{"t":"outcome","outcome":str}`, plus `reason` (name, from the blocked reason list) when `outcome` is
   `blocked`. The `outcome` records `diff` prints are valid input.
 - `{"t":"family","group":name,"member":name,"role":str,"importers":int}`
-- `{"t":"spend","phase":name,"usd_cents":int}`
-- `{"t":"cap","usd_cents":int}`: at most one; a second is `duplicate`.
+- `{"t":"spend","phase":name,"tokens":int}`
+- `{"t":"cap","tokens":int}`: at most one; a second is `duplicate`. Both count model-weighted
+  tokens, the unit of the cap the owner approved (SKILL.md R8); the tool takes no dollar figure.
 
 Output, in this order: `rows`, `excluded`, `slices`, `verdicts`, `residuals`, `evidence`, `cells`, one
 `family` per group, `reinvented`, `spend`.
@@ -273,7 +274,7 @@ Output, in this order: `rows`, `excluded`, `slices`, `verdicts`, `residuals`, `e
 {"t":"cells","ok":20,"unreachable":1,"unstable":0,"blank":1,"blocked":2,"by_reason":{"render_threw":2}}
 {"t":"family","group":"G0001","copies":3,"wrappers":1,"sites":17}
 {"t":"reinvented","groups":1}
-{"t":"spend","total_cents":1025,"cap_cents":2500,"over_cap":false,"by_phase":{"describe":125,"judge":900}}
+{"t":"spend","total_tokens":1025,"cap_tokens":2500,"over_cap":false,"by_phase":{"describe":125,"judge":900}}
 ```
 
 ## Fixtures
