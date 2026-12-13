@@ -56,7 +56,7 @@ Plant the canaries for the chosen lanes in a clone of the repo in the work folde
 [CANARIES.md](test-garden/CANARIES.md) describes (R7).
 
 R8 from real numbers: reports to download, local runs times suite time, weak candidates times measured
-single-test time (step 5), tokens times the provider's published price. The cap is per lane (default 1.25
+single-test time (step 5), and model tokens as weighted tokens. The cap is per lane (default 1.25
 times the estimate; `weak` defaults to 60 minutes of runs). Reaching a cap stops that lane cleanly and the
 report says how far it got.
 

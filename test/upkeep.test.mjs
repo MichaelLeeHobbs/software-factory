@@ -119,3 +119,18 @@ test('every entry that keeps files in the ledger home writes them with upkeep-ap
   const ledger = readFileSync(join(skill, 'references', 'ledger', 'LEDGER.md'), 'utf8');
   for (const command of ['ledger', 'settled', 'line', 'write']) assert.match(ledger, new RegExp(`upkeep-append\.mjs ${command} --root`), command);
 });
+
+test("every entry's report header starts its Spend line with upkeep-spend's line, in no other unit (#106)", () => {
+  const problems = [];
+  for (const group of ['finders', 'censuses', 'gardeners'])
+    for (const e of readdirSync(join(skill, 'references', group), { withFileTypes: true })) {
+      const path = join(skill, 'references', group, e.name, 'REPORT.md');
+      if (!e.isDirectory() || !existsSync(path)) continue;
+      const text = readFileSync(path, 'utf8');
+      const header = /## Header\s*```[^\n]*\n([\s\S]*?)```/.exec(text)?.[1] ?? '';
+      for (const line of header.split(/\r?\n/))
+        if (/^(spend|cost|model spend)\b|\$<|usd|cents|estimated from tokens/i.test(line)) problems.push(`${e.name}: ${line}`);
+      if (/Spend line/.test(text) && !/^<upkeep-spend line> /m.test(header)) problems.push(`${e.name}: names a Spend line but its header has no <upkeep-spend line>`);
+    }
+  assert.deepEqual(problems, [], 'a Spend line is `<upkeep-spend line>` then the cap (SKILL.md R10)');
+});
