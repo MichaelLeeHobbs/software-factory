@@ -45,8 +45,8 @@ sorted by how much of their attention each card needs.
 
 `read` each card's description, comments, links and parent, and give it a provisional tier, a size (S, M,
 L), a one-line reason and any open questions with defaults. With more than about ten cards, fan out
-read-only subagents on a cheaper model, about ten cards each. Each brief carries the tier table and risk
-flags below, the conventions sheet, "Read-only: no card writes, no repository changes", and its own scratch
+read-only subagents on a cheaper model, about ten cards each. Each brief carries the tier table below, the
+risk flags copied from their file, the conventions sheet, "Read-only: no card writes, no repository changes", and its own scratch
 folder.
 
 Then **check the likely ones against the code.** Only cards headed for Easy or Quick questions, at the
@@ -62,10 +62,8 @@ only after this check passes**, never from its text. One found done or overtaken
 | **Plan it** | Epic-sized, a new system or domain, more than one repository, or needs coordination with other people. Goes to `swf:shape-plan`. |
 | **Close these** | Done on the default branch, overtaken, or a duplicate, with the evidence. |
 
-**Risk flags** (any one is enough): authentication, permissions or roles; exposure of, or new access to,
-personal or sensitive data (PII, health records); deleting or migrating data, or a backfill; production
-infrastructure, secrets or deploy pipelines; billing or anything sent to an outside party; a behaviour
-change users would notice without being told.
+**Risk flags** are the merge gate's [risk flags](../full-send/references/merge-gate.md#risk-flags), read
+here against the card instead of the diff.
 
 ## 3. Report: one screen
 

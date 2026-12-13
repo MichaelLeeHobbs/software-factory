@@ -20,6 +20,7 @@ const KEYS = {
   'main deploys': 'mainDeploys',
   merge: 'merge',
   pace: 'pace',
+  'risk gate': 'riskGate',
   'ci wait': 'ciWait',
   review: 'review',
   verify: 'verify',
@@ -77,6 +78,7 @@ const FINISH = { jira: ['done', 'review'], 'github-issues': ['closed'] };
 const DEPLOYS = ['prod', 'staging', 'none'];
 const MERGE = ['open', 'gated'];
 const PACE = ['careful', 'fast'];
+const RISK_GATE = ['ask', 'note'];
 const LOAD = ['light', 'heavy', 'very heavy'];
 const BUILDERS = ['isolated', 'shared'];
 const DEFAULT_SIZES = ['S', 'M', 'L'];
@@ -330,6 +332,18 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
     defaulted.push('pace');
   }
 
+  if (values['risk gate']) {
+    const v = values['risk gate'].value;
+    if (RISK_GATE.includes(v)) profile.riskGate = v;
+    else {
+      errors.push({ line: values['risk gate'].line, key: 'risk gate', message: '`risk gate` must be `ask` or `note`' });
+      fixes.set('risk gate', 'risk gate: ask');
+    }
+  } else {
+    profile.riskGate = 'ask';
+    defaulted.push('risk gate');
+  }
+
   if (values['ci wait']) {
     const v = values['ci wait'].value;
     if (v !== 'none' && /^none\b/i.test(v)) {
@@ -550,11 +564,11 @@ export function readProfile(repoDir = process.cwd()) {
   return { root, source: result.source, file: join(root, result.source), ok: false, errors: [{ message }], proposal: proposeProfile(remoteUrl) };
 }
 
-export const GATE_KEYS = { merge: 'merge', pace: 'pace', mainDeploys: 'main deploys', ciWait: 'ci wait', review: 'review' };
+export const GATE_KEYS = { merge: 'merge', pace: 'pace', riskGate: 'risk gate', mainDeploys: 'main deploys', ciWait: 'ci wait', review: 'review' };
 // Least to most strict; a change's own profile may move these toward strict, never away.
-const STRICTNESS = { merge: ['open', 'gated'], pace: ['fast', 'careful'], mainDeploys: ['none', 'staging', 'prod'] };
-const DEFAULT_GATE = { merge: 'open', pace: 'careful', mainDeploys: 'none' };
-const CLOSED_GATE = { merge: 'gated', pace: 'careful', mainDeploys: 'prod' };
+const STRICTNESS = { merge: ['open', 'gated'], pace: ['fast', 'careful'], riskGate: ['note', 'ask'], mainDeploys: ['none', 'staging', 'prod'] };
+const DEFAULT_GATE = { merge: 'open', pace: 'careful', riskGate: 'ask', mainDeploys: 'none' };
+const CLOSED_GATE = { merge: 'gated', pace: 'careful', riskGate: 'ask', mainDeploys: 'prod' };
 
 const gateOf = (profile) => Object.fromEntries(Object.keys(GATE_KEYS).map((k) => [k, profile[k] ?? null]));
 const stricter = (key, a, b) => (STRICTNESS[key].indexOf(b) > STRICTNESS[key].indexOf(a) ? b : a);

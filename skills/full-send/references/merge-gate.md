@@ -1,6 +1,6 @@
-# Proof, the merge gate and the handoff
+# Proof, the merge gate, the deploy check and the handoff
 
-Shared by `swf:full-send`, `swf:full-stop`, `swf:land-pr` and `swf:run-plan`. One gate, one handoff format: don't restate them elsewhere.
+Shared by `swf:full-send`, `swf:full-stop`, `swf:land-pr`, `swf:run-plan` and `swf:batch`; `swf:find-work` sorts cards by the same risk flags. One gate, one deploy check, one handoff format: don't restate them elsewhere.
 
 ## Proof
 
@@ -16,7 +16,7 @@ When you can't find a way to prove a change, you don't have it: ask (below).
 
 ## The gate
 
-All of these hold on the change's latest head commit. `ci wait`, `review` and `merge` here are the base profile's ([swf:verbs "Merging"](../../verbs/SKILL.md#merging)), not the change's own:
+All of these hold on the change's latest head commit. `ci wait`, `review`, `merge` and `risk gate` here are the base profile's ([swf:verbs "Merging"](../../verbs/SKILL.md#merging)), not the change's own:
 
 1. Proof covers every change in the diff, including fixes made after review.
 2. Every required check is green (`ci-wait`, then `read-change`). A repo with `ci wait: none` has no CI: the gate is a full local run of its checks (every test, not a subset) on that exact head commit, run again after any new commit, rebase or base merge; the report names the head SHA and the pass count. There, a host saying no checks were reported is expected and says nothing about conflicts (item 5 reads those).
@@ -24,8 +24,24 @@ All of these hold on the change's latest head commit. `ci wait`, `review` and `m
 4. No human review requests changes.
 5. The branch is up to date with its base and the host reports it mergeable. A change stacked on another change's branch merges only after that one has merged and it's retargeted to the default branch.
 6. Every approval the host requires is present. When that is the only thing missing, the verdict is **waiting on approval only**.
+7. The diff, not the card or the change description, is checked against [the risk flags](#risk-flags), and the change description has one line per flag it hits: `Risk: <flag>, <files>`. With `risk gate: ask` (the default), a hit means the merge needs a yes for this change, as `merge: gated` does ([Asking](#asking)); with `risk gate: note`, the line is all.
 
 Never bypass branch protection (`--admin` or similar). Don't end the turn while checks or bots are pending: wait with `ci-wait` as a background command, which wakes you when it ends.
+
+## Risk flags
+
+Any one is enough: authentication, permissions or roles; exposure of, or new access to, personal or sensitive data (PII, health records); deleting or migrating data, or a backfill; production infrastructure, secrets or deploy pipelines; billing or anything sent to an outside party; a behaviour change users would notice without being told.
+
+## Deploy check
+
+Where the base profile says `main deploys: prod` or `staging`, a merged change isn't done until its deploy is verified. Watch the deploy to the end, then check, on the running build:
+
+1. The running build is the merge commit.
+2. Its health check passes.
+3. Its logs show no new errors since the rollout. Record the log query you ran and its window (from the rollout's start to when you read them).
+4. The profile's `verify:` step, on `seed data:` data, shows the change working. With `verify: none`, say so.
+
+The evidence goes in a `comment` on each card the change finishes, and in the report: the build or commit, the health result, the log query and its window, and the verify result. A card moves to its finish state only once that comment is on it. A check you can't run leaves the deploy unverified: report it as unverified, never as done, and the card stays in progress. A failed check is a blocker ([Asking](#asking)).
 
 ## Asking
 
@@ -35,8 +51,9 @@ Ask with the harness's question tool, so the session shows it's waiting; a quest
 - the gate can't pass and you can't fix that yourself;
 - the next step is outside the grant: production (a `main deploys: prod` merge the human's words didn't cover, a migration, a secret, a flag), deleting data, another repo, closing a change, or force-pushing any branch but this task's;
 - the repo says `merge: gated` and the gate passes: ask for a yes to merge this change;
+- the diff hits a risk flag, the repo says `risk gate: ask` and the gate passes: ask for a yes to merge this change, quoting its `Risk:` lines. Only a yes for this change counts, as with `merge: gated`: a full send, `pace: fast` or a standing yes doesn't cover it;
 - the guard check exits 3: name each copy and the rule edit that allows it, and ask the owner for a yes to that rule change (a full send doesn't cover it);
-- a deploy check fails after a merge: report it, and don't roll back without a yes;
+- a [deploy check](#deploy-check) fails after a merge: report it, and don't roll back without a yes;
 - the goal is ambiguous in a way that changes the result;
 - another change makes this one obsolete.
 

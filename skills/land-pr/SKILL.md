@@ -69,13 +69,13 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 
 - `merge-change` at the head you checked, once [the merge gate](../full-send/references/merge-gate.md#the-gate) passes. A PR you don't merge is handed off as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. A required approval you can't give is a stop.
 - **Production gate.** With `main deploys: prod` in the base profile, a merge is a production deploy (swf:verbs, "Merging"). Before `merge-change`, ask once for that PR, naming what ships (the PR, its card, the behaviour users will see), unless the human's own words for this PR already said deploy ("merge and deploy"). A queue request is not a deploy yes for each PR in it, and a yes for one PR is not a yes for the next. Any other production change (a manual deploy, a migration, a secret or a flag) also needs the human's yes: ask it.
-- With `main deploys: prod` or `staging`, watch the deploy to the end, then verify: the running build is the merge commit, its health check passes, its logs show no new errors since the rollout, and the profile's `verify:` step (on `seed data:` data) shows the change working. With `main deploys: none`, merge and name under **Left open** any manual release step the repo documents, if one exists.
+- With `main deploys: prod` or `staging`, run [the deploy check](../full-send/references/merge-gate.md#deploy-check). With `main deploys: none`, merge and name under **Left open** any manual release step the repo documents, if one exists.
 - A PR stacked on another: after its parent merges, `update-change` it to target the base, then `read-change` it again.
 
 ## 7. Close out
 
 - `comment-change` on the PR: what you fixed (with commits), what you dismissed and why, how it was deployed and verified.
-- Move the card as far as the profile allows: `finish: review` → `review`; `finish: done` or `closed` → `close`, but where main deploys, only after the deploy is verified and an evidence `comment` is on the card (until then it stays in progress, named under **Left open**). Read it back, then `release` it.
+- Move the card as far as the profile allows: `finish: review` → `review`; `finish: done` or `closed` → `close`, but where main deploys, only after the deploy check's evidence `comment` is on the card (until then it stays in progress, named under **Left open**). Read it back, then `release` it.
 - Leftovers follow `~/.claude/swf/on-demand/leftovers.md`: fix what can be fixed now; the rest goes on at most one follow-up (`file`, `assign` to the human, `link` to this card).
 - Move your worktree off the landed branch (`git switch --detach origin/<base>`) and delete its local `land-<n>` branch once the PR is merged.
 
@@ -89,7 +89,7 @@ Before reporting, for each PR:
 
 - Every finding is fixed (with its commit and test, or why no test fits), dismissed (with the reason), or sent back; the diagnosis check names the cause you traced and the history you read.
 - Merged: a `read-change` after the merge shows it merged, and the merge commit is an ancestor of the base. Sent back or flagged: still open and unmerged, with the comment or question on record.
-- Deployed: step 6's evidence (build or commit, health result, log query and its window, verify result). A deploy you couldn't verify is reported as unverified, never as done.
+- Deployed: [the deploy check](../full-send/references/merge-gate.md#deploy-check)'s evidence, log query and window included, is on the card and in the report; a deploy you couldn't verify is reported as unverified.
 - The card read back is no further than the profile's `finish:` allows, and carries no claim of this session once finished.
 
 Report one line per PR: merged and deployed, merged (with `main deploys: none`, "merged, not deployed: the next deploy ships it"), handed off with its verdict, sent back, flagged, or stopped, each with why.

@@ -84,8 +84,8 @@ As [branches.md](references/branches.md#one-review-one-test-run-one-pr) says: th
 
 ## 6. Merge and close out
 
-- **Merge** only with the go-ahead swf:verbs "Merging" requires and when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; otherwise hand off as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. With `main deploys: prod`, a merge is a production deploy and needs the human's yes for that PR. Merge with `merge-change` as a merge commit, never a squash.
-- Move each card as run-plan's [close out](../run-plan/SKILL.md#7-close-out) says: only once the PR is merged (and, where main deploys, the deploy is verified with an evidence `comment`); then `close`, read it back, `release`.
+- **Merge** only with the go-ahead swf:verbs "Merging" requires and when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; otherwise hand off as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. With `main deploys: prod`, a merge is a production deploy and needs the human's yes for that PR. A batch PR whose diff hits a risk flag under `risk gate: ask` needs a yes for that PR too ([the gate](../full-send/references/merge-gate.md#the-gate), item 7). Merge with `merge-change` as a merge commit, never a squash.
+- Move each card as run-plan's [close out](../run-plan/SKILL.md#7-close-out) says: only once the PR is merged (and, where main deploys, [the deploy check](../full-send/references/merge-gate.md#deploy-check)'s evidence `comment` is on it); then `close`, read it back, `release`.
 - [Clean up](references/branches.md#clean-up) branches and worktrees. Leftovers follow `~/.claude/swf/on-demand/leftovers.md`.
 
 ## Reporting to a parent session
