@@ -49,6 +49,7 @@ test('a declaration line names its case in each stack; other lines are not cases
     ['\ts.Run("an empty line is skipped", func() {', 'an empty line is skipped'],
     ['\tsuite.Run(`raw suite name`, func() {', 'raw suite name'],
     ['\t\tp.Run("any receiver", func() { p.Equal(1, 1) })', 'any receiver'],
+    ['\ts.T().Run("pre-1.6 idiom", func(t *testing.T) {', 'pre-1.6 idiom'],
     ['    @Test', ''],
     ['    [Fact]', ''],
   ]) assert.equal(caseName(line), name, line);
@@ -67,6 +68,9 @@ test('a declaration line names its case in each stack; other lines are not cases
     '\tsuite.Run(t, new(ParserSuite))',
     '\tr.Run(":8080")',
     '\tg.Run("serve", handler)',
+    'func (m *MockDB) TestConnection() error {',
+    'func (c *fakeClient) TestAuth() (bool, error) {',
+    '\tx.Run("named", func() error {',
     '\ts.Run(tc.name, func() {',
   ])
     assert.equal(caseName(line), null, line);
