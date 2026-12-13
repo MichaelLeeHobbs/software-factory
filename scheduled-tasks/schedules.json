@@ -10,7 +10,7 @@
   {
     "taskId": "swf-nightly-maintenance",
     "title": "Nightly maintenance",
-    "description": "Nightly: token efficiency review, rules compliance, stray-process cleanup, worktree and branch prune, and model fit review, each as a subagent; one report in the maintenance home.",
+    "description": "Nightly: token efficiency review, rules compliance, repeated review findings, stray-process cleanup, worktree and branch prune, and model fit review, each as a subagent; one report in the maintenance home.",
     "cronExpression": "30 23 * * *",
     "enabled": true
   },

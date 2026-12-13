@@ -2,6 +2,18 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.81.0 (2026-12-12)
+
+Fixes #207.
+
+- **The nightly run raises review findings that repeat across PRs.** A new maintenance step, Repeated review findings (`skills/maintenance/references/review-findings.md`), reads the Review sections of PRs merged in the last 30 days, in the repos this machine's sessions worked in, through the host adapter's `search-changes`. It names each must-change finding's kind of defect and raises one that came up in 3 or more PRs as a `reviews:` item, so "Corrections become checks" can make it a lint rule or check. Items carry classes, counts and PR links only, never the findings' wording.
+  - `bin/swf-review-findings.mjs` does the parts that need no judgment: `repos` (the repos from the last 30 days of transcripts), `sections` (each PR's Review section and its must-change lines), `repeats` (classes found in enough distinct PRs, stored in `<maintenance home>/review-findings/<date>.json`) and `classes` (the last night's class names, reused so an open item keeps its label).
+  - `search-changes` can now list changes merged since a date with their bodies (GitHub and Bitbucket adapters).
+- **The PR lists each must-change finding.** rules.md's pre-PR review now puts each must-change finding in one line in the PR's Review section; full-send, run-plan, land-pr and batch's PR body say the same. Before, only the reviewer's couldn't-check line had to reach the PR.
+- The nightly's hard limits now say "don't write to the tracker or the code host": reading them through the verbs, as the worktree prune already did, is fine.
+
+By hand: nothing.
+
 ## 0.80.0 (2026-12-12)
 
 Part of #207.
