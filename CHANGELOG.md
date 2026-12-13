@@ -8,7 +8,8 @@ Fixes #241.
 
 - **find-reinvention's `finish` now tallies the run's spend against the approved run cap.** Before, it gave `tally` no `spend` or `cap` records, so `tally.out.jsonl` always showed zero spend and `over_cap` could never be true.
   - `finish` needs `--run-cap <run cap>`: the cap the owner approved, plus any later approval. It passes `spend.jsonl` to `tally` as one `spend` record per stage, and that cap as the `cap` record.
-  - `finish` prints `run_cap` and `over_cap`. Passing the cap is reported, not a failed Check, and the report's Spend line then ends with `OVER the run cap`.
+  - `finish` prints `run_cap` and `over_cap`. Passing the cap is reported, not a failed Check.
+  - The report's Spend line ends with `OVER the run cap` when the run's measured weighted tokens pass the cap. That figure includes the coordinator and the run workers, so the marker follows it, not `finish`'s `over_cap`, which covers the stages alone.
   - A coordinator that runs `finish` without `--run-cap` now gets a usage error (exit 2).
 
 By hand: nothing.
