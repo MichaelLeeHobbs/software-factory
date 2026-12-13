@@ -276,6 +276,15 @@ describe('errors', () => {
     assert.match(r.proposal, /^generated: snapshots\/\*\* -> npm test -- -u$/m);
   });
 
+  test('a sizes line that would fix to fewer than two sizes is dropped from the proposal, never proposed as a line that fails again', () => {
+    for (const line of ['sizes: s s', 'sizes: s', 'sizes: M M']) {
+      const r = parseBlock(`tracker: jira APP\nhost: github\n${line}`);
+      assert.match(r.errors[0].message, /two sizes or more/, line);
+      assert.doesNotMatch(r.proposal, /^sizes:/m, line);
+    }
+    assert.match(parseBlock('tracker: jira APP\nhost: github\nsizes: s m m').proposal, /^sizes: S M$/m);
+  });
+
   test('a key in the wrong case is caught and its fix proposed', () => {
     const r = parseBlock('Tracker: github-issues\nhost: github');
     assert.deepEqual(errorKeys(r), ['Tracker']);

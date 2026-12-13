@@ -79,7 +79,7 @@ const MERGE = ['open', 'gated'];
 const PACE = ['careful', 'fast'];
 const LOAD = ['light', 'heavy', 'very heavy'];
 const BUILDERS = ['isolated', 'shared'];
-export const DEFAULT_SIZES = ['S', 'M', 'L'];
+const DEFAULT_SIZES = ['S', 'M', 'L'];
 const SIZE_TOKEN = /^[A-Z0-9]+$/;
 const FIELD_ID = /^[A-Za-z0-9_.-]+$/;
 const LABEL_PREFIX = /^[A-Za-z0-9_.:-]+$/;
@@ -101,11 +101,12 @@ function parseSize(value, trackerKind) {
 function parseSizes(value) {
   const tokens = value.split(/\s+/);
   const upper = tokens.map((t) => t.toUpperCase());
-  const fix = `sizes: ${upper.filter((t, i) => SIZE_TOKEN.test(t) && upper.indexOf(t) === i).join(' ')}`;
+  const unique = [...new Set(upper)];
+  const fix = unique.length >= 2 ? `sizes: ${unique.join(' ')}` : null;
   if (!upper.every((t) => SIZE_TOKEN.test(t))) return { error: '`sizes` lists size names of letters and digits, smallest first, split by spaces', fix: null };
+  if (unique.length < 2) return { error: '`sizes` needs two sizes or more, smallest first', fix: null };
   if (tokens.some((t, i) => t !== upper[i])) return { error: '`sizes` are written in capitals', fix };
-  if (new Set(upper).size !== upper.length) return { error: '`sizes` lists each size once', fix };
-  if (upper.length < 2) return { error: '`sizes` needs two sizes or more, smallest first', fix: null };
+  if (unique.length !== upper.length) return { error: '`sizes` lists each size once', fix };
   return { sizes: upper };
 }
 

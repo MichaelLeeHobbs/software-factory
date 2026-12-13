@@ -147,7 +147,7 @@ we stand block.
 ## Check
 
 Before the report, confirm from the `read` back, not from memory: the card exists with the drafted title;
-it carries `plan-ready`, its size and, where the profile names one, its `ready status`; its description holds the brief's version line, every required part, and
+it carries `plan-ready`, and its size and `ready status` where the profile sets them; its description holds the brief's version line, every required part, and
 its own key in the slices row; the link shows from both cards (from the private one alone, if only it is
 private); it is unclaimed. Run the verbs check in `swf:verbs`. Any item that fails goes in the report as
 not done.

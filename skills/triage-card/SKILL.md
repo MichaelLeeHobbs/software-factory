@@ -128,8 +128,8 @@ Use the profile's `sizes`, smallest first (default `S M L`):
 - **L:** a new system or domain, or a major overhaul. Usually the card is really an epic. Large work
   goes to `swf:shape-plan` before any code.
 
-A longer scale keeps its largest size for shape-plan and spreads the rest over S and M (`XS` for a
-one-line or config change).
+These describe the default scale. On any scale the largest size is Large and goes to shape-plan; the
+smaller sizes spread over Small and Medium (`XS` for a one-line or config change).
 
 ## 7. Report
 
