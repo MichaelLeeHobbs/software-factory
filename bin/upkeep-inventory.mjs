@@ -31,7 +31,8 @@ Excluded reasons: callback and object-property, per function; test, story, gener
 declaration, vendored and build, per whole file, counting its named callables. A count
 record covers each file not excluded whole: parser is its named callables before any
 exclusion. importers counts the in-scope files that import a row, directly, through a
-re-export, by a namespace import or by a top-level require, resolving relative
+re-export, by a namespace import, by import x = require() or by a require anywhere in
+the file (not one the file declares itself), resolving relative
 specifiers and the names of workspace packages: a git-tracked package.json under the
 package folder, outside excluded folders, whose name no other one shares, through its
 exports (any condition that names a tracked source file), else main, module, types,
@@ -41,13 +42,15 @@ tsconfig.json outDir, the same path under its rootDir; else under dist, lib or
 build, the same path under src (a path already under src/ keeps it). A .d.ts,
 .d.mts or .d.cts target reads as its .js, .mjs or .cjs twin, then any built
 extension as any source one. A .js or .jsx specifier finds a .ts or .tsx file
-first, as TypeScript does. module.exports = f (or a named function) is the default export;
-module.exports = { a, b: c } and exports.x = f are named exports. calls lists the
-other rows a row's body calls or renders as a JSX tag, each name resolved
-from where it stands: a function in scope there, an import or require binding, a
-namespace's member, a class's static member, or this.method() in its own class;
-f.call() and f.apply() call f. Calls inside a callback count for the row around it, a
-named callback's for itself too; a nested row's calls are its own.
+first, as TypeScript does. module.exports = f and export = f (or a named function or
+class) are the default export; module.exports = { a, b: c } and exports.x = f are
+named exports. A file that imports a class counts as an importer of its exported
+static members. calls lists the other rows a row's body calls or renders as a JSX
+tag, each name resolved from where it stands: a function in scope there, an import or
+require binding, a namespace's member, a class's static member (ns.Class.member()
+too), or this.method() in its own class; f.call(), f.apply() and f.bind(x)() call f.
+Calls inside a callback count for the row around it, a named callback's for itself
+too; a nested row's calls are its own.
 
 The parser is the typescript package resolved from the package folder, or when that is
 missing or outside ${TS_RANGE} (the classic compiler API; 7.x ships without it),
@@ -233,7 +236,7 @@ function localExports(ts, sf) {
   for (const st of sf.statements) {
     if (ts.isExportDeclaration(st) && !st.moduleSpecifier && st.exportClause && ts.isNamedExports(st.exportClause))
       for (const el of st.exportClause.elements) names.set(el.name.text, (el.propertyName ?? el.name).text);
-    if (ts.isExportAssignment(st) && !st.isExportEquals && ts.isIdentifier(st.expression)) names.set('default', st.expression.text);
+    if (ts.isExportAssignment(st) && ts.isIdentifier(st.expression)) names.set('default', st.expression.text);
     const set = ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken ? st.expression : null;
     if (!set) continue;
     const target = set.left.getText(sf);
@@ -255,15 +258,44 @@ const isTopLevel = (ts, decl) => {
   return !!p && ts.isSourceFile(p);
 };
 
+const classOf = (ts, expr) => {
+  while (expr && ts.isParenthesizedExpression(expr)) expr = expr.expression;
+  return expr && ts.isClassExpression(expr) ? expr : null;
+};
+
+// The name `module.exports = x` or `exports.name = x` exports x under, or null for any other assignment.
+function cjsExportName(ts, node) {
+  if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return null;
+  const sf = node.getSourceFile();
+  if (node.left.getText(sf) === 'module.exports') return 'default';
+  return ts.isPropertyAccessExpression(node.left) && ['exports', 'module.exports'].includes(node.left.expression.getText(sf)) ? node.left.name.text : null;
+}
+
+// Whether a class's members can be reached from outside its file: a top-level class declaration, or a class expression
+// a top-level const, export = or module.exports assignment holds. Null for any other class.
+function classExposure(ts, cls, exportedLocals) {
+  const exported = (holder, name) => (hasModifier(ts, holder, ts.SyntaxKind.ExportKeyword) || exportedLocals.has(name) ? 'exported' : 'private');
+  if (ts.isClassDeclaration(cls)) return ts.isSourceFile(cls.parent) ? exported(cls, cls.name?.text) : null;
+  let child = cls;
+  let p = cls.parent;
+  while (ts.isParenthesizedExpression(p)) {
+    child = p;
+    p = p.parent;
+  }
+  if (ts.isVariableDeclaration(p) && p.initializer === child && ts.isIdentifier(p.name) && isTopLevel(ts, p)) return exported(p.parent.parent, p.name.text);
+  if (ts.isExportAssignment(p) && ts.isSourceFile(p.parent)) return 'exported';
+  if (p.right === child && cjsExportName(ts, p) && ts.isExpressionStatement(p.parent) && ts.isSourceFile(p.parent.parent)) return 'exported';
+  return null;
+}
+
 function visibilityOf(ts, c, exportedLocals) {
   if (c.fnParent) return 'inner';
   if (c.kind === 'method') {
-    const cls = c.cls;
-    if (!cls || !ts.isClassDeclaration(cls) || !ts.isSourceFile(cls.parent)) return 'inner';
+    const exposure = c.cls ? classExposure(ts, c.cls, exportedLocals) : null;
+    if (!exposure) return 'inner';
     const member = ts.isPropertyDeclaration(c.decl) ? c.decl : c.node;
     const hidden = ts.isPrivateIdentifier(member.name) || hasModifier(ts, member, ts.SyntaxKind.PrivateKeyword);
-    if (hidden) return 'private';
-    return hasModifier(ts, cls, ts.SyntaxKind.ExportKeyword) || exportedLocals.has(cls.name?.text) ? 'exported' : 'private';
+    return hidden ? 'private' : exposure;
   }
   if (c.exported) return 'exported';
   if (!isTopLevel(ts, c.decl)) return 'private';
@@ -538,9 +570,19 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
     const classes = new Map();
     const topClasses = new Map();
     for (const st of sf.statements) {
-      if (!ts.isClassDeclaration(st)) continue;
-      if (st.name) topClasses.set(st.name.text, st);
-      if (hasModifier(ts, st, ts.SyntaxKind.ExportKeyword)) classes.set(hasModifier(ts, st, ts.SyntaxKind.DefaultKeyword) ? 'default' : st.name?.text, st);
+      if (ts.isClassDeclaration(st)) {
+        if (st.name) topClasses.set(st.name.text, st);
+        if (hasModifier(ts, st, ts.SyntaxKind.ExportKeyword)) classes.set(hasModifier(ts, st, ts.SyntaxKind.DefaultKeyword) ? 'default' : st.name?.text, st);
+      } else if (ts.isVariableStatement(st)) {
+        for (const d of st.declarationList.declarations) {
+          const cls = classOf(ts, d.initializer);
+          if (!cls || !ts.isIdentifier(d.name)) continue;
+          topClasses.set(d.name.text, cls);
+          if (hasModifier(ts, st, ts.SyntaxKind.ExportKeyword)) classes.set(d.name.text, cls);
+        }
+      } else if (ts.isExportAssignment(st) && classOf(ts, st.expression)) classes.set('default', classOf(ts, st.expression));
+      else if (ts.isExpressionStatement(st) && cjsExportName(ts, st.expression) && classOf(ts, st.expression.right))
+        classes.set(cjsExportName(ts, st.expression), classOf(ts, st.expression.right));
     }
     for (const [exported, local] of localExports(ts, sf)) {
       if (topRows.has(local)) own.set(exported, topRows.get(local));
@@ -574,91 +616,17 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
     return null;
   };
   // `export *` passes on every export but the default one; a namespace import sees the default too.
-  const allExports = (path, withDefault, depth = 0, acc = new Set()) => {
+  const allExports = (path, withDefault, field = 'own', depth = 0, acc = new Set()) => {
     const ex = exportsOf.get(path);
     if (!ex || depth > 20) return acc;
-    for (const [name, row] of ex.own) if (withDefault || name !== 'default') acc.add(row);
+    for (const [name, value] of ex[field]) if (withDefault || name !== 'default') acc.add(value);
     for (const name of ex.named.keys()) {
-      const row = withDefault || name !== 'default' ? resolveExport(path, name) : null;
-      if (row) acc.add(row);
+      const value = withDefault || name !== 'default' ? resolveExport(path, name, field) : null;
+      if (value) acc.add(value);
     }
-    for (const star of ex.stars) allExports(star, false, depth + 1, acc);
+    for (const star of ex.stars) allExports(star, false, field, depth + 1, acc);
     return acc;
   };
-
-  const importers = new Map();
-  const imports = (row, from) => {
-    if (row.path === from) return;
-    if (!importers.has(row)) importers.set(row, new Set());
-    importers.get(row).add(from);
-  };
-  const aliases = [];
-  const required = (path, init) =>
-    init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'require' && init.arguments.length === 1 && ts.isStringLiteral(init.arguments[0])
-      ? resolveImport(path, init.arguments[0].text)
-      : null;
-  for (const [path, entry] of parsed) {
-    const { sf } = entry;
-    entry.bound = new Map();
-    entry.namespaces = new Map();
-    entry.classes = new Map();
-    const bind = (decl, target, name) => {
-      const row = resolveExport(target, name);
-      if (row) {
-        imports(row, path);
-        entry.bound.set(decl, row);
-      }
-      const cls = resolveExport(target, name, 'classes');
-      if (cls) entry.classes.set(decl, cls);
-    };
-    const bindModule = (decl, target) => {
-      for (const row of allExports(target, true)) imports(row, path);
-      entry.namespaces.set(decl, target);
-    };
-    for (const st of sf.statements) {
-      if (ts.isImportDeclaration(st) && st.importClause && ts.isStringLiteral(st.moduleSpecifier)) {
-        const target = resolveImport(path, st.moduleSpecifier.text);
-        if (!target) continue;
-        const clause = st.importClause;
-        if (clause.name) bind(clause, target, 'default');
-        const b = clause.namedBindings;
-        if (b && ts.isNamespaceImport(b)) bindModule(b, target);
-        if (b && ts.isNamedImports(b)) for (const el of b.elements) bind(el, target, (el.propertyName ?? el.name).text);
-      }
-      if (ts.isVariableStatement(st))
-        for (const d of st.declarationList.declarations) {
-          const member = d.initializer && ts.isPropertyAccessExpression(d.initializer) ? d.initializer : null;
-          const target = required(path, member ? member.expression : d.initializer);
-          if (!target) continue;
-          if (member && ts.isIdentifier(d.name)) bind(d, target, member.name.text);
-          else if (member) continue;
-          else if (ts.isIdentifier(d.name)) {
-            bindModule(d, target);
-            bind(d, target, 'default');
-          } else if (ts.isObjectBindingPattern(d.name))
-            for (const el of d.name.elements) {
-              const key = el.propertyName ?? el.name;
-              if (!el.dotDotDotToken && (ts.isIdentifier(key) || ts.isStringLiteral(key))) bind(el, target, key.text);
-            }
-        }
-      if (ts.isExportDeclaration(st) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
-        const target = resolveImport(path, st.moduleSpecifier.text);
-        if (!target) continue;
-        if (st.exportClause && ts.isNamedExports(st.exportClause)) {
-          for (const el of st.exportClause.elements) {
-            const row = resolveExport(target, (el.propertyName ?? el.name).text);
-            if (!row) continue;
-            imports(row, path);
-            aliases.push({ t: 'alias', id: `${path}:${lineOf(sf, el.name.getStart(sf))}:${el.name.text}`, alias_of: row.id });
-          }
-        } else for (const row of allExports(target, !!st.exportClause)) imports(row, path);
-      }
-    }
-  }
-  for (const [row, from] of importers) {
-    row.imported_by = byteSort(from);
-    row.importers = row.imported_by.length;
-  }
 
   const checker = bindAll(ts, parsed);
   const declared = (id, map) => {
@@ -673,6 +641,106 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
       if (!methods.has(callable.cls)) methods.set(callable.cls, { static: new Map(), instance: new Map() });
       methods.get(callable.cls)[isStatic(callable.decl) ? 'static' : 'instance'].set(row.name, row);
     }
+  const staticsOf = (cls) => [...(methods.get(cls)?.static.values() ?? [])].filter((row) => row.visibility === 'exported');
+
+  const importers = new Map();
+  const imports = (row, from) => {
+    if (row.path === from) return;
+    if (!importers.has(row)) importers.set(row, new Set());
+    importers.get(row).add(from);
+  };
+  const importsClass = (cls, from) => {
+    for (const row of staticsOf(cls)) imports(row, from);
+  };
+  const aliases = [];
+  // A file that declares its own `require` (a function, a parameter) calls that, not Node's; createRequire makes Node's.
+  const isNodeRequire = (id) =>
+    (checker.getSymbolAtLocation(id)?.declarations ?? []).every(
+      (d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && calleeName(ts, d.initializer.expression) === 'createRequire',
+    );
+  const required = (path, init) =>
+    init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'require' && init.arguments.length === 1 && ts.isStringLiteral(init.arguments[0]) && isNodeRequire(init.expression)
+      ? resolveImport(path, init.arguments[0].text)
+      : null;
+  for (const [path, entry] of parsed) {
+    const { sf } = entry;
+    entry.bound = new Map();
+    entry.namespaces = new Map();
+    entry.classes = new Map();
+    const bind = (decl, target, name) => {
+      const row = resolveExport(target, name);
+      if (row) {
+        imports(row, path);
+        entry.bound.set(decl, row);
+      }
+      const cls = resolveExport(target, name, 'classes');
+      if (cls) {
+        importsClass(cls, path);
+        entry.classes.set(decl, cls);
+      }
+    };
+    const bindModule = (decl, target) => {
+      for (const row of allExports(target, true)) imports(row, path);
+      for (const cls of allExports(target, true, 'classes')) importsClass(cls, path);
+      entry.namespaces.set(decl, target);
+    };
+    for (const st of sf.statements) {
+      if (ts.isImportDeclaration(st) && st.importClause && ts.isStringLiteral(st.moduleSpecifier)) {
+        const target = resolveImport(path, st.moduleSpecifier.text);
+        if (!target) continue;
+        const clause = st.importClause;
+        if (clause.name) bind(clause, target, 'default');
+        const b = clause.namedBindings;
+        if (b && ts.isNamespaceImport(b)) bindModule(b, target);
+        if (b && ts.isNamedImports(b)) for (const el of b.elements) bind(el, target, (el.propertyName ?? el.name).text);
+      }
+      if (ts.isImportEqualsDeclaration(st) && ts.isExternalModuleReference(st.moduleReference) && ts.isStringLiteral(st.moduleReference.expression)) {
+        const target = resolveImport(path, st.moduleReference.expression.text);
+        if (!target) continue;
+        bindModule(st, target);
+        bind(st, target, 'default');
+      }
+      if (ts.isExportDeclaration(st) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
+        const target = resolveImport(path, st.moduleSpecifier.text);
+        if (!target) continue;
+        if (st.exportClause && ts.isNamedExports(st.exportClause)) {
+          for (const el of st.exportClause.elements) {
+            const cls = resolveExport(target, (el.propertyName ?? el.name).text, 'classes');
+            if (cls) importsClass(cls, path);
+            const row = resolveExport(target, (el.propertyName ?? el.name).text);
+            if (!row) continue;
+            imports(row, path);
+            aliases.push({ t: 'alias', id: `${path}:${lineOf(sf, el.name.getStart(sf))}:${el.name.text}`, alias_of: row.id });
+          }
+        } else {
+          for (const row of allExports(target, !!st.exportClause)) imports(row, path);
+          for (const cls of allExports(target, !!st.exportClause, 'classes')) importsClass(cls, path);
+        }
+      }
+    }
+    // A require binds wherever it stands, a lazy one inside a function body too.
+    const requires = (n) => {
+      if (ts.isVariableDeclaration(n)) {
+        const member = n.initializer && ts.isPropertyAccessExpression(n.initializer) ? n.initializer : null;
+        const target = required(path, member ? member.expression : n.initializer);
+        if (target && member && ts.isIdentifier(n.name)) bind(n, target, member.name.text);
+        else if (target && !member && ts.isIdentifier(n.name)) {
+          bindModule(n, target);
+          bind(n, target, 'default');
+        } else if (target && !member && ts.isObjectBindingPattern(n.name))
+          for (const el of n.name.elements) {
+            const key = el.propertyName ?? el.name;
+            if (!el.dotDotDotToken && (ts.isIdentifier(key) || ts.isStringLiteral(key))) bind(el, target, key.text);
+          }
+      }
+      ts.forEachChild(n, requires);
+    };
+    requires(sf);
+  }
+  for (const [row, from] of importers) {
+    row.imported_by = byteSort(from);
+    row.importers = row.imported_by.length;
+  }
   // `this` reads the class's static members inside a static member, its instance members anywhere else.
   const thisMembers = (node) => {
     for (let p = node.parent; p; p = p.parent) {
@@ -684,18 +752,30 @@ export function inventory({ root, pkg = '.', ts, parser, scope = scopeFiles(root
   for (const { sf, fileRows, bound, namespaces, classes } of parsed.values()) {
     const byDecl = new Map(bound);
     for (const { row, callable } of fileRows) byDecl.set(callable.decl, row);
-    const ownClasses = new Map([...methods.keys()].filter((cls) => cls.getSourceFile() === sf).map((cls) => [cls, cls]));
+    const ownClasses = new Map();
+    for (const cls of methods.keys()) {
+      if (cls.getSourceFile() !== sf) continue;
+      ownClasses.set(cls, cls);
+      let holder = cls.parent;
+      while (ts.isParenthesizedExpression(holder)) holder = holder.parent;
+      if (ts.isVariableDeclaration(holder)) ownClasses.set(holder, cls);
+    }
     const member = (expr) => {
       const on = expr.expression;
       const name = expr.name.text;
       if (on.kind === ts.SyntaxKind.ThisKeyword) return thisMembers(on)?.get(name);
+      if (ts.isPropertyAccessExpression(on) && ts.isIdentifier(on.expression)) {
+        const target = declared(on.expression, namespaces);
+        return target ? methods.get(resolveExport(target, on.name.text, 'classes'))?.static.get(name) : null;
+      }
       if (!ts.isIdentifier(on)) return null;
       const target = declared(on, namespaces);
-      if (target) return resolveExport(target, name);
+      if (target) return resolveExport(target, name) ?? methods.get(declared(on, classes))?.static.get(name);
       return methods.get(declared(on, ownClasses) ?? declared(on, classes))?.static.get(name);
     };
     const callee = (expr) => {
       if (ts.isIdentifier(expr)) return declared(expr, byDecl);
+      if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && expr.expression.name.text === 'bind') return callee(expr.expression.expression);
       if (!ts.isPropertyAccessExpression(expr)) return null;
       return member(expr) ?? (expr.name.text === 'call' || expr.name.text === 'apply' ? callee(expr.expression) : null);
     };
