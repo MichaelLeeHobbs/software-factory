@@ -26,12 +26,12 @@ test('sums past 2^53 stay exact (CONTRACT.md "Output format")', () => {
   const tally = run(['tally'], [
     { t: 'excluded', reason: 'test', count: MAX },
     { t: 'excluded', reason: 'test', count: 3 },
-    { t: 'spend', phase: 'judge', usd_cents: MAX },
-    { t: 'spend', phase: 'judge', usd_cents: MAX },
-    { t: 'cap', usd_cents: MAX },
+    { t: 'spend', phase: 'judge', tokens: MAX },
+    { t: 'spend', phase: 'judge', tokens: MAX },
+    { t: 'cap', tokens: MAX },
   ]);
   assert.equal(tally.lines[1], '{"t":"excluded","total":9007199254740994,"by_reason":{"test":9007199254740994}}');
-  assert.equal(tally.lines[6], '{"t":"spend","total_cents":18014398509481982,"cap_cents":9007199254740991,"over_cap":true,"by_phase":{"judge":18014398509481982}}');
+  assert.equal(tally.lines[6], '{"t":"spend","total_tokens":18014398509481982,"cap_tokens":9007199254740991,"over_cap":true,"by_phase":{"judge":18014398509481982}}');
 
   const coverage = run(['verify', '--check', 'coverage'], [
     { t: 'count', path: 'a.ts', parser: MAX, pattern: MAX },

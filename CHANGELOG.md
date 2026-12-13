@@ -2,6 +2,17 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.78.0 (2026-12-12)
+
+Fixes #239.
+
+- **The `tally` subcommands of find-reinvention, find-component-reinvention, find-contract-drift and vocabulary-drift count spend and the cap in weighted tokens, the unit of R8's approved cap.** The `spend` and `cap` input records take `tokens` instead of `usd_cents`, and the output `spend` record has `total_tokens` and `cap_tokens` instead of `total_cents` and `cap_cents`.
+  - Before, a coordinator without `--usd` had no cents figure to give `tally`. Leaving the cap out made `over_cap` always false, and converting tokens to dollars by guess brought back mixed units.
+  - A record still carrying only `usd_cents` is now a `missing_field` error, so an old coordinator fails loudly instead of tallying nothing. A new fixture per entry proves it.
+  - The tools take no dollar figure at all: no step of a run measures dollars per phase, and the only dollar figure a run reports comes from `upkeep-spend.mjs --usd`.
+
+By hand: nothing.
+
 ## 0.77.0 (2026-12-12)
 
 Fixes #106.

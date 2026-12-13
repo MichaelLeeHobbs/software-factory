@@ -59,8 +59,8 @@ const TYPES = {
     slice: { fields: [['status', 'str']], closed: { status: ['done', 'blocked'] } },
     verdict: { fields: [['job', 'name'], ['verdict', 'str']], closed: { verdict: ['SAME', 'VARIANT', 'DIFFERENT'] } },
     evidence: { fields: [['result', 'str']], closed: { result: ['CONFIRMED', 'REFUTED', 'BLOCKED'] } },
-    spend: { fields: [['phase', 'name'], ['usd_cents', 'int']] },
-    cap: { fields: [['usd_cents', 'int']] },
+    spend: { fields: [['phase', 'name'], ['tokens', 'int']] },
+    cap: { fields: [['tokens', 'int']] },
     closed: { fields: [['job', 'name']] },
   },
   ids: { expect: { fields: [['slice', 'name'], ['id', 'name']] }, got: { fields: [['slice', 'name'], ['id', 'name']] } },
@@ -580,9 +580,9 @@ function tally(records) {
   const closed = new Set(of('closed').map((c) => c.job));
   const reinvented = new Set(verdicts.filter((v) => v.verdict === 'SAME' || v.verdict === 'VARIANT').map((v) => v.job));
   const jobsClosed = [...reinvented].filter((j) => closed.has(j)).length;
-  const spend = sumBy(of('spend'), 'phase', 'usd_cents');
+  const spend = sumBy(of('spend'), 'phase', 'tokens');
   const spent = total(spend);
-  const cap = BigInt(of('cap')[0]?.usd_cents ?? 0);
+  const cap = BigInt(of('cap')[0]?.tokens ?? 0);
   return {
     records: [
       { t: 'rows', total: rows.length, by_kind: sorted(countBy(rows, 'kind')), by_visibility: sorted(countBy(rows, 'visibility')) },
@@ -591,7 +591,7 @@ function tally(records) {
       { t: 'verdicts', ...fixed(countBy(verdicts, 'verdict'), ['SAME', 'VARIANT', 'DIFFERENT']) },
       { t: 'evidence', ...fixed(evidence, ['CONFIRMED', 'REFUTED', 'BLOCKED']) },
       { t: 'jobs', reinvented: reinvented.size - jobsClosed, closed: jobsClosed },
-      { t: 'spend', total_cents: spent, cap_cents: cap, over_cap: cap > 0n && spent > cap, by_phase: sorted(spend) },
+      { t: 'spend', total_tokens: spent, cap_tokens: cap, over_cap: cap > 0n && spent > cap, by_phase: sorted(spend) },
     ],
     exit: 0,
   };

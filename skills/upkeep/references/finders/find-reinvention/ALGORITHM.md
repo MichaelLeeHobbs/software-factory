@@ -257,7 +257,7 @@ Print the seven records in CONTRACT.md order:
 6. `jobs`: of the distinct `job` values with at least one `SAME` or `VARIANT` verdict, `reinvented`
    counts those no `closed` record names and `closed` counts those one does. A `closed` record for any
    other job counts nowhere.
-7. `spend`: `total_cents` is the sum of `usd_cents`; `cap_cents` is the cap or 0 if there is none;
+7. `spend`: `total_tokens` is the sum of `tokens`; `cap_tokens` is the cap or 0 if there is none;
    `over_cap` is true when the cap is above 0 and the total exceeds it; `by_phase` sums per `phase`, keys
    sorted.
 
