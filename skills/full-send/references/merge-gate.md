@@ -32,6 +32,8 @@ Never bypass branch protection (`--admin` or similar). Don't end the turn while 
 
 Any one is enough: authentication, permissions or roles; exposure of, or new access to, personal or sensitive data (PII, health records); deleting or migrating data, or a backfill; production infrastructure, secrets or deploy pipelines; billing or anything sent to an outside party; a behaviour change users would notice without being told.
 
+Read against a diff, the last flag means a change users would notice that the card or brief doesn't ask for; the change the card asks for is the one the human already chose.
+
 ## Deploy check
 
 Where the base profile says `main deploys: prod` or `staging`, a merged change isn't done until its deploy is verified. Watch the deploy to the end, then check, on the running build:
@@ -51,7 +53,7 @@ Ask with the harness's question tool, so the session shows it's waiting; a quest
 - the gate can't pass and you can't fix that yourself;
 - the next step is outside the grant: production (a `main deploys: prod` merge the human's words didn't cover, a migration, a secret, a flag), deleting data, another repo, closing a change, or force-pushing any branch but this task's;
 - the repo says `merge: gated` and the gate passes: ask for a yes to merge this change;
-- the diff hits a risk flag, the repo says `risk gate: ask` and the gate passes: ask for a yes to merge this change, quoting its `Risk:` lines. Only a yes for this change counts, as with `merge: gated`: a full send, `pace: fast` or a standing yes doesn't cover it;
+- the diff hits a risk flag, the repo says `risk gate: ask` and the gate passes: ask for a yes to merge this change, quoting its `Risk:` lines. Only a yes for this change counts, as with `merge: gated` (a land request naming this one change is one): a full send, `pace: fast`, a queue request or a standing yes doesn't cover it;
 - the guard check exits 3: name each copy and the rule edit that allows it, and ask the owner for a yes to that rule change (a full send doesn't cover it);
 - a [deploy check](#deploy-check) fails after a merge: report it, and don't roll back without a yes;
 - the goal is ambiguous in a way that changes the result;
@@ -67,4 +69,4 @@ Decide everything else yourself, settling a non-obvious one (a real either/or, o
 - **Waiting on approval only:** a required human approval is the one thing left, confirmed against the host.
 - **Blocked:** what stops it, what you tried, and what's needed.
 
-Report, under **Needs you** (`swf:where-we-stand`'s `references/end-of-turn.md`): the merge ask with the change link, its final head commit and the verdict, proof and review in one clause, and that it's still open and unmerged. The remaining risks go under **Heads up**; the full proof and the review outcome stay in the change description.
+Report, under **Needs you** (`swf:where-we-stand`'s `references/end-of-turn.md`): the merge ask with the change link, its final head commit and the verdict, its `Risk:` lines if any, proof and review in one clause, and that it's still open and unmerged. The remaining risks go under **Heads up**; the full proof and the review outcome stay in the change description.

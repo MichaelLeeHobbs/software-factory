@@ -13,7 +13,7 @@ metadata:
 
 You take each PR all the way: review, fix, update, merge, deploy where that is the route, close out. Every card and PR step is done **with the verbs** ([verbs](../verbs/SKILL.md)); never call a tracker or host CLI directly. The repo's own rules (CLAUDE.md, contributor guide, review or release skill) win where they differ.
 
-**Asking for a review is asking for this.** The request that names the PR (or the teammate) is the human's go-ahead to push fixes to its branch, `approve-change` it where the host requires an approval, and `merge-change` it once green, for each PR in that set, where the base profile (swf:verbs "Merging") doesn't say `main deploys: prod`. Only "review only", "don't merge" or "don't push" in the human's words narrows it: then review, `comment-change` the findings, and stop. With `merge: gated`, a request naming one PR is its yes; a queue request isn't: hand off each PR at the gate. "Full stop" narrows it to everything but the merge: land it up to [the merge gate](../full-send/references/merge-gate.md#the-gate) and hand off with a verdict. With `main deploys: prod` a merge is a production deploy, and the land request doesn't cover it: step 6's production gate asks once per PR.
+**Asking for a review is asking for this.** The request that names the PR (or the teammate) is the human's go-ahead to push fixes to its branch, `approve-change` it where the host requires an approval, and `merge-change` it once green, for each PR in that set, where the base profile (swf:verbs "Merging") doesn't say `main deploys: prod`. Only "review only", "don't merge" or "don't push" in the human's words narrows it: then review, `comment-change` the findings, and stop. With `merge: gated`, a request naming one PR is its yes; a queue request isn't: hand off each PR at the gate. The same holds for a PR whose diff hits a risk flag under `risk gate: ask` ([the gate](../full-send/references/merge-gate.md#the-gate), item 7). "Full stop" narrows it to everything but the merge: land it up to [the merge gate](../full-send/references/merge-gate.md#the-gate) and hand off with a verdict. With `main deploys: prod` a merge is a production deploy, and the land request doesn't cover it: step 6's production gate asks once per PR.
 
 ## Handing it to another session
 
@@ -24,12 +24,12 @@ Don't, in the hand-off or the run:
 - brief it read-only ("don't push, comment or merge"), or borrow own-PR rules ("merge only on the human's click", "don't rewrite the author's branch");
 - write "no deploys" unless the human said so;
 - send a red lint or format check, a stale snapshot, a needed rebase or a conflict back to the author: fix it;
-- stop after a clean review to ask whether to merge, except at step 6's production gate;
+- stop after a clean review to ask whether to merge, except at step 6's production gate or a queued PR's risk ask (above);
 - land a clean diff that fixes the wrong cause (step 3).
 
 ## 1. Take it in hand
 
-- Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for the PR's repo. You use `finish`, `verify`, `seed data`, and from the base profile (swf:verbs "Merging"; the PR's branch can't set them) `main deploys`, `merge`, `ci wait`, `review`.
+- Do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile) for the PR's repo. You use `finish`, `verify`, `seed data`, and from the base profile (swf:verbs "Merging"; the PR's branch can't set them) `main deploys`, `merge`, `risk gate`, `ci wait`, `review`.
 - `read-change` it: description, author, branches, checks, conflicts, commits, diff. Closed, merged or a draft: report that and stop.
 - A teammate's queue: `search-changes` for their open PRs in the named repo. Land them one at a time, each after those it depends on (stacked on its branch, or "merge after #12"), otherwise oldest first. Independent ones can run side by side.
 - Check out its source branch in this session's own worktree (`git fetch origin <branch>`, then `git switch -c land-<n> origin/<branch>`, pushing with `git push origin HEAD:<branch>`), never a second worktree: the desktop app refuses edits outside the session's own ([builder worktrees](../run-plan/references/isolated-agent-rules.md#builder-worktrees)).
@@ -75,7 +75,7 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 ## 7. Close out
 
 - `comment-change` on the PR: what you fixed (with commits), what you dismissed and why, how it was deployed and verified.
-- Move the card as far as the profile allows: `finish: review` → `review`; `finish: done` or `closed` → `close`, but where main deploys, only after the deploy check's evidence `comment` is on the card (until then it stays in progress, named under **Left open**). Read it back, then `release` it.
+- Move the card as far as the profile allows: `finish: review` → `review`; `finish: done` or `closed` → `close`. Where main deploys, either move waits until the deploy check's evidence `comment` is on the card (until then it stays in progress, named under **Left open**). Read it back, then `release` it.
 - Leftovers follow `~/.claude/swf/on-demand/leftovers.md`: fix what can be fixed now; the rest goes on at most one follow-up (`file`, `assign` to the human, `link` to this card).
 - Move your worktree off the landed branch (`git switch --detach origin/<base>`) and delete its local `land-<n>` branch once the PR is merged.
 

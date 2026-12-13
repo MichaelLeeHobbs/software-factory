@@ -566,6 +566,13 @@ describe('readGate: the merge gate comes from the base branch', () => {
     assert.deepEqual(r.changed, [{ key: 'risk gate', base: 'ask', head: 'note', applied: 'ask' }]);
   });
 
+  test('a base saying `risk gate: note` keeps it', () => {
+    base(`${PROFILE}\nrisk gate: note`);
+    const r = readGate(work, { base: 'main' });
+    assert.equal(r.gate.riskGate, 'note');
+    assert.deepEqual(r.changed, []);
+  });
+
   test('a head removing `merge: gated` or lowering `main deploys` stays gated', () => {
     base(`${PROFILE}\nmerge: gated\nmain deploys: prod`);
     commit('CLAUDE.md', doc(`${PROFILE}\nmain deploys: none`));

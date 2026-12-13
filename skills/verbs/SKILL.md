@@ -113,8 +113,8 @@ change's own profile can only make `merge`, `pace`, `risk gate` and `main deploy
 in `changed` is a gating line the change edits: list it under **Heads up**; it takes effect once merged.
 Exit 1: the base couldn't be read (no `origin`, no such branch, the change's own branch, a broken profile
 there), so `gate` falls closed: `merge: gated`, `risk gate: ask` and `main deploys: prod`, whatever the
-change says. Ask for a
-yes for that change, giving `errors` as the reason; `prod` there means "may deploy", not a known deploy.
+change says. Ask for a yes for that change, giving `errors` as the reason; `prod` there means "may
+deploy", not a known deploy.
 
 - Each `merge-change` needs the human's go-ahead: a yes for that change, a "full send" for the task it
   belongs to (`swf:full-send`), or a standing yes the task's brief grants in so many words (for example

@@ -33,7 +33,7 @@ Every card and PR step is done **with the verbs** ([verbs](../verbs/SKILL.md)); 
 2. Sort its Easy and Quick questions cards into three lists:
    - **Cheap**, ranked: passes the batch test; smallest and most certain first; grouped by area (the files each will touch), since a batch stays in one area.
    - **Looks small but isn't**: reads small, but the code check found more: a shared contract, a migration, many call sites, two areas, no pattern to copy. Each with the reason.
-   - **Left out**, each with its reason: no description; In Progress or in review; claimed by a running session; tied to an open change or already in another batch's PR (`search-changes` for the key); risky (find-work's risk flags) or decision-laden ("decide whether", a product, design or contract choice left open); deferred, or waiting on a card that hasn't shipped.
+   - **Left out**, each with its reason: no description; In Progress or in review; claimed by a running session; tied to an open change or already in another batch's PR (`search-changes` for the key); risky ([the risk flags](../full-send/references/merge-gate.md#risk-flags)) or decision-laden ("decide whether", a product, design or contract choice left open); deferred, or waiting on a card that hasn't shipped.
 3. Report on one screen and propose the top group of Cheap cards that fits about a day of work in one area:
 
 ```
