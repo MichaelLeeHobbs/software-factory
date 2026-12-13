@@ -88,7 +88,7 @@ const CWD_KEY = '"cwd":"';
 
 // Every cwd the entries record, nested ones included. Scanning text instead of parsing JSON keeps a large transcript
 // cheap; JSON escapes the same key inside a tool result's text as \"cwd\", so it can't match.
-export async function transcriptCwds(file) {
+export async function transcriptCwds(file, { first = false } = {}) {
   const cwds = new Set();
   let carry = '';
   const take = (text) => {
@@ -109,6 +109,7 @@ export async function transcriptCwds(file) {
     }
     take(text.slice(0, cut));
     carry = text.slice(cut + 1);
+    if (first && cwds.size) return cwds;
   }
   take(carry);
   return cwds;

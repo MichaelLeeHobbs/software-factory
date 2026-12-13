@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { main, mustChange, previousClasses, recentRepos, repeats, reviewSection, sections } from '../bin/swf-review-findings.mjs';
+
+let dir;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'swf-review-findings-'));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const BODY = [
+  'Fixes #12',
+  '',
+  '## Tests',
+  'Suite 10 -> 12.',
+  '',
+  '## Review (one fresh-context review)',
+  '',
+  'Must-change findings, all taken:',
+  '- missing null guard on the API response, `src/api.ts`',
+  '  wrapped onto a second line',
+  '- error text names no fix, `src/cli.ts`',
+  '  - a nested note, not a finding',
+  '',
+  'Optional findings taken:',
+  '- renamed a variable',
+  '',
+  '### Detail',
+  'still inside the review section',
+  '',
+  "## Couldn't check (reviewer, verbatim)",
+  '- the browser flow',
+].join('\n');
+
+test('the Review section runs from its heading to the next heading of the same level', () => {
+  const section = reviewSection(BODY);
+  assert.match(section, /^Must-change findings/);
+  assert.match(section, /still inside the review section$/);
+  assert.doesNotMatch(section, /Suite 10|the browser flow/);
+});
+
+test("a heading inside a code fence or a Couldn't check heading is not the Review section", () => {
+  const body = ['## Notes', '```', '## Review', 'fake', '```', "## Couldn't check review", '- x'].join('\n');
+  assert.equal(reviewSection(body), null);
+  assert.equal(reviewSection(''), null);
+  assert.equal(reviewSection(undefined), null);
+});
+
+test('must-change findings are the bullets after the marker, at one level, until the optional group', () => {
+  assert.deepEqual(mustChange(reviewSection(BODY)), ['missing null guard on the API response, `src/api.ts`', 'error text names no fix, `src/cli.ts`']);
+});
+
+test('a bulleted marker takes only its sub-bullets', () => {
+  const section = [
+    '- Fresh-context review over the batch diff. Must-change findings:',
+    '  - unescaped user input in the query, `db/find.ts`',
+    '- Couldn\'t check: the deploy.',
+  ].join('\n');
+  assert.deepEqual(mustChange(section), ['unescaped user input in the query, `db/find.ts`']);
+  assert.deepEqual(mustChange('- Fresh-context review: 0 must-change findings.\n- Couldn\'t check: nothing.'), []);
+  assert.deepEqual(mustChange('- Must-change findings, each fixed on its owning card\'s branch:\n  - none\n- Couldn\'t check: x.'), []);
+});
+
+test('a finding written on the marker line itself counts, and a marker saying nothing must change gives none', () => {
+  const inline = ['- **Must-change, taken:** the marker keyed on the wrong figure, `REPORT.md`', '- **Optional, taken:** rewrapped lines'].join('\n');
+  assert.deepEqual(mustChange(inline), ['the marker keyed on the wrong figure, `REPORT.md`']);
+  const nothing = ['It found nothing that must change.', '', '- **What it confirmed:**', '  - nested subtests count'].join('\n');
+  assert.deepEqual(mustChange(nothing), []);
+});
+
+test('a section with no must-change marker gives null, so the step reads the whole section', () => {
+  assert.equal(mustChange('Reviewed; two nits fixed.'), null);
+  assert.equal(mustChange(null), null);
+  const [withMarker, without] = sections([
+    { repo: 'acme/app', number: 1, url: 'u1', body: BODY },
+    { repo: 'acme/app', number: 2, url: 'u2', body: '## Review\nLooked fine.' },
+  ]);
+  assert.equal(withMarker.review, undefined);
+  assert.equal(withMarker.mustChange.length, 2);
+  assert.deepEqual(without, { repo: 'acme/app', number: 2, url: 'u2', mustChange: null, review: 'Looked fine.' });
+});
+
+const finding = (repo, number, cls) => ({ repo, number, url: `https://example.test/${repo}/pull/${number}`, class: cls });
+
+test('a class repeats when it comes up in enough distinct PRs, counted once per PR, whatever its case or spacing', () => {
+  const result = repeats(
+    [
+      finding('acme/app', 1, 'Missing null guard on API response'),
+      finding('acme/app', 1, 'missing null guard on API response'),
+      finding('acme/app', 2, 'missing  null guard on API response'),
+      finding('acme/web', 7, 'missing null guard on api response'),
+      finding('acme/app', 3, 'error text names no fix'),
+      finding('acme/app', 4, 'error text names no fix'),
+    ],
+    { min: 3 },
+  );
+  assert.deepEqual(result.repeats, [
+    {
+      class: 'Missing null guard on API response',
+      count: 3,
+      repos: ['acme/app', 'acme/web'],
+      prs: ['https://example.test/acme/app/pull/1', 'https://example.test/acme/app/pull/2', 'https://example.test/acme/web/pull/7'],
+    },
+  ]);
+  assert.deepEqual(
+    result.classes.map((c) => [c.class, c.count]),
+    [
+      ['Missing null guard on API response', 3],
+      ['error text names no fix', 2],
+    ],
+  );
+});
+
+test('repeats stores classes, counts and PR links but never the finding text', async () => {
+  const input = [1, 2, 3].map((n) => ({ ...finding('acme/app', n, 'missing null guard'), text: 'SECRET-ish reviewer wording' }));
+  const printed = [];
+  const code = await main(['repeats', '--date', '2026-12-12', '--out', dir], { stdin: () => JSON.stringify(input), out: (s) => printed.push(s) });
+  assert.equal(code, 0);
+  const stored = readFileSync(join(dir, '2026-12-12.json'), 'utf8');
+  assert.doesNotMatch(stored, /reviewer wording/);
+  assert.equal(JSON.parse(stored).repeats[0].count, 3);
+  assert.equal(JSON.parse(printed.join('\n'))[0].class, 'missing null guard');
+});
+
+test('a finding without a class, or input that is not JSON, is refused with exit 2', async () => {
+  const errs = [];
+  const err = (s) => errs.push(s);
+  assert.equal(await main(['repeats', '--date', '2026-12-12', '--out', dir], { stdin: () => '[{"repo":"a","number":1}]', err }), 2);
+  assert.equal(await main(['repeats', '--date', '2026-12-12', '--out', dir], { stdin: () => 'nope', err }), 2);
+  assert.equal(await main(['repeats', '--out', dir], { stdin: () => '[]', err }), 2);
+  assert.equal(await main(['repeats', '--date', '2026-12-12', '--min', '0', '--out', dir], { stdin: () => '[]', err }), 2);
+  assert.match(errs.join('\n'), /needs repo, number and class[\s\S]*not valid JSON[\s\S]*--date YYYY-MM-DD[\s\S]*--min must be/);
+});
+
+test("classes lists the newest earlier night's class names, so tonight reuses their wording", async () => {
+  const night = (date, classes) => writeFileSync(join(dir, `${date}.json`), JSON.stringify({ date, classes: classes.map((c) => ({ class: c })) }));
+  night('2026-12-09', ['old wording']);
+  night('2026-12-11', ['missing null guard', 'error text names no fix']);
+  night('2026-12-12', ['tonight']);
+  assert.deepEqual(previousClasses(dir, '2026-12-12'), ['missing null guard', 'error text names no fix']);
+  assert.deepEqual(previousClasses(dir, '2026-12-09'), []);
+  assert.deepEqual(previousClasses(join(dir, 'missing'), '2026-12-12'), []);
+  const printed = [];
+  assert.equal(await main(['classes', '--date', '2026-12-10', '--out', dir], { out: (s) => printed.push(s) }), 0);
+  assert.deepEqual(printed, ['old wording']);
+});
+
+const line = (cwd) => `${JSON.stringify({ type: 'user', cwd, message: { content: 'hi' } })}\n`;
+
+test('repos are the git repos of main transcripts touched in the window, worktrees mapped to their repo', async () => {
+  const repo = join(dir, 'app');
+  mkdirSync(join(repo, 'src'), { recursive: true });
+  execFileSync('git', ['init', '-q', repo]);
+  const projects = join(dir, 'projects');
+  mkdirSync(join(projects, 'p1', 's1', 'subagents'), { recursive: true });
+  writeFileSync(join(projects, 'p1', 's1.jsonl'), line(join(repo, 'src')));
+  writeFileSync(join(projects, 'p1', 's2.jsonl'), line(`${repo.replaceAll('\\', '/')}/.claude/worktrees/feat-x`) + line(join(dir, 'elsewhere')));
+  writeFileSync(join(projects, 'p1', 's3.jsonl'), line(join(dir, 'gone')));
+  const notRepo = join(dir, 'plain');
+  mkdirSync(notRepo);
+  writeFileSync(join(projects, 'p1', 's4.jsonl'), line(notRepo));
+  writeFileSync(join(projects, 'p1', 's1', 'subagents', 'a.jsonl'), line(join(dir, 'sub-only')));
+  const old = join(projects, 'p1', 'old.jsonl');
+  writeFileSync(old, line(join(dir, 'old')));
+  const longAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+  utimesSync(old, longAgo, longAgo);
+
+  const git = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const tryGit = (cwd, args) => {
+    try {
+      return git(cwd, args);
+    } catch {
+      return null;
+    }
+  };
+  const repos = await recentRepos({ projectsDir: projects, days: 30, gitFn: tryGit });
+  assert.deepEqual(repos, [git(repo, ['rev-parse', '--show-toplevel'])]);
+});

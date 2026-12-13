@@ -100,7 +100,8 @@ Every fix below is made on the owning card's branch by that card's builder, sent
 - <the profile's verify step, what it showed per card, or "verify: none">
 
 ## Review
-- Fresh-context review over the batch diff: <n> must-change findings, each fixed on its owning card's branch.
+- Fresh-context review over the batch diff. Must-change findings, each fixed on its owning card's branch:
+  - <one line each: the kind of defect and its file, or "none">
 - Couldn't check: <the reviewer's line, verbatim>.
 ```
 
