@@ -8,7 +8,7 @@ A persona is useful only if it would object to something the others accept. Give
 and a stake. "A user" objects to nothing. Someone clearing 200 items before shift change objects to every
 extra click.
 
-### Builders (3 to 4)
+### Builders (3 to 5)
 
 Pick from the problem. Typical seats:
 
@@ -20,6 +20,9 @@ Pick from the problem. Typical seats:
   its growth.
 - **The skeptic or minimalist**, always. Argues what not to build, and what the smallest version that
   still meets the stated need looks like.
+- **The product owner's future**, whenever the work is a platform piece. Comes with the consumer list
+  from the shared brief. Argues for the uses coming in the next year or two and against shapes that lock
+  them out, the way the skeptic argues against building them now. The two must rebut each other.
 - **The contrarian**, only when the user asks. Proposes a shape nobody else would.
 
 ### Users (2 to 3, whenever there is a screen)

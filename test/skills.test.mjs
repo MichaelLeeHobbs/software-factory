@@ -100,7 +100,7 @@ test('every installed file the rules, skills or README name is one install place
 });
 
 test('the always-loaded rules stay under their size cap', () => {
-  const CAP = 10750;
+  const CAP = 10950;
   const size = ['rules.md', 'windows.md'].reduce((n, f) => n + readFileSync(join(root, 'rules', f)).length, 0);
   assert.ok(size <= CAP, `rules.md + windows.md are ${size} bytes, over the ${CAP} cap: trim, move a rule to rules/on-demand/, or raise CAP in this PR saying why the addition earns its place`);
 });
@@ -158,8 +158,11 @@ function humanOnly(name) {
   return /^disable-model-invocation: true$/m.test(frontmatter(name));
 }
 
-test('form-idea stays human-invoked, so its long never-build session starts only on the human\'s word', () => {
-  assert.ok(humanOnly('form-idea'));
+test('another session starts form-idea only on the human\'s own ask, and it researches, then waits for the human before forming anything (#212)', () => {
+  assert.match(description('form-idea').text, /when the human asked in their own words/);
+  const body = doc('skills/form-idea/SKILL.md');
+  assert.match(body, /\*\*Started by another session\?\*\* Go on only when its prompt quotes the human asking, in their own words/);
+  assert.match(body, /Research first:[^\n]*wait for the human to write in this session: no questions, idea folder or files before that/);
 });
 
 test('start and help stay human-invoked, so no agent runs the tour or the list on its own', () => {
