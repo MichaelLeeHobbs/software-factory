@@ -77,6 +77,34 @@ export function entryFolder(root, entry, pkg = '.', options) {
   return join(catalogHome(root, options).home, entry, ...parts);
 }
 
+// skills/upkeep/references/survey.md's "Scope unit" column; test/upkeep-scope.test.mjs fails when they differ.
+export const SCOPE_UNITS = Object.freeze({
+  'find-reinvention': 'package',
+  'find-component-reinvention': 'package',
+  'vocabulary-drift': 'repo',
+  'find-dependency-overlap': 'repo',
+  'css-override-census': 'package',
+  'find-contract-drift': 'repo',
+  'debt-ledger': 'repo',
+  'triage-todos': 'repo',
+  'asset-garden': 'repo',
+  'theme-parity': 'package',
+  'type-rhythm': 'package',
+  'find-token-drift': 'package',
+  'pattern-census': 'package',
+  'test-garden': 'repo',
+  'test-purge': 'package',
+  'optimize-comments': 'package',
+  'optimize-docs': 'repo',
+  guardrails: 'repo',
+});
+
+// Why `entry` may not run at `scope`, or null. An entry the survey doesn't list (a custom audit) is the owner's call.
+export function scopeUnitProblem(entry, scope) {
+  if (SCOPE_UNITS[entry] !== 'repo' || scope === '.') return null;
+  return `${entry} has scope unit "repo" in survey.md: run it once at scope ".", never per package ("${scope}")`;
+}
+
 // The shared runtime of the upkeep bookkeeping tools (bin/upkeep-<entry>.mjs). The rules it implements are
 // each entry's CONTRACT.md "Invocation", "Exit codes", "Input lines" and "Output format", which agree.
 
@@ -243,14 +271,15 @@ const readStdin = async () => {
   return Buffer.concat(chunks);
 };
 
-// `parse(argv)` runs before standard input is read, so a usage error never waits on an open pipe. `run(parsed,
+// `parse(argv)` runs before standard input is read, so a usage error never waits on an open pipe, and a command whose
+// parse result says `input: false` never reads it. `run(parsed,
 // stdinBytes)` returns `{ records, exit }`. Either may throw a ToolError. A crash is a bug in the tool, so it exits
 // 3, which no contract uses: a caller must never read it as 1, "problems found".
 export async function runTool(parse, run, argv = process.argv.slice(2)) {
   let out;
   try {
     const parsed = parse(argv);
-    const { records, exit } = run(parsed, await readStdin());
+    const { records, exit } = run(parsed, parsed?.input === false ? Buffer.alloc(0) : await readStdin());
     out = { text: records.map((r) => `${encode(r)}\n`).join(''), exit };
   } catch (err) {
     if (!(err instanceof ToolError)) {

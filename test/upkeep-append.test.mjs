@@ -36,17 +36,17 @@ test('from a linked worktree whose catalog git ignores, both lines land in the m
   assert.deepEqual(append(['ledger', '--root', main], RECORD).out, { t: 'appended', path: ledger, line: 2, shared: false });
   assert.equal(readFileSync(ledger, 'utf8'), `${RECORD}\n${RECORD}\n`);
 
-  const settled = join(main, '.claude', 'clean-code', 'guardrails', 'apps', 'web', 'settled.jsonl');
+  const settled = join(main, '.claude', 'clean-code', 'find-reinvention', 'apps', 'web', 'settled.jsonl');
   const decision = '{"decision":"Keep formatDate in src/dates.ts","date":"2026-12-10","rule":"formatDate"}';
-  assert.equal(append(['settled', '--root', wt, '--entry', 'guardrails', '--package', 'apps/web/'], decision).out.path, settled);
+  assert.equal(append(['settled', '--root', wt, '--entry', 'find-reinvention', '--package', 'apps/web/'], decision).out.path, settled);
   assert.equal(readFileSync(settled, 'utf8'), `${decision}\n`);
   assert.equal(existsSync(join(wt, '.claude')), false);
 });
 
 test('from a linked worktree whose catalog git ignores, the report, catalog files and history land in the main checkout (#195)', () => {
   const { main, wt } = checkouts('.claude/clean-code/\n');
-  const folder = join(main, '.claude', 'clean-code', 'debt-ledger', 'apps', 'web');
-  const at = ['--root', wt, '--entry', 'debt-ledger', '--package', 'apps/web'];
+  const folder = join(main, '.claude', 'clean-code', 'find-token-drift', 'apps', 'web');
+  const at = ['--root', wt, '--entry', 'find-token-drift', '--package', 'apps/web'];
   const report = `${String.fromCharCode(0xfeff)}# Debt ledger\r\n\r\nblanket: 4\r\n`;
   assert.deepEqual(append(['write', ...at, '--file', 'report.md'], report), {
     exit: 0,

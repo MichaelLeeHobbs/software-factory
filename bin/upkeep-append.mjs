@@ -7,12 +7,13 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { git } from './swf-profile.mjs';
-import { CatalogHomeError, ToolError, catalogHome, entryFolder, runTool } from './upkeep-lib.mjs';
+import { CatalogHomeError, SCOPE_UNITS, ToolError, catalogHome, entryFolder, runTool, scopeUnitProblem } from './upkeep-lib.mjs';
 
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo>
        upkeep-append.mjs settled --root <repo> --entry <entry> [--package <repo path, default .>]
        upkeep-append.mjs line --root <repo> --entry <entry> [--package <path>] --file <name>.jsonl
        upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name> [--empty]
+       upkeep-append.mjs check --root <repo> --entry <entry> [--package <path>]
 
 ledger, settled and line read one JSON object, on one line, from standard input and append it to
   ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill")
@@ -20,7 +21,8 @@ ledger, settled and line read one JSON object, on one line, from standard input 
            a string "decision")
   line:    <ledger home>/<entry>/<package>/<name>.jsonl, such as a history line
 write reads a whole file from standard input and replaces <ledger home>/<entry>/<package>/<name>
-(<ledger home>/<name> without --entry), such as report.md or a catalog file. A .jsonl file
+(<ledger home>/<name> without --entry), such as report.md or a catalog file. check writes
+nothing and reads no input: it is the launch check that the entry may run at that scope. A .jsonl file
 must hold one JSON object per non-empty line. Empty input is refused unless --empty says
 the file is meant to be empty.
 The ledger home is the one LEDGER.md "Where" names: in a linked worktree whose
@@ -31,6 +33,11 @@ allowlist.jsonl, which only the owner writes.
 
   {"t":"appended","path":"<file>","line":12,"shared":true}
   {"t":"written","path":"<file>","bytes":5120,"shared":true}
+  {"t":"scope","entry":"vocabulary-drift","scope":".","unit":"repo"}
+
+Every command refuses an entry whose survey.md scope unit is "repo" at any scope but "."
+(--package, or a ledger record's "scope"), and check also refuses a scope folder that does
+not exist. unit is null for an entry survey.md doesn't list.
 
 line is the appended line's number in the file; shared is true when the home is the
 main checkout's. After an append the file is exactly its old bytes, a newline if they
@@ -43,7 +50,8 @@ a leading byte order mark.
 Exit codes: 0 done; 1 done, but the file is not what it should be (something else wrote
 it meanwhile; an appended record's line is null): check it; 2 nothing written: usage,
 input that is empty, not UTF-8, not one JSON object on one line, lacking its key, or a
-.jsonl line that is not an object (line names it), or two catalog homes (named on stderr); 3 internal error, such
+.jsonl line that is not an object (line names it), two catalog homes (named on stderr), or a
+scope the entry may not run at (wrong_scope or no_scope, named on stderr); 3 internal error, such
 as a folder it may not write.`;
 
 const PLACE = { entry: { type: 'string' }, package: { type: 'string' }, file: { type: 'string' } };
@@ -52,6 +60,7 @@ const KINDS = {
   settled: { key: 'decision', entry: 'required', options: PLACE },
   line: { entry: 'required', file: 'jsonl', options: PLACE },
   write: { entry: 'optional', file: 'any', options: { ...PLACE, empty: { type: 'boolean' } } },
+  check: { entry: 'required', options: { entry: PLACE.entry, package: PLACE.package } },
 };
 
 const ENTRY = /^[a-z0-9][a-z0-9-]*$/;
@@ -63,6 +72,13 @@ const NOT_HERE = new Set(['ledger.jsonl', 'settled.jsonl', 'accepted.jsonl', 'ke
 const NOT_HERE_ENTRIES = new Set(['guard']);
 
 const usage = () => new ToolError(0, 'usage');
+
+function refuseScope(entry, scope, line) {
+  const problem = scopeUnitProblem(entry, scope);
+  if (!problem) return;
+  process.stderr.write(`${problem}\n`);
+  throw new ToolError(line, 'wrong_scope');
+}
 
 export function parse(argv) {
   const [kind, ...rest] = argv;
@@ -96,6 +112,14 @@ export function parse(argv) {
   const raw = (values.package ?? '.').replace(/\\/g, '/');
   const pkg = posix.normalize(raw).replace(/\/$/, '');
   if (!pkg || posix.isAbsolute(raw) || /[:*?"<>|]/.test(pkg) || pkg.split('/').includes('..')) throw usage();
+  refuseScope(values.entry, pkg, 0);
+  if (kind === 'check') {
+    if (!existsSync(join(root, pkg)) || !statSync(join(root, pkg)).isDirectory()) {
+      process.stderr.write(`no folder ${pkg} in ${root}: give the scope as a repo path\n`);
+      throw new ToolError(0, 'no_scope');
+    }
+    return { kind, root, entry: values.entry, pkg, input: false };
+  }
   return { kind, root, entry: values.entry, pkg, file: values.file, empty };
 }
 
@@ -158,6 +182,10 @@ const newlines = (bytes) => bytes.reduce((n, b) => n + (b === 0x0a ? 1 : 0), 0);
 
 function append(parsed, stdin) {
   const text = lineOf(stdin, KINDS[parsed.kind].key);
+  if (parsed.kind === 'ledger') {
+    const { skill, scope } = JSON.parse(text);
+    if (typeof scope === 'string') refuseScope(skill, scope, 1);
+  }
   const { path, shared } = home(parsed.root, parsed);
   mkdirSync(dirname(path), { recursive: true });
   const before = existsSync(path) ? readFileSync(path) : Buffer.alloc(0);
@@ -184,13 +212,15 @@ function write(parsed, stdin) {
   return { records: [{ t: 'written', path, bytes: body.length, shared }], exit: exact ? 0 : 1 };
 }
 
-export const run = (parsed, stdin) => (parsed.kind === 'write' ? write(parsed, stdin) : append(parsed, stdin));
+const check = ({ entry, pkg }) => ({ records: [{ t: 'scope', entry, scope: pkg, unit: Object.hasOwn(SCOPE_UNITS, entry) ? SCOPE_UNITS[entry] : null }], exit: 0 });
+
+export const run = (parsed, stdin) => (parsed.kind === 'check' ? check(parsed) : parsed.kind === 'write' ? write(parsed, stdin) : append(parsed, stdin));
 
 const parseOrShowUsage = (argv) => {
   try {
     return parse(argv);
   } catch (e) {
-    process.stderr.write(`${USAGE}\n`);
+    if (e instanceof ToolError && e.reason === 'usage') process.stderr.write(`${USAGE}\n`);
     throw e;
   }
 };
