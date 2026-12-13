@@ -33,7 +33,7 @@ Every card and PR step is done **with the verbs** ([verbs](../verbs/SKILL.md)); 
 2. Sort its Easy and Quick questions cards into three lists:
    - **Cheap**, ranked: passes the batch test; smallest and most certain first; grouped by area (the files each will touch), since a batch stays in one area.
    - **Looks small but isn't**: reads small, but the code check found more: a shared contract, a migration, many call sites, two areas, no pattern to copy. Each with the reason.
-   - **Left out**, each with its reason: no description; In Progress or in review; claimed by a running session; tied to an open change or already in another batch's PR (`search-changes` for the key); risky (find-work's risk flags) or decision-laden ("decide whether", a product, design or contract choice left open); deferred, or waiting on a card that hasn't shipped.
+   - **Left out**, each with its reason: no description; In Progress or in review; claimed by a running session; tied to an open change or already in another batch's PR (`search-changes` for the key); risky ([the risk flags](../full-send/references/merge-gate.md#risk-flags)) or decision-laden ("decide whether", a product, design or contract choice left open); deferred, or waiting on a card that hasn't shipped.
 3. Report on one screen and propose the top group of Cheap cards that fits about a day of work in one area:
 
 ```
@@ -84,8 +84,8 @@ As [branches.md](references/branches.md#one-review-one-test-run-one-pr) says: th
 
 ## 6. Merge and close out
 
-- **Merge** only with the go-ahead swf:verbs "Merging" requires and when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; otherwise hand off as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. With `main deploys: prod`, a merge is a production deploy and needs the human's yes for that PR. Merge with `merge-change` as a merge commit, never a squash.
-- Move each card as run-plan's [close out](../run-plan/SKILL.md#7-close-out) says: only once the PR is merged (and, where main deploys, the deploy is verified with an evidence `comment`); then `close`, read it back, `release`.
+- **Merge** only with the go-ahead swf:verbs "Merging" requires and when [the merge gate](../full-send/references/merge-gate.md#the-gate) passes; otherwise hand off as [the handoff](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) says. With `main deploys: prod`, a merge is a production deploy and needs the human's yes for that PR. A batch PR whose diff hits a risk flag under `risk gate: ask` needs a yes for that PR too ([the gate](../full-send/references/merge-gate.md#the-gate), item 7). Merge with `merge-change` as a merge commit, never a squash.
+- Move each card as run-plan's [close out](../run-plan/SKILL.md#7-close-out) says: only once the PR is merged (and, where main deploys, [the deploy check](../full-send/references/merge-gate.md#deploy-check)'s evidence `comment` is on it); then `close`, read it back, `release`.
 - [Clean up](references/branches.md#clean-up) branches and worktrees. Leftovers follow `~/.claude/swf/on-demand/leftovers.md`.
 
 ## Reporting to a parent session

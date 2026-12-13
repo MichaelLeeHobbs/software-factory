@@ -62,6 +62,7 @@ describe('docs/profile.md examples', () => {
       mainDeploys: 'prod',
       merge: 'gated',
       pace: 'careful',
+      riskGate: 'ask',
       ciWait: 'node tools/wait-pipeline.mjs --pr <n>',
       review: '.claude/skills/review/SKILL.md',
       verify: 'pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)',
@@ -95,7 +96,8 @@ describe('docs/profile.md examples', () => {
     assert.equal(p.seedData, 'none');
     assert.equal(p.merge, 'open');
     assert.equal(p.pace, 'careful');
-    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'merge', 'pace', 'ci wait', 'review', 'builders', 'sizes']);
+    assert.equal(p.riskGate, 'ask');
+    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'merge', 'pace', 'risk gate', 'ci wait', 'review', 'builders', 'sizes']);
     assert.match(p.notes[0], /gh repo view/);
   });
 
@@ -127,6 +129,15 @@ describe('defaults', () => {
     assert.equal(p.pace, 'fast');
     assert.ok(!p.defaulted.includes('pace'));
     assert.equal(ok(parseBlock('tracker: github-issues\nhost: github\nmerge: open\npace: fast')).pace, 'fast');
+  });
+
+  test('risk gate asks unless the repo says note', () => {
+    const p = ok(parseBlock('tracker: github-issues\nhost: github'));
+    assert.equal(p.riskGate, 'ask');
+    assert.ok(p.defaulted.includes('risk gate'));
+    const q = ok(parseBlock('tracker: github-issues\nhost: github\nrisk gate: note'));
+    assert.equal(q.riskGate, 'note');
+    assert.ok(!q.defaulted.includes('risk gate'));
   });
 
   test('without load or max parallel lines the factory learns the class and caps nothing', () => {
@@ -235,6 +246,7 @@ describe('errors', () => {
     ['bad main deploys', 'tracker: github-issues\nhost: github\nmain deploys: yes', ['main deploys'], /prod/],
     ['bad merge', 'tracker: github-issues\nhost: github\nmerge: never', ['merge'], /`open` or `gated`/],
     ['bad pace', 'tracker: github-issues\nhost: github\npace: reckless', ['pace'], /`careful` or `fast`/],
+    ['bad risk gate', 'tracker: github-issues\nhost: github\nrisk gate: off', ['risk gate'], /`ask` or `note`/],
     ['fast pace on a gated repo', 'tracker: github-issues\nhost: github\nmerge: gated\npace: fast', ['pace'], /`merge: gated` forbids/],
     ['bad load', 'tracker: github-issues\nhost: github\nload: huge', ['load'], /`light`, `heavy` or `very heavy`/],
     ['max parallel zero', 'tracker: github-issues\nhost: github\nmax parallel: 0', ['max parallel'], /whole number/],
@@ -546,6 +558,21 @@ describe('readGate: the merge gate comes from the base branch', () => {
     assert.deepEqual(r.changed, [{ key: 'pace', base: 'careful', head: 'fast', applied: 'careful' }]);
   });
 
+  test('a head setting `risk gate: note` still asks', () => {
+    base(PROFILE);
+    commit('CLAUDE.md', doc(`${PROFILE}\nrisk gate: note`));
+    const r = readGate(work, { base: 'main' });
+    assert.equal(r.gate.riskGate, 'ask');
+    assert.deepEqual(r.changed, [{ key: 'risk gate', base: 'ask', head: 'note', applied: 'ask' }]);
+  });
+
+  test('a base saying `risk gate: note` keeps it', () => {
+    base(`${PROFILE}\nrisk gate: note`);
+    const r = readGate(work, { base: 'main' });
+    assert.equal(r.gate.riskGate, 'note');
+    assert.deepEqual(r.changed, []);
+  });
+
   test('a head removing `merge: gated` or lowering `main deploys` stays gated', () => {
     base(`${PROFILE}\nmerge: gated\nmain deploys: prod`);
     commit('CLAUDE.md', doc(`${PROFILE}\nmain deploys: none`));
@@ -572,10 +599,10 @@ describe('readGate: the merge gate comes from the base branch', () => {
   });
 
   test('a head may tighten the gate', () => {
-    base(`${PROFILE}\npace: fast`);
+    base(`${PROFILE}\npace: fast\nrisk gate: note`);
     commit('CLAUDE.md', doc(`${PROFILE}\nmerge: gated\nmain deploys: staging`));
     const r = readGate(work, { base: 'main' });
-    assert.deepEqual([r.gate.merge, r.gate.pace, r.gate.mainDeploys], ['gated', 'careful', 'staging']);
+    assert.deepEqual([r.gate.merge, r.gate.pace, r.gate.riskGate, r.gate.mainDeploys], ['gated', 'careful', 'ask', 'staging']);
   });
 
   test('the base is read from origin, not from a local branch the change could move', () => {
@@ -605,7 +632,7 @@ describe('readGate: the merge gate comes from the base branch', () => {
   const assertClosed = (r, why) => {
     assert.equal(r.ok, false);
     assert.equal(r.from, 'closed');
-    assert.deepEqual([r.gate.merge, r.gate.pace, r.gate.mainDeploys], ['gated', 'careful', 'prod']);
+    assert.deepEqual([r.gate.merge, r.gate.pace, r.gate.riskGate, r.gate.mainDeploys], ['gated', 'careful', 'ask', 'prod']);
     assert.match(r.errors[0].message, why);
     assert.match(r.errors[0].message, /gate is closed/);
   };

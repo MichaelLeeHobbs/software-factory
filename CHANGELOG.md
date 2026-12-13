@@ -2,6 +2,22 @@
 
 Every change users get bumps `version` in `.claude-plugin/plugin.json` and adds a section here, newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.80.0 (2026-12-12)
+
+Part of #207.
+
+- **One definition of "deploy verified".** The merge gate file (`skills/full-send/references/merge-gate.md`) has a Deploy check section: the running build is the merge commit, its health check passes, its logs show no new errors since the rollout, and `verify:` shows the change working. Before, only land-pr listed these; full-send, run-plan and batch said "verify it" with no criteria.
+  - The evidence `comment` on the card carries the build or commit, the health result, the log query and its window, and the verify result. A card reaches its finish state only once that comment is on it.
+  - land-pr, full-send, run-plan, batch and where-we-stand's Deploy row link to the section instead of restating it. land-pr's close-out now waits for that evidence before moving a card to Review too.
+- **A diff that hits a risk flag needs a yes for that change.** The risk flags moved from find-work into the merge gate file, and the gate gains item 7: check the diff, not the card, against them, and add `Risk: <flag>, <files>` to the change description for each hit.
+  - New profile key `risk gate: ask | note`, default `ask`. With `ask`, a hit makes that merge an ask, as `merge: gated` does: a full send, `pace: fast` or a standing yes doesn't cover it. With `note`, the `Risk:` line is all.
+  - `risk gate` is a merge-deciding key: it is read from the base branch, a change can only tighten it, and a base that can't be read falls closed to `ask`.
+  - Only a yes for that change counts, as under `merge: gated`: a land request naming the PR is one; a queue request, a full send, `pace: fast` or the manager's "merge the green ones" isn't. The handoff and the manager's offer show the `Risk:` lines.
+  - Against a diff, "a behaviour change users would notice" means one the card or brief doesn't ask for.
+  - find-work still sorts cards by the same flags, now read from the merge gate file.
+
+By hand: a `pace: fast` repo that should keep merging such diffs unattended adds `risk gate: note` to its profile.
+
 ## 0.79.0 (2026-12-12)
 
 Fixes #241.
