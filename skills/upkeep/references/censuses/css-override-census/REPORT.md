@@ -20,7 +20,7 @@ Canaries: <n> of <m> behaved as planted   PASS | FAIL
 Since last run: <metric changes from history.jsonl> | first run
 ```
 
-If any line says FAIL, say first, above the header, that the run failed and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line goes under the list this entry's Check names it in.
 
 ## Decision list
 

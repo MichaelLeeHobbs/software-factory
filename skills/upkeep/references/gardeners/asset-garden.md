@@ -128,5 +128,5 @@ secret-named file entered the snapshot, or the catalog scan in CATALOG.md found 
 - **No image viewing:** loose groups and near pairs are confirmed only by a pixel comparison; with
   neither, they are BLOCKED and counted by class. Icon labels use names and usage context only, and the
   report says so.
-- **No raster decoder:** if the raster pass is in scope, the run fails at step 3; ask the user to decline
-  the pass or install a decoder themselves.
+- **No raster decoder:** if the raster pass is in scope, it cannot run at step 3, a `coverage` shortfall
+  (Check); ask the user to decline the pass or install a decoder themselves.

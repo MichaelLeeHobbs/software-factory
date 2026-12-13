@@ -92,8 +92,11 @@ still exits with swf-model's code and line (10 to 16), but the work folder is wh
 `estimate` work while the owner signs in; a stage given `--cap` refuses (exit 2) until `init` runs again
 and passes. Every stage reads the working tree: leave the package unchanged until `finish`. A stage
 that finds a file changed since `init` exits 2 (`the package changed since init`): run `init` again, and
-the stored answers keep what was already asked. An `init` that exits 1 (coverage, `accepted.jsonl`,
-canaries to replant) removes `run.json`, so no stage runs on its half-made work folder.
+the stored answers keep what was already asked. An `init` that exits 1 (`accepted.jsonl`, canaries to
+replant) removes `run.json`, so no stage runs on its half-made work folder. A coverage miss is not a stop:
+`init` prints it as `coverage_short` with the `short` files and goes on, and `finish` records it as a
+`coverage` shortfall (Check). With fewer than two functions in scope, `init` prints `empty: true` and
+skips the coverage check (R9 Empty).
 
 Canaries live in a cache on this machine, outside the repo (CATALOG.md "Canaries"), and `init` without
 `--canaries` reuses them. Plant them on a first run, on another machine, and when `init` exits 1 naming
@@ -106,8 +109,9 @@ the first `utility`, `method` or `framework-bound` function in its file. Then ru
 <file>`. Canary rows go through steps 2 to 6 like real rows, but every answer about them goes to the
 cache, and they stay out of coverage, `accepted`, `tally` and the catalog.
 
-Exit 1 names short coverage files, an `accepted.jsonl` line or canaries to replant: fix that and run
-`init` again. `union: missing` in the summary gives the `.gitattributes` lines the report drafts
+Exit 1 names an `accepted.jsonl` line or canaries to replant: fix that and run `init` again. Short
+coverage files (`short`) are worth fixing first too, with an exclusion or a pattern record (ROWS.md), since
+a run that keeps them is unproven. `union: missing` in the summary gives the `.gitattributes` lines the report drafts
 (`union_lines`, CATALOG.md "What is committed").
 
 ## 2. Describe
@@ -209,7 +213,8 @@ checks each condition below. Beyond R9, **the run fails** when `tally`'s `closed
 - `canary`: no canary was planted; a positive canary is not grouped with its source, not judged VARIANT,
   or its planted difference does not show when it is run beside its source; the negative canary is
   judged SAME or VARIANT, or left unjudged, against any function;
-- `coverage`: none of the top 10 groups ran a SAME or VARIANT pair, a top group being one with such a
-  pair whose two functions can run (`finish` counts the rest as `not_runnable`).
+- `coverage`: the inventory's coverage check at `init` fell short (`coverage_short`); or none of the top 10
+  groups ran a SAME or VARIANT pair, a top group being one with such a pair whose two functions can run
+  (`finish` counts the rest as `not_runnable`).
 
 **Empty** (R9): the extractor finds fewer than two functions in the scope.

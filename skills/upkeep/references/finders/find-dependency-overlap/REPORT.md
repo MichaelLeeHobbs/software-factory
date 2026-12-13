@@ -19,7 +19,7 @@ Canaries: <n> of 4 behaved as planted   PASS | FAIL
 Side-by-side: <n> families run, <m> rows   Network off: yes | no | not run
 ```
 
-If any check failed, say first, above the header, that the run failed and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each failed check goes under the list this entry's Check names it in.
 
 ## Decision list
 

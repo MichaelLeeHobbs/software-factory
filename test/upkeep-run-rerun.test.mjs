@@ -35,6 +35,12 @@ describe('upkeep-run finish: method shortfalls, failing runs and partial files',
     assert.equal(r.summary.method_why.at(-1), 'runs: none of the top groups ran');
   });
 
+  it('records an inventory coverage miss from init as a coverage shortfall, not a failed run (#124)', () => {
+    const { finish } = finishedRun({ files: { 'src/doc.ts': 'export const doc = `\nfunction one() {\nfunction two() {\n`;\n' } });
+    assert.deepEqual([finish.status, finish.summary.failing, finish.summary.empty, finish.summary.method], [0, [], false, ['coverage']], JSON.stringify(finish.summary));
+    assert.match(finish.summary.method_why[0], /^inventory coverage 0\.\d{4}: 2 missed of 1 allowed/);
+  });
+
   it('marks a file partial in files.jsonl when the cap left a pair of its rows unjudged', () => {
     // At 100,000 a call, more than any call's estimate, 300,000 pays for calibration's two calls and exactly one judge call.
     // A long cost history at estimate pins the correction near 1, so these flat-priced calls don't inflate it.

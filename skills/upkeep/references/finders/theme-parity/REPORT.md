@@ -29,7 +29,7 @@ the main `measure` summary; Clusters from `cluster`; Fixed colours from `parity`
 Spend line is the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then the machine
 time the run took against the time cap the owner approved (R8); no other model-spend figure or unit goes on it.
 
-If any line says FAIL, say first, above the header, that the run failed and which check. A PARTIAL run
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line goes under the list this entry's Check names it in. A PARTIAL run
 says above the header which routes were not rendered (or where the list is).
 
 ## Fix lines

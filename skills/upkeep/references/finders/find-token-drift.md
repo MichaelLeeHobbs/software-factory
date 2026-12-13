@@ -114,7 +114,7 @@ Beyond R9, **the run fails** when the tripwire passes.
 
 **Method** (R9) falls short when:
 - `canary`: any canary fails;
-- `coverage`: the judge's plan still has rejected rows after one resend and they cover more than 10% of
+- `coverage`: the inventory's `verify --check coverage` still fails once what can be fixed is fixed (R9); the judge's plan still has rejected rows after one resend and they cover more than 10% of
   judged uses, past R9's allowance.
 
 If the judge and the extractors shared one context, say so in the header.

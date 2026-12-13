@@ -257,7 +257,7 @@ export function basisPoints(num, den) {
 export const basisPointText = (bp) => `${bp / 10000n}.${String(bp % 10000n).padStart(4, '0')}`;
 // SKILL.md R9's share limits: a nonzero limit always allows one miss, so a small scope isn't failed by one.
 export function shareAllowance(limitBp, n) {
-  if (limitBp === 0n) return 0n;
+  if (limitBp <= 0n) return 0n;
   const scaled = (limitBp * n) / 10000n;
   return scaled > 1n ? scaled : 1n;
 }

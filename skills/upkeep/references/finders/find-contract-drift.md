@@ -103,7 +103,7 @@ group holding an UNRESOLVED, BLOCKED or `uncited` cell is reported as clean.
 **Method** (R9) falls short when:
 - `canary`: a canary's grouping, kind, direction, verdict or evidence basis differs from
   `canaries.expected`, or a positive canary's cell does not show in its proof;
-- `coverage`: none of the top 10 BREAKING cells has evidence beyond `uncited` although at least one was
+- `coverage`: the inventory's `verify --check coverage` still fails once what can be fixed is fixed (R9); none of the top 10 BREAKING cells has evidence beyond `uncited` although at least one was
   provable.
 
 **Empty** (R9): the scope has no shape that crosses the wire: no producer with a consumer, bound or

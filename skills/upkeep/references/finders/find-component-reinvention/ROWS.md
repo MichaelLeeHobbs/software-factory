@@ -75,8 +75,8 @@ value outside them is rejected.
 | `note` | free text, optional; required when `widget` is `other` |
 
 The tool rejects a row whose `displays` words are all words of its name, and fails the slice set when
-two or more rows are `other` and they are more than 10% of rows (raise the limit only with a reason in
-the report).
+the `other` rows exceed its printed `other_allowed`, 10% of rows with at least one allowed (SKILL.md R9
+share limits; raise the limit only with a reason in the report).
 
 ## Worker brief
 

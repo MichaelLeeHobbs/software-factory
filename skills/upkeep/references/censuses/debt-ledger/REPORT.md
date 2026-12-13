@@ -17,7 +17,7 @@ Canaries: patterns <n> of <n> languages, baseline <n> of 8 planted changes   PAS
 Ages: from blame committer date, lower bounds | unknown (<shallow clone | no version control>)
 ```
 
-If any check failed, say first, above the header, that the run failed and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each failed check goes under the list this entry's Check names it in.
 
 ## Headline
 

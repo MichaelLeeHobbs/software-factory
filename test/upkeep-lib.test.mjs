@@ -214,10 +214,11 @@ test('basis points floor the ratio and print four decimals', () => {
   assert.equal(basisPointText(basisPoints(0n, 0n)), '0.0000');
 });
 
-test('a nonzero share limit allows at least one miss and a zero limit allows none', () => {
+test('a positive share limit allows at least one miss, and a limit of zero or less allows none', () => {
   assert.equal(shareAllowance(500n, 4n), 1n);
   assert.equal(shareAllowance(500n, 0n), 1n);
   assert.equal(shareAllowance(500n, 100n), 5n);
   assert.equal(shareAllowance(500n, 119n), 5n);
   assert.equal(shareAllowance(0n, 1000n), 0n);
+  assert.equal(shareAllowance(-100n, 1000n), 0n);
 });

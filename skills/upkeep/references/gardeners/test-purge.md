@@ -6,8 +6,8 @@ go", "cut the low-value tests". **Not for** measuring slow, flaky or weak tests
 
 Deletes tests that cost run time and reading time but wouldn't catch a real break, and delivers them as
 one PR. Every deletion names its category and the proof that nothing is lost. Follow the
-[run protocol](../../SKILL.md#run-protocol-every-entry) R2, R3, R4, R6, R8, R9's "a check that could not
-run has failed", R11 and R12; it plants no canaries and builds no tool. Unlike other entries it commits:
+[run protocol](../../SKILL.md#run-protocol-every-entry) R2, R3, R4, R6, R8, R9's "a condition that could not be
+checked counts as holding", R11 and R12; it plants no canaries and builds no tool. Unlike other entries it commits:
 one branch, edited only by R1's branch agent, one PR, opened with the verbs and merged only with the
 go-ahead swf:verbs "Merging" requires. The user's checkout is never touched.
 

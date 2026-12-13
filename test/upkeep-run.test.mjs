@@ -86,6 +86,30 @@ describe('upkeep-run init', () => {
     assert.equal(ctx.calls().length, 0);
   });
 
+  it('goes on past an inventory coverage miss, naming it for finish, and tests the empty scope before coverage (#124)', () => {
+    const { root, work } = setup();
+    writeFileSync(join(root, 'src', 'doc.ts'), 'export const doc = `\nfunction one() {\nfunction two() {\n`;\n');
+    git(root, 'add', '-A');
+    const short = stage(['init', '--root', root, '--work', work]);
+    assert.equal(short.status, 0, short.stderr);
+    assert.deepEqual([short.summary.empty, short.summary.short], [false, ['src/doc.ts']]);
+    assert.match(short.summary.coverage_short, /^inventory coverage 0\.\d{4}: 2 missed of 1 allowed/);
+    assert.equal(JSON.parse(text(join(work, 'run.json'))).coverage_short, short.summary.coverage_short);
+
+    freshTemp();
+    const bare = join(temp, 'repo');
+    mkdirSync(join(bare, 'src'), { recursive: true });
+    writeFileSync(join(bare, 'src', 'only.ts'), 'export function only(): number {\n  return 1;\n}\n');
+    mkdirSync(join(bare, 'node_modules'));
+    symlinkSync(TYPESCRIPT, join(bare, 'node_modules', 'typescript'), 'junction');
+    writeFileSync(join(bare, '.gitignore'), 'node_modules/\n');
+    git(bare, 'init', '-q');
+    git(bare, 'add', '-A');
+    const empty = stage(['init', '--root', bare, '--work', join(temp, 'work')]);
+    assert.equal(empty.status, 0, empty.stderr);
+    assert.deepEqual([empty.summary.rows, empty.summary.empty, empty.summary.coverage_short], [1, true, undefined]);
+  });
+
   it('stops on an accepted.jsonl the tool refuses, before any spend, leaving no run.json from an earlier init', () => {
     const { root, work, catalog } = setup();
     assert.equal(stage(['init', '--root', root, '--work', work]).status, 0);

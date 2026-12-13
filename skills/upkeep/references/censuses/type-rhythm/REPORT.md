@@ -23,8 +23,8 @@ Spacing: <space_in_use> values in use, scale <scale_space>, <space_off> off-scal
 Unassigned text: <unassigned_bp>, <unassigned> of <text> elements, <allowed> allowed   PASS | FAIL
 ```
 
-"Role fit: not graded" when no size step names its roles. If any line says FAIL, say first, above the
-header, that the run failed and which check.
+"Role fit: not graded" when no size step names its roles. Above the
+header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line goes under the list this entry's Check names it in.
 
 ## Per role
 

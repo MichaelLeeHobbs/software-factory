@@ -21,7 +21,7 @@ Canaries: <n> of <m> behaved as planted   PASS | FAIL
 Since last run: <changes> | first run | not comparable (<why>)
 ```
 
-If any line says FAIL or FAILED, say first, above the header, that the run failed and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line, and each lane that reads FAILED, goes under the list this entry's Check names it in.
 
 ## Do this first
 
@@ -106,7 +106,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `scope` | `.` for the whole repo, else the package's repo-relative path with `/` separators |
 | `at` | UTC time the run finished, `YYYY-MM-DDTHH:MM:SSZ` |
 | `commit` | the full commit hash read at the start of the run, with `+dirty` appended if the working tree had changes; `none` without version control |
-| `check` | `fail` if the report says the run failed; `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word, or a lane the user asked for reads not run on the `Lanes` line (a lane left off by choice, such as weak or dupes by default, does not count); otherwise `pass` |
+| `check` | `fail` if the report's `Check:` line says `fail` (a method shortfall alone never does); `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word, or a lane the user asked for reads not run on the `Lanes` line (a lane left off by choice, such as weak or dupes by default, does not count); otherwise `pass` |
 | `method` | `ok`, or the sorted list of what fell short under the Check's method conditions (SKILL.md R9) |
 | `degraded` | `false`, or the one missing thing: `browser`, `runtime-evidence`, `ci-history`, `build`, `parser`. Record `ci-history` when the flaky lane did not run (not run or FAILED) |
 | `metric` | `flaky` |

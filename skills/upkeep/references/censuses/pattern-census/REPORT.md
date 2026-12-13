@@ -23,8 +23,8 @@ Known sites: <found> of <given> | none given
 Since last run: <per job site and coverage change> | definitions changed, not comparable | first run
 ```
 
-If any line says FAIL or UNCONFIRMED, say first, above the header, that the run failed or is unconfirmed
-and which line.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line goes under the list this entry's Check names it in,
+and an UNCONFIRMED line makes the check `partial`.
 
 **Off-pattern families** counts `census` `family` records, across all jobs, whose job has at least one
 `stated` convention and that conform to none of them: for each stated convention of the job, the family

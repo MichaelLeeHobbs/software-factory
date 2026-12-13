@@ -54,7 +54,7 @@ The measured spend from `upkeep-spend.mjs` (R8) covers every session of the run:
 step 6 run workers as well as the stages. That is the run's cost, as R8 means it, not the stages' cost,
 which is `finish`'s `tokens`; never compare the two as one figure.
 
-If any line says FAIL, say first, above the header, that the run failed and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line goes under the list this entry's Check names it in.
 
 ## Reopened groups
 

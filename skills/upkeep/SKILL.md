@@ -134,8 +134,8 @@ Show the scorecard on demand. Save it to `clean-code/scorecard.md` only when the
 ### Recommend
 
 Take the due rows in the tool's `rank` order. Show the first as the pick and at most two runners-up,
-each with a why line built from facts: "never measured", "unproven: degraded (browser)", "unproven:
-method (canary)", "31 commits
+each with a why line built from facts: "never measured", "unproven: degraded (browser)", "unproven
+(method:canary)", "31 commits
 touched apps/web since the last run (threshold 25)", "45 days since the last run (threshold 30)".
 
 The tool ranks: never measured or unproven first; then failed or unverified; then the largest due
@@ -293,7 +293,9 @@ canaries during calibration. After the run, confirm no canary is left in the rea
 
 A canary that needs a construct the app lacks (a sign-in, a dialog, a theme) is recorded `not_applicable`
 with its reason: it stays out of the canary count, and the report header names it. Marking one
-`not_applicable` while the repo has the construct is a `canary` shortfall (R9).
+`not_applicable` while the repo has the construct is a `canary` shortfall (R9). Today the one such canary
+is type-rhythm's logged-out canary, which its tool takes as a `no_signin` record; an entry that adds a
+canary needing such a construct adds that input to its tool with it.
 
 **R8. Budget and one approval.** Estimate cost as a range of weighted tokens from the real counts (plus
 build, render or query time where the entry has them). Lead the approval with the share of the weekly
@@ -336,11 +338,12 @@ that does not wait on an answer. Answer other questions from best practice where
 allow, add the rest to the report's decision list, and keep going. A turn that ends waiting on the user
 ends blocked (`swf:where-we-stand` end-of-turn rules).
 
-**R9. Check and method.** A run records two verdicts, and its report states both above the header.
+**R9. Check and method.** A run records two verdicts.
 
 `check` says whether the run finished and its record matches its report. The run fails when any
 condition in the entry's "the run fails" list holds, and always when:
-- any fixture fails at R5, or any `verify` check fails at its step;
+- any fixture fails at R5, or a `verify` check fails at its step, other than one that checks canaries,
+  known answers or coverage (below);
 - the user named known items (Scope first, question 3) and one is missing from the output: name the step
   that lost it;
 - the run record is missing, or disagrees with the report's commit, value or check.
@@ -353,17 +356,24 @@ the condition that held:
 - `process`: a protocol condition the method relies on did not hold (blindness, fresh contexts, a
   re-check).
 
-The entry's Check lists its conditions under each. A run whose method is not `ok` is unproven, never
-failed: its value is shown, it is never clean, and the unit stays due.
+The entry's Check lists its conditions under each. A canary, known-answer or coverage check that fails
+is a shortfall, never a stop: record it and go on. Where an entry says such a check must pass, fix what
+can be fixed (a pattern, an exclusion) and run it again; if it still fails, that is the shortfall. A run
+whose method is not `ok` is unproven, never failed: its value is shown, it is never clean, and the unit
+stays due.
+
+Above the header, the report states both: `Check: pass`, `Check: partial (<lines>)` or `Check: fail
+(<conditions that held>)`, then `Method: ok` or `Method: unproven (<label>: <condition>; ...)`. A header
+line that reads FAIL goes under the list the entry's Check names it in.
 
 **Share limits.** A limit written as a share of `n` ("more than 5% of rows undecided", "at least 95%
 collected") allows `max(1, floor(limit × n))` misses; it is exceeded only past that. At 5%, 1 miss in 4
-holds and 2 in 4 fall short. A minimum of `m`% is a limit of `100 - m`%. Where a tool applies the limit,
+holds and 2 in 4 fall short; a limit of 0 or less allows none. A minimum of `m`% is a limit of `100 - m`%. Where a tool applies the limit,
 it prints `n`, the misses and the allowance, and the report shows them.
 
 **Empty.** Each entry's Check names its empty condition: the scope holds nothing the entry compares.
-When it holds, record `value` 0 and add `empty=1` to `comparable`; the scorecard shows "nothing to
-compare", never clean.
+Test it first: when it holds, the coverage checks do not apply (there was nothing to miss); record `value` 0
+and add `empty=1` to `comparable`; the scorecard shows "nothing to compare", never clean.
 
 A condition that could not be checked counts as holding. There is no skipped state.
 

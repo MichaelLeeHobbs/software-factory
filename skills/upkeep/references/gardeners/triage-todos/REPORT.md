@@ -75,7 +75,7 @@ line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 | `scope` | `.` for the whole repo, else the package's or folder's repo-relative path with `/` separators |
 | `at` | UTC time the run finished, `YYYY-MM-DDTHH:MM:SSZ` |
 | `commit` | the full commit hash read at step 1, with `+dirty` appended if the working tree had changes; `none` without version control |
-| `check` | `fail` if the report says the run failed; `partial` if any marker is Unproven, version control or tracker access was missing, or any check line reads PARTIAL or not run; otherwise `pass` |
+| `check` | `fail` if the report's `Check:` line says `fail` (a method shortfall alone never does); `partial` if any marker is Unproven, version control or tracker access was missing, or any check line reads PARTIAL or not run; otherwise `pass` |
 | `method` | `ok`, or the sorted list of what fell short under the Check's method conditions (SKILL.md R9) |
 | `degraded` | always `false`: a missing tracker or missing history makes the run `partial`, not degraded |
 | `metric` | `stale_markers` |

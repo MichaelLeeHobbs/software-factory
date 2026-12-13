@@ -21,7 +21,9 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
 
   init --root <repo> [--package <dir>] [--canaries <file>]
                       inventory, coverage and accepted checks, canaries, then swf-model's preflight;
-                      writes run.json with "preflight" (ready, or why it stopped)
+                      writes run.json with "preflight" (ready, or why it stopped), "empty" (fewer
+                      than two functions) and "coverage_short" (an inventory coverage miss, which
+                      finish records as a coverage shortfall; never a stop)
   estimate [--weekly <pct>[@<ISO reset>]] [--session <pct>@<ISO reset>] [--usd]
                       the whole run's estimate per stage and in total as ranges of weighted tokens,
                       the one-time tier line, run_cap, the run time, and the share of each usage
@@ -41,8 +43,8 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
                                         for the ledger line; tally's spend is spend.jsonl per stage against
                                         --run-cap, the run cap the owner approved (plus any later approval),
                                         and over_cap says whether tokens passed it; exit 1 when the
-                                        run fails; method is ok or the canary and coverage
-                                        shortfalls, method_why their causes; with an end reading, plan_line and a
+                                        run fails; empty from init; method is ok or the canary and
+                                        coverage shortfalls, method_why their causes; with an end reading, plan_line and a
                                         measurement in upkeep/plan.jsonl;
                                         each estimated stage's whole spend in upkeep/run-costs.jsonl
   coverage --root <repo> [--package <dir>] [--file <path>]
@@ -595,15 +597,13 @@ async function init(opts, env) {
 
   const coverage = toolChecked(['verify', '--check', 'coverage'], records.filter((r) => r.t === 'count'));
   const covered = coverage.records.at(-1);
-  const writeInventory = () => {
-    writeJsonl(join(work, 'inventory.jsonl'), records);
-    writeJsonl(join(work, 'coverage-check.jsonl'), coverage.records);
-    writeJsonl(join(work, 'scope.jsonl'), scope.filter((f) => !f.exclusion).map((f) => ({ path: f.path, hash: sha(f.text) })));
+  // SKILL.md R9: the empty condition is tested before coverage, and a coverage miss is a method shortfall finish
+  // records, never a stop.
+  const empty = rows.length < 2;
+  const short = empty || coverage.status === 0 ? null : {
+    why: `inventory coverage ${covered.coverage}: ${covered.misses} missed of ${covered.allowed} allowed, ${covered.adjusted} adjusted of ${covered.adjusted_allowed} allowed`,
+    paths: coverage.records.filter((r) => r.t === 'short').map((r) => r.path),
   };
-  if (coverage.status !== 0) {
-    writeInventory();
-    return fail(coverage.records.filter((r) => r.t === 'short').map((r) => r.path), { coverage: covered.coverage });
-  }
 
   const acceptedPath = join(entry, 'accepted.jsonl');
   if (existsSync(acceptedPath)) {
@@ -614,7 +614,9 @@ async function init(opts, env) {
     }
   }
 
-  writeInventory();
+  writeJsonl(join(work, 'inventory.jsonl'), records);
+  writeJsonl(join(work, 'coverage-check.jsonl'), coverage.records);
+  writeJsonl(join(work, 'scope.jsonl'), scope.filter((f) => !f.exclusion).map((f) => ({ path: f.path, hash: sha(f.text) })));
 
   const cacheDir = canaryCache(env, root, pkg);
   const { canaries, replant } = plantCanaries(opts, cacheDir, rows, files);
@@ -634,8 +636,16 @@ async function init(opts, env) {
     failed = e;
   }
   const union = unionLines(root, home, sharedHome);
-  writeText(join(work, 'run.json'), `${JSON.stringify({ root, package: pkg, home, shared: sharedHome, entry, work, commit, methods: METHODS, canaries: cacheDir, preflight }, null, 2)}\n`);
-  const counts = { rows: rows.length, files: files.length, coverage: covered.coverage, canaries: canaries.length, canary_rows: canaryRecords.filter((r) => r.t === 'row').length };
+  writeText(join(work, 'run.json'), `${JSON.stringify({ root, package: pkg, home, shared: sharedHome, entry, work, commit, methods: METHODS, canaries: cacheDir, preflight, empty, coverage_short: short?.why ?? null }, null, 2)}\n`);
+  const counts = {
+    rows: rows.length,
+    files: files.length,
+    coverage: covered.coverage,
+    empty,
+    ...(short ? { coverage_short: short.why, short: short.paths.slice(0, FAILING_SHOWN) } : {}),
+    canaries: canaries.length,
+    canary_rows: canaryRecords.filter((r) => r.t === 'row').length,
+  };
   if (failed) return { summary: { ...base, ...counts, preflight, out: join(work, 'run.json'), stopped: preflight, failing: [] }, exit: failed.exit, line: failed.message };
   ensureGitignore(home);
   return {
@@ -2431,9 +2441,13 @@ async function finish(opts, env) {
   if (!canaries.length) methodWhy.push('canaries: none planted (init --canaries)');
   for (const c of canaries.filter((x) => !x.ok)) methodWhy.push(`canary ${c.path}: ${c.why.join('; ')}`);
   const shortfalls = methodWhy.length ? ['canary'] : [];
+  if (typeof run.coverage_short === 'string') {
+    methodWhy.push(run.coverage_short);
+    shortfalls.push('coverage');
+  }
   if (plan.top.length && !executed) {
     methodWhy.push('runs: none of the top groups ran');
-    shortfalls.push('coverage');
+    if (!shortfalls.includes('coverage')) shortfalls.push('coverage');
   }
   const tokens = spend.total;
   const { t: _v, ...verdicts } = of('verdicts');
@@ -2479,6 +2493,7 @@ async function finish(opts, env) {
       out: run.entry,
       stopped: null,
       failing,
+      empty: run.empty === true,
       method: shortfalls.length ? shortfalls : 'ok',
       method_why: methodWhy.slice(0, FAILING_SHOWN).map((f) => clip(f)),
       bad_lines: ctx.bad,

@@ -107,13 +107,13 @@ Measured 7 of 11 (repo 3 of 4; apps/web 2 of 4; apps/admin 2 of 3). Clean 1. Due
 Skill                       Scope       Status                  Value                 Trend          Last run    Due
 find-reinvention            apps/web    measured                9 jobs_2plus          down 3         2026-11-01  0.16  L7
 find-reinvention            apps/admin  unmeasured              -                     -              -           #1
-debt-ledger                 .           measured                40 blanket            new baseline   2026-11-01  1.20 #2  L9
+debt-ledger                 .           measured                40 blanket            new baseline   2026-11-01  1.20 #4  L9
 find-token-drift            apps/admin  clean                   0 drifted_values      same           2026-11-01  0.00  L11
 asset-garden                .           was clean at a1b2c3d, 3 commits since        new baseline   2026-10-01  0.12  L4
 triage-todos                .           failed (last good 5)    -                     -              2026-11-10  #3  L12
 theme-parity                .           needs setup: browser    4 clusters            -              2026-11-10  -  L13
 find-component-reinvention  apps/admin  nothing to compare      0 families_2plus      -              2026-11-10  0.08  L15
-find-token-drift            apps/web    unproven (method:canary) 2 drifted_values     -              2026-11-11  #4  L16
+find-token-drift            apps/web    unproven (method:canary) 2 drifted_values     -              2026-11-11  #2  L16
 my-custom-audit             .           not in survey.md        3 things               new baseline   2026-11-10  -  L14
 
 Read 16 lines: 10 shown, 1 duplicate, 4 superseded, 1 rejected (line 6: bad_field check).

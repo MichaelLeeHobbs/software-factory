@@ -25,8 +25,8 @@ Network off during proof: yes | no
 Since last run: <reused> verdicts reused, <reopened> accepts reopened, <stale> accepts stale (appendix) | first run
 ```
 
-If any line says FAIL, or a check in [find-contract-drift.md](../find-contract-drift.md) failed, say first, above the header, that the run failed
-and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line, and each check in [find-contract-drift.md](../find-contract-drift.md)
+that failed, goes under the list that file's Check names it in.
 
 Each unresolved cause gets its fix in words: `config:naming@*: 214 cells; state the serializer naming
 policy`, `lang-nullability: 90 cells; adopt a null-marking annotation or annotate the fields`.

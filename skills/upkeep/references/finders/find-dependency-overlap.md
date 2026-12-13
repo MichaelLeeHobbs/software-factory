@@ -116,7 +116,7 @@ Beyond R9, **the run fails** when:
 **Method** (R9) falls short when:
 - `canary`: any canary misbehaves, or could not be run; the side-by-side run ran and its planted wrong
   translation (RUN.md) did not show as differing;
-- `coverage`: `sites` leaves an `unknown`.
+- `coverage`: the inventory's `verify --check coverage` still fails once what can be fixed is fixed (R9); `sites` leaves an `unknown`.
 
 **Empty** (R9): the scope declares no runtime dependency.
 

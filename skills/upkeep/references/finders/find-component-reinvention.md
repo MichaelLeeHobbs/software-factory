@@ -117,7 +117,7 @@ Beyond R9, **the run fails** when:
   source has a differing pixel; canary 3 is not grouped with its source, not judged VARIANT, or not
   noticeable in its default state; canary 4 is judged SAME or VARIANT with any member of canary 1's
   source's class;
-- `coverage`: the visual half did not run (any static fallback trigger); or real groups exist and none
+- `coverage`: the inventory's `verify --check coverage` still fails once what can be fixed is fixed (R9); the visual half did not run (any static fallback trigger); or real groups exist and none
   has two members rendered `ok` in one state; or more than half the planned real cells are not `ok`.
 
 **Empty** (R9): no real group. Nothing in the scope is built twice, `families_2plus` is 0, and the canary
@@ -126,5 +126,5 @@ groups alone carry the visual proof.
 ## Static fallback
 
 When the visual half cannot run, still run steps 0 to 4 and 7. Every member's evidence is BLOCKED, every
-finding says "unproven", the header's Visual proof line says FAIL with the trigger, and the run fails.
+finding says "unproven", the header's Visual proof line says FAIL with the trigger, and the method falls short on `coverage` (Check).
 Canaries 1 to 4 are still checked for grouping and verdicts.

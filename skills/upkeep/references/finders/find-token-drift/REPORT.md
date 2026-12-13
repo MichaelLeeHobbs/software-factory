@@ -19,7 +19,7 @@ Drifted values: <n>
 Judged: <n> clusters, <share> of drifted uses; rejected plan rows: <n>
 ```
 
-If any line says FAIL, say first, above the header, that the run failed and which check.
+Above the header, write SKILL.md R9's `Check:` and `Method:` lines: each FAIL line goes under the list this entry's Check names it in.
 
 **Drifted values** is the sum, over the per-category `cluster` summaries (not the `neutral` summary, which
 repeats colours), of the `by_status` counts for `snap`, `near`, `cluster` and `off_scale`: literal values

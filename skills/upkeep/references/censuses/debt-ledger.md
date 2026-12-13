@@ -50,13 +50,13 @@ the pattern records, so they never break the trend.
 
 Look for every file [BASELINES.md](debt-ledger/BASELINES.md) names. Run `adapt` on each one with a listed
 format. Check each with `verify --check coverage` against the independent count BASELINES.md gives for
-that format. A detected baseline whose format has no `adapt` support fails the run: name the file and say
-a sample and fixture must be added first.
+that format. A detected baseline whose format has no `adapt` support is a `coverage` shortfall (Check): name the
+file and say a sample and fixture must be added first.
 
 ## 4. Key, date and own the items
 
 Get the paths renamed since the last run's commit, with rename detection unlimited. If version control
-reports that it skipped rename detection, the run fails. Run `reuse` with the ledger's items as `old`,
+reports that it skipped rename detection, that is a `process` shortfall (Check). Run `reuse` with the ledger's items as `old`,
 this run's items as `new`, and the renames.
 
 Blame every `redate` and `added` item: one call per file with one line range per item, ignoring
@@ -103,7 +103,7 @@ Beyond R9, **the run fails** when:
 **Method** (R9) falls short when:
 - `canary`: a planted item is missed, misclassified or wrongly counted, or a planted negative is
   counted; a baseline canary unit lands outside its planted class;
-- `coverage`: a detected baseline has no `adapt` support, or `owner` reports `unsupported_pattern`;
+- `coverage`: the inventory's `verify --check coverage` still fails once what can be fixed is fixed (R9); a detected baseline has no `adapt` support, or `owner` reports `unsupported_pattern`;
 - `process`: version control skipped rename detection.
 
 **Empty** (R9): never; every source scope has code to scan, and no debt in it is a clean result.
