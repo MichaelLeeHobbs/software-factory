@@ -12,7 +12,7 @@ metadata:
 
 # Upkeep
 
-Twenty cleanup methods and a router in one skill: **finders** prove a set of specific problems, **censuses** count
+Eighteen cleanup methods and a router in one skill: **finders** prove a set of specific problems, **censuses** count
 how a whole scope is doing against a convention or a trend, **gardeners** weed and tend a corner of the
 repo and may edit it with the user's yes. This file routes to one entry and holds the steps every entry
 shares; each entry's own method is a reference file.
@@ -50,7 +50,7 @@ Before any wide run, ask once and wait, unless the user already said:
    - A repo-unit entry (survey.md's Scope unit column) runs once, at `.`, never per package.
      `node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>`
      exits 2 for a scope the entry may not run at; every write the run makes refuses it too.
-3. **What they already know**: known copies, known dead routes, a known flaky test. Entries fail the run
+3. **What they already know**: known copies, a known flaky test. Entries fail the run
    when a known item goes missing, so this list is a free check.
 
 A cheap read-only Survey (below) needs no scope question; anything that builds a tool or spends model
@@ -63,7 +63,7 @@ stay as they were so existing ledgers and catalogs keep working.
 
 | Entry | Group | What it does | Pick it when |
 |---|---|---|---|
-| [find-reinvention](references/finders/find-reinvention.md) | finder | Functions doing one job under different code or names, run side by side | "how many formatDate copies"; first run on any repo (three entries read its catalog) |
+| [find-reinvention](references/finders/find-reinvention.md) | finder | Functions doing one job under different code or names, run side by side | "how many formatDate copies"; first run on any repo (two entries read its catalog) |
 | [find-component-reinvention](references/finders/find-component-reinvention.md) | finder | UI widgets built several ways, rendered in the same states and pixel-diffed | "we built the table three times"; not for helper functions |
 | [find-contract-drift](references/finders/find-contract-drift.md) | finder | Hand-written copies of one data shape whose fields drifted, proven field by field | client and server types disagree; not for spec-vs-spec or generated clients |
 | [find-dependency-overlap](references/finders/find-dependency-overlap.md) | finder | Direct dependencies doing the same job, with call sites and bundle cost | "do we ship two date libraries"; not for security or licence audits |
@@ -135,7 +135,7 @@ each with a why line built from facts: "never measured", "unproven: degraded (br
 touched apps/web since the last run (threshold 25)", "45 days since the last run (threshold 30)".
 
 The tool ranks: never measured or unproven first; then failed or unverified; then the largest due
-ratio, unknown age first. Ties go to find-reinvention (three entries read its catalog), then repo scope
+ratio, unknown age first. Ties go to find-reinvention (two entries read its catalog), then repo scope
 before package scope. List `needs_setup` units apart with what is missing; they are never the pick.
 
 When nothing is due, say so: "Nothing is due; the last change to a measured scope was <date>." Then
@@ -367,7 +367,7 @@ Then offer to file what needs work, and file only on the user's yes:
 1. Read the repo profile: do Step 0 in `swf:verbs`.
 2. `search` with the verbs (`swf:verbs`) for an open card that already covers the finding; `comment` on it instead of
    filing a duplicate.
-3. `file` one card per real problem the decision list names (a group of copies, a dead route set, a
+3. `file` one card per real problem the decision list names (a group of copies, a drifted contract, a
    flaky test: flaky tests always get their own card). Small related findings from one run go on one
    card with a checklist, as `~/.claude/swf/on-demand/leftovers.md` says. Each card cites the report path, the commit
    and the finding's evidence lines, and carries the label `upkeep`.
