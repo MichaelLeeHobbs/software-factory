@@ -281,3 +281,35 @@ test('batching lives in swf:batch; run-plan routes a pile of small cards there a
   assert.match(doc('skills/run-plan/references/shared-worktree.md'), /run no writing git command/, "shared-worktree builders never move the coordinator's branch");
   assert.match(doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*Where to work:\*\*.*$/m)?.[0] ?? '', /builders: shared.*shared-worktree\.md/, 'the brief has the shared variant');
 });
+
+const CANT_SET = /\b(?:can['\u2019]?t|cannot|can not|unable to)\s+(?:be\s+)?set\b/i;
+const NOT_A_TRACKER_FIELD = [/the PR's branch can't set them/];
+const TESTED_ON = /\b20\d\d-\d\d-\d\d\b/;
+const QUOTED_ERROR = /\b(?:exits?\s+\d+\s+with|fails?\s+with|error(?:\s+text)?:?)\s+`[^`\n]+`/i;
+
+function unbackedCantSet(text) {
+  const starts = (line) => !line.trim() || /^\s*(?:\||#|[-*]\s|\d+\.\s)/.test(line);
+  const blocks = text.split(/\r?\n/).reduce((out, line) => {
+    if (starts(line) || !out.length || !out.at(-1).trim() || /^\s*\|/.test(out.at(-1))) out.push(line);
+    else out[out.length - 1] += ` ${line.trim()}`;
+    return out;
+  }, []);
+  return blocks.filter((b) => CANT_SET.test(b) && !NOT_A_TRACKER_FIELD.some((re) => re.test(b)) && !TESTED_ON.test(b) && !QUOTED_ERROR.test(b));
+}
+
+test('a "can\'t set" claim about a field carries the tool\'s error text or the date it was tested, so an untested limit can\'t send the human a chore (#208)', () => {
+  const before = [
+    "- **Priority:** some boards refuse it on `create`. Set it afterwards, alone, with `update --id <KEY> --priority <name>`; if `update-metadata` doesn't list `priority`, twg can't set it: ask the human to.",
+    "| `set` | `update --id <KEY>` with one of `--priority <name>` (alone), `--due-date YYYY-MM-DD`, `--sprint <name>`, `--story-points <n>`, `--add-components a` / `--remove-components a` (never `--components`, which replaces the list). A field `update-metadata` doesn't list can't be set: say so | the field, with `--field <id>` |",
+  ];
+  for (const line of before) assert.equal(unbackedCantSet(line).length, 1, line.slice(0, 40));
+  assert.equal(unbackedCantSet('- Run `twg jira workitem get X` first.\n- twg can\u2019t set priority: ask the human.').length, 1, 'a command in a sibling list item backs nothing');
+  assert.equal(unbackedCantSet('Priority cannot be set there (twg 1.5.0, 2026-12-11).').length, 0);
+  assert.equal(unbackedCantSet('It can\'t be set: twg exits 1 with `Field "priority" is not available`.').length, 0);
+  assert.equal(unbackedCantSet('From the base profile (the PR\'s branch can\'t set them) `merge`.').length, 0);
+  const found = [];
+  for (const p of [...markdownFiles(skills), ...markdownFiles(join(root, 'rules'))]) {
+    for (const block of unbackedCantSet(readFileSync(p, 'utf8'))) found.push(`${relative(root, p)}: ${block.trim().slice(0, 120)}`);
+  }
+  assert.deepEqual(found, []);
+});

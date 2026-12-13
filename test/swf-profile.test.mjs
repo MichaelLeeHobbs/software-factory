@@ -76,6 +76,9 @@ describe('docs/profile.md examples', () => {
         { path: 'test/__snapshots__/**', command: 'pnpm test -- -u' },
       ],
       batchNotes: '.claude/batch-notes.md',
+      readyStatus: 'Ready',
+      size: { kind: 'field', field: 'customfield_10100' },
+      sizes: ['XS', 'S', 'M', 'L'],
       defaulted: [],
       notes: [],
     });
@@ -92,7 +95,7 @@ describe('docs/profile.md examples', () => {
     assert.equal(p.seedData, 'none');
     assert.equal(p.merge, 'open');
     assert.equal(p.pace, 'careful');
-    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'merge', 'pace', 'ci wait', 'review', 'builders']);
+    assert.deepEqual(p.defaulted, ['finish', 'main deploys', 'merge', 'pace', 'ci wait', 'review', 'builders', 'sizes']);
     assert.match(p.notes[0], /gh repo view/);
   });
 
@@ -138,6 +141,20 @@ describe('defaults', () => {
     assert.equal(p.maxBuilders, null);
     assert.deepEqual(p.generated, []);
     assert.equal(p.batchNotes, null);
+  });
+
+  test('plan-ready keys default to no ready status, no size line and the S M L scale', () => {
+    const p = ok(parseBlock('tracker: jira APP\nhost: github'));
+    assert.equal(p.readyStatus, null);
+    assert.equal(p.size, null);
+    assert.deepEqual(p.sizes, ['S', 'M', 'L']);
+    assert.ok(p.defaulted.includes('sizes'));
+  });
+
+  test('a ready status keeps its spaces, and a size label pattern works on both trackers', () => {
+    assert.equal(ok(parseBlock('tracker: jira APP\nhost: github\nready status: Selected for Development')).readyStatus, 'Selected for Development');
+    assert.deepEqual(ok(parseBlock('tracker: jira APP\nhost: github\nsize: label size-*')).size, { kind: 'label', prefix: 'size-' });
+    assert.deepEqual(ok(parseBlock('tracker: github-issues\nhost: github\nsize: label size-*')).size, { kind: 'label', prefix: 'size-' });
   });
 
   test('generated repeats, one file or glob per line, and splits at the first ` -> `', () => {
@@ -230,6 +247,13 @@ describe('errors', () => {
     ['generated with a leading slash', 'tracker: github-issues\nhost: github\ngenerated: /pnpm-lock.yaml -> pnpm install', ['generated'], /repo-relative: `pnpm-lock\.yaml`/],
     ['generated naming a folder', 'tracker: github-issues\nhost: github\ngenerated: snapshots/ -> npm test -- -u', ['generated'], /write `snapshots\/\*\*`/],
     ['repeated batch notes', 'tracker: github-issues\nhost: github\nbatch notes: a.md\nbatch notes: b.md', ['batch notes'], /repeats line 3/],
+    ['ready status on github-issues', 'tracker: github-issues\nhost: github\nready status: Ready', ['ready status'], /no status column/],
+    ['size field on github-issues', 'tracker: github-issues\nhost: github\nsize: field customfield_1', ['size'], /`size: label <prefix>\*`/],
+    ['size label without a star', 'tracker: jira APP\nhost: github\nsize: label size-', ['size'], /`field <field id>` or `label <prefix>\*`/],
+    ['size with no kind', 'tracker: jira APP\nhost: github\nsize: customfield_1', ['size'], /`field <field id>` or `label <prefix>\*`/],
+    ['lowercase sizes', 'tracker: jira APP\nhost: github\nsizes: xs s m', ['sizes'], /capitals/],
+    ['repeated size', 'tracker: jira APP\nhost: github\nsizes: S M M', ['sizes'], /each size once/],
+    ['one size', 'tracker: jira APP\nhost: github\nsizes: M', ['sizes'], /two sizes or more/],
     ['github-issues on bitbucket', 'tracker: github-issues\nhost: bitbucket acme/app\nci wait: none', ['tracker'], /needs `host: github`/],
     ['unknown key', 'tracker: github-issues\nhost: github\ncolour: blue', ['colour'], /unknown key/],
     ['repeated key', 'tracker: github-issues\nhost: github\nhost: github acme/app', ['host'], /repeats line 2/],
@@ -250,6 +274,15 @@ describe('errors', () => {
     const r = parseBlock('tracker: github-issues\nhost: github\ngenerated: pnpm-lock.yaml\ngenerated: snapshots/ -> npm test -- -u');
     assert.match(r.proposal, /^generated: pnpm-lock\.yaml -> <command that regenerates it>$/m);
     assert.match(r.proposal, /^generated: snapshots\/\*\* -> npm test -- -u$/m);
+  });
+
+  test('a sizes line that would fix to fewer than two sizes is dropped from the proposal, never proposed as a line that fails again', () => {
+    for (const line of ['sizes: s s', 'sizes: s', 'sizes: M M']) {
+      const r = parseBlock(`tracker: jira APP\nhost: github\n${line}`);
+      assert.match(r.errors[0].message, /two sizes or more/, line);
+      assert.doesNotMatch(r.proposal, /^sizes:/m, line);
+    }
+    assert.match(parseBlock('tracker: jira APP\nhost: github\nsizes: s m m').proposal, /^sizes: S M$/m);
   });
 
   test('a key in the wrong case is caught and its fix proposed', () => {

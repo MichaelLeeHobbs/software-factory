@@ -71,3 +71,12 @@ File count alone never earns `opus`; a stuck `sonnet` builder escalates (`run-pl
 - **The epic stays open until every child is finished** (the profile's `finish:` state). Only `run-plan` moves the epic, after its last child.
 - **When the plan changes during a run,** `run-plan` updates the brief in place and adds a dated line under a `### Changes during the run` heading, so the brief stays true.
 - **Never "update the SRS when built".** Rows are written with the decision (conventions pass, section 6).
+
+## Making a card plan-ready
+
+Every planning skill ends a card or epic the same way, once its brief reads back with every [required part](#rules):
+
+1. `label` it `plan-ready`.
+2. `set` its size: one of the profile's `sizes` (default `S M L`). The largest size is shape-plan's: a card that size is an epic or gets split. With no `size` line in the profile, the size goes only in the triage note or the brief.
+3. `ready` it: the profile's `ready status`, if it names one, moves it out of the backlog.
+4. `read` it back: the label, the size where the profile writes it, and the status.
