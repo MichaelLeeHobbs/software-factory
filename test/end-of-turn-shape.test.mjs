@@ -55,14 +55,28 @@ test('deferral: a step left until a condition needs a card named beside it other
   assert.equal(flagged(`APP-15: ${deferral}`), false);
   assert.ok(flagged(`${deferral} APP-12 is in review.`), 'the condition card named again is still the condition');
   assert.ok(flagged(`- ${deferral}\n- APP-15 is the deploy card.`), 'each list entry is read on its own');
-  for (const text of ['Turn the switch on after the backfill runs.', 'Enable it once the partner confirms.', 'The job stays off until the owner of #40 signs off.']) assert.ok(flagged(text), text);
+  const deferred = [
+    'Turn the switch on after the backfill runs.',
+    'Once the migration is applied, restart the API.',
+    'Enable it once the partner confirms.',
+    'The job stays off until the owner of #40 signs off.',
+    'The flag stays off until the reviewer signs off.',
+    'Turn it on once the fix is deployed to staging.',
+    'Rerun the report after the `backfill` job runs.',
+    'Ship it after the design review approves it.',
+  ];
+  for (const text of deferred) assert.ok(flagged(text), text);
   const describesCode = [
     'The submit button stays disabled until every field validates.',
     'When the user confirms, the dialog calls deleteUser() and closes.',
     'When the admin approves the request, the status flips to active.',
     'The worker remains paused until the queue drains.',
+    'The servlet logs the caller in after the gate has run.',
+    'Restart loop after a script runs the server out of memory.',
+    'Once merged, nothing is deployed; it ships with the next release.',
   ];
-  for (const text of ['I will open the PR after the full suite runs.', 'Merge PR 12 once CI is green.', 'The tests stay green.', `\`\`\`\n${deferral}\n\`\`\``, `> ${deferral}`, ...describesCode]) assert.equal(flagged(text), false, text);
+  const inSession = ['I will open the PR after the full suite runs.', 'Merge PR 12 once CI is green.', '- The batch review and PRs, once the runs finish.', 'Met once #166 merges and the re-run confirms it.'];
+  for (const text of ['The tests stay green.', `\`\`\`\n${deferral}\n\`\`\``, `> ${deferral}`, ...describesCode, ...inSession]) assert.equal(flagged(text), false, text);
   assert.ok(flagged('After the seed script runs, log in as the test user.'), 'a test word after the condition does not hide it');
   const [problem] = deferralProblems(`${deferral}\n\nEnable it once the partner confirms.`);
   assert.equal(problem.check, 'deferral');
@@ -289,19 +303,23 @@ test('the hook refuses a bad report once, names each fix, and lets the same turn
   assert.equal(run(dir, { lastMessage: BAD, session: 'cli-2' })?.decision, 'block', 'another session has its own count');
 });
 
-test('the hook only logs a deferral in a report with no card, refusing for the shape checks alone, and leaves a message with no block unread', () => {
+test('the hook refuses a report with a deferral and no card once a turn, logs the hit, and leaves a message with no block unread', () => {
   const dir = scratch();
   const logFile = join(dir, 'state', 'end-of-turn-shape.log');
   const deferral = 'FEATURE_X stays unset until the security reviewer signs off APP-12.';
   assert.equal(run(dir, { lastMessage: `Shipped. ${deferral}` }), null);
   assert.equal(existsSync(logFile), false, 'a message with no block is not read');
-  assert.equal(run(dir, { lastMessage: report({ top: `**Done:** ${deferral}` }) }), null, 'a deferral alone is never refused');
-  assert.match(readFileSync(logFile, 'utf8'), /deferral hits \(advisory\): ".*FEATURE_X stays unset until/);
-  assert.doesNotMatch(readFileSync(logFile, 'utf8'), /refused/);
-  const out = run(dir, { lastMessage: `${deferral}\n\n${BAD}`, session: 'shape' });
+  const out = run(dir, { lastMessage: report({ top: `**Done:** ${deferral}` }) });
   assert.equal(out?.decision, 'block');
-  assert.doesNotMatch(out.reason, /left until a condition/, 'a shape refusal does not carry the deferral');
-  assert.match(readFileSync(logFile, 'utf8'), /refused [\w,-]+$/m);
+  assert.match(out.reason, /left until a condition[\s\S]*leftovers\.md/);
+  assert.match(out.reason, /describes how something works leaves no step: say which in one line, and file nothing/, 'the escape for a false hit');
+  assert.equal(run(dir, { lastMessage: report({ top: `**Done:** ${deferral}` }) }), null, 'one refusal a turn');
+  const log = readFileSync(logFile, 'utf8');
+  assert.match(log, /refused deferral$/m, 'the refusal line the rules scan counts');
+  assert.match(log, /deferral hits: ".*FEATURE_X stays unset until/);
+  const both = run(dir, { lastMessage: `${deferral}\n\n${BAD}`, session: 'both' });
+  assert.match(both.reason, /left until a condition/, 'a shape problem and a deferral refuse together');
+  assert.match(readFileSync(logFile, 'utf8'), /refused [\w,-]*,deferral$/m);
 });
 
 test('the hook says nothing for a good report, a message with no block, or a turn with no message', () => {
