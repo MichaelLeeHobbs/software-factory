@@ -10,15 +10,17 @@ The script is `node ~/.claude/swf/bin/swf-review-findings.mjs` (written `rf` bel
 
 ## 2. Merged changes
 
-For each repo, with the verbs (`swf:verbs`, the adapter its profile's `host:` names), `search-changes` for changes merged in the last 30 days, with each one's body. No other verb. Write all of them as one JSON array of `{repo, number, url, body}` to `<out>/work/changes.json`, `repo` as the host names it (`acme/app`). A repo whose search fails is skipped; count it.
+For each repo, with the verbs (`swf:verbs`, the adapter its profile's `host:` names), `search-changes` for changes merged in the last 30 days, with each one's body; run nothing beyond what the adapter's `search-changes` row says for that. Save the result as it comes, a JSON array, to `<out>/work/<k>-changes.json` (`<k>` counting the repos), without reading the bodies yourself: the script reads them. A repo whose search fails is skipped; count it.
+
+If no repo's search succeeded, stop here and report the step as failed (`failed: no merged changes could be read`), so the night's open `reviews:` items are carried rather than cleared.
 
 ## 3. Review sections
 
-`rf sections < <out>/work/changes.json > <out>/work/sections.json`. Each change's `mustChange` lists its must-change findings, one line each. Where it is `null` the PR named no must-change group, and `review` holds its whole Review section: take from it only what the reviewer said must change before merge, never optional notes or what it couldn't check. A `review` of `null` means the PR has no Review section; skip it.
+For each repo, `rf sections --repo <repo as the host names it, acme/app> < <out>/work/<k>-changes.json > <out>/work/<k>-sections.json`, and read those files. Each change's `mustChange` lists its must-change findings, one line each. Where it is `null` the script couldn't read the must-change group safely, and `review` holds the whole Review section: take from it only what the reviewer said must change before merge, never optional notes or what it couldn't check. A `review` of `null` means the PR has no Review section; skip it.
 
 ## 4. Classes
 
-`rf classes --date <date> --out <out>` prints the class names of the last night that ran. Give each finding a class: a few words naming the kind of defect, general enough that the same mistake in another file or repo gets the same class (`missing null guard on API response`, `error text names no fix`, `test asserts nothing`). No file names, numbers or quoted text. Reuse a printed name whenever a finding fits it, so an open item keeps its label. Leave out a finding that is no kind of mistake beyond its own change (a wrong issue number in that PR). Write `[{repo, number, url, class}]` to `<out>/work/findings.json`.
+`rf classes --date <date> --out <out>` prints the class names of the last night that found any. Give each finding a class: a few words naming the kind of defect, general enough that the same mistake in another file or repo gets the same class (`missing null guard on API response`, `error text names no fix`, `test asserts nothing`). No file names, numbers or quoted text. Reuse a printed name whenever a finding fits it, so an open item keeps its label. Leave out a finding that is no kind of mistake beyond its own change (a wrong issue number in that PR). Write `[{repo, number, url, class}]` to `<out>/work/findings.json`.
 
 ## 5. Repeats
 

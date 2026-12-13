@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { main, mustChange, previousClasses, recentRepos, repeats, reviewSection, sections } from '../bin/swf-review-findings.mjs';
+import { transcriptCwds } from '../bin/swf-worktree-owners.mjs';
 
 let dir;
 beforeEach(() => {
@@ -43,8 +44,8 @@ test('the Review section runs from its heading to the next heading of the same l
   assert.doesNotMatch(section, /Suite 10|the browser flow/);
 });
 
-test("a heading inside a code fence or a Couldn't check heading is not the Review section", () => {
-  const body = ['## Notes', '```', '## Review', 'fake', '```', "## Couldn't check review", '- x'].join('\n');
+test("a heading inside a code fence, a Couldn't check heading, or one that only mentions review is not the Review section", () => {
+  const body = ['## Notes', '```', '## Review', 'fake', '```', "## Couldn't check review", '- x', '## How the review rule works', '- y'].join('\n');
   assert.equal(reviewSection(body), null);
   assert.equal(reviewSection(''), null);
   assert.equal(reviewSection(undefined), null);
@@ -72,6 +73,14 @@ test('a finding written on the marker line itself counts, and a marker saying no
   assert.deepEqual(mustChange(nothing), []);
 });
 
+test('a must-change marker written as prose gives null, so optional notes are never counted as must-change', () => {
+  const optionalInMarker = ['Its must-change finding was that the guard ran late. From its optional notes, these are also fixed:', '- two describing comments', '- a test name that overclaimed'].join('\n');
+  const textAfterColon = ['It raised two must-change findings and both are fixed: the clone check and the commit hash. Its other findings are also fixed:', '- wording in test-garden'].join('\n');
+  const laterColon = ['The reviewer listed one must-change item, now fixed, and one **Not applied:** a rename it suggested.'].join('\n');
+  for (const section of [optionalInMarker, textAfterColon, laterColon]) assert.equal(mustChange(section), null);
+  assert.deepEqual(mustChange('It found no bugs, two must-change findings, both fixed:\n- stale cache key, `a.ts`\n- unchecked exit code, `b.ts`'), ['stale cache key, `a.ts`', 'unchecked exit code, `b.ts`']);
+});
+
 test('a section with no must-change marker gives null, so the step reads the whole section', () => {
   assert.equal(mustChange('Reviewed; two nits fixed.'), null);
   assert.equal(mustChange(null), null);
@@ -82,6 +91,16 @@ test('a section with no must-change marker gives null, so the step reads the who
   assert.equal(withMarker.review, undefined);
   assert.equal(withMarker.mustChange.length, 2);
   assert.deepEqual(without, { repo: 'acme/app', number: 2, url: 'u2', mustChange: null, review: 'Looked fine.' });
+});
+
+test("sections reads one repo's adapter output as it comes, GitHub's or Bitbucket's shape, with --repo naming the repo", async () => {
+  const bitbucket = [{ id: 9, links: { html: { href: 'https://example.test/pr/9' } }, description: '## Review\nMust-change findings:\n- missing timeout, `x.ts`' }];
+  const printed = [];
+  assert.equal(await main(['sections', '--repo', 'acme/svc'], { stdin: () => JSON.stringify(bitbucket), out: (s) => printed.push(s) }), 0);
+  assert.deepEqual(JSON.parse(printed.join('\n')), [{ repo: 'acme/svc', number: 9, url: 'https://example.test/pr/9', mustChange: ['missing timeout, `x.ts`'] }]);
+  const errs = [];
+  assert.equal(await main(['sections'], { stdin: () => JSON.stringify([{ number: 1, body: '' }]), err: (s) => errs.push(s) }), 2);
+  assert.match(errs.join('\n'), /needs a repo \(or --repo\)/);
 });
 
 const finding = (repo, number, cls) => ({ repo, number, url: `https://example.test/${repo}/pull/${number}`, class: cls });
@@ -142,6 +161,8 @@ test("classes lists the newest earlier night's class names, so tonight reuses th
   night('2026-12-11', ['missing null guard', 'error text names no fix']);
   night('2026-12-12', ['tonight']);
   assert.deepEqual(previousClasses(dir, '2026-12-12'), ['missing null guard', 'error text names no fix']);
+  night('2026-12-13', []);
+  assert.deepEqual(previousClasses(dir, '2026-12-14'), ['tonight'], 'a night with no classes is skipped, not taken as the list');
   assert.deepEqual(previousClasses(dir, '2026-12-09'), []);
   assert.deepEqual(previousClasses(join(dir, 'missing'), '2026-12-12'), []);
   const printed = [];
@@ -179,4 +200,11 @@ test('repos are the git repos of main transcripts touched in the window, worktre
   };
   const repos = await recentRepos({ projectsDir: projects, days: 30, gitFn: tryGit });
   assert.deepEqual(repos, [git(repo, ['rev-parse', '--show-toplevel'])]);
+});
+
+test('the first cwd comes back with its case intact, so a case-sensitive filesystem still finds the folder', async () => {
+  const file = join(dir, 's.jsonl');
+  writeFileSync(file, line('/home/Alice/Projects/App') + line('/home/alice/other'));
+  const [first] = await transcriptCwds(file, { first: true, raw: true });
+  assert.equal(first, '/home/Alice/Projects/App');
 });

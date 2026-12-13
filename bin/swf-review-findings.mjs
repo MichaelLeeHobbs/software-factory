@@ -5,17 +5,19 @@
 // the nightly step's job.
 //
 //   node swf-review-findings.mjs repos [--days 30] [--projects <dir>]
-//   node swf-review-findings.mjs sections < changes.json
+//   node swf-review-findings.mjs sections [--repo <host repo>] < changes.json
 //   node swf-review-findings.mjs repeats --date <YYYY-MM-DD> [--min 3] [--out <dir>] < findings.json
 //   node swf-review-findings.mjs classes --date <YYYY-MM-DD> [--out <dir>]
 //
-// changes.json: [{repo, number, url, body}]. findings.json: [{repo, number, url, class}]. --out defaults to
+// changes.json: one repo's merged changes as the adapter returns them ({number, url, body}, or Bitbucket's {id, links,
+// description}), --repo naming the repo; or [{repo, number, url, body}]. findings.json: [{repo, number, url, class}]. --out defaults to
 // <maintenance home>/review-findings. `repeats` stores classes, counts and PR links only, never a finding's text.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isMain } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
+import { keyOf } from './swf-open-items.mjs';
 import { git } from './swf-profile.mjs';
 import { transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 import { norm, transcriptCwds } from './swf-worktree-owners.mjs';
@@ -24,7 +26,7 @@ export class FindingsError extends Error {}
 
 const USAGE = `usage:
   swf-review-findings.mjs repos [--days 30] [--projects <dir>]
-  swf-review-findings.mjs sections < changes.json
+  swf-review-findings.mjs sections [--repo <host repo>] < changes.json
   swf-review-findings.mjs repeats --date <YYYY-MM-DD> [--min 3] [--out <dir>] < findings.json
   swf-review-findings.mjs classes --date <YYYY-MM-DD> [--out <dir>]
 `;
@@ -45,9 +47,9 @@ export async function recentRepos({ projectsDir = join(homedir(), '.claude', 'pr
   const tried = new Set();
   for (const file of transcriptFiles(projectsDir, now - days * DAY_MS)) {
     if (transcriptInfo(file).isSubagent) continue;
-    const [cwd] = await transcriptCwds(file, { first: true });
-    if (!cwd || tried.has(cwd)) continue;
-    tried.add(cwd);
+    const [cwd] = await transcriptCwds(file, { first: true, raw: true });
+    if (!cwd || tried.has(norm(cwd))) continue;
+    tried.add(norm(cwd));
     const repo = repoOf(cwd, gitFn);
     if (repo && !repos.has(norm(repo))) repos.set(norm(repo), repo);
   }
@@ -56,6 +58,7 @@ export async function recentRepos({ projectsDir = join(homedir(), '.claude', 'pr
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FENCE = /^\s*(```|~~~)/;
+const REVIEW_TITLE = /^\W*(?:(?:pre-PR|fresh-context|code)\s+)?review\b/i;
 
 export function reviewSection(body) {
   const lines = String(body ?? '').split(/\r?\n/);
@@ -68,7 +71,7 @@ export function reviewSection(body) {
     const h = HEADING.exec(lines[i]);
     if (!h) continue;
     if (start !== -1 && h[1].length <= level) return lines.slice(start, i).join('\n').trim() || null;
-    if (start === -1 && /\breview\b/i.test(h[2]) && !/couldn.?t check/i.test(h[2])) {
+    if (start === -1 && REVIEW_TITLE.test(h[2])) {
       level = h[1].length;
       start = i + 1;
     }
@@ -79,10 +82,13 @@ export function reviewSection(body) {
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 const MUST = /must.?change/i;
 const NONE = /^\W*(none|nothing)\W*$/i;
-const NEGATED = /\b(no|nothing|none|zero|0)\b[^.:]*must.?change/i;
-const OTHER_GROUP =/^\W*(optional|nits?|notes?|other|couldn.?t check)\b/i;
+const NEGATED = /\b(no|nothing|none|zero|0)\b[^.:,;]*must.?change/i;
+const OTHER_GROUP = /^\W*(optional|nits?|notes?|other|couldn.?t check)\b/i;
+const OTHER_MENTION = /\b(optional|other|should.?fix|nits?|notes?)\b/i;
+const LEAD = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?[*_]*/;
 
-// null when the section names no must-change group, so the caller reads the whole section instead.
+// null when the section has no must-change group a script can read safely (none named, or one written as prose that
+// may run into the optional notes), so the caller judges the whole section instead. A wrong list here goes unchecked.
 export function mustChange(section) {
   if (!section) return null;
   const lines = section.split(/\r?\n/);
@@ -90,13 +96,17 @@ export function mustChange(section) {
   if (at === -1) return null;
   const marker = lines[at];
   if (NEGATED.test(marker)) return [];
+  const must = MUST.exec(marker);
+  const colon = marker.indexOf(':', must.index);
+  if (OTHER_MENTION.test(marker.slice(must.index + must[0].length, colon === -1 ? undefined : colon))) return null;
+  const inline = colon === -1 ? '' : marker.slice(colon + 1).replace(/^[\s*_]+/, '').trim();
+  const leadsWithMust = MUST.exec(marker.replace(LEAD, ''))?.index === 0;
+  if (inline && !leadsWithMust) return null;
   const indentOf = (l) => /^\s*/.exec(l)[0].length;
   const markerIndent = indentOf(marker);
   const markerIsBullet = BULLET.test(marker);
   let level = -1;
   const found = [];
-  const colon = marker.indexOf(':', MUST.exec(marker).index);
-  const inline = colon === -1 ? '' : marker.slice(colon + 1).replace(/^[\s*_]+/, '').trim();
   if (inline && !NONE.test(inline)) found.push(inline);
   for (const line of lines.slice(at + 1)) {
     if (!line.trim()) continue;
@@ -116,16 +126,18 @@ export function mustChange(section) {
   return found;
 }
 
-export function sections(changes) {
-  if (!Array.isArray(changes)) throw new FindingsError('sections reads a JSON array of {repo, number, url, body}');
-  return changes.map(({ repo, number, url, body }) => {
-    const review = reviewSection(body);
+export function sections(changes, defaultRepo) {
+  if (!Array.isArray(changes)) throw new FindingsError('sections reads a JSON array of changes, as the adapter returns them');
+  return changes.map((c) => {
+    const repo = c.repo ?? defaultRepo;
+    const number = c.number ?? c.id;
+    const url = c.url ?? c.links?.html?.href;
+    if (!repo || number === undefined) throw new FindingsError(`each change needs a repo (or --repo) and a number: ${JSON.stringify({ repo, number, url })}`);
+    const review = reviewSection(c.body ?? c.description);
     const must = mustChange(review);
     return must === null ? { repo, number, url, mustChange: null, review } : { repo, number, url, mustChange: must };
   });
 }
-
-const classKey = (c) => c.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export function groupClasses(findings) {
   if (!Array.isArray(findings)) throw new FindingsError('repeats reads a JSON array of {repo, number, url, class}');
@@ -134,7 +146,7 @@ export function groupClasses(findings) {
     if (typeof f?.class !== 'string' || !f.class.trim() || f.number === undefined || !f.repo) {
       throw new FindingsError(`each finding needs repo, number and class: ${JSON.stringify(f)}`);
     }
-    const key = classKey(f.class);
+    const key = keyOf(f.class);
     if (!groups.has(key)) groups.set(key, { class: f.class.replace(/\s+/g, ' ').trim(), prs: new Map(), repos: new Set() });
     const g = groups.get(key);
     g.prs.set(`${f.repo}#${f.number}`, f.url ?? `${f.repo}#${f.number}`);
@@ -162,21 +174,22 @@ export function previousClasses(outDir, date) {
   const prior = names
     .map((n) => DATED.exec(n)?.[1])
     .filter((d) => d && d < date)
-    .sort();
-  if (!prior.length) return [];
-  try {
-    const stored = JSON.parse(readFileSync(join(outDir, `${prior.at(-1)}.json`), 'utf8'));
-    return (stored.classes ?? []).map((c) => c.class);
-  } catch {
-    return [];
+    .sort()
+    .reverse();
+  for (const night of prior) {
+    try {
+      const classes = JSON.parse(readFileSync(join(outDir, `${night}.json`), 'utf8')).classes ?? [];
+      if (classes.length) return classes.map((c) => c.class);
+    } catch {}
   }
+  return [];
 }
 
 function parseArgs(argv) {
   const opts = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (['--days', '--projects', '--date', '--min', '--out'].includes(a) && argv[i + 1] !== undefined) opts[a.slice(2)] = argv[++i];
+    if (['--days', '--projects', '--date', '--min', '--out', '--repo'].includes(a) && argv[i + 1] !== undefined) opts[a.slice(2)] = argv[++i];
     else throw new FindingsError(`unknown argument \`${a}\`\n${USAGE}`);
   }
   return opts;
@@ -211,7 +224,7 @@ export async function main(argv, { stdin = () => readFileSync(0, 'utf8'), out = 
       const repos = await recentRepos({ projectsDir: opts.projects, days: positive(opts.days, 'days', 30), gitFn });
       out(JSON.stringify(repos, null, 2));
     } else if (command === 'sections') {
-      out(JSON.stringify(sections(parseJson(stdin())), null, 2));
+      out(JSON.stringify(sections(parseJson(stdin()), opts.repo), null, 2));
     } else if (command === 'repeats') {
       const date = needDate(opts);
       const min = positive(opts.min, 'min', 3);
