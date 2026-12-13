@@ -110,7 +110,7 @@ find-reinvention            apps/admin  unmeasured              -               
 debt-ledger                 .           measured                40 blanket            new baseline   2026-11-01  1.20 #2  L9
 find-token-drift            apps/admin  clean                   0 drifted_values      same           2026-11-01  0.00  L11
 asset-garden                .           was clean at a1b2c3d, 3 commits since        new baseline   2026-10-01  0.12  L4
-find-dead-code              .           failed (last good 5)    -                     -              2026-11-10  #3  L12
+triage-todos                .           failed (last good 5)    -                     -              2026-11-10  #3  L12
 theme-parity                .           needs setup: browser    4 clusters            -              2026-11-10  -  L13
 my-custom-audit             .           not in survey.md        3 things               new baseline   2026-11-10  -  L14
 

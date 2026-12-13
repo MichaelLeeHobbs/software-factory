@@ -8,7 +8,7 @@ can see when the pass last ran and whether it succeeded.
 Show the user:
 - the diff, the verdict counts, and comment lines and words before and after;
 - comments kept by kind, and as a share of those judged, with every Keep's edit and breakage;
-- the fixed exceptions kept, by kind;
+- the fixed exceptions kept, by kind, and the guard comments kept, by kind;
 - unverified claims kept;
 - deleted claims that were uncheckable or about the repo itself, with their text and the setting or code
   each defended, which may be wrong too;
@@ -25,7 +25,7 @@ creates no such folder. Besides the comment edits the pass itself makes, write o
 
 ## Run record
 
-Append the line only after step 5's checks are done. Append exactly one line to `clean-code/ledger.jsonl` with the append tool (below),
+Append the line only after step 5's checks are done, or when a cards-first pass stops before its cuts. Append exactly one line to `clean-code/ledger.jsonl` with the append tool (below),
 pass or fail:
 
 ```
@@ -38,7 +38,7 @@ pass or fail:
 | `scope` | `.` for the whole repo, else the package's repo-relative path with `/` separators; for a single file or a diff, the repo-relative path of the file or of the directory holding the changed files |
 | `at` | UTC time the run finished, `YYYY-MM-DDTHH:MM:SSZ` |
 | `commit` | the full commit hash read at the start of the run, with `+dirty` appended if the working tree had changes; `none` without version control |
-| `check` | `fail` if the pass did not succeed (step 5: a comment unaccounted for, a fixed exception removed, a keep judged only once, or a check failed or could not run); `partial` if any kept claim is reported unverified; otherwise `pass` |
+| `check` | `fail` if the pass did not succeed (step 5: a comment unaccounted for, a fixed exception or guard comment removed, a keep judged only once, or a check failed or could not run); `partial` if any kept claim is reported unverified or a cards-first pass stopped before its cuts; otherwise `pass` |
 | `degraded` | always `false`: this skill has no degraded mode |
 | `metric` | `null` |
 | `value` | `null` |

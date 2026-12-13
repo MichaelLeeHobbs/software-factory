@@ -72,21 +72,9 @@ test('runtime entries apply to the app, reading the workspace packages it depend
   assert.equal(probe(root, 'theme-parity', 'apps/server').evidence, 'no dark-mode query, theme attribute, theme class or theme set, its own or in the workspace packages it depends on');
 });
 
-test('find-dead-css counts a stylesheet in a library the app depends on', () => {
-  const root = repo({
-    'package.json': '{"workspaces":["apps/*","packages/*"]}',
-    'apps/web/package.json': '{"name":"web","scripts":{"dev":"vite"},"dependencies":{"ui":"*"}}',
-    'apps/web/src/main.ts': 'import "ui/style.css";\n',
-    'packages/ui/package.json': '{"name":"ui"}',
-    'packages/ui/style.css': '.x { color: red; }\n',
-  });
-  assert.equal(probe(root, 'find-dead-css', 'apps/web').evidence, '1 stylesheet, such as packages/ui/style.css');
-});
-
-test('CSS-in-JS counts as a style source but not as a stylesheet for find-dead-css', () => {
+test('CSS-in-JS counts as a style source', () => {
   const root = repo({ 'package.json': '{"scripts":{"dev":"vite"}}', 'src/Button.ts': "import styled from 'styled-components';\nexport const Button = styled.button`padding: 4px;`;\n" });
   assert.equal(probe(root, 'css-override-census', '.').evidence, '1 style source, such as src/Button.ts');
-  assert.equal(probe(root, 'find-dead-css', '.').evidence, 'no stylesheets or style blocks, its own or in the workspace packages it depends on');
 });
 
 test('style sources the entries cover: html style blocks, withStyles, style libraries and utility classes', () => {
@@ -136,7 +124,6 @@ test('an app with no package.json scripts, such as a Django site, is not skipped
   const root = repo({ 'manage.py': 'import django\n', 'web/static/site.css': '@media (prefers-color-scheme: dark) { body { color: #eee; } }\n:root { --font-size-base: 16px; }\n' });
   assert.equal(probe(root, 'theme-parity', '.').applies, true);
   assert.equal(probe(root, 'type-rhythm', '.').applies, true);
-  assert.equal(probe(root, 'find-dead-css', '.').applies, true);
 });
 
 test('server templates and Lit elements are component files', () => {
@@ -191,14 +178,14 @@ test('files go to the deepest package holding them; a folder no glob lists stays
     'packages/skip/package.json': '{}',
   });
   assert.deepEqual(workspacePackages(root), ['packages/a', 'packages/a/inner']);
-  assert.equal(probe(root, 'find-dead-css', 'packages/a').evidence, '1 stylesheet, such as packages/a/lib/more.css');
-  assert.equal(probe(root, 'find-dead-css', 'packages/a/inner').evidence, '1 stylesheet, such as packages/a/inner/style.css');
+  assert.equal(probe(root, 'css-override-census', 'packages/a').evidence, '1 style source, such as packages/a/lib/more.css');
+  assert.equal(probe(root, 'css-override-census', 'packages/a/inner').evidence, '1 style source, such as packages/a/inner/style.css');
 });
 
 test('the root is a package when the workspace config lists it', () => {
   const root = repo({ 'package.json': '{"workspaces":[".","packages/*"],"scripts":{"dev":"vite"}}', 'src/app.css': '.x {}\n', 'packages/x/package.json': '{}' });
   assert.deepEqual(workspacePackages(root), ['.', 'packages/x']);
-  assert.equal(probe(root, 'find-dead-css', '.').evidence, '1 stylesheet, such as src/app.css');
+  assert.equal(probe(root, 'css-override-census', '.').evidence, '1 style source, such as src/app.css');
 });
 
 test('a repo without a workspace config is one package at "."', () => {

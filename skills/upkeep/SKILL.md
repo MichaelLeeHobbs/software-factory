@@ -12,7 +12,7 @@ metadata:
 
 # Upkeep
 
-Twenty cleanup methods and a router in one skill: **finders** prove a set of specific problems, **censuses** count
+Eighteen cleanup methods and a router in one skill: **finders** prove a set of specific problems, **censuses** count
 how a whole scope is doing against a convention or a trend, **gardeners** weed and tend a corner of the
 repo and may edit it with the user's yes. This file routes to one entry and holds the steps every entry
 shares; each entry's own method is a reference file.
@@ -47,7 +47,13 @@ Before any wide run, ask once and wait, unless the user already said:
      read its styles through the packages that use it. The R8 approval covers the set: each package's
      estimate, and each skipped package with the probe's evidence, so the user can drop or add one
      before spending.
-3. **What they already know**: known copies, known dead routes, a known flaky test. Entries fail the run
+
+   By survey.md's Scope unit column, a repo-unit entry runs once, at `.`; a tree-unit entry runs once,
+   at `.` or at the one folder or file the user names; neither runs per package.
+   `node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>`
+   exits 2 for a scope the entry may not run at or that doesn't exist; every write the run makes
+   refuses a repo-unit entry at any scope but `.`.
+3. **What they already know**: known copies, a known flaky test. Entries fail the run
    when a known item goes missing, so this list is a free check.
 
 A cheap read-only Survey (below) needs no scope question; anything that builds a tool or spends model
@@ -60,11 +66,9 @@ stay as they were so existing ledgers and catalogs keep working.
 
 | Entry | Group | What it does | Pick it when |
 |---|---|---|---|
-| [find-reinvention](references/finders/find-reinvention.md) | finder | Functions doing one job under different code or names, run side by side | "how many formatDate copies"; first run on any repo (three entries read its catalog) |
+| [find-reinvention](references/finders/find-reinvention.md) | finder | Functions doing one job under different code or names, run side by side | "how many formatDate copies"; first run on any repo (two entries read its catalog) |
 | [find-component-reinvention](references/finders/find-component-reinvention.md) | finder | UI widgets built several ways, rendered in the same states and pixel-diffed | "we built the table three times"; not for helper functions |
 | [find-contract-drift](references/finders/find-contract-drift.md) | finder | Hand-written copies of one data shape whose fields drifted, proven field by field | client and server types disagree; not for spec-vs-spec or generated clients |
-| [find-dead-code](references/finders/find-dead-code.md) | finder | Routes, handlers, jobs, flags and screens production never reaches, from live counts | "is this endpoint still used"; not for unused exports (use a linter) |
-| [find-dead-css](references/finders/find-dead-css.md) | finder | CSS rules that never matched in a crawl and no file references, proven by rebuild | "which styles are unused"; not for utility-framework purging |
 | [find-dependency-overlap](references/finders/find-dependency-overlap.md) | finder | Direct dependencies doing the same job, with call sites and bundle cost | "do we ship two date libraries"; not for security or licence audits |
 | [find-token-drift](references/finders/find-token-drift.md) | finder | Near-duplicate colours, spacing, radii, font sizes, shadows and z-indexes in source | "how many greys do we use"; works without a browser |
 | [vocabulary-drift](references/finders/vocabulary-drift.md) | finder | Concepts with several names and names with several meanings; drafts a glossary | "do we call it order, purchase or checkout?"; not for renaming |
@@ -102,7 +106,7 @@ not be reduced. Never compute a status, trend or due flag by hand.
 
 Read-only, no budget, no question on the first screen.
 
-1. Find the scope units: repo-scope entries get `.`; package-scope entries get one unit per package, or
+1. Find the scope units: repo- and tree-scope entries get `.`; package-scope entries get one unit per package, or
    `.` after a repo-wide run (LEDGER.md "Building the tool's input").
 2. Run each entry's probe from [survey.md](references/survey.md); `upkeep-probe.mjs` (above) runs the
    package-scope ones. Each unit is one of: **applies**;
@@ -134,7 +138,7 @@ each with a why line built from facts: "never measured", "unproven: degraded (br
 touched apps/web since the last run (threshold 25)", "45 days since the last run (threshold 30)".
 
 The tool ranks: never measured or unproven first; then failed or unverified; then the largest due
-ratio, unknown age first. Ties go to find-reinvention (three entries read its catalog), then repo scope
+ratio, unknown age first. Ties go to find-reinvention (two entries read its catalog), then repo scope
 before package scope. List `needs_setup` units apart with what is missing; they are never the pick.
 
 When nothing is due, say so: "Nothing is due; the last change to a measured scope was <date>." Then
@@ -150,7 +154,25 @@ Run upkeep <entry> on <scope>. Setup: <from the entry's prerequisites>. It appen
 ```
 
 On a yes, read the entry's reference file and follow it unchanged, with its own approval, budget and
-check. On the next routing call, show what happened to the last hand-off: its new ledger line, or
+check.
+
+**A run started in another context** (a subagent or another session) gets a brief that opens with this
+block, filled in, and that nothing in the brief contradicts:
+
+```
+Upkeep run: <entry> at scope <scope> in <repo>.
+First command: node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>
+On exit 2 (wrong_scope or no_scope) run nothing and report the refusal.
+Approval (R8): from the user in session <session id> at <UTC time>: "<the user's words>"; cap <cap> weighted tokens.
+Copy the Approval line unchanged into the report (with no report file, the report you return).
+Read the entry's reference file and follow it unchanged.
+```
+
+Only the user approves. Quote their words: their yes to this run's estimate, or the run budget that
+covers it. A coordinator or worker never approves and is never named as the approver, so a brief with
+no line from the user carries no approval: the worker stops before its first spend and asks for one.
+
+On the next routing call, show what happened to the last hand-off: its new ledger line, or
 "handed off <date>, not run yet". If a report is newer than the unit's latest ledger line, name both
 causes: the run stopped before appending, or an older copy of the entry wrote the report.
 
@@ -264,7 +286,8 @@ Get one approval and a cap (default the range's high end); an entry's own tool m
 (find-reinvention's `--cap`, in weighted tokens). At the end, read the usage again and give it to the
 entry's finish (find-reinvention's `finish --weekly`), which measures the run's share for the next
 estimate. A reading includes other sessions' use, so a measured share overstates the run's own: the
-safe direction.
+safe direction. In a run started from a launch block (Hand off), its Approval line is this approval:
+spend up to its cap without asking again.
 
 Before the first spend, note in the work folder the start time in UTC (with `Z`) and the session id
 (`$CLAUDE_CODE_SESSION_ID`). Spend is measured, never estimated after the fact:
@@ -349,7 +372,7 @@ Then offer to file what needs work, and file only on the user's yes:
 1. Read the repo profile: do Step 0 in `swf:verbs`.
 2. `search` with the verbs (`swf:verbs`) for an open card that already covers the finding; `comment` on it instead of
    filing a duplicate.
-3. `file` one card per real problem the decision list names (a group of copies, a dead route set, a
+3. `file` one card per real problem the decision list names (a group of copies, a drifted contract, a
    flaky test: flaky tests always get their own card). Small related findings from one run go on one
    card with a checklist, as `~/.claude/swf/on-demand/leftovers.md` says. Each card cites the report path, the commit
    and the finding's evidence lines, and carries the label `upkeep`.

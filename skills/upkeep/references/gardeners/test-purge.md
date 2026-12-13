@@ -29,6 +29,7 @@ Never a candidate:
 
 - a test added with a bug fix (its commit, PR or a comment names the fix or an issue), however trivial it looks;
 - a guard for a security limit or a contract;
+- a control: a baseline, negative case or canary, marked as one by a comment, its name or its file;
 - a flaky test: it gets a card (R12), never a deletion that hides it.
 
 ## Steps

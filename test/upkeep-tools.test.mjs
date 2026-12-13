@@ -19,8 +19,6 @@ const UNPORTED = [
   'debt-ledger',
   'find-component-reinvention',
   'find-contract-drift',
-  'find-dead-code',
-  'find-dead-css',
   'find-dependency-overlap',
   'find-token-drift',
   'ledger',
