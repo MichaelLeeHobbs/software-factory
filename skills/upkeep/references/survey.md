@@ -3,7 +3,8 @@
 One row per upkeep entry ("skill" below). The Survey reads this table; every other fact about a skill (its metric, its
 comparability fields, its report) comes from the skill's own run record in the ledger.
 
-- **Scope unit.** `repo` means one unit with scope `.`. `package` means one unit per package: every
+- **Scope unit.** `repo` means one unit with scope `.`. `tree` means one unit with scope `.`, or the
+  one folder or file the user names; never one run per package. `package` means one unit per package: every
   folder holding a package manifest that the workspace config lists, or `.` when the repo is a single
   package. Use repo-relative paths with `/`. `bin/upkeep-lib.mjs` holds this column as `SCOPE_UNITS`, and
   upkeep-append refuses a repo-unit entry at any other scope; change both together.
@@ -29,7 +30,7 @@ comparability fields, its report) comes from the skill's own run record in the l
 | css-override-census | CSS overrides | package | stylesheets, style blocks or CSS-in-JS in the package | **parser** for each style language; dependencies installed | source | 25 commits |
 | find-contract-drift | client and server data shapes | repo | data shapes on more than one side: a client and a server package, DTO or model folders, or schema files (OpenAPI, `.proto`, JSON Schema) | **parser** for every in-scope language | source | 25 commits |
 | debt-ledger | TODOs and suppressions | repo | any `TODO`, `FIXME`, `HACK`, `XXX`, inline lint or type suppression, or a lint baseline file | a runtime with JSON and SHA-256 (version control optional) | source | 25 commits |
-| triage-todos | stale TODOs | repo | any `TODO`, `FIXME`, `HACK` or `XXX` comment, or a "temporary" or "remove once" comment | version control and read-only issue tracker access (each optional; without them the run is partial) | runtime | 30 days |
+| triage-todos | stale TODOs | tree | any `TODO`, `FIXME`, `HACK` or `XXX` comment, or a "temporary" or "remove once" comment | version control and read-only issue tracker access (each optional; without them the run is partial) | runtime | 30 days |
 | asset-garden | static assets | repo | image, font or SVG files outside dependency and build output folders | version control listing plus a filesystem walk; a raster decoder for the raster pass | source | 25 commits |
 | theme-parity | theme contrast | package | a web app with more than one theme (a dark-mode media query, a `data-theme` or theme class, a theme object) | **browser**; a local or test instance the user names | runtime | 30 days |
 | type-rhythm | type scale and spacing | package | a web app with a type or spacing scale (tokens, a theme object, scale variables) | **browser** and a running instance | runtime | 30 days |
@@ -38,7 +39,7 @@ comparability fields, its report) comes from the skill's own run record in the l
 | test-garden | slow, flaky and weak tests | repo | test files and a CI config file | the suite runs locally with per-test durations; **ci-history**: read access to the CI provider's runs for the flaky lane | runtime | 30 days |
 | test-purge | low-value tests | package | test files | the suite runs locally | none | never |
 | optimize-comments | comments | package | source files with comments | none | none | never |
-| optimize-docs | prose docs | repo | prose docs beyond agent instruction files (README, `docs/`, guides) | none | none | never |
+| optimize-docs | prose docs | tree | prose docs beyond agent instruction files (README, `docs/`, guides) | none | none | never |
 | guardrails | lint, dead-code and copy-detection setup | repo | a `package.json` at the root (a JavaScript or TypeScript repo) | dependencies install from the lockfile | none | never |
 
 **Cross-readers.** find-component-reinvention and vocabulary-drift read

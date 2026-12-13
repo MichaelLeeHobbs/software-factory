@@ -47,9 +47,12 @@ Before any wide run, ask once and wait, unless the user already said:
      read its styles through the packages that use it. The R8 approval covers the set: each package's
      estimate, and each skipped package with the probe's evidence, so the user can drop or add one
      before spending.
-   - A repo-unit entry (survey.md's Scope unit column) runs once, at `.`, never per package.
-     `node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>`
-     exits 2 for a scope the entry may not run at; every write the run makes refuses it too.
+
+   By survey.md's Scope unit column, a repo-unit entry runs once, at `.`; a tree-unit entry runs once,
+   at `.` or at the one folder or file the user names; neither runs per package.
+   `node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>`
+   exits 2 for a scope the entry may not run at or that doesn't exist; every write the run makes
+   refuses a repo-unit entry at any scope but `.`.
 3. **What they already know**: known copies, a known flaky test. Entries fail the run
    when a known item goes missing, so this list is a free check.
 
@@ -103,7 +106,7 @@ not be reduced. Never compute a status, trend or due flag by hand.
 
 Read-only, no budget, no question on the first screen.
 
-1. Find the scope units: repo-scope entries get `.`; package-scope entries get one unit per package, or
+1. Find the scope units: repo- and tree-scope entries get `.`; package-scope entries get one unit per package, or
    `.` after a repo-wide run (LEDGER.md "Building the tool's input").
 2. Run each entry's probe from [survey.md](references/survey.md); `upkeep-probe.mjs` (above) runs the
    package-scope ones. Each unit is one of: **applies**;
@@ -161,7 +164,8 @@ Upkeep run: <entry> at scope <scope> in <repo>.
 First command: node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>
 On exit 2 (wrong_scope or no_scope) run nothing and report the refusal.
 Approval (R8): from the user in session <session id> at <UTC time>: "<the user's words>"; cap <cap> weighted tokens.
-Copy the Approval line into the report unchanged. Read the entry's reference file and follow it unchanged.
+Copy the Approval line unchanged into the report (with no report file, the report you return).
+Read the entry's reference file and follow it unchanged.
 ```
 
 Only the user approves. Quote their words: their yes to this run's estimate, or the run budget that
@@ -282,7 +286,8 @@ Get one approval and a cap (default the range's high end); an entry's own tool m
 (find-reinvention's `--cap`, in weighted tokens). At the end, read the usage again and give it to the
 entry's finish (find-reinvention's `finish --weekly`), which measures the run's share for the next
 estimate. A reading includes other sessions' use, so a measured share overstates the run's own: the
-safe direction.
+safe direction. In a run started from a launch block (Hand off), its Approval line is this approval:
+spend up to its cap without asking again.
 
 Before the first spend, note in the work folder the start time in UTC (with `Z`) and the session id
 (`$CLAUDE_CODE_SESSION_ID`). Spend is measured, never estimated after the fact:

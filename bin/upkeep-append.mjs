@@ -22,8 +22,8 @@ ledger, settled and line read one JSON object, on one line, from standard input 
   line:    <ledger home>/<entry>/<package>/<name>.jsonl, such as a history line
 write reads a whole file from standard input and replaces <ledger home>/<entry>/<package>/<name>
 (<ledger home>/<name> without --entry), such as report.md or a catalog file. check writes
-nothing and reads no input: it is the launch check that the entry may run at that scope. A .jsonl file
-must hold one JSON object per non-empty line. Empty input is refused unless --empty says
+nothing and reads no input: it is the launch check that the entry may run at that scope.
+A .jsonl file must hold one JSON object per non-empty line. Empty input is refused unless --empty says
 the file is meant to be empty.
 The ledger home is the one LEDGER.md "Where" names: in a linked worktree whose
 clean-code folder git ignores, the main checkout's. The folders are created as needed.
@@ -36,8 +36,8 @@ allowlist.jsonl, which only the owner writes.
   {"t":"scope","entry":"vocabulary-drift","scope":".","unit":"repo"}
 
 Every command refuses an entry whose survey.md scope unit is "repo" at any scope but "."
-(--package, or a ledger record's "scope"), and check also refuses a scope folder that does
-not exist. unit is null for an entry survey.md doesn't list.
+(--package, or a ledger record's "scope"), and check also refuses a scope folder or file
+that does not exist. unit is null for an entry survey.md doesn't list.
 
 line is the appended line's number in the file; shared is true when the home is the
 main checkout's. After an append the file is exactly its old bytes, a newline if they
@@ -72,6 +72,8 @@ const NOT_HERE = new Set(['ledger.jsonl', 'settled.jsonl', 'accepted.jsonl', 'ke
 const NOT_HERE_ENTRIES = new Set(['guard']);
 
 const usage = () => new ToolError(0, 'usage');
+
+const scopePath = (raw) => posix.normalize(raw).replace(/\/$/, '');
 
 function refuseScope(entry, scope, line) {
   const problem = scopeUnitProblem(entry, scope);
@@ -110,12 +112,12 @@ export function parse(argv) {
   }
   if (!ENTRY.test(values.entry ?? '')) throw usage();
   const raw = (values.package ?? '.').replace(/\\/g, '/');
-  const pkg = posix.normalize(raw).replace(/\/$/, '');
+  const pkg = scopePath(raw);
   if (!pkg || posix.isAbsolute(raw) || /[:*?"<>|]/.test(pkg) || pkg.split('/').includes('..')) throw usage();
   refuseScope(values.entry, pkg, 0);
   if (kind === 'check') {
-    if (!existsSync(join(root, pkg)) || !statSync(join(root, pkg)).isDirectory()) {
-      process.stderr.write(`no folder ${pkg} in ${root}: give the scope as a repo path\n`);
+    if (!existsSync(join(root, pkg))) {
+      process.stderr.write(`no folder or file ${pkg} in ${root}: give the scope as a repo path\n`);
       throw new ToolError(0, 'no_scope');
     }
     return { kind, root, entry: values.entry, pkg, input: false };
@@ -184,7 +186,7 @@ function append(parsed, stdin) {
   const text = lineOf(stdin, KINDS[parsed.kind].key);
   if (parsed.kind === 'ledger') {
     const { skill, scope } = JSON.parse(text);
-    if (typeof scope === 'string') refuseScope(skill, scope, 1);
+    if (typeof scope === 'string') refuseScope(skill, scopePath(scope.replace(/\\/g, '/')), 1);
   }
   const { path, shared } = home(parsed.root, parsed);
   mkdirSync(dirname(path), { recursive: true });

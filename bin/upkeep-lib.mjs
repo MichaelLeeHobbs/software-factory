@@ -86,7 +86,7 @@ export const SCOPE_UNITS = Object.freeze({
   'css-override-census': 'package',
   'find-contract-drift': 'repo',
   'debt-ledger': 'repo',
-  'triage-todos': 'repo',
+  'triage-todos': 'tree',
   'asset-garden': 'repo',
   'theme-parity': 'package',
   'type-rhythm': 'package',
@@ -95,7 +95,7 @@ export const SCOPE_UNITS = Object.freeze({
   'test-garden': 'repo',
   'test-purge': 'package',
   'optimize-comments': 'package',
-  'optimize-docs': 'repo',
+  'optimize-docs': 'tree',
   guardrails: 'repo',
 });
 
@@ -272,9 +272,9 @@ const readStdin = async () => {
 };
 
 // `parse(argv)` runs before standard input is read, so a usage error never waits on an open pipe, and a command whose
-// parse result says `input: false` never reads it. `run(parsed,
-// stdinBytes)` returns `{ records, exit }`. Either may throw a ToolError. A crash is a bug in the tool, so it exits
-// 3, which no contract uses: a caller must never read it as 1, "problems found".
+// parse result says `input: false` never reads it. `run(parsed, stdinBytes)` returns `{ records, exit }`. Either may
+// throw a ToolError. A crash is a bug in the tool, so it exits 3, which no contract uses: a caller must never read it
+// as 1, "problems found".
 export async function runTool(parse, run, argv = process.argv.slice(2)) {
   let out;
   try {

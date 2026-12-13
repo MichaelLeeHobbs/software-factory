@@ -31,9 +31,9 @@ Keep a comment only when all four hold:
 4. **It is the shortest form that still does the job.** One clause beats a sentence; a sentence beats a
    paragraph.
 
-**Claims about the repo itself are always Delete,** except in a guard comment (below). How long something takes, which step dominates, how
-big, how many, "cheap", "long enough", "never flaky", what else shares a server or a file: these go false
-when the repo changes, with no edit near the comment. Delete them whether or not they are true today.
+**Claims about the repo itself are always Delete,** except in a guard comment (below). How long
+something takes, which step dominates, how big, how many, "cheap", what else shares a server or a file:
+these go false when the repo changes, with no edit near the comment. Delete them whether or not they are true today.
 Delete the clause that makes the claim, and the whole comment unless the rest passes the keep test alone.
 A pointer to a recorded measurement may stay, without the claim. Go by who owns the fact: a limit set
 outside the repo ("the runtime kills the process after 10s") is an outside fact.
@@ -43,7 +43,7 @@ outside the repo ("the runtime kills the process after 10s") is an outside fact.
 or "works around the race" argues that a hack is acceptable, and teaches the next agent to copy it. Never
 Keep an excuse, and never Delete it silently, which hides the hack. A wait (a timer, sleep or retry that
 lets something else finish) with no named cause is an Excuse, whatever else the comment says. "Long
-enough" above a limit (how long before giving up) is a claim about the repo.
+enough" above a limit (how long before giving up) explains a timing choice: a guard comment (below).
 
 **Fixed exceptions.** These stay whatever the test says, because a tool or a law reads them:
 - license headers, copyright notices and attribution a license requires;
@@ -105,7 +105,7 @@ typed languages), directives, commented-out code and what looks like a keep but 
 4. Excuse, then a claim about the repo itself (Delete), then Contradiction, then the keep test.
 
 **Check:** every comment in scope has exactly one verdict; every Keep and Shorten names its kind, the edit
-and the breakage, or its exception; every Move to test names the test that now carries it; and every
+and the breakage, or its exception or guard; every Move to test names the test that now carries it; and every
 Excuse names the code it excuses and the fix or issue.
 
 ## Step 3: check before deleting
@@ -127,7 +127,8 @@ or find the issue or commit that recorded the failure. Then:
 
 **Expiry conditions** ("revisit if", "until", "once X ships"): check the condition and report whether it
 is met. Keep it, and list it for triage-todos, when it is not met and the claim it bounds passes the keep
-test. Otherwise Delete, including a condition that stands alone.
+test. Otherwise Delete, including a condition that stands alone, except in a guard comment: keep it and
+report the met condition.
 
 Read [EVIDENCE.md](optimize-comments/EVIDENCE.md) when you are unsure whether a test really pins a
 behaviour, or whether a comment is a caller rule or narration.
@@ -163,7 +164,7 @@ Show the diff and report everything RUN-RECORD.md "The report" lists. Then appen
 says.
 
 **The pass succeeds when** every comment has one verdict, every Keep names its kind, the edit and the
-breakage or its exception, the keeps were judged twice, no fixed exception or guard comment was removed,
+breakage, or its exception or guard, the keeps were judged twice, no fixed exception or guard comment was removed,
 and every check above passes. The pass fails when a check fails after restoring, a comment is unaccounted
 for, a keep was judged only once, a guard comment was cut, or the run record is missing or disagrees with
 this report's commit or check. A pass that kept unverified claims, or a cards-first pass that stopped

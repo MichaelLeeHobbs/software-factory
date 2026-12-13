@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,11 +49,16 @@ test('upkeep-probe has a probe for exactly the package-unit entries', () => {
   assert.deepEqual(ENTRIES, packageUnits);
 });
 
-test('a repo-unit entry may run only at ".", a package-unit or unlisted entry anywhere', () => {
+test('a repo-unit entry may run only at ".", a tree-, package-unit or unlisted entry anywhere', () => {
   assert.match(scopeUnitProblem('vocabulary-drift', 'apps/web'), /vocabulary-drift has scope unit "repo".*"apps\/web"/);
   assert.equal(scopeUnitProblem('vocabulary-drift', '.'), null);
   assert.equal(scopeUnitProblem('find-reinvention', 'apps/web'), null);
+  assert.equal(scopeUnitProblem('optimize-docs', 'docs/guide.md'), null);
   assert.equal(scopeUnitProblem('my-custom-audit', 'apps/web'), null);
+});
+
+test('the entries whose references let the user name a folder or file have scope unit "tree"', () => {
+  assert.deepEqual(Object.keys(SCOPE_UNITS).filter((e) => SCOPE_UNITS[e] === 'tree').sort(), ['optimize-docs', 'triage-todos']);
 });
 
 test('check refuses a package-scope launch of a repo-unit entry and names the rule (#124)', () => {
@@ -78,9 +83,26 @@ test('check passes a repo-unit entry at "." and a package-unit entry at its pack
   assert.equal(existsSync(join(root, '.clean-code')), false);
 });
 
-test('check refuses a scope folder that does not exist', () => {
-  const r = append(['check', '--root', repo(), '--entry', 'theme-parity', '--package', 'apps/admin']);
-  assert.deepEqual([r.exit, r.out], [2, { t: 'error', line: 0, reason: 'no_scope' }]);
+test('check passes a tree-unit entry at a folder and a file-scope entry at a file the user named', () => {
+  const root = repo();
+  writeFileSync(join(root, 'apps', 'web', 'index.ts'), '// x\n');
+  assert.deepEqual(append(['check', '--root', root, '--entry', 'triage-todos', '--package', 'apps/web']).out, { t: 'scope', entry: 'triage-todos', scope: 'apps/web', unit: 'tree' });
+  assert.deepEqual(append(['check', '--root', root, '--entry', 'optimize-comments', '--package', 'apps/web/index.ts']).out, { t: 'scope', entry: 'optimize-comments', scope: 'apps/web/index.ts', unit: 'package' });
+});
+
+test('check refuses a scope folder or file that does not exist', () => {
+  const root = repo();
+  for (const scope of ['apps/admin', 'apps/web/missing.ts']) {
+    const r = append(['check', '--root', root, '--entry', 'theme-parity', '--package', scope]);
+    assert.deepEqual([r.exit, r.out], [2, { t: 'error', line: 0, reason: 'no_scope' }], scope);
+  }
+});
+
+test('a ledger record\'s scope is read like --package, so "./" is the repo scope', () => {
+  const root = repo();
+  const r = append(['ledger', '--root', root], '{"skill":"vocabulary-drift","scope":"./","check":"pass"}');
+  assert.equal(r.exit, 0, r.stderr);
+  assert.equal(r.out.t, 'appended');
 });
 
 test('every write refuses a repo-unit entry at a package, and writes nothing', () => {
