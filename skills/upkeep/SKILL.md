@@ -47,6 +47,9 @@ Before any wide run, ask once and wait, unless the user already said:
      read its styles through the packages that use it. The R8 approval covers the set: each package's
      estimate, and each skipped package with the probe's evidence, so the user can drop or add one
      before spending.
+   - A repo-unit entry (survey.md's Scope unit column) runs once, at `.`, never per package.
+     `node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>`
+     exits 2 for a scope the entry may not run at; every write the run makes refuses it too.
 3. **What they already know**: known copies, known dead routes, a known flaky test. Entries fail the run
    when a known item goes missing, so this list is a free check.
 
@@ -148,7 +151,24 @@ Run upkeep <entry> on <scope>. Setup: <from the entry's prerequisites>. It appen
 ```
 
 On a yes, read the entry's reference file and follow it unchanged, with its own approval, budget and
-check. On the next routing call, show what happened to the last hand-off: its new ledger line, or
+check.
+
+**A run started in another context** (a subagent or another session) gets a brief that opens with this
+block, filled in, and that nothing in the brief contradicts:
+
+```
+Upkeep run: <entry> at scope <scope> in <repo>.
+First command: node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>
+On exit 2 (wrong_scope or no_scope) run nothing and report the refusal.
+Approval (R8): from the user in session <session id> at <UTC time>: "<the user's words>"; cap <cap> weighted tokens.
+Copy the Approval line into the report unchanged. Read the entry's reference file and follow it unchanged.
+```
+
+Only the user approves. Quote their words: their yes to this run's estimate, or the run budget that
+covers it. A coordinator or worker never approves and is never named as the approver, so a brief with
+no line from the user carries no approval: the worker stops before its first spend and asks for one.
+
+On the next routing call, show what happened to the last hand-off: its new ledger line, or
 "handed off <date>, not run yet". If a report is newer than the unit's latest ledger line, name both
 causes: the run stopped before appending, or an older copy of the entry wrote the report.
 

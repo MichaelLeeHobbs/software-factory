@@ -5,7 +5,8 @@ comparability fields, its report) comes from the skill's own run record in the l
 
 - **Scope unit.** `repo` means one unit with scope `.`. `package` means one unit per package: every
   folder holding a package manifest that the workspace config lists, or `.` when the repo is a single
-  package. Use repo-relative paths with `/`.
+  package. Use repo-relative paths with `/`. `bin/upkeep-lib.mjs` holds this column as `SCOPE_UNITS`, and
+  upkeep-append refuses a repo-unit entry at any other scope; change both together.
 - **Probe.** A file listing or a read-only search, never a build, an install, a network call or a run of
   repo code. A hit means "applies". A probe ranks; never show its hits as findings.
 - **Setup.** What the skill's own prerequisites need beyond running commands and writing files. When the
