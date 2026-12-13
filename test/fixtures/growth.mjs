@@ -2,6 +2,7 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import { declaredNames } from '../../bin/swf-guard.mjs';
 
 export const LINEAR_BOUND = 3;
+const MIN_SIDE_MS = 1;
 
 const TAIL = 'function f() {}\nexport { f as formatDate };\n';
 const run = (n) => ' '.repeat(n);
@@ -25,9 +26,9 @@ export const files = {
   spacedProperty: longLine((n) => `  name:${run(n)}x\ry`),
 };
 
-// This thread's CPU time, not wall time or the process's: other processes don't add to it, and neither do the
-// garbage collector's helper threads, which spin longer while a busy machine deschedules them (#248).
-// The engines field allows a Node 22 that may lack process.threadCpuUsage.
+// This thread's CPU time, not wall time or the process's: neither other processes nor this process's other
+// threads (the garbage collector's among them) add to it (#248). Node 22, which the engines field allows, may
+// lack process.threadCpuUsage.
 const cpuMs = (run) => {
   const usage = process.threadCpuUsage?.bind(process) ?? process.cpuUsage.bind(process);
   const start = usage();
@@ -36,51 +37,23 @@ const cpuMs = (run) => {
   return (user + system) / 1000;
 };
 
-// A pass over the text that is linear by construction. On a busy machine a large input costs more per
-// character than a small one (shared caches, memory bandwidth), for this pass and the function alike, so
-// dividing by this pass's growth leaves the function's own (#248).
-const linearPass = (text) => {
-  let kept = 0;
-  for (const line of text.split('\n')) kept += line.trim().length;
-  return kept;
-};
-
-// Enough repetitions of the linear pass over eight small inputs to take about this long, so the CPU timer's
-// step (about 16 ms on Windows) stays noise.
-const BASELINE_MS = 100;
-const repetitions = (small) => {
-  const start = process.hrtime.bigint();
-  for (let i = 0; i < 8; i++) linearPass(small);
-  const ms = Number(process.hrtime.bigint() - start) / 1e6;
-  return Math.max(1, Math.ceil(BASELINE_MS / Math.max(ms, 0.01)));
-};
-
-const times = (count, run) => () => {
-  for (let i = 0; i < count; i++) run();
-};
-
 // One file of 8n lines against eight files of n lines: the same total input, so linear work costs about the
-// same (raw near 1) and quadratic work 8 times as much. Each side is the fastest of three rounds, long enough
-// that the timer's step is noise. `ratio` is `raw` over the same measure of a linear pass on the same inputs,
-// taken in the same rounds, so a load that makes every large input dearer cancels out of it.
+// same (ratio near 1) and quadratic work 8 times as much. Both sides run long enough that the timer's
+// resolution (about 16 ms on Windows) is noise, and each is the fastest of three interleaved rounds.
 export const growth = (fn, file, n) => {
   const small = file(n);
   const large = file(8 * n);
   fn(small);
-  const reps = repetitions(small);
-  const sides = {
-    fnSmall: times(8, () => fn(small)),
-    fnLarge: () => fn(large),
-    passSmall: times(8 * reps, () => linearPass(small)),
-    passLarge: times(reps, () => linearPass(large)),
-  };
-  const fastest = Object.fromEntries(Object.keys(sides).map((k) => [k, Infinity]));
+  let eightSmall = Infinity;
+  let oneLarge = Infinity;
   for (let round = 0; round < 3; round++) {
-    for (const [k, run] of Object.entries(sides)) fastest[k] = Math.min(fastest[k], cpuMs(run));
+    eightSmall = Math.min(eightSmall, cpuMs(() => Array.from({ length: 8 }, () => fn(small))));
+    oneLarge = Math.min(oneLarge, cpuMs(() => fn(large)));
   }
-  const raw = fastest.fnLarge / fastest.fnSmall;
-  const baseline = fastest.passLarge / fastest.passSmall;
-  return { ratio: raw / baseline, raw, baseline };
+  // Windows reads a side under one timer step as 0, and the ratio would be Infinity or NaN: a pass for a check
+  // that wants growth, whatever the function does. Elsewhere so short a side is mostly noise.
+  if (Math.min(eightSmall, oneLarge) < MIN_SIDE_MS) throw new Error(`a side of ${file.name ?? 'the file'}(${n}) ran under ${MIN_SIDE_MS} ms of CPU time: raise n`);
+  return oneLarge / eightSmall;
 };
 
 // node:test's timeout can't interrupt a synchronous call, so a scan worse than quadratic would hang the suite

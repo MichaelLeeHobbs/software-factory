@@ -210,13 +210,12 @@ test('an `export {` list is read for aliases up to its 50th line, the same cap i
 });
 
 const thousands = (k) => k.toLocaleString('en-US');
-const cost = ({ ratio, raw, baseline }) => `${ratio.toFixed(2)}x (${raw.toFixed(2)}x over a linear pass's ${baseline.toFixed(2)}x)`;
 
 const assertLinear = async (t, file, n, size) => {
-  const g = await declaredNamesGrowth(file, n);
-  const sizes = `one ${size(8 * n)} cost ${cost(g)} eight ${size(n)}s`;
+  const ratio = await declaredNamesGrowth(file, n);
+  const sizes = `one ${size(8 * n)} cost ${ratio.toFixed(2)}x eight ${size(n)}s`;
   t.diagnostic(`declaredNames: ${sizes}`);
-  assert.ok(g.ratio < LINEAR_BOUND, sizes);
+  assert.ok(ratio < LINEAR_BOUND, sizes);
 };
 
 for (const [shape, file, n] of [
@@ -243,9 +242,13 @@ for (const [shape, file] of [
 
 test('the growth check flags the quadratic import scan the guard used to have', (t) => {
   const preFixScan = (text) => [...text.matchAll(/^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/gm)];
-  const g = growth(preFixScan, files.unterminatedImports, 500);
-  t.diagnostic(`pre-fix scan: one 4,000-line file costs ${cost(g)} eight 500-line files`);
-  assert.ok(g.ratio > LINEAR_BOUND, `one 4,000-line file cost only ${cost(g)} eight 500-line files`);
+  const ratio = growth(preFixScan, files.unterminatedImports, 500);
+  t.diagnostic(`pre-fix scan: one 4,000-line file costs ${ratio.toFixed(2)}x eight 500-line files`);
+  assert.ok(ratio > LINEAR_BOUND, `one 4,000-line file cost only ${ratio.toFixed(2)}x eight 500-line files`);
+});
+
+test('the growth check refuses a side too short for the CPU timer, which would read as endless growth', () => {
+  assert.throws(() => growth(() => {}, files.blankLine, 1), /ms of CPU time: raise n/);
 });
 
 // The patterns #56 replaced, each run on the first line of the shape it was slow on.
@@ -263,10 +266,10 @@ for (const [file, name, pattern, n = 2500] of [
 ]) {
   test(`the growth check flags the old ${name} pattern on ${file}`, (t) => {
     const firstLine = (text) => pattern.exec(text.slice(0, text.indexOf('\n')));
-    const g = growth(firstLine, files[file], n);
-    const sizes = `one ${thousands(8 * n)}-character run cost ${cost(g)} eight ${thousands(n)}-character runs`;
+    const ratio = growth(firstLine, files[file], n);
+    const sizes = `one ${thousands(8 * n)}-character run cost ${ratio.toFixed(2)}x eight ${thousands(n)}-character runs`;
     t.diagnostic(`pre-fix pattern: ${sizes}`);
-    assert.ok(g.ratio > LINEAR_BOUND, sizes);
+    assert.ok(ratio > LINEAR_BOUND, sizes);
   });
 }
 
