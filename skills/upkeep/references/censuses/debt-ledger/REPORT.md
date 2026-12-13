@@ -12,7 +12,7 @@ Debt ledger: <repo>  commit <hash>  <date>   spec 1
 Ledger: <folder in the repo> (committed: yes | no | unknown)   Work folder: <path outside the repo>
 Since last run: <reused> reused, <redated> re-dated, <added> added, <removed> removed, <renamed> renamed | first run
 Trend: comparable | not comparable (<reason>)
-Coverage: items <coverage> over <files> files; baselines <coverage> over <n>   PASS | FAIL
+Coverage: items <coverage> over <files> files, <misses> missed of <allowed> allowed, <adjusted> adjusted of <adjusted_allowed> allowed; baselines <coverage> over <n>   PASS | FAIL
 Canaries: patterns <n> of <n> languages, baseline <n> of 8 planted changes   PASS | FAIL
 Ages: from blame committer date, lower bounds | unknown (<shallow clone | no version control>)
 ```

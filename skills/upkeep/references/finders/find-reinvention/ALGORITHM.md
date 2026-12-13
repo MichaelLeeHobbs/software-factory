@@ -235,8 +235,10 @@ Semantic checks: a second `count` with the same `path` is `duplicate`. An `adjus
    `covered` is the sum of `min(parser, pattern)` per file.
 3. `coverage` is the basis-point ratio `covered / pattern`, or 0 when `pattern` is 0.
 4. `adjusted_share` is the basis-point ratio `adjusted / files`, or 0 when `files` is 0.
-5. `pass` is true when `files` is at least 1, `coverage` is at least `--min-basis-points`, and
-   `adjusted_share` is at most `--max-adjusted-basis-points`. An empty input never passes.
+5. `misses` is `pattern - covered`, `allowed` is `allowance(10000 - min-basis-points, pattern)` and
+   `adjusted_allowed` is `allowance(max-adjusted-basis-points, files)`, where `allowance(L, n)` is 0 when `L` is 0, else `max(1, floor(L * n / 10000))` (SKILL.md R9's share limits).
+   `pass` is true when `files` is at least 1, `pattern` is above 0, `misses` is at most `allowed`,
+   and `adjusted` is at most `adjusted_allowed`. An empty input never passes.
 6. Print a `short` record for every non-adjusted file whose `parser` is less than its `pattern`, sorted
    by `path`. Then an `adjusted` record for every adjusted file, sorted by `path`. Then `summary` with the
    fields in CONTRACT.md order, `coverage` and `adjusted_share` printed as basis-point strings. Exit 1 if

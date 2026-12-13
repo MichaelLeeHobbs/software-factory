@@ -68,5 +68,5 @@ If it is not, the proof step itself is broken and every PROVEN in the report is 
 
 A page can refuse the injected container (a content security policy that blocks inline styles, a
 framework that re-renders `<body>` and removes it). Then the canary rows are missing, `verify --check
-canaries` reports them `missing`, and the run fails. Do not skip the canaries to get past this: say in the
+canaries` reports them `missing`, a `canary` shortfall (R9). Do not skip the canaries to get past this: say in the
 report which screen refused them and try the next screen in the inventory as the canary screen.

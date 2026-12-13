@@ -81,11 +81,16 @@ Resolve owners with `owners` ([REPORT.md](pattern-census/REPORT.md)), then R10.
 Beyond R9, **the run fails** when:
 - the scanner cases fail (step 3);
 - `close` reports a problem that is still open at the report;
-- `audit` fails after the one fix round, or ran without fresh contexts (`NOT BLIND`);
 - `census` exits 1: a sample was not drawn, or a `closed` job still has an escape after round two;
-- a canary is missing or lands in the wrong family, or the negative canary produces a site;
 - a number in the report did not come from tool output.
 
-A withheld percentage is not a failure; the report says why it is withheld. Fresh contexts matter more
-than parallelism: without them the audit cannot be blind and fails. Without parallel work, a step is done
+**Method** (R9) falls short when:
+- `canary`: a canary is missing or lands in the wrong family, or the negative canary produces a site;
+  `audit` fails after the one fix round;
+- `process`: `audit` ran without fresh contexts (`NOT BLIND`).
+
+**Empty** (R9): no definition's search finds a hit in the scope.
+
+A withheld percentage is not a shortfall; the report says why it is withheld. Fresh contexts matter more
+than parallelism: without them the audit cannot be blind. Without parallel work, a step is done
 when its tool command exits 0.

@@ -83,12 +83,12 @@ style through the element's style property (an injected stylesheet is blocked by
 
 Set `data-type-rhythm-canary` to the id. `m`: the midpoint, rounded down to a hundredth, of the first
 pair of adjacent size steps further apart than twice the tolerance plus 2 hundredths. `s`: the same
-over space steps. If no such pair exists, the canaries cannot be built and the run fails. In
+over space steps. If no such pair exists, the canaries cannot be built: a `canary` shortfall (R9). In
 distribution mode, give the canary check and the injection this stand-in scale instead: sizes 1200,
 1600 and 2400 (heading), weights 400 and 700, spaces 800 and 1600. The tally still gets no scale.
 
-If the app's own styles override a canary (an `!important` rule, for example), the check fails and the
-report names the rule. Do not work around it.
+If the app's own styles override a canary (an `!important` rule, for example), the canary check fails (a
+`canary` shortfall, R9) and the report names the rule. Do not work around it.
 
 ## Estimate
 

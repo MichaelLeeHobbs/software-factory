@@ -283,8 +283,9 @@ Print `empty` problems first, then the rest sorted by `path`, then kind in the o
 Semantic check: a second `count` with the same `path` is `duplicate`.
 
 Per kind: `files`, `extracted` and `pattern` sums, `covered` the sum of `min(extracted, pattern)` per
-file, `coverage` the basis-point ratio `covered / pattern` (`"1.0000"` when `pattern` is 0), and `pass`
-when `coverage` is at least `--min-basis-points`. The check passes when there is at least one file and
+file, `coverage` the basis-point ratio `covered / pattern` (`"1.0000"` when `pattern` is 0), `misses`
+= `pattern - covered`, `allowed` = `allowance(10000 - min-basis-points, pattern)`, where `allowance(L, n)` is 0 when `L` is 0, else `max(1, floor(L * n / 10000))` (SKILL.md R9's share limits), and
+`pass` when `misses` is at most `allowed`. The check passes when there is at least one file and
 every kind passes. Print a `short` record for every file whose `extracted` is below its `pattern`,
 sorted by path; then `kind` records sorted by kind; then `summary` with `files`, `kinds` and `pass`.
 

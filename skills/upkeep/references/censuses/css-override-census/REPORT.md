@@ -10,7 +10,7 @@ record. Canary records never enter a count, a proposal or a decision.
 ```
 CSS override census: <package>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
-Coverage: <coverage> over <counted> files (<unparsed> unparsed)   PASS | FAIL
+Coverage: <coverage> over <counted> files (<unparsed> unparsed, <allowed> allowed)   PASS | FAIL
 Rules: <rules> (<bad> bad selectors)   Skipped: <by reason>   Unexpanded: <n> @extend, <n> @include
 !important: <important> in <important_rules> rules  by cause: <by_cause>  (<blocked> BLOCKED)
 Library internals: <internal_rules> rules use <internal_tokens> internal classes; <dead_tokens> dead now

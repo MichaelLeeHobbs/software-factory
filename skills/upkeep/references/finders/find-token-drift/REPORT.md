@@ -13,7 +13,7 @@ Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <added> added, <removed> removed, <anchor> re-anchored | first run
 Syntaxes: <parsed list>; lexed: <list or none>   Root: <n>px (<found in file | assumed>)
 Surfaces: <token names | assumed white and black>
-Coverage: <coverage> of <hits> literals (<ignored_share> ignored)   PASS | FAIL   Tripwire: PASS | FAIL
+Coverage: <coverage> of <hits> literals (<ignored> ignored of <allowed> allowed, <ignored_share>)   PASS | FAIL   Tripwire: PASS | FAIL
 Canaries: <passed> of <n>   PASS | FAIL
 Drifted values: <n>
 Judged: <n> clusters, <share> of drifted uses; rejected plan rows: <n>

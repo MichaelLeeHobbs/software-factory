@@ -184,7 +184,7 @@ Output: `short` records, then `adjusted` records, then `summary`.
 ```
 {"t":"short","path":"src/b.ts","found":8,"loose":10}
 {"t":"adjusted","path":"vendor/x.js","reason":"minified, one line"}
-{"t":"summary","files":3,"adjusted":1,"found":51,"loose":50,"covered":48,"coverage":"0.9600","adjusted_share":"0.3333","pass":false}
+{"t":"summary","files":3,"adjusted":1,"found":51,"loose":50,"covered":48,"coverage":"0.9600","misses":2,"allowed":1,"adjusted_share":"0.3333","adjusted_allowed":1,"pass":false}
 ```
 
 ## tally

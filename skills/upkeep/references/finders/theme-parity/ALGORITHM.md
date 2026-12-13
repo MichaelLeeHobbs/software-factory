@@ -118,10 +118,12 @@ With no layers, `B` stays `(0, 0, 0, 0)` until the canvas step.
 
 **Summary.** Count each bucket. `undecided_by_reason` counts UNDECIDED nodes by `reason`. With
 `m = PASS + FAIL + UNDECIDED`: `undecided_share` is UNDECIDED / `m` and `colour_share` is the UNDECIDED
-nodes with reason `colour` / `m`, both in basis points. `result` is `FAIL` when `m` is 0, when the
-undecided basis points exceed `--max-undecided-basis-points`, or when the colour basis points exceed
-`--max-colour-basis-points`; otherwise `PASS`. When `m` is 0, print both shares as `"0.0000"`. Exit 1 on
-`FAIL`.
+nodes with reason `colour` / `m`, both in basis points. A limit of `L` basis points over `m` allows
+`allowed(L, m)` = 0 when `L` is 0, else `max(1, floor(L * m / 10000))` (SKILL.md R9's share limits).
+`undecided_allowed` is `allowed(--max-undecided-basis-points, m)` and `colour_allowed` is
+`allowed(--max-colour-basis-points, m)`. `result` is `FAIL` when `m` is 0, when UNDECIDED exceeds
+`undecided_allowed`, or when the colour count exceeds `colour_allowed`; otherwise `PASS`. When `m` is 0,
+print both shares as `"0.0000"`. Exit 1 on `FAIL`.
 
 ## parity
 
@@ -192,9 +194,10 @@ planned is `unknown_screen`.
 3. Every problem has `with` = `""` except `switch`.
 4. Summary: `planned`, `collected`, `blocked`, `skipped`, `missing` (counts by status, and planned with
    no render), `problems`, and `coverage` = `collected / (planned - skipped)` in basis points
-   (`"0.0000"` when the denominator is 0). `result` is `FAIL` when the denominator is 0, when coverage
-   is below `--min-basis-points`, or when there is any problem; else `PARTIAL` when `skipped` is above 0;
-   else `PASS`. Exit 1 only on `FAIL`.
+   (`"0.0000"` when the denominator is 0), `misses` = `planned - skipped - collected`, and `allowed` =
+   `allowed(10000 - min-basis-points, planned - skipped)` (see measure's summary). `result` is `FAIL`
+   when the denominator is 0, when `misses` exceeds `allowed`, or when there is any problem; else
+   `PARTIAL` when `skipped` is above 0; else `PASS`. Exit 1 only on `FAIL`.
 
 ## verify --check canaries
 
@@ -217,8 +220,9 @@ else `PASS`. Exit 1 on `FAIL`.
 
 No semantic checks. For each `sample` in input order, `delta` is the largest absolute difference between
 the `computed` and `pixel` channels (alpha ignored). When `delta` exceeds `--max-channel-delta`, print
-problem `off` with that `delta`. Summary: `samples`, `off`, `result` `FAIL` when `samples` is 0 or when
-`off * 10000 > max-off-basis-points * samples`, else `PASS`. Exit 1 on `FAIL`.
+problem `off` with that `delta`. Summary: `samples`, `off`, `allowed` =
+`allowed(max-off-basis-points, samples)` (see measure's summary), `result` `FAIL` when `samples` is 0 or
+when `off` exceeds `allowed`, else `PASS`. Exit 1 on `FAIL`.
 
 ## table
 

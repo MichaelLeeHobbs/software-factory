@@ -118,7 +118,7 @@ Output: one `pair` per node in input order, then one `summary`.
 
 ```
 {"t":"pair","id":"n1","screen":"home","theme":"dark","key":"home|main>p:1|9f2c","bucket":"FAIL","reason":"","ratio":"3.03","need":"4.5","large":false,"fg":"#6b7280","bg":"#1f2937","fg_src":"--text-muted","bg_src":"--surface"}
-{"t":"summary","nodes":5,"PASS":2,"FAIL":1,"UNDECIDED":1,"SKIPPED":1,"EXEMPT":0,"undecided_by_reason":{"gradient":1},"undecided_share":"0.2500","colour_share":"0.0000","result":"FAIL"}
+{"t":"summary","nodes":5,"PASS":2,"FAIL":1,"UNDECIDED":1,"SKIPPED":1,"EXEMPT":0,"undecided_by_reason":{"gradient":1},"undecided_share":"0.2500","colour_share":"0.0000","undecided_allowed":1,"colour_allowed":1,"result":"PASS"}
 ```
 
 `bucket` is one of `PASS`, `FAIL`, `UNDECIDED`, `SKIPPED`, `EXEMPT`. `reason`, `ratio`, `need`, `fg` and
@@ -174,7 +174,7 @@ Output: one `problem` per problem in the order ALGORITHM.md gives, then one `sum
 
 ```
 {"t":"problem","screen":"settings","theme":"dark","reason":"switch","with":"light"}
-{"t":"summary","planned":4,"collected":3,"blocked":1,"skipped":0,"missing":0,"problems":1,"coverage":"0.7500","result":"FAIL"}
+{"t":"summary","planned":4,"collected":3,"blocked":1,"skipped":0,"missing":0,"problems":1,"coverage":"0.7500","misses":1,"allowed":1,"result":"FAIL"}
 ```
 
 ### verify --check canaries
@@ -198,7 +198,7 @@ Output: one `problem` per sample off by more than the delta, in input order, the
 
 ```
 {"t":"problem","id":"n812","reason":"off","delta":5}
-{"t":"summary","samples":20,"off":1,"result":"PASS"}
+{"t":"summary","samples":20,"off":1,"allowed":2,"result":"PASS"}
 ```
 
 ### table

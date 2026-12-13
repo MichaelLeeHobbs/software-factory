@@ -134,7 +134,8 @@ Show the scorecard on demand. Save it to `clean-code/scorecard.md` only when the
 ### Recommend
 
 Take the due rows in the tool's `rank` order. Show the first as the pick and at most two runners-up,
-each with a why line built from facts: "never measured", "unproven: degraded (browser)", "31 commits
+each with a why line built from facts: "never measured", "unproven: degraded (browser)", "unproven:
+method (canary)", "31 commits
 touched apps/web since the last run (threshold 25)", "45 days since the last run (threshold 30)".
 
 The tool ranks: never measured or unproven first; then failed or unverified; then the largest due
@@ -290,6 +291,10 @@ Keep canary IDs on a separate list: canaries go through every step but stay out 
 catalog, the decision list and every count except the report's Canaries line. A judge never sees the
 canaries during calibration. After the run, confirm no canary is left in the real tree.
 
+A canary that needs a construct the app lacks (a sign-in, a dialog, a theme) is recorded `not_applicable`
+with its reason: it stays out of the canary count, and the report header names it. Marking one
+`not_applicable` while the repo has the construct is a `canary` shortfall (R9).
+
 **R8. Budget and one approval.** Estimate cost as a range of weighted tokens from the real counts (plus
 build, render or query time where the entry has them). Lead the approval with the share of the weekly
 usage limit the run takes, as a range, and what is left after it, and the same for the 5-hour window
@@ -331,14 +336,36 @@ that does not wait on an answer. Answer other questions from best practice where
 allow, add the rest to the report's decision list, and keep going. A turn that ends waiting on the user
 ends blocked (`swf:where-we-stand` end-of-turn rules).
 
-**R9. Check.** A run fails, and its report says so above the header, when any condition in the entry's
-Check holds, and always when:
+**R9. Check and method.** A run records two verdicts, and its report states both above the header.
+
+`check` says whether the run finished and its record matches its report. The run fails when any
+condition in the entry's "the run fails" list holds, and always when:
 - any fixture fails at R5, or any `verify` check fails at its step;
 - the user named known items (Scope first, question 3) and one is missing from the output: name the step
   that lost it;
 - the run record is missing, or disagrees with the report's commit, value or check.
 
-A check that could not run has failed. There is no skipped state.
+`method` says whether the run's self-test held: `ok`, or the list of what fell short, each named with
+the condition that held:
+- `canary`: a canary or known-answer sample (ground truth, an audit sample) came out other than expected,
+  none was planted, or one was wrongly marked `not_applicable` (R7);
+- `coverage`: more of the scope went unmeasured than the entry allows;
+- `process`: a protocol condition the method relies on did not hold (blindness, fresh contexts, a
+  re-check).
+
+The entry's Check lists its conditions under each. A run whose method is not `ok` is unproven, never
+failed: its value is shown, it is never clean, and the unit stays due.
+
+**Share limits.** A limit written as a share of `n` ("more than 5% of rows undecided", "at least 95%
+collected") allows `max(1, floor(limit × n))` misses; it is exceeded only past that. At 5%, 1 miss in 4
+holds and 2 in 4 fall short. A minimum of `m`% is a limit of `100 - m`%. Where a tool applies the limit,
+it prints `n`, the misses and the allowance, and the report shows them.
+
+**Empty.** Each entry's Check names its empty condition: the scope holds nothing the entry compares.
+When it holds, record `value` 0 and add `empty=1` to `comparable`; the scorecard shows "nothing to
+compare", never clean.
+
+A condition that could not be checked counts as holding. There is no skipped state.
 
 **R10. Report, catalog and run record.** Write the report as the entry's `REPORT.md` lays out, every
 number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists, each in the work folder and then into the ledger home with `upkeep-append.mjs write` (a `history.jsonl` line with `line`), never Edit or Write ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"). The header's first
@@ -349,7 +376,7 @@ rule replaces any other model-spend figure or unit an entry's `REPORT.md` shows 
 from tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
 time). Then append the run record with `upkeep-append.mjs ledger`, never Edit or Write
 ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"), one line in the format LEDGER.md "The record" gives, with the entry's own metric and
-`comparable` fields and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
+`comparable` fields, R9's `method`, and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
 header and the decision list, each decision as a **Decide** line with its choices, your pick and the why
 (`swf:where-we-stand`'s `references/end-of-turn.md`).
 

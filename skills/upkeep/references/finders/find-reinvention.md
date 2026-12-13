@@ -178,8 +178,9 @@ and store it with `runs --record <file>`, which plans again.
 this entry's Check, and prints the report's headline numbers and `tokens`: the model-weighted tokens all
 stages of this run spent. Run it as `finish --work <work folder> --run-cap <run cap>`, the run cap the
 owner approved plus any later approval: `tally` sums `spend.jsonl` per stage against it, and `over_cap`
-is true when `tokens` passed it. Exit 1 means the Check failed; `failing` says how, and the catalog is
-still written. Then R10: the report from [REPORT.md](find-reinvention/REPORT.md), and the run record with
+is true when `tokens` passed it. Exit 1 means the run failed; `failing` says how, and the catalog is
+still written. `method` is `ok` or the method shortfalls (R9), and `method_why` names each condition
+that held; record `method` as printed. Then R10: the report from [REPORT.md](find-reinvention/REPORT.md), and the run record with
 `tokens` from `finish`. Neither `finish` nor you commit anything.
 
 At any time, free, `coverage --root <repo> [--package <dir>] [--file <path>]` (no `--work`) says per
@@ -200,12 +201,15 @@ Plant four canaries at step 1, self-contained, each copied from a real function 
 
 If the package has no date, byte or error helper, copy from the largest groups' families instead. Plant
 each difference where the step 6 inputs reach it, on a value the source fixes rather than takes as a
-parameter (RUN.md says why). The first three are known VARIANTs, the fourth a known DIFFERENT. Beyond
-R9, **the run fails** when (`finish` checks each):
-- no canary was planted;
-- a positive canary is not grouped with its source, not judged VARIANT, or its planted difference does
-  not show when it is run beside its source;
-- the negative canary is judged SAME or VARIANT, or left unjudged, against any function;
-- none of the top 10 groups ran a SAME or VARIANT pair, a top group being one with such a pair whose two
-  functions can run (`finish` counts the rest as `not_runnable`);
-- `tally`'s `closed` differs from the `accepted` summary's `accepted` plus `out_of_scope`.
+parameter (RUN.md says why). The first three are known VARIANTs, the fourth a known DIFFERENT. `finish`
+checks each condition below. Beyond R9, **the run fails** when `tally`'s `closed` differs from the
+`accepted` summary's `accepted` plus `out_of_scope`.
+
+**Method** (R9) falls short when:
+- `canary`: no canary was planted; a positive canary is not grouped with its source, not judged VARIANT,
+  or its planted difference does not show when it is run beside its source; the negative canary is
+  judged SAME or VARIANT, or left unjudged, against any function;
+- `coverage`: none of the top 10 groups ran a SAME or VARIANT pair, a top group being one with such a
+  pair whose two functions can run (`finish` counts the rest as `not_runnable`).
+
+**Empty** (R9): the extractor finds fewer than two functions in the scope.

@@ -217,7 +217,7 @@ Output: `short` records, then `adjusted` records, then `summary`.
 ```
 {"t":"short","path":"src/b.ts","parser":8,"pattern":10}
 {"t":"adjusted","path":"m/models.py","reason":"pattern counts class inside docstrings"}
-{"t":"summary","files":3,"adjusted":0,"parser":51,"pattern":50,"covered":48,"coverage":"0.9600","adjusted_share":"0.0000","pass":false}
+{"t":"summary","files":3,"adjusted":0,"parser":51,"pattern":50,"covered":48,"coverage":"0.9600","misses":2,"allowed":1,"adjusted_share":"0.0000","adjusted_allowed":1,"pass":false}
 ```
 
 ### verify --check groups

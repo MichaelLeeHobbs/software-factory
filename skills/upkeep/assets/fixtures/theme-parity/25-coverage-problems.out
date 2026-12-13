@@ -4,4 +4,4 @@
 {"t":"problem","screen":"home","theme":"hc","reason":"switch","with":"dark"}
 {"t":"problem","screen":"home","theme":"light","reason":"switch","with":"dark"}
 {"t":"problem","screen":"home","theme":"light","reason":"switch","with":"hc"}
-{"t":"summary","planned":7,"collected":4,"blocked":2,"skipped":0,"missing":1,"problems":6,"coverage":"0.5714","result":"FAIL"}
+{"t":"summary","planned":7,"collected":4,"blocked":2,"skipped":0,"missing":1,"problems":6,"coverage":"0.5714","misses":3,"allowed":1,"result":"FAIL"}

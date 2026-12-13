@@ -13,7 +13,7 @@ the owner approved (R8); `tally`'s `spend` and any other model-spend figure or u
 Contract drift audit: <repo>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Routed: <situation -> tool, one per line, or none>
-Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS | FAIL
+Coverage: <coverage> over <files> files, <misses> missed of <allowed> allowed (<adjusted> adjusted of <adjusted_allowed> allowed: <reasons>)   PASS | FAIL
 Shapes: <total> (<by side>; <by origin>)   Excluded: <total> (<by reason>)   Unparsed: <languages> | none
 Groups: <total>; judged <n>, reused <n>, cut by cap <n>
 Cells: <BREAKING> breaking, <DISAGREE> disagree, <UNRESOLVED> unresolved, <LATENT> latent, <LOOSE> loose

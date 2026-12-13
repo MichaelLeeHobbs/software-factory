@@ -41,7 +41,8 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
                                         for the ledger line; tally's spend is spend.jsonl per stage against
                                         --run-cap, the run cap the owner approved (plus any later approval),
                                         and over_cap says whether tokens passed it; exit 1 when the
-                                        entry's Check fails; with an end reading, plan_line and a
+                                        run fails; method is ok or the canary and coverage
+                                        shortfalls, method_why their causes; with an end reading, plan_line and a
                                         measurement in upkeep/plan.jsonl;
                                         each estimated stage's whole spend in upkeep/run-costs.jsonl
   coverage --root <repo> [--package <dir>] [--file <path>]
@@ -2425,10 +2426,15 @@ async function finish(opts, env) {
   const summary = accepted.records.find((r) => r.t === 'summary');
   const jobs = of('jobs');
   const failing = [...accepted.failing];
-  if (!canaries.length) failing.push('canaries: none planted (init --canaries)');
-  for (const c of canaries.filter((x) => !x.ok)) failing.push(`canary ${c.path}: ${c.why.join('; ')}`);
-  if (plan.top.length && !executed) failing.push('runs: none of the top groups ran');
   if (summary && jobs.closed !== summary.accepted + summary.out_of_scope) failing.push(`tally closed ${jobs.closed}, accepted lists ${summary.accepted + summary.out_of_scope}`);
+  const methodWhy = [];
+  if (!canaries.length) methodWhy.push('canaries: none planted (init --canaries)');
+  for (const c of canaries.filter((x) => !x.ok)) methodWhy.push(`canary ${c.path}: ${c.why.join('; ')}`);
+  const shortfalls = methodWhy.length ? ['canary'] : [];
+  if (plan.top.length && !executed) {
+    methodWhy.push('runs: none of the top groups ran');
+    shortfalls.push('coverage');
+  }
   const tokens = spend.total;
   const { t: _v, ...verdicts } = of('verdicts');
   const { t: _e, ...evidenceCounts } = of('evidence');
@@ -2473,6 +2479,8 @@ async function finish(opts, env) {
       out: run.entry,
       stopped: null,
       failing,
+      method: shortfalls.length ? shortfalls : 'ok',
+      method_why: methodWhy.slice(0, FAILING_SHOWN).map((f) => clip(f)),
       bad_lines: ctx.bad,
     },
     exit: failing.length ? EXIT.failing : EXIT.ok,

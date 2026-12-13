@@ -209,7 +209,7 @@ Output: `problem` records, then `summary`.
 ```
 {"t":"problem","id":"b.tsx:2:Pill","kind":"bad_widget"}
 {"t":"problem","kind":"other_share","share":"0.2500"}
-{"t":"summary","rows":8,"rejected":1,"problems":2,"other":2,"other_share":"0.2500"}
+{"t":"summary","rows":8,"rejected":1,"problems":2,"other":2,"other_share":"0.2500","other_allowed":1}
 ```
 Row problem `kind` is one of `bad_widget`, `bad_relation`, `bad_styling`, `bad_effects`, `empty_displays`,
 `restates_name`, `wraps_not_imported`, `wraps_on_hand_rolled`. The `other_share` problem has no `id`.
@@ -242,7 +242,7 @@ Output: `short` records, then `adjusted` records, then `summary`.
 ```
 {"t":"short","path":"src/b.ts","parser":8,"pattern":10}
 {"t":"adjusted","path":"m/models.py","reason":"pattern counts def inside docstrings"}
-{"t":"summary","files":3,"adjusted":0,"parser":51,"pattern":50,"covered":48,"coverage":"0.9600","adjusted_share":"0.0000","pass":false}
+{"t":"summary","files":3,"adjusted":0,"parser":51,"pattern":50,"covered":48,"coverage":"0.9600","misses":2,"allowed":1,"adjusted_share":"0.0000","adjusted_allowed":1,"pass":false}
 ```
 
 ### tally

@@ -109,11 +109,16 @@ Run `families` once more with records declaring canaries 2 to 4 in the family's 
 the family's primaries, 3 in no primaries of that job, 4 in its attached list.
 
 Beyond R9, **the run fails** when:
-- any canary misbehaves, or could not be run;
-- `sites` leaves an `unknown`, or `families` reports a problem;
-- the side-by-side run ran and its planted wrong translation (RUN.md) did not show as differing;
+- `families` reports a problem;
 - a number in the report has no tool record behind it, or a saving is claimed for a drop that `pins` did
   not mark `gross`.
 
-An app whose attribution is below the floor is not a failed run: its bundle cost reads `not measured`,
+**Method** (R9) falls short when:
+- `canary`: any canary misbehaves, or could not be run; the side-by-side run ran and its planted wrong
+  translation (RUN.md) did not show as differing;
+- `coverage`: `sites` leaves an `unknown`.
+
+**Empty** (R9): the scope declares no runtime dependency.
+
+An app whose attribution is below the floor is not a shortfall: its bundle cost reads `not measured`,
 with the coverage `bytes` printed.

@@ -1,0 +1,10 @@
+reduce
+{"t":"now","at":"2026-11-15T12:00:00Z"}
+{"t":"unit","skill":"debt-ledger","scope":".","kind":"source","due":25,"applies":true,"absent":[]}
+{"t":"ledger","line":1,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-01T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"method\":[],\"metric\":\"blanket\",\"value\":4,\"comparable\":\"mode=full;v=1\"}"}
+{"t":"ledger","line":2,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-02T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"method\":[\"canary\",\"canary\"],\"metric\":\"blanket\",\"value\":4,\"comparable\":\"mode=full;v=1\"}"}
+{"t":"ledger","line":3,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-03T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"method\":\"fine\",\"metric\":\"blanket\",\"value\":4,\"comparable\":\"mode=full;v=1\"}"}
+{"t":"ledger","line":4,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-04T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"method\":null,\"metric\":\"blanket\",\"value\":4,\"comparable\":\"mode=full;v=1\"}"}
+{"t":"ledger","line":5,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-05T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"method\":[\"flaky\"],\"metric\":\"blanket\",\"value\":4,\"comparable\":\"mode=full;v=1\"}"}
+{"t":"ledger","line":6,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-06T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"method\":\"ok\",\"metric\":\"blanket\",\"value\":4,\"comparable\":\"mode=full;v=1\"}"}
+{"t":"git","line":6,"ancestor":true,"commits":2}

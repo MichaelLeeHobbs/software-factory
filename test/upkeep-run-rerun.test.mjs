@@ -4,26 +4,35 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { ctx, temp, jsonl, text, git, stage, rowsOf, eligibleRows, callsSince, RULES, judgeAnswers, grouped, judgeRun, askedIn, CANARIES, CANARY_RULES, judgedRun, planPairs, recordFile, finishedRun, fileHash, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
 
-describe('upkeep-run finish: failing runs and partial files', () => {
-  it('fails the run when no canary was planted, after writing everything', () => {
+describe('upkeep-run finish: method shortfalls, failing runs and partial files', () => {
+  it('records a canary shortfall, not a failed run, when no canary was planted, after writing everything', () => {
     const { work, entry, finish } = finishedRun({ canaries: [] });
-    assert.equal(finish.status, 1);
-    assert.deepEqual([finish.summary.canaries, finish.summary.failing], [0, ['canaries: none planted (init --canaries)']]);
+    assert.equal(finish.status, 0);
+    assert.deepEqual([finish.summary.canaries, finish.summary.failing, finish.summary.method, finish.summary.method_why], [0, [], ['canary'], ['canaries: none planted (init --canaries)']]);
     assert.ok(existsSync(join(entry, 'files.jsonl')) && existsSync(join(entry, 'judgments.jsonl')));
     assert.deepEqual(jsonl(join(work, 'canaries.result.jsonl')), []);
   });
 
-  it('fails the run when the positive canary is judged SAME, or its run beside its source is not recorded', () => {
+  it('records a canary shortfall when the positive canary is judged SAME, or its run beside its source is not recorded', () => {
     const { finish } = finishedRun({ rules: RULES });
-    assert.equal(finish.status, 1);
-    assert.deepEqual(finish.summary.failing, ['canary src/lib/humanReadableSize.ts: judged SAME against its source']);
+    assert.deepEqual([finish.status, finish.summary.failing, finish.summary.method], [0, [], ['canary']]);
+    assert.deepEqual(finish.summary.method_why, ['canary src/lib/humanReadableSize.ts: judged SAME against its source']);
 
     const paths = judgedRun();
     assert.equal(stage(['runs', '--work', paths.work]).status, 0);
     const real = planPairs(paths.work).filter((p) => !p.group.startsWith('beside:'));
     assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(real)]).status, 0);
     const r = stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]);
-    assert.deepEqual([r.status, r.summary.failing], [1, ['canary src/lib/humanReadableSize.ts: run beside its source not recorded']]);
+    assert.deepEqual([r.status, r.summary.failing, r.summary.method, r.summary.method_why], [0, [], ['canary'], ['canary src/lib/humanReadableSize.ts: run beside its source not recorded']]);
+  });
+
+  it('records a coverage shortfall beside the canary one when none of the top groups ran', () => {
+    const paths = judgedRun();
+    assert.equal(stage(['runs', '--work', paths.work]).status, 0);
+    const r = stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]);
+    assert.ok(r.summary.top > 0, JSON.stringify(r.summary));
+    assert.deepEqual([r.status, r.summary.executed, r.summary.failing, r.summary.method], [0, 0, [], ['canary', 'coverage']]);
+    assert.equal(r.summary.method_why.at(-1), 'runs: none of the top groups ran');
   });
 
   it('marks a file partial in files.jsonl when the cap left a pair of its rows unjudged', () => {
@@ -38,7 +47,8 @@ describe('upkeep-run finish: failing runs and partial files', () => {
     assert.deepEqual([capped.status, capped.summary.weighted], [4, 300000]);
     const unjudged = jsonl(join(work, 'judged.jsonl')).flatMap((j) => Object.entries(j.verdicts).filter(([, v]) => v === null).map(([m]) => m.split(':')[0]));
     assert.deepEqual([...new Set(unjudged)], ['src/pads.ts']);
-    assert.equal(stage(['finish', '--work', work, '--run-cap', RUN_CAP]).status, 1);
+    const fin = stage(['finish', '--work', work, '--run-cap', RUN_CAP]);
+    assert.deepEqual([fin.status, fin.summary.failing, fin.summary.method], [0, [], ['canary', 'coverage']], JSON.stringify(fin.summary));
     const judge = jsonl(join(root, '.claude', 'clean-code', 'find-reinvention', 'files.jsonl')).filter((l) => l.check === 'judge');
     assert.deepEqual(judge.filter((l) => l.result !== 'ungrouped').map((l) => [l.path, l.result]), [
       ['src/dates.ts', 'judged'],
@@ -102,12 +112,12 @@ describe('upkeep-run finish: failing runs and partial files', () => {
     assert.deepEqual([finish.status, finish.summary.executed, finish.summary.top, finish.summary.not_runnable, finish.summary.failing], [0, 0, 0, 1, []], JSON.stringify(finish.summary));
   });
 
-  it('fails the run when the negative canary is judged VARIANT', () => {
+  it('records a canary shortfall when the negative canary is judged VARIANT', () => {
     const negative = { ...CANARIES[1], path: 'src/lib/formatKb.ts', text: 'export function formatKb(bytes: number): string {\n  return `${bytes / 1024} KB`;\n}\n' };
     const { finish } = finishedRun({ canaries: [CANARIES[0], negative] });
-    assert.equal(finish.status, 1);
-    assert.equal(finish.summary.failing.length, 1);
-    assert.match(finish.summary.failing[0], /^canary src\/lib\/formatKb\.ts: SAME against src\/format\.ts:13:toBytes in G0001/);
+    assert.deepEqual([finish.status, finish.summary.failing, finish.summary.method], [0, [], ['canary']]);
+    assert.equal(finish.summary.method_why.length, 1);
+    assert.match(finish.summary.method_why[0], /^canary src\/lib\/formatKb\.ts: SAME against src\/format\.ts:13:toBytes in G0001/);
     assert.equal(finish.summary.canaries_ok, 1);
   });
 });

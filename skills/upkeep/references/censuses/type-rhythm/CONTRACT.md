@@ -204,7 +204,7 @@ records; `stale` records; `summary`.
 {"t":"spacesite","family":"padding","value":1000,"site":"div.card","elements":40,"caps":12}
 {"t":"owner","owner":"table.grid","sizes":[1500],"elements":260,"caps":30,"screens":15}
 {"t":"stale","site":"h1.hero","reason":"marketing hero"}
-{"t":"summary","mode":"browser","caps":80,"screens":40,"text":5200,"boxes":30000,"skipped":{"excluded":12,"hidden":40,"icon":9},"sizes_in_use":17,"sizes_off":11,"scale_sizes":6,"weights_in_use":4,"weights_off":1,"scale_weights":3,"space_in_use":22,"space_off":9,"scale_space":8,"unassigned_bp":"0.0100","gate":"PASS"}
+{"t":"summary","mode":"browser","caps":80,"screens":40,"text":5200,"boxes":30000,"skipped":{"excluded":12,"hidden":40,"icon":9},"sizes_in_use":17,"sizes_off":11,"scale_sizes":6,"weights_in_use":4,"weights_off":1,"scale_weights":3,"space_in_use":22,"space_off":9,"scale_space":8,"unassigned_bp":"0.0100","unassigned":52,"allowed":260,"gate":"PASS"}
 ```
 
 `prop` is size | weight | line. `status` is one of `on`, `off`, `wrong-role`, `excepted`, `unscaled`,

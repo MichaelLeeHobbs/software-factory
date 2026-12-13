@@ -91,9 +91,14 @@ R10, with REPORT.md; hand back the "do this first" list as the decision list.
 
 Beyond R9, **the run fails** when:
 - `verify --check reports` failed;
-- a chosen lane's canary did not behave as CANARIES.md requires, or could not run;
-- a chosen lane could not get its evidence (it is reported as failed, never silently skipped);
 - a class, rank or count in the report does not come from tool output.
+
+**Method** (R9) falls short when:
+- `canary`: a chosen lane's canary did not behave as CANARIES.md requires, or could not run;
+- `coverage`: a chosen lane could not get its evidence (it is reported as a shortfall, never silently
+  skipped).
+
+**Empty** (R9): never; the Survey marks a repo with no test files not applicable.
 
 Without parallel work, a chunk is done when its lines pass `verify`, and a target is done when every
 mutant outcome is recorded.

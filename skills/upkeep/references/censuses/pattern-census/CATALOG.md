@@ -32,6 +32,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `at` | UTC time the run finished, `YYYY-MM-DDTHH:MM:SSZ` |
 | `commit` | the full commit hash read at the start of the run, with `+dirty` appended if the working tree had changes; `none` without version control |
 | `check` | `fail` if the report says the run failed; `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word; otherwise `pass` |
+| `method` | `ok`, or the sorted list of what fell short under the Check's method conditions (SKILL.md R9) |
 | `degraded` | `false`, or the one missing thing: `browser`, `runtime-evidence`, `ci-history`, `build`, `parser`. This skill always records `false`: without a parser it stops before any cost |
 | `metric` | `off_pattern_families` |
 | `value` | the integer on the report's `Off-pattern families` line, or `null` when the run failed before `census` printed its `family` records |

@@ -192,8 +192,8 @@ Output: `problem` records, then one `group` record per surface and extension wit
 
 ```
 {"t":"problem","kind":"no_sites","path":"src/b.ts","surface":"code","pattern":3,"sites":0}
-{"t":"group","surface":"code","ext":"ts","pattern":10,"sites":9,"matched":9,"coverage":"0.9000","pass":false}
-{"t":"summary","tracked":4,"files":4,"by_bucket":{"doc":1,"source":3},"groups":1,"failed_groups":1,"problems":1,"pass":false}
+{"t":"group","surface":"code","ext":"ts","pattern":10,"sites":9,"matched":9,"coverage":"0.9000","misses":1,"allowed":1,"pass":true}
+{"t":"summary","tracked":4,"files":4,"by_bucket":{"doc":1,"source":3},"groups":1,"failed_groups":0,"problems":1,"pass":false}
 ```
 
 Problem `kind` is one of `unbucketed`, `double`, `untracked`, `uncounted`, `unmeasured`, `no_sites`.

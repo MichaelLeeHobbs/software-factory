@@ -10,7 +10,7 @@ Asset garden: <repo>  commit <hash>  <date>
 Catalog: <folder> (ignored | tracked by version control)   Work folder: <path>, removed
 Passes: removal build <yes|no>, recording <yes|no>, near duplicates <yes|no>, size <yes|no>, icons <yes|no>
 Inventory: <n> assets, <units> vendored units   PASS | FAIL
-References: refcov <coverage per kind>   audit <gaps> gaps   pattern share <share>   PASS | FAIL
+References: refcov <coverage, misses of allowed, per kind>   audit <gaps> gaps   pattern share <share>   PASS | FAIL
 Evidence: build <green/red/not run, network off yes|no>   recording <routes or not run>   logs <window or none>
 Decoder: <name version> | none   Optimiser: <name version> | none   Images viewed: yes | no
 Canaries: <passed> of <n>   PASS | FAIL

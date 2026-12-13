@@ -11,15 +11,15 @@ Theme parity: <app>  commit <hash>  <date>  instance <url the user named>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Browser: <name> <version>  viewport <w>  <OS>   Rendered: yes | no (static only)
 Threshold: WCAG 2.2 <AA|AAA>   Themes: <list>
-Coverage: <collected> of <planned> renders, <blocked> blocked, <skipped> skipped  <coverage>  PASS | PARTIAL | FAIL
+Coverage: <collected> of <planned> renders, <blocked> blocked, <skipped> skipped  <coverage>, <misses> missed of <allowed> allowed  PASS | PARTIAL | FAIL
 Switch: <problems with reason switch> screens did not switch   PASS | FAIL
 Nodes: <PASS> pass, <FAIL> fail, <UNDECIDED> undecided, <SKIPPED> skipped, <EXEMPT> exempt
-Decided: undecided <undecided_share> (<top reasons>), unparsed colours <colour_share>   PASS | FAIL
+Decided: undecided <undecided_share> (<top reasons>), unparsed colours <colour_share>; allowed <undecided_allowed> undecided and <colour_allowed> unparsed  PASS | FAIL
 Clusters: <clusters>; top 3 hold <top3_share> of failing nodes (n/a under 30)
 Fixed colours: <fixed_failing> failing, <fixed_fg + fixed_bg + fixed_both> in all; unmatched keys <missing>
 Fixes: <proven> PROVEN, <partial> PARTIAL, <refuted> REFUTED, <blocked> BLOCKED
 Canaries: <behaved> of <expected> behaved; proof canary PROVEN | not   PASS | FAIL
-Ground truth: <off> of <samples> off by more than 2   PASS | FAIL
+Ground truth: <off> of <samples> off by more than 2, <allowed> allowed   PASS | FAIL
 <upkeep-spend line>  Time: <time> of <time cap>
 ```
 

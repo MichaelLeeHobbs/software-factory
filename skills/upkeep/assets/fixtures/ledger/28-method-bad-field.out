@@ -1,0 +1,9 @@
+{"t":"row","skill":"debt-ledger","scope":".","unit":"applies","status":"measured","reason":null,"metric":"blanket","value":4,"trend":"new_baseline","delta":null,"prev_line":null,"trend_key":null,"at":"2026-11-06T10:00:00Z","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","days":9,"commits":2,"ratio":"0.0800","due":false,"rank":null,"good_line":6,"good_value":4,"line":6}
+{"t":"coverage","scope":".","units":1,"measured":1,"clean":0,"due":0,"needs_setup":0}
+{"t":"total","units":1,"measured":1,"clean":0,"due":0,"needs_setup":0}
+{"t":"problem","line":1,"reason":"bad_field","field":"method"}
+{"t":"problem","line":2,"reason":"bad_field","field":"method"}
+{"t":"problem","line":3,"reason":"bad_field","field":"method"}
+{"t":"problem","line":4,"reason":"bad_field","field":"method"}
+{"t":"problem","line":5,"reason":"bad_field","field":"method"}
+{"t":"summary","read":6,"shown":1,"duplicates":0,"superseded":0,"rejected":5,"rows":1,"due":0,"through":"2026-11-06T10:00:00Z"}

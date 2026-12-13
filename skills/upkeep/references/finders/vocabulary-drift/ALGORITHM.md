@@ -148,8 +148,9 @@ none.
 **Groups.** Group `count` records by (`surface`, extension of `path`). For each group: `pattern` is the
 sum of `pattern`; `sites` is the sum, over its count records, of the sites with that `path` and
 `surface`; `matched` is the sum of `min(sites, pattern)` per count record. Skip groups with `pattern` 0.
-`coverage` is the basis-point ratio `matched / pattern`; `pass` is true when that ratio is at least
-`--min-basis-points`.
+`coverage` is the basis-point ratio `matched / pattern`; `misses` is `pattern - matched`; `allowed` is 0 when
+`--min-basis-points` is 10000, else `max(1, floor((10000 - min-basis-points) * pattern / 10000))` (SKILL.md
+R9's share limits); `pass` is true when `misses` is at most `allowed`.
 
 **Summary**: `tracked` (tracked records), `files` (distinct `file` paths), `by_bucket` (distinct paths
 per bucket, using each path's first `file` record), `groups` (group records printed), `failed_groups`, `problems`, and `pass`:

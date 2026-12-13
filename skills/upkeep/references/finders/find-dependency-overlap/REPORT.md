@@ -11,7 +11,7 @@ Dependency overlap audit: <repo>  commit <hash> [dirty]  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <new packages> new, <removed> removed, <families resolved> resolved | first run
 Inventory: <workspaces> workspaces, <packages> direct packages (<mapped> mapped)   Lockfile check: PASS | user's word
-Coverage: <coverage> over <files> files (<adjusted> adjusted, <excluded> excluded)   PASS | FAIL
+Coverage: <coverage> over <files> files, <misses> missed of <allowed> allowed (<adjusted> adjusted of <adjusted_allowed> allowed, <excluded> excluded)   PASS | FAIL
 Sites: <imports> imports, <unknown> unknown, <unused> unused, <undeclared> undeclared
 Families: <n> (<real> REAL, <complement> COMPLEMENT, <different> DIFFERENT_JOB, <transitional> TRANSITIONAL)
 Bundle: <app> <coverage> | <app> not measured: <reason> ...

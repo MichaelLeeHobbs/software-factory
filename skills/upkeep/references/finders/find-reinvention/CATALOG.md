@@ -49,6 +49,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `at` | UTC time the run finished, `YYYY-MM-DDTHH:MM:SSZ` |
 | `commit` | `init`'s `commit`: the full hash, with `+dirty` if the working tree had changes; `none` without version control |
 | `check` | `fail` if the report says the run failed; `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word; otherwise `pass` |
+| `method` | `finish`'s `method`: `ok`, or the sorted list of what fell short under the Check's method conditions (SKILL.md R9) |
 | `degraded` | `false`, or `parser` when `init` printed `degraded: parser`: the run stopped there, so `check` is `fail` and `value` is `null` |
 | `metric` | `jobs_2plus` |
 | `value` | the integer on the report's `Jobs implemented 2+ times` line, or `null` when the run stopped before `finish` produced it |

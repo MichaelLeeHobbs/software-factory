@@ -1,0 +1,9 @@
+reduce
+{"t":"now","at":"2026-11-15T12:00:00Z"}
+{"t":"unit","skill":"find-token-drift","scope":"apps/web","kind":"source","due":25,"applies":true,"absent":[]}
+{"t":"ledger","line":1,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"find-token-drift\",\"scope\":\"apps/web\",\"at\":\"2026-10-01T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"metric\":\"drifted_values\",\"value\":5,\"comparable\":\"mode=full;v=1\"}"}
+{"t":"ledger","line":2,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"find-token-drift\",\"scope\":\"apps/web\",\"at\":\"2026-10-15T10:00:00Z\",\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"check\":\"pass\",\"method\":[\"canary\"],\"metric\":\"drifted_values\",\"value\":4,\"comparable\":\"mode=full;v=1\"}"}
+{"t":"ledger","line":3,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"find-token-drift\",\"scope\":\"apps/web\",\"at\":\"2026-11-01T10:00:00Z\",\"commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"check\":\"pass\",\"method\":\"ok\",\"metric\":\"drifted_values\",\"value\":3,\"comparable\":\"mode=full;v=1\"}"}
+{"t":"git","line":1,"ancestor":true,"commits":9}
+{"t":"git","line":2,"ancestor":true,"commits":6}
+{"t":"git","line":3,"ancestor":true,"commits":2}

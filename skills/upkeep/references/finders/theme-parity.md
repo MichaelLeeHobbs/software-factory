@@ -79,13 +79,18 @@ Run the pixel ground-truth check (COLLECT.md) through `verify --check truth`. Th
 
 ## Check
 
-Beyond R9, **the run fails** when:
-- the theme switch did not take effect on a screen (`switch` problem), so that theme measured nothing;
-- a canary is missing or lands in the wrong bucket, or the token canary's fix is not PROVEN;
-- ground truth is off on more than 1 sample in 10, or could not run (no screenshots, under 10 samples);
-- `measure` returns FAIL: undecided rows above 5%, or unparsed colours above 1%;
-- a fix line says PROVEN without its re-render output, or a number in the report did not come from the
-  tool.
+Beyond R9, **the run fails** when a fix line says PROVEN without its re-render output, or a number in
+the report did not come from the tool.
+
+**Method** (R9) falls short when:
+- `canary`: a canary is missing or lands in the wrong bucket, or the token canary's fix is not PROVEN;
+  ground truth is off on more samples than its printed allowance (1 in 10), or could not run (no
+  screenshots, under 10 samples);
+- `coverage`: the theme switch did not take effect on a screen (`switch` problem), so that theme
+  measured nothing; `measure` returns FAIL (undecided rows above 5%, or unparsed colours above 1%, past
+  the printed allowance); `verify --check coverage` returns FAIL.
+
+**Empty** (R9): never; the Survey marks an app with one theme not applicable.
 
 A PARTIAL coverage run may report failures but never says the app passes. Without parallel work, render
 one page at a time; a screen and theme is done when its rows are written, and `verify --check coverage`

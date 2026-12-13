@@ -2,7 +2,7 @@
 // find-reinvention's bookkeeping tool. The spec is skills/upkeep/references/finders/find-reinvention/CONTRACT.md
 // and ALGORITHM.md; test/upkeep-tools.test.mjs runs every fixture in skills/upkeep/assets/fixtures/find-reinvention/.
 import { isMain } from './swf-cli.mjs';
-import { ToolError, basisPointText, basisPoints, byteCompare, byteSort, parseToolArgs, readToolInput, runTool } from './upkeep-lib.mjs';
+import { ToolError, basisPointText, basisPoints, byteCompare, byteSort, parseToolArgs, readToolInput, runTool, shareAllowance } from './upkeep-lib.mjs';
 
 const ROW_LISTS = {
   kind: ['utility', 'method', 'framework-bound', 'override', 'component', 'handler'],
@@ -533,7 +533,10 @@ function verifyCoverage(records, options) {
   }
   const coverage = basisPoints(covered, pattern);
   const share = basisPoints(BigInt(adjusts.length), BigInt(counts.length));
-  const pass = counts.length >= 1 && coverage >= BigInt(options['min-basis-points']) && share <= BigInt(options['max-adjusted-basis-points']);
+  const misses = pattern - covered;
+  const allowed = shareAllowance(10000n - BigInt(options['min-basis-points']), pattern);
+  const adjustedAllowed = shareAllowance(BigInt(options['max-adjusted-basis-points']), BigInt(counts.length));
+  const pass = counts.length >= 1 && pattern > 0n && misses <= allowed && BigInt(adjusts.length) <= adjustedAllowed;
   short.sort((a, b) => byteCompare(a.path, b.path));
   const adjustedOut = [...adjusts].sort((a, b) => byteCompare(a.path, b.path)).map((a) => ({ t: 'adjusted', path: a.path, reason: a.reason }));
   const summary = {
@@ -544,7 +547,10 @@ function verifyCoverage(records, options) {
     pattern,
     covered,
     coverage: basisPointText(coverage),
+    misses,
+    allowed,
     adjusted_share: basisPointText(share),
+    adjusted_allowed: adjustedAllowed,
     pass,
   };
   return { records: [...short, ...adjustedOut, summary], exit: pass ? 0 : 1 };

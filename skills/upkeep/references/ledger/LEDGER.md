@@ -39,7 +39,7 @@ Every upkeep entry appends one line at the end of every run, pass or fail:
 `commit` ends in `+dirty` when the tree had changes, and is `none` without version control. `check` is
 `pass`, `partial` or `fail`. `degraded` is `false` or the one missing thing (`browser`,
 `runtime-evidence`, `ci-history`, `build`, `parser`). `comparable` starts with `mode=full` or
-`mode=degraded`, then the skill's own fields sorted by key. Order in the file does not matter. The optional `tokens` is the run's model-weighted tokens, a whole number; leave it out when unknown. The optional `cents` is the run's measured list-price spend, the `cents` that `upkeep-spend.mjs` printed for the report's Spend line (R8); leave it out when that was `null` (a model with no list price).
+`mode=degraded`, then the skill's own fields sorted by key; `empty=1` among them when the entry's empty condition held (SKILL.md R9), recorded with `value` 0. `method` is `ok` when the run's method was sound, or the list of what fell short (`canary`, `coverage`, `process`; SKILL.md R9); a line without it reads as `ok`. Order in the file does not matter. The optional `tokens` is the run's model-weighted tokens, a whole number; leave it out when unknown. The optional `cents` is the run's measured list-price spend, the `cents` that `upkeep-spend.mjs` printed for the report's Spend line (R8); leave it out when that was `null` (a model with no list price).
 
 ## Building the tool's input
 
@@ -65,18 +65,18 @@ Read every input from the repo; never from memory or an earlier sitting.
 | `unmeasured` | no valid ledger line for this unit | unmeasured |
 | `failed` | the latest run failed | failed, last good value beside it |
 | `unverified` | the report on disk does not match the record (`unchecked`, `missing`, `commit`, `value`, `date`) | unverified (reason) |
-| `unproven` | the latest valid run is `partial`, degraded, or from a dirty tree | unproven (reason) |
+| `unproven` | the latest valid run is `partial`, degraded, from a dirty tree, or its method fell short (`method:canary`) | unproven (reason) |
 | `needs_setup` | the Survey found setup missing and the unit has nothing better than the above | needs setup: what |
+| `empty` | a passing run found nothing to compare in the scope (the entry's empty condition) | nothing to compare |
 | `clean` | value 0 from a full, passing, verified, clean-tree run, no commit has touched the scope since, and (runtime) fewer days have passed than the threshold | clean |
 | `was_clean` | a value of 0 that has since aged | was clean at `<short commit>`, N commits (or days) since |
 | `measured` | everything else | the value and metric |
 
-A degraded zero, a partial zero and a dirty-tree zero are never clean. "Last good" is the latest pass
-from a full run on a clean tree, whether or not its report still matches.
+A degraded zero, a partial zero, a dirty-tree zero, an empty zero and a zero whose method fell short are never clean. "Last good" is the latest pass from a full run on a clean tree whose method was `ok`, whether or not its report still matches.
 
 ## Trend
 
-Only against the previous passing, full, clean-tree record of the same skill and scope whose commit is
+Only against the previous passing, full, clean-tree, method-`ok` record of the same skill and scope whose commit is
 an ancestor of the current commit, and only when the latest row is `clean`, `was_clean` or `measured`
 with a known age. Show `down 3` or `up 2` or `same`; `new baseline` when there is no previous record;
 `not comparable (key)` when the `comparable` strings differ, naming the first differing key. Never
@@ -93,16 +93,16 @@ date of the last commit touching any measured scope and the row nearest its thre
 
 ## Coverage
 
-"Measured X of Y": Y counts installed, applicable units with a metric; X counts those that are `clean`,
-`was_clean` or `measured`. Skills not in survey.md, scopes not in the Survey, not-applicable units and
+"Measured X of Y": Y counts installed, applicable units with a metric; X counts those that are `empty`,
+`clean`, `was_clean` or `measured`. Skills not in survey.md, scopes not in the Survey, not-applicable units and
 skills whose evidence is `none` (optimize-comments, optimize-docs, test-purge, guardrails) never count. In a monorepo, print one coverage line per package
 scope plus the repo scope `.`, then the total.
 
 ## Scorecard layout
 
 ```
-Clean-code scorecard: from 14 lines through 2026-11-12T10:00:00Z (thresholds: defaults)
-Measured 6 of 9 (repo 3 of 4; apps/web 2 of 3; apps/admin 1 of 2). Clean 1. Due 3. Needs setup 1.
+Clean-code scorecard: from 16 lines through 2026-11-12T10:00:00Z (thresholds: defaults)
+Measured 7 of 11 (repo 3 of 4; apps/web 2 of 4; apps/admin 2 of 3). Clean 1. Due 4. Needs setup 1.
 
 Skill                       Scope       Status                  Value                 Trend          Last run    Due
 find-reinvention            apps/web    measured                9 jobs_2plus          down 3         2026-11-01  0.16  L7
@@ -112,9 +112,11 @@ find-token-drift            apps/admin  clean                   0 drifted_values
 asset-garden                .           was clean at a1b2c3d, 3 commits since        new baseline   2026-10-01  0.12  L4
 triage-todos                .           failed (last good 5)    -                     -              2026-11-10  #3  L12
 theme-parity                .           needs setup: browser    4 clusters            -              2026-11-10  -  L13
+find-component-reinvention  apps/admin  nothing to compare      0 families_2plus      -              2026-11-10  0.08  L15
+find-token-drift            apps/web    unproven (method:canary) 2 drifted_values     -              2026-11-11  #4  L16
 my-custom-audit             .           not in survey.md        3 things               new baseline   2026-11-10  -  L14
 
-Read 14 lines: 8 shown, 1 duplicate, 4 superseded, 1 rejected (line 6: bad_field check).
+Read 16 lines: 10 shown, 1 duplicate, 4 superseded, 1 rejected (line 6: bad_field check).
 ```
 
 Every row ends with its ledger line number (`L7`); a row without one is a check failure. `#n` is the

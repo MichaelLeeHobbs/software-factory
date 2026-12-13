@@ -217,8 +217,11 @@ Semantic checks: a second `count` with the same `path` is `duplicate`. A second 
 3. `coverage` is the basis-point ratio `covered / loose`, or 0 when `loose` is 0 and `found` is above 0,
    or 10000 when both are 0.
 4. `adjusted_share` is the basis-point ratio `adjusted / files`, or 0 when `files` is 0.
-5. `pass` is true when `files` is at least 1, `coverage` is at least `--min-basis-points`, and
-   `adjusted_share` is at most `--max-adjusted-basis-points`. An empty input never passes.
+5. `misses` is `loose - covered`, `allowed` is `allowance(10000 - min-basis-points, loose)` and
+   `adjusted_allowed` is `allowance(max-adjusted-basis-points, files)`, where `allowance(L, n)` is 0 when `L` is 0, else `max(1, floor(L * n / 10000))` (SKILL.md R9's share limits).
+   `pass` is true when `files` is at least 1, `adjusted` is at most `adjusted_allowed`, and either
+   `loose` is above 0 with `misses` at most `allowed` or `loose` and `found` are both 0. An empty
+   input never passes.
 6. Print a `short` record for every non-adjusted file whose `found` is less than its `loose`, sorted by
    `path`. Then an `adjusted` record for every adjusted file, sorted by `path`. Then `summary`. Exit 1 if
    `pass` is false.

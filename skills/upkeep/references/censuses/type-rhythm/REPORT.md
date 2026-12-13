@@ -20,7 +20,7 @@ Canaries: <passed> of <entries>   PASS | FAIL   <logged-out not applicable: the 
 Sizes: <sizes_in_use> in use, the scale has <scale_sizes>, <sizes_off> off-scale
 Weights: <weights_in_use> in use, scale <scale_weights>, <weights_off> off-scale
 Spacing: <space_in_use> values in use, scale <scale_space>, <space_off> off-scale
-Unassigned text: <unassigned_bp>   PASS | FAIL
+Unassigned text: <unassigned_bp>, <unassigned> of <text> elements, <allowed> allowed   PASS | FAIL
 ```
 
 "Role fit: not graded" when no size step names its roles. If any line says FAIL, say first, above the

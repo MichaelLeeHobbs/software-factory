@@ -97,11 +97,17 @@ languages, each with its own producer, consumer, binding and config scoped to it
 
 At planting, probe once whether the producer's serializer runs in the bare runtime: the expected evidence
 basis is then `run`, otherwise `sample`. A canary consumer uses the repo's validator library if it has
-one, otherwise a static type with expected basis `typecheck`. Beyond R9, **the run fails** when:
-- a canary's grouping, kind, direction, verdict or evidence basis differs from `canaries.expected`, or a
-  positive canary's cell does not show in its proof;
-- none of the top 10 BREAKING cells has evidence beyond `uncited` although at least one was provable;
-- a group holding an UNRESOLVED, BLOCKED or `uncited` cell is reported as clean.
+one, otherwise a static type with expected basis `typecheck`. Beyond R9, **the run fails** when a
+group holding an UNRESOLVED, BLOCKED or `uncited` cell is reported as clean.
+
+**Method** (R9) falls short when:
+- `canary`: a canary's grouping, kind, direction, verdict or evidence basis differs from
+  `canaries.expected`, or a positive canary's cell does not show in its proof;
+- `coverage`: none of the top 10 BREAKING cells has evidence beyond `uncited` although at least one was
+  provable.
+
+**Empty** (R9): the scope has no shape that crosses the wire: no producer with a consumer, bound or
+unbound.
 
 ## Fallbacks
 

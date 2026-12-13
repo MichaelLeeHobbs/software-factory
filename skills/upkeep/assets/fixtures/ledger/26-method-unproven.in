@@ -1,0 +1,7 @@
+reduce
+{"t":"now","at":"2026-11-15T12:00:00Z"}
+{"t":"unit","skill":"theme-parity","scope":"apps/web","kind":"runtime","due":30,"applies":true,"absent":[]}
+{"t":"ledger","line":1,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"theme-parity\",\"scope\":\"apps/web\",\"at\":\"2026-11-01T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"method\":\"ok\",\"metric\":\"failing_pairs\",\"value\":6,\"comparable\":\"mode=full;themes=2\"}"}
+{"t":"ledger","line":2,"text":"{\"degraded\":false,\"report\":null,\"skill\":\"theme-parity\",\"scope\":\"apps/web\",\"at\":\"2026-11-10T10:00:00Z\",\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"check\":\"pass\",\"method\":[\"coverage\",\"canary\"],\"metric\":\"failing_pairs\",\"value\":0,\"comparable\":\"mode=full;themes=2\"}"}
+{"t":"git","line":1,"ancestor":true,"commits":4}
+{"t":"git","line":2,"ancestor":true,"commits":1}

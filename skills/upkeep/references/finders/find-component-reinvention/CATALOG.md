@@ -32,6 +32,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `at` | UTC time the run finished, `YYYY-MM-DDTHH:MM:SSZ` |
 | `commit` | the full commit hash read at the start of the run, with `+dirty` appended if the working tree had changes; `none` without version control |
 | `check` | `fail` if the report says the run failed; `partial` if any check line reads PARTIAL, UNCONFIRMED, not run, or user's word; otherwise `pass` |
+| `method` | `ok`, or the sorted list of what fell short under the Check's method conditions (SKILL.md R9) |
 | `degraded` | `false`, or the one missing thing: `browser`, `runtime-evidence`, `ci-history`, `build`, `parser`. Record `browser` when the visual half did not run (any static fallback trigger: a static run without rendering); such a run also has `check` `fail` |
 | `metric` | `families_2plus` |
 | `value` | the integer on the report's `Families implemented 2+ times` line, or `null` when the run stopped before `tally` produced it |

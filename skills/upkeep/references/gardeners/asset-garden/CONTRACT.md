@@ -215,7 +215,7 @@ how many references the extraction found and how many a broader line pattern mat
 Output: `short` records, then `kind` records, then `summary`.
 ```
 {"t":"short","path":"src/a.html","kind":"html","extracted":3,"pattern":5}
-{"t":"kind","kind":"html","files":2,"extracted":9,"pattern":10,"covered":8,"coverage":"0.8000","pass":false}
+{"t":"kind","kind":"html","files":2,"extracted":9,"pattern":10,"covered":8,"coverage":"0.8000","misses":2,"allowed":1,"pass":false}
 {"t":"summary","files":2,"kinds":1,"pass":false}
 ```
 

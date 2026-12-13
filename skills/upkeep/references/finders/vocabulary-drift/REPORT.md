@@ -13,7 +13,7 @@ the cap the owner approved (R8); `tally`'s `spend` and any other model-spend fig
 Vocabulary audit: <repo or package>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <reuse> reused, <rejudge> rejudged, <added> added, <removed> removed | first run
-Coverage: <groups> surface/extension groups, <failed> failed, <problems> problems   PASS | FAIL
+Coverage: <groups> surface/extension groups, <failed> failed (each with its `misses` of `allowed`), <problems> problems   PASS | FAIL
 Sites: <sites> (<by surface>)   Terms: <terms>   Tokens: <kept> kept, <stopped> stopped, <short> short
 Contexts: <list or "top-level folders">   Seeds: <files> files, <read> of <lines> lines | none
 Concepts: <concepts>   Mapped: <mapped> of <required> required terms   PASS | FAIL

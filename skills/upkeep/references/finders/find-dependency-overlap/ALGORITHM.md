@@ -196,8 +196,9 @@ unattributed. Otherwise the units go to the segment's source string, classified 
 count as `initial`, the rest as `lazy`. Only segments covering at least one unit count toward packages
 and copy roots. `copies` is the number of distinct copy roots of that package in the app. `first_party`
 is the units that went to first-party sources. `unattributed` is `total` minus `first_party` minus every
-package's units. `coverage` is the basis-point ratio `(total - unattributed) / total`. `pass` is true
-when `total` is above 0 and `coverage` is at least `--min-basis-points`.
+package's units. `coverage` is the basis-point ratio `(total - unattributed) / total`. `allowed` is
+`allowance(10000 - min-basis-points, total)`, where `allowance(L, n)` is 0 when `L` is 0, else `max(1, floor(L * n / 10000))` (SKILL.md R9's share limits). `pass` is true when `total` is above 0
+and `unattributed` is at most `allowed`.
 
 **Output.** For each app in sorted order: a `size` record per package with at least one unit, sorted by
 package, then the `app` record. Then `summary`: `apps`, `chunks` (number of `chunk` records), `failed`
@@ -211,14 +212,17 @@ record of its own type: `duplicate`. An `adjust` whose `path` has no `count` rec
 1. `unlisted`: each `tracked` path with no `count` and no `exclude` record, sorted.
 2. Over files that are not adjusted, per workspace and in total: `parser` is the sum of `parser`,
    `pattern` the sum of `pattern`, `covered` the sum of `min(parser, pattern)` per file, `coverage` the
-   basis-point ratio `covered / pattern`.
-3. A workspace passes when its `pattern` is 0 or its `coverage` is at least `--min-basis-points`. Every
+   basis-point ratio `covered / pattern`, `misses` = `pattern - covered`, and `allowed` =
+   `allowance(10000 - min-basis-points, pattern)`, where `allowance(L, n)` is 0 when `L` is 0, else `max(1, floor(L * n / 10000))` (SKILL.md R9's share limits).
+3. A workspace passes when its `pattern` is 0 or its `misses` is at most its `allowed`. Every
    workspace named by a `count` record gets a record, even when all its files are adjusted.
-4. `adjusted_share` is the basis-point ratio of `adjust` records to `count` records.
-5. `pass` is true when there is at least one `count` record, the total `coverage` is at least
-   `--min-basis-points`, `adjusted_share` is at most `--max-adjusted-basis-points`, every workspace
+4. `adjusted_share` is the basis-point ratio of `adjust` records to `count` records, and
+   `adjusted_allowed` is `allowance(max-adjusted-basis-points, count records)`.
+5. `pass` is true when there is at least one `count` record, the total `pattern` is above 0, the total
+   `misses` is at most the total `allowed`, `adjusted` is at most `adjusted_allowed`, every workspace
    passes, and nothing is unlisted. An empty input never passes.
 6. Print the `unlisted` records; a `short` record for each non-adjusted file whose `parser` is below its
    `pattern`, sorted by path; an `adjusted` record per `adjust`, sorted by path; the `workspace` records,
    sorted; then `summary` with `files` (count records), `adjusted`, `unlisted`, then the totals,
-   `coverage`, `adjusted_share` and `pass`. Exit 1 if `pass` is false.
+   `coverage`, `misses`, `allowed`, `adjusted_share`, `adjusted_allowed` and `pass`. Exit 1 if `pass`
+   is false.

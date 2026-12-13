@@ -8,4 +8,4 @@
 {"t":"problem","id":"c.tsx:9:JobState","kind":"wraps_not_imported"}
 {"t":"problem","id":"d.tsx:1:Empty","kind":"wraps_on_hand_rolled"}
 {"t":"problem","kind":"other_share","share":"0.3333"}
-{"t":"summary","rows":6,"rejected":3,"problems":10,"other":2,"other_share":"0.3333"}
+{"t":"summary","rows":6,"rejected":3,"problems":10,"other":2,"other_share":"0.3333","other_allowed":1}

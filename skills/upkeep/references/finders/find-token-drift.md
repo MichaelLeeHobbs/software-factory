@@ -110,6 +110,13 @@ and the canary run's output:
 9. A chart palette array with one entry equal to a canary token: the judge, blind to which cluster is
    the canary ([JUDGE.md](find-token-drift/JUDGE.md) "Calibration"), plans KEEP `palette`.
 
-Beyond R9, **the run fails** when: the tripwire passes; any canary fails; or the judge's plan still has
-rejected rows after one resend and they cover more than 10% of judged uses. If the judge and the
-extractors shared one context, say so in the header.
+Beyond R9, **the run fails** when the tripwire passes.
+
+**Method** (R9) falls short when:
+- `canary`: any canary fails;
+- `coverage`: the judge's plan still has rejected rows after one resend and they cover more than 10% of
+  judged uses, past R9's allowance.
+
+If the judge and the extractors shared one context, say so in the header.
+
+**Empty** (R9): the scope holds no style value: `sweep` finds no occurrence.

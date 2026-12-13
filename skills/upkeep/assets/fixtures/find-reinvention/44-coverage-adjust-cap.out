@@ -1,0 +1,3 @@
+{"t":"adjusted","path":"m/models.py","reason":"pattern counts def inside docstrings"}
+{"t":"adjusted","path":"m/views.py","reason":"generated file"}
+{"t":"summary","files":3,"adjusted":2,"parser":10,"pattern":10,"covered":10,"coverage":"1.0000","misses":0,"allowed":1,"adjusted_share":"0.6666","adjusted_allowed":1,"pass":false}

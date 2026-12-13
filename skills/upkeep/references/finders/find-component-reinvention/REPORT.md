@@ -14,7 +14,7 @@ any other model-spend figure or unit stay off it.
 Component reinvention audit: <package>  commit <hash>  <date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <reused> reused, <changed> changed, <added> added, <removed> removed | first run
-Coverage: <coverage> over <files> files (<adjusted> adjusted: <reasons>)   PASS | FAIL
+Coverage: <coverage> over <files> files, <misses> missed of <allowed> allowed (<adjusted> adjusted of <adjusted_allowed> allowed: <reasons>)   PASS | FAIL
 Rows: <total> (<eligible> eligible; <by widget, top 8>)   Excluded: <total> (<by reason>)
 Groups: <judged> judged of <groups>; <oversize> classes split; residuals judged <residuals judged> of <formed>, <left> left unjudged (one level)
 Visual proof: rendered | FAIL (not run: <trigger>)   Locale <x>, zone <y>, fonts <loaded | fallback>

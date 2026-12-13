@@ -97,13 +97,16 @@ LEDGER.md lists them, including the `history` record as a new line. Then append 
 ## Check
 
 Beyond R9, **the run fails** when:
-- a detected baseline has no `adapt` support;
-- `owner` reports `unsupported_pattern`;
-- version control skipped rename detection;
-- a canary item is missed, misclassified or wrongly counted, or a canary negative is counted;
-- a baseline canary unit lands outside its planted class;
 - a re-derived date disagrees with blame;
 - the tool reports `conserved` false for any source.
+
+**Method** (R9) falls short when:
+- `canary`: a planted item is missed, misclassified or wrongly counted, or a planted negative is
+  counted; a baseline canary unit lands outside its planted class;
+- `coverage`: a detected baseline has no `adapt` support, or `owner` reports `unsupported_pattern`;
+- `process`: version control skipped rename detection.
+
+**Empty** (R9): never; every source scope has code to scan, and no debt in it is a clean result.
 
 Only blame benefits from parallel calls; without them, run it one file at a time, and a file is done once
 its dates are written.

@@ -147,7 +147,7 @@ Input:
 Output: `problem` records sorted by `path` then `kind`, then one `summary`.
 ```
 {"t":"problem","path":"b.less","kind":"unparsed"}
-{"t":"summary","counted":50,"parsed":49,"unparsed":1,"missing":0,"extra":0,"coverage":"0.9800","pass":false}
+{"t":"summary","counted":50,"parsed":49,"unparsed":1,"missing":0,"extra":0,"coverage":"0.9800","misses":1,"allowed":1,"pass":true}
 ```
 `kind` is `missing` (counted, no `file` record), `unparsed` (counted, `parsed` false) or `extra` (a
 non-canary `file` record nobody counted). Canary `file` records are ignored. The exit code follows
