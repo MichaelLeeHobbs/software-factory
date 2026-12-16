@@ -50,10 +50,12 @@ All five types go to `reduce`. Required fields, in the order they are checked:
 
 - `{"t":"now","at":time}`: the current UTC time. Exactly one.
 - `{"t":"unit","skill":name,"scope":scope,"kind":str,"due":int,"applies":bool,"absent":names}`: one
-  Survey unit, one per installed skill and scope. `kind` is `source`, `runtime` or `none` (a skill with
-  no metric). `due` is the threshold: commits for `source`, days for `runtime`, at least 1 for both;
-  any `int` for `none`. `applies` is the Survey verdict. `absent` names the setup the Survey found
-  missing; an empty array means nothing is missing.
+  Survey unit, one per installed skill and scope. `kind` is `source`, `runtime`, `suite` or `none` (a skill with
+  no metric). `due` is the threshold: commits for `source`, days for `runtime`, the percentage of the
+  scope's test cases for `suite`, at least 1 for all three; any `int` for `none`. `applies` is the Survey
+  verdict. `absent` names the setup the Survey found missing; an empty array means nothing is missing.
+  Optional, checked only when present: `floor`, an `int`, the fewest added cases that make a `suite`
+  unit due (absent reads as 0; ignored for other kinds).
 - `{"t":"ledger","line":int,"text":str}`: one non-empty line of `ledger.jsonl`, exactly as read, and its
   line number in that file (at least 1).
 - `{"t":"report","line":int,"found":bool}` plus, when `found` is true, `"commit":str,"value":int|null,
@@ -61,9 +63,12 @@ All five types go to `reduce`. Required fields, in the order they are checked:
   that file does not exist. `date` is the report's run date as `YYYY-MM-DD`.
 - `{"t":"git","line":int,"ancestor":bool,"commits":int}`: for ledger line `line`, whether its commit
   (without `+dirty`) is an ancestor of the current commit, and if so how many commits touching its scope
-  came after it. Send `ancestor` false, `commits` 0 for a commit that cannot be found.
+  came after it. Send `ancestor` false, `commits` 0 for a commit that cannot be found. Optional, checked
+  only when present: `cases_before` and `cases_after`, each an `int`, the test cases in the scope's test
+  files at the run's end (the record's own count, or at its commit without one) and at the current commit. Send both for a line of a `suite` unit whose commit
+  is an ancestor.
 
-A `kind` outside its list, a `due` of 0 for `source` or `runtime`, a `scope` or `time` of the wrong form,
+A `kind` outside its list, a `due` of 0 for `source`, `runtime` or `suite`, a `scope` or `time` of the wrong form,
 or a ledger `line` of 0 is `bad_field`. A `report` with `found` true that lacks `commit`, `value` or
 `date` is `missing_field`.
 
@@ -74,7 +79,8 @@ second `report` or a second `git` for the same `line` is `duplicate`. After thos
 all is `no_now` on line 0.
 
 Send a `report` and a `git` record for every ledger line you can. A missing `report` fact makes a row
-`unverified (unchecked)`; a missing `git` fact makes its age unknown. Neither is an error.
+`unverified (unchecked)`; a missing `git` fact makes its age unknown, and so does a `suite` line's `git`
+fact without both case counts. Neither is an error.
 
 ## Ledger records
 
@@ -145,6 +151,7 @@ ledger line, sorted by `line`; one `summary`.
 | `trend_key` | for `not_comparable`, the first `comparable` key that differs |
 | `days` | whole days from the latest valid record's `at` to `now` |
 | `commits` | commits touching the scope since the latest valid record; `null` when its age is unknown |
+| `cases_before`, `cases_added`, `cases_need` | present only on a row whose unit's kind is `suite`, right after `commits`: the scope's test cases the latest valid record left, the cases added since (negative when tests were deleted), and the added cases that make it due; all `null` when its age is unknown |
 | `ratio` | age over threshold, for a measured row of an applicable unit |
 | `due` | whether the row is due |
 | `rank` | the recommendation order among due rows, from 1 |
