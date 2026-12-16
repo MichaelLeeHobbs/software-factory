@@ -7,7 +7,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { git } from './swf-profile.mjs';
-import { CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, runTool, scopeUnitProblem } from './upkeep-lib.mjs';
+import { CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, runTool, scopeUnitProblem } from './upkeep-lib.mjs';
 
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo>
        upkeep-append.mjs settled --root <repo> --entry <entry> [--package <repo path, default .>]
@@ -227,20 +227,7 @@ function write(parsed, stdin) {
   return { records: [{ t: 'written', path, bytes: body.length, shared }], exit: exact ? 0 : 1 };
 }
 
-const readObjects = (path) => {
-  if (!existsSync(path)) return [];
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .map((line) => {
-      try {
-        const rec = JSON.parse(line);
-        return rec && typeof rec === 'object' && !Array.isArray(rec) ? rec : null;
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean);
-};
+const readObjects = (path) => readJsonl(path).filter((rec) => rec && typeof rec === 'object' && !Array.isArray(rec));
 
 // A decision is open while its latest line in the file is `open: true` (SKILL.md R10 and R12 step 4).
 export function openDecisions(lines) {
@@ -260,7 +247,11 @@ export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.no
   const threshold = dueOverride ?? rule.due;
   const lines = ledger.filter((rec) => rec.skill === entry && scopePath(String(rec.scope ?? '.').replace(/\\/g, '/')) === pkg);
   if (!lines.length) return { due: true, why: 'never measured' };
-  const last = lines.reduce((a, b) => (String(b.at ?? '') >= String(a.at ?? '') ? b : a));
+  const time = (rec) => {
+    const t = Date.parse(rec.at ?? '');
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  const last = lines.reduce((a, b) => (time(b) >= time(a) ? b : a));
   if (last.check !== 'pass') return { due: true, why: `the last run's check is ${last.check}` };
   if (last.degraded) return { due: true, why: `the last run was degraded (${last.degraded})` };
   if ((last.method ?? 'ok') !== 'ok') return { due: true, why: `the last run's method fell short (${[last.method].flat().join(', ')})` };
@@ -275,7 +266,9 @@ export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.no
   const days = Number.isNaN(at) ? Infinity : Math.floor((now - at) / DAY);
   const since = `last run ${commit.slice(0, 7)} on ${String(last.at ?? 'an unknown date').slice(0, 10)}`;
   if (rule.evidence === 'runtime') return { due: days >= threshold, why: `${since}, ${days} days ago (due at ${threshold})` };
-  const commits = Number(git(root, ['rev-list', '--count', `${commit}..HEAD`, ...(pkg === '.' ? [] : ['--', pkg])], { timeout: 10000 }) ?? 0);
+  const counted = git(root, ['rev-list', '--count', `${commit}..HEAD`, ...(pkg === '.' ? [] : ['--', pkg])], { timeout: 10000 });
+  if (counted === null) return { due: true, why: `${since}; git could not count the commits since` };
+  const commits = Number(counted);
   return { due: commits >= threshold && days >= 7, why: `${since}, ${commits} commits touching the scope since (due at ${threshold}) and ${days} days ago (due at 7)` };
 }
 

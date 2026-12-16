@@ -9,6 +9,7 @@ import { CANDIDATE_ENTRIES, candidates } from '../bin/upkeep-probe.mjs';
 import { SCOPE_UNITS } from '../bin/upkeep-lib.mjs';
 import { git, isolateGit } from './fixtures/git-sandbox.mjs';
 
+const WORK = mkdtempSync(join(tmpdir(), 'upkeep-work-'));
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-probe.mjs');
 
 function put(root, files) {
@@ -79,11 +80,18 @@ test('asset-garden counts image, font and SVG files outside dependency and build
   assert.deepEqual(count(root, 'asset-garden', '.'), [3, ['fonts/body.woff2', 'public/logo.png', 'src/icon.svg']]);
 });
 
-test('find-dependency-overlap counts direct dependencies, and none without a lockfile or below two', () => {
+test('find-dependency-overlap counts direct dependencies, lockfile or not, and none below two', () => {
   const two = { 'package.json': '{"dependencies":{"dayjs":"1"},"devDependencies":{"luxon":"3"}}' };
   assert.deepEqual(count(repo({ ...two, 'pnpm-lock.yaml': '' }), 'find-dependency-overlap', '.'), [2, ['dayjs', 'luxon']]);
-  assert.deepEqual(count(repo(two), 'find-dependency-overlap', '.'), [0, []]);
+  assert.deepEqual(count(repo(two), 'find-dependency-overlap', '.'), [2, ['dayjs', 'luxon']]);
   assert.deepEqual(count(repo({ 'package.json': '{"dependencies":{"dayjs":"1"}}', 'pnpm-lock.yaml': '' }), 'find-dependency-overlap', '.'), [0, []]);
+});
+
+test('find-dependency-overlap never reads zero while a manifest it can\'t read is in scope', () => {
+  assert.deepEqual(count(repo({ 'pyproject.toml': '[project]\ndependencies = ["httpx", "requests"]\n', 'uv.lock': '' }), 'find-dependency-overlap', '.'), [1, ['(pyproject.toml)']]);
+  assert.deepEqual(count(repo({ 'requirements.txt': 'arrow\npendulum\n' }), 'find-dependency-overlap', '.'), [1, ['(requirements.txt)']]);
+  assert.deepEqual(count(repo({ 'go.mod': 'module x\nrequire a v1\n', 'go.sum': '' }), 'find-dependency-overlap', '.'), [1, ['(go.mod)']]);
+  assert.deepEqual(count(repo({ 'package.json': '{not json' }), 'find-dependency-overlap', '.'), [1, ['(package.json)']]);
 });
 
 test('css-override-census counts stylesheets, style blocks and CSS-in-JS, not tests or plain code', () => {
@@ -112,9 +120,10 @@ test('find-token-drift counts style and theme files holding design values, in it
   assert.deepEqual(count(root, 'find-token-drift', 'apps/web'), [2, ['apps/web/src/a.css', 'apps/web/src/theme.json']]);
 });
 
-test('a scope with no candidates is zero, and shows no examples', () => {
-  const r = candidates({ root: repo({ 'src/a.ts': 'export const a = 1;\n' }), entry: 'debt-ledger' });
-  assert.deepEqual(r, { t: 'candidates', entry: 'debt-ledger', scope: '.', unit: 'file', count: 0, examples: [], zero: true, canary: null });
+test('a scope with no candidates is zero only once the probe canary is found, and shows no examples', () => {
+  const root = repo({ 'src/a.ts': 'export const a = 1;\n' });
+  assert.deepEqual(candidates({ root, entry: 'debt-ledger', work: WORK }), { t: 'candidates', entry: 'debt-ledger', scope: '.', unit: 'file', count: 0, examples: [], zero: true, canary: 'found' });
+  assert.deepEqual([candidates({ root, entry: 'debt-ledger' })].map((r) => [r.count, r.zero, r.canary]), [[0, false, null]]);
 });
 
 test('each entry\'s probe canary is written into the work folder and found by the same test (#124)', () => {
@@ -130,34 +139,42 @@ test('each entry\'s probe canary is written into the work folder and found by th
 test('a delta with no candidate among the changed files at either commit carries the last result forward', () => {
   const { root, first, commit } = gitRepo({ 'src/a.ts': 'export const a = 1;\n', 'src/b.ts': '// TODO: old debt\n' });
   const at = commit({ 'src/a.ts': 'export const a = 2;\n' });
-  const r = candidates({ root, entry: 'debt-ledger', since: `${first}+dirty`, at });
-  assert.deepEqual(r, { t: 'delta', entry: 'debt-ledger', scope: '.', since: first, at, changed: 1, before: 0, after: 0, examples: [], carry: true, why: 'no candidates in the 1 changed file at either commit', canary: null });
+  const r = candidates({ root, entry: 'debt-ledger', work: WORK, since: first, at });
+  assert.deepEqual(r, { t: 'delta', entry: 'debt-ledger', scope: '.', since: first, at, changed: 1, before: 0, after: 0, examples: [], carry: true, why: 'no candidates in the 1 changed file at either commit', canary: 'found' });
+  assert.deepEqual([candidates({ root, entry: 'debt-ledger', since: first, at })].map((r) => [r.carry, r.why]), [[false, 'no probe canary ran (give --work): run in full']]);
+});
+
+test('a delta from a dirty-tree run never carries', () => {
+  const { root, first, commit } = gitRepo({ 'src/a.ts': 'export const a = 1;\n' });
+  const at = commit({ 'src/a.ts': 'export const a = 2;\n' });
+  const r = candidates({ root, entry: 'debt-ledger', work: WORK, since: `${first}+dirty`, at });
+  assert.deepEqual([r.carry, r.changed, r.why], [false, null, `the last run measured a dirty tree at ${first}: run in full`]);
 });
 
 test('a delta whose changed files hold a candidate at either commit runs in full', () => {
   const { root, first, commit } = gitRepo({ 'src/a.ts': 'export const a = 1;\n', 'src/b.ts': '// TODO: old debt\n' });
   const added = commit({ 'src/a.ts': '// HACK: retry twice\n' });
-  assert.deepEqual([candidates({ root, entry: 'debt-ledger', since: first, at: added })].map((r) => [r.before, r.after, r.carry, r.examples]), [[0, 1, false, ['src/a.ts']]]);
+  assert.deepEqual([candidates({ root, entry: 'debt-ledger', work: WORK, since: first, at: added })].map((r) => [r.before, r.after, r.carry, r.examples]), [[0, 1, false, ['src/a.ts']]]);
   const removed = commit({ 'src/b.ts': 'export const b = 1;\n' });
-  assert.deepEqual([candidates({ root, entry: 'debt-ledger', since: added, at: removed })].map((r) => [r.before, r.after, r.carry]), [[1, 0, false]]);
+  assert.deepEqual([candidates({ root, entry: 'debt-ledger', work: WORK, since: added, at: removed })].map((r) => [r.before, r.after, r.carry]), [[1, 0, false]]);
   const deleted = commit({ 'src/a.ts': null });
-  assert.equal(candidates({ root, entry: 'debt-ledger', since: removed, at: deleted }).carry, false);
+  assert.equal(candidates({ root, entry: 'debt-ledger', work: WORK, since: removed, at: deleted }).carry, false);
 });
 
 test('an asset-garden delta runs in full when a changed file names an asset', () => {
   const { root, first, commit } = gitRepo({ 'public/logo.png': 'x', 'src/a.ts': 'export const a = 1;\n' });
   const unrelated = commit({ 'src/a.ts': 'export const a = 2;\n' });
-  assert.equal(candidates({ root, entry: 'asset-garden', since: first, at: unrelated }).carry, true);
+  assert.equal(candidates({ root, entry: 'asset-garden', work: WORK, since: first, at: unrelated }).carry, true);
   const mention = commit({ 'src/a.ts': 'export const logo = "/logo.png";\n' });
-  assert.equal(candidates({ root, entry: 'asset-garden', since: unrelated, at: mention }).carry, false);
+  assert.equal(candidates({ root, entry: 'asset-garden', work: WORK, since: unrelated, at: mention }).carry, false);
 });
 
 test('a find-dependency-overlap delta runs in full when a manifest or lockfile changed', () => {
   const { root, first, commit } = gitRepo({ 'package.json': '{}', 'src/a.ts': 'export const a = 1;\n' });
   const code = commit({ 'src/a.ts': 'export const a = 2;\n' });
-  assert.equal(candidates({ root, entry: 'find-dependency-overlap', since: first, at: code }).carry, true);
+  assert.equal(candidates({ root, entry: 'find-dependency-overlap', work: WORK, since: first, at: code }).carry, true);
   const lock = commit({ 'pnpm-lock.yaml': 'lockfileVersion: 9\n' });
-  assert.equal(candidates({ root, entry: 'find-dependency-overlap', since: code, at: lock }).carry, false);
+  assert.equal(candidates({ root, entry: 'find-dependency-overlap', work: WORK, since: code, at: lock }).carry, false);
 });
 
 test('a delta from a commit that is not an ancestor runs in full', () => {
@@ -166,7 +183,7 @@ test('a delta from a commit that is not an ancestor runs in full', () => {
   const side = commit({ 'b.ts': 'export const b = 1;\n' });
   git(root, 'checkout', '--quiet', 'main');
   const main = commit({ 'c.ts': 'export const c = 1;\n' });
-  const r = candidates({ root, entry: 'debt-ledger', since: side, at: main });
+  const r = candidates({ root, entry: 'debt-ledger', work: WORK, since: side, at: main });
   assert.deepEqual([r.carry, r.changed, r.why], [false, null, `${side} is not an ancestor of ${main}: run in full`]);
 });
 

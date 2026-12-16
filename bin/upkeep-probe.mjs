@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, posix, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { globToRegExp, isMain } from './swf-cli.mjs';
@@ -21,13 +21,15 @@ Entries: ${ENTRIES.join(', ')}.
 
 candidates is SKILL.md R0's candidate check, for ${CANDIDATE_ENTRIES.join(', ')}. It prints one line:
   {"t":"candidates","entry","scope","unit","count","examples","zero","canary"}: the candidate files
-    (unit "file") or direct dependencies (unit "dependency", 0 below two) in the scope's current files;
-    zero is true when count is 0 and the canary was not missed.
+    (unit "file") or direct dependencies (unit "dependency": 0 below two, and a manifest other than package.json counts as one it can't read,
+    so it is never 0) in the scope's current files;
+    zero is true only when count is 0 and the canary was found.
   with --since, {"t":"delta",...,"changed","before","after","examples","carry","why","canary"}:
     the files changed in the scope between --since and --at, and how many are candidates at each
-    commit; carry is true when neither commit has one, so the last run's result still stands.
---work writes the entry's probe canary into <folder>/probe-canary/<entry>/ and tests it the same way:
-"found", "missed" (zero and carry are then false) or, without --work, null.
+    commit; carry is true when neither commit has one and the canary was found, so the last run's
+    result still stands. A --since ending in +dirty never carries.
+--work writes the entry's probe canary into <folder>/probe-canary/<entry>/ and runs the full check on
+that folder: "found", "missed" or, without --work, null. Only "found" lets zero or carry be true.
 Exit codes: 0 ok; 2 usage.`;
 
 const MAX_READ = 1 << 20;
@@ -312,33 +314,43 @@ function inScope(root, entry, scope, files, packageUnit) {
   return files.filter((p) => (p === scope || p.startsWith(prefix)) && !CATALOG_DIR.test(p) && !deeper.some((d) => p.startsWith(`${d}/`)));
 }
 
-function directDependencies(root, files, read) {
+// Direct dependencies named in package.json files; any other manifest counts as one entry the probe can't read, and
+// one such entry keeps the count from reading as zero.
+function directDependencies(files, read) {
   const names = new Set();
-  const lockfile = files.some((p) => LOCKFILE.test(base(p))) || existsSync(join(root, 'pnpm-lock.yaml')) || existsSync(join(root, 'package-lock.json')) || existsSync(join(root, 'yarn.lock'));
-  if (!lockfile) return [];
   for (const p of files.filter((f) => base(f) === 'package.json')) {
     let m;
     try {
       m = JSON.parse(read(p));
     } catch {
+      names.add(`(${p})`);
       continue;
     }
     for (const n of Object.keys({ ...m.dependencies, ...m.devDependencies, ...m.peerDependencies, ...m.optionalDependencies })) names.add(n);
   }
-  for (const p of files.filter((f) => MANIFEST.test(base(f)) && base(f) !== 'package.json')) names.add(`(${p})`);
-  return [...names].sort();
+  const unread = files.filter((f) => MANIFEST.test(base(f)) && base(f) !== 'package.json').map((p) => `(${p})`);
+  return { names: [...names, ...unread].sort(), unread: unread.length + [...names].filter((n) => n.startsWith('(')).length };
 }
 
-// The probe canary (SKILL.md R0): a known candidate written into the work folder, read back and tested the same way.
+function fullScan(root, entry, scope, packageUnit) {
+  const spec = CANDIDATES[entry];
+  const files = inScope(root, entry, scope, listFiles(root), packageUnit);
+  const read = (p) => readNow(root, p);
+  if (spec.unit !== 'dependency') return files.filter((p) => spec.hit(p, read(p)));
+  const { names, unread } = directDependencies(files, read);
+  // Overlap needs two libraries.
+  return names.length < 2 && unread === 0 ? [] : names;
+}
+
+// The probe canary (SKILL.md R0): a known candidate written into the work folder and scanned by the same full check.
 function canary(entry, work) {
   if (!work) return null;
   const [name, text] = CANDIDATES[entry].canary;
   const dir = join(resolve(work), 'probe-canary', entry);
+  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, name), text);
-  const back = readFileSync(join(dir, name), 'utf8');
-  const found = entry === 'find-dependency-overlap' ? Object.keys(JSON.parse(back).dependencies ?? {}).length >= 2 : CANDIDATES[entry].hit(name, back);
-  return found ? 'found' : 'missed';
+  return fullScan(dir, entry, '.', false).length > 0 ? 'found' : 'missed';
 }
 
 export function candidates({ root: given, entry, scope = '.', since, at = 'HEAD', work }) {
@@ -348,6 +360,8 @@ export function candidates({ root: given, entry, scope = '.', since, at = 'HEAD'
   const probe = canary(entry, work);
   if (since) {
     const from = since.replace(/\+dirty$/, '');
+    const refuse = (why) => ({ t: 'delta', entry, scope, since: from, at, changed: null, before: null, after: null, examples: [], carry: false, why, canary: probe });
+    if (from !== since) return refuse(`the last run measured a dirty tree at ${from}: run in full`);
     const ancestor = (() => {
       try {
         execFileSync('git', ['-C', root, 'merge-base', '--is-ancestor', from, at], { stdio: 'ignore' });
@@ -356,7 +370,7 @@ export function candidates({ root: given, entry, scope = '.', since, at = 'HEAD'
         return false;
       }
     })();
-    if (!ancestor) return { t: 'delta', entry, scope, since: from, at, changed: null, before: null, after: null, examples: [], carry: false, why: `${from} is not an ancestor of ${at}: run in full`, canary: probe };
+    if (!ancestor) return refuse(`${from} is not an ancestor of ${at}: run in full`);
     const changed = inScope(root, entry, scope, gitLines(root, ['diff', '--name-only', '--no-renames', from, at, '--', scope === '.' ? '.' : scope]), packageUnit);
     // asset-garden: a file that names an asset can turn it referenced or unreferenced.
     const assets = entry === 'asset-garden' ? inScope(root, entry, scope, listFiles(root), packageUnit).filter(isAsset).map(base) : [];
@@ -368,16 +382,14 @@ export function candidates({ root: given, entry, scope = '.', since, at = 'HEAD'
     const before = changed.filter((p) => hitAt(from, p));
     const after = changed.filter((p) => hitAt(at, p));
     const examples = [...new Set([...after, ...before])].slice(0, EXAMPLES);
-    const carry = before.length === 0 && after.length === 0 && probe !== 'missed';
-    const why = carry ? `no candidates in the ${changed.length} changed file${changed.length === 1 ? '' : 's'} at either commit` : probe === 'missed' ? 'the probe canary was missed: run in full' : `${new Set([...before, ...after]).size} changed candidate files: run in full`;
+    const quiet = before.length === 0 && after.length === 0;
+    const carry = quiet && probe === 'found';
+    const why = !quiet ? `${new Set([...before, ...after]).size} changed candidate files: run in full` : carry ? `no candidates in the ${changed.length} changed file${changed.length === 1 ? '' : 's'} at either commit` : probe === 'missed' ? 'the probe canary was missed: run in full' : 'no probe canary ran (give --work): run in full';
     return { t: 'delta', entry, scope, since: from, at, changed: changed.length, before: before.length, after: after.length, examples, carry, why, canary: probe };
   }
-  const files = inScope(root, entry, scope, listFiles(root), packageUnit);
-  const read = (p) => readNow(root, p);
-  const hits = spec.unit === 'dependency' ? directDependencies(root, files, read) : files.filter((p) => spec.hit(p, read(p)));
-  // Overlap needs two libraries.
-  const count = spec.unit === 'dependency' && hits.length < 2 ? 0 : hits.length;
-  return { t: 'candidates', entry, scope, unit: spec.unit, count, examples: count ? hits.slice(0, EXAMPLES) : [], zero: count === 0 && probe !== 'missed', canary: probe };
+  const hits = fullScan(root, entry, scope, packageUnit);
+  const count = hits.length;
+  return { t: 'candidates', entry, scope, unit: spec.unit, count, examples: hits.slice(0, EXAMPLES), zero: count === 0 && probe === 'found', canary: probe };
 }
 
 function candidatesCli(argv) {

@@ -206,13 +206,17 @@ candidates` where it is code). It reads files only; R8's approval is not needed 
 evidence is `none` skip this step.
 
 1. **Delta.** For a `source` entry whose latest ledger line for the unit passed on a clean tree with
-   `method` `ok` and a commit that is an ancestor of HEAD, check only the files changed in the scope
-   since that commit (`--since <commit>`), at both commits. If none is a candidate at either, the last
-   result still stands: carry it forward. Write a report whose header has the current commit, the last
+   `degraded` `false` (`comparable` `mode=full`), `method` `ok`, a commit that is an ancestor of HEAD
+   and a report the Survey doesn't show `unverified`, check only the files changed in the scope since
+   that commit (`--since <commit> --work <work folder>`), at both commits. The probe carries (`carry`
+   true) only when none is a candidate at either and its canary was found; then the last result still
+   stands: carry it forward. Write a report whose header has the current commit, the last
    value and today's date, then `Carried from <last commit>: no candidate changed (<the probe's why>).`,
    then the previous report's body; append a ledger line copying the last line's `metric`, `value`,
    `comparable`, `check`, `degraded` and `method`, with the current `commit` and `at` and `"carried":
-   "<last commit>"`. No model time, no canaries beyond the probe canary. Otherwise go on.
+   "<last commit>"`. No model time, no canaries beyond the probe canary. The run is done there: append
+   no settled lines, since the carried body's decisions were appended when they were made. Otherwise
+   go on.
 2. **Count.** Check the whole scope, with the probe canary (`--work <work folder>`): a known candidate
    the check writes into the work folder and must find. A missed canary is a `canary` shortfall (R9);
    the full run goes on.

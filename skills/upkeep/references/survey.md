@@ -51,7 +51,7 @@ What a run counts before it builds anything or spends model time, and how. A pro
 | find-reinvention | a function, method or exported binding its inventory lists | the tool's inventory step (no model calls); fewer than two definitions is zero |
 | find-component-reinvention | a component or template file | `upkeep-probe.mjs <repo> --entry find-component-reinvention`; fewer than two is zero |
 | vocabulary-drift | a naming surface (source declarations, schema, routes, UI strings, docs) holding a declared name | a read-only search per surface; fewer than two surfaces is zero |
-| find-dependency-overlap | a direct dependency in a manifest with a lockfile | `upkeep-probe.mjs candidates`; fewer than two is zero |
+| find-dependency-overlap | a direct dependency in a `package.json`, or a manifest it can't read (counted as one) | `upkeep-probe.mjs candidates`; fewer than two `package.json` dependencies and no other manifest is zero |
 | css-override-census | a style source (stylesheet, style block, CSS-in-JS, utility classes) | `upkeep-probe.mjs candidates` |
 | find-contract-drift | a data shape (DTO, model, schema file) on one side of a boundary | a read-only search per side; shapes on fewer than two sides is zero |
 | debt-ledger | a file with a marker or inline suppression (PATTERNS.md), or a lint baseline file | `upkeep-probe.mjs candidates` |

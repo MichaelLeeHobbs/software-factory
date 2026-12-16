@@ -148,6 +148,9 @@ test('the latest line for the entry and scope decides, and other entries\' and s
   const fresh = { skill: 'debt-ledger', scope: './', at: ago(0), commit: head, check: 'pass', degraded: false, method: 'ok', report: null };
   const other = [{ ...fresh, skill: 'asset-garden', check: 'fail' }, { ...fresh, scope: 'src', check: 'fail' }];
   assert.equal(dueReason({ root, entry: 'debt-ledger', pkg: '.', ledger: [fresh, old, ...other] }).due, false);
+  const second = { ...fresh, at: '2026-12-01T10:00:00Z' };
+  const later = { ...old, at: '2026-12-01T10:00:00.500Z' };
+  assert.equal(dueReason({ root, entry: 'debt-ledger', pkg: '.', ledger: [second, later], now: Date.parse('2026-12-02T00:00:00Z') }).why, "the last run's check is fail", 'by time, not by text');
 });
 
 test('an entry whose evidence is none, or that survey.md doesn\'t list, has no due gate', () => {
