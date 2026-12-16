@@ -295,10 +295,13 @@ test('hooks.json runs the session-start notice on a new conversation (startup or
   );
 });
 
-test('the changelog leads with plugin.json\'s version, and every release has exactly one By hand line', () => {
+test('the changelog leads with plugin.json\'s version, after an optional Unreleased section, and every section has exactly one By hand line', () => {
   const log = readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
   const { version, repository } = JSON.parse(readFileSync(join(REPO_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  const sections = log.split(/^(?=## )/m).slice(1);
+  const all = log.split(/^(?=## )/m).slice(1);
+  const unreleased = all[0]?.startsWith('## Unreleased\n') ? all[0] : null;
+  if (unreleased) assert.equal(unreleased.match(/^By hand: \S.*$/gm)?.length, 1, '## Unreleased');
+  const sections = unreleased ? all.slice(1) : all;
   assert.ok(sections.length > 0);
   assert.match(sections[0], new RegExp(`^## ${version.replace(/\./g, '\\.')} \\(\\d{4}-\\d{2}-\\d{2}\\)\\n`));
   for (const s of sections) {
