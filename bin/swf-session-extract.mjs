@@ -125,6 +125,15 @@ const typedParts = (entry, keep) => {
   return parts;
 };
 
+// A scheduled task's prompt, out of the tag the app wraps it in, whose quoted attributes can hold a `>`. Null for any
+// other entry, a task's other notifications included.
+const scheduledPrompt = (entry) => {
+  if (entry.origin?.kind !== 'task-notification') return null;
+  const text = withoutReminders(userTexts(entry).join('\n\n')).trim();
+  const tag = /^<scheduled-task\b(?:"[^"]*"|[^">])*>/.exec(text)?.[0];
+  return tag ? text.slice(tag.length).replace(/<\/scheduled-task>$/, '').trim() : null;
+};
+
 const asText = (value) => (typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value));
 const oneLine = (value) => asText(value).replace(/\s+/g, ' ').trim();
 const named = (title) => (oneLine(title) ? ` "${oneLine(title)}"` : '');
@@ -158,9 +167,10 @@ const answerText = (block, result) => {
 
 const partText = ({ command, text }) => (command ? `/${command.name} ${command.args}`.trim() : text);
 
-// Turns transcript entries into items, oldest transcript first. `starter` is the record's `spawnedFrom`: the brief a
-// session was started with names no sender. `leftOut` holds the time of each plain message that names no author this
-// script knows, in a transcript that names them elsewhere: taken as the app's, but reported, since that is a guess.
+// Turns transcript entries into items, oldest transcript first. `starter` is the start chain's entry for the session
+// that started this one: the brief a session was started with names no sender. `leftOut` holds the time of each plain
+// message that names no author this script knows, in a transcript that names them elsewhere: taken as the app's, but
+// reported, since that is a guess.
 export function conversationReader(starter) {
   const items = [];
   const leftOut = [];
@@ -234,11 +244,16 @@ export function conversationReader(starter) {
       add(entry, 'interrupt', userTexts(entry).join('\n').trim());
       return;
     }
+    const scheduled = scheduledPrompt(entry);
+    if (scheduled) {
+      add(entry, 'program', scheduled);
+      return;
+    }
     const author = authorOf(entry);
     if (!author) return;
     if (author === 'starter') {
       const text = typedParts(entry, () => true).map(partText).join('\n\n');
-      if (text) add(entry, 'peer', text, { from: oneLine(starter?.sessionId), name: oneLine(starter?.title ?? starter?.name), brief: true });
+      if (text) add(entry, 'peer', text, { from: starter?.id, name: starter?.title, brief: true });
       return;
     }
     for (const part of typedParts(entry, entry.origin ? () => true : (t) => isOwnText(withoutReminders(t)))) {
@@ -316,24 +331,22 @@ export function sessionTranscripts(ids, projectsDir) {
   return { files, missing };
 }
 
-// Each session up the start chain, nearest first. A link the records no longer hold is listed as not found.
+// Each session up the start chain, nearest first. A link the records no longer hold is listed as not found, with no
+// title: the title and name in `spawnedFrom` are the started session's own, not its starter's.
 export function startChain(record, projectsDir, lookUp = appRecord) {
   const chain = [];
   const visited = new Set([record.sessionId]);
-  const visit = (id, fallbackTitle, gap = false) => {
+  const visit = (id, gap = false) => {
     visited.add(id);
     const found = lookUp(id);
     const { files, missing } = found ? sessionTranscripts(cliIds(found), projectsDir) : { files: [], missing: [] };
-    chain.push({ id, title: oneLine(found?.title ?? fallbackTitle) || '(no title)', record: !!found, transcripts: files.length, missing, gap });
+    chain.push({ id, title: oneLine(found?.title) || '(no title)', record: !!found, transcripts: files.length, missing, gap });
     return found;
   };
   let at = record;
-  while (at?.spawnedFrom?.sessionId && !visited.has(at.spawnedFrom.sessionId)) {
-    const { sessionId, title, name } = at.spawnedFrom;
-    at = visit(sessionId, title ?? name);
-  }
+  while (at?.spawnedFrom?.sessionId && !visited.has(at.spawnedFrom.sessionId)) at = visit(at.spawnedFrom.sessionId);
   const first = record.startChain?.firstSessionId;
-  if (first && !visited.has(first)) visit(first, null, true);
+  if (first && !visited.has(first)) visit(first, true);
   return chain;
 }
 
@@ -400,7 +413,8 @@ export async function extract({ session, out, projectsDir }) {
   if (!record && !files.length) throw new ExtractError(`no app record and no transcript for ${session}`);
   notFound.push(...missing.map((m) => `transcript ${m}: deleted, or never written`));
 
-  const reader = conversationReader(record?.spawnedFrom);
+  const chain = record ? startChain(record, projectsDir) : [];
+  const reader = conversationReader(chain.find((s) => s.id === record.spawnedFrom?.sessionId));
   for (const file of files) {
     reader.startTranscript();
     try {
@@ -416,7 +430,6 @@ export async function extract({ session, out, projectsDir }) {
   });
   const opening = files.length ? openingOf(items, record, missing.includes(ids[0]), notFound) : null;
   if (opening) opening.opening = true;
-  const chain = record ? startChain(record, projectsDir) : [];
   notFound.push(...chainProblems(chain));
 
   const pages = {

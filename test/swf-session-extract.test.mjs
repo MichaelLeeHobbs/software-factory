@@ -270,9 +270,10 @@ test('a plain message whose turn has an origin the script does not know is left 
   assert.match(r.chain, new RegExp(`${unknown.timestamp} \\(turn origin some_new_origin\\)`));
 });
 
+// The title and name in spawnedFrom are the started session's own.
 const STARTED_BY_PARENT = [
-  { sessionId: SESSION, cliSessionId: 'cli-a', spawnedFrom: { sessionId: PARENT, title: 'The starter' } },
-  { sessionId: PARENT, cliSessionId: 'cli-p' },
+  { sessionId: SESSION, cliSessionId: 'cli-a', title: 'Worker', spawnedFrom: { sessionId: PARENT, title: 'Worker', name: 'worker' } },
+  { sessionId: PARENT, cliSessionId: 'cli-p', title: 'The starter' },
 ];
 
 test('the opening brief of a session another one started is its first entry, and a later message from that session is not', () => {
@@ -317,34 +318,48 @@ test('the opening brief of a program run is its first prompt', () => {
   assert.deepEqual(labelled(briefs), [['prompt from a program [opening brief]', 'Summarize acme/app'], ['prompt from a program', 'Now acme/lib']]);
 });
 
+test('the opening brief of a scheduled run is the prompt inside its tag, and its other notifications are dropped', () => {
+  const notified = (content, turnOrigin, extra) => unsigned(content, { origin: { kind: 'task-notification' }, turnOrigin, ...extra });
+  const r = extractOf([
+    notified('<scheduled-task name="tidy" when="daily > 02:00">\nTidy acme/app\nThen report\n</scheduled-task>', 'scheduled'),
+    notified('<task-notification>APP-12 build finished</task-notification>', 'task_notification'),
+    notified('<scheduled-task name="tidy">Look again</scheduled-task>', 'scheduled', { isMeta: true }),
+  ]);
+  assert.deepEqual(labelled(r.timeline), [['prompt from a program [opening brief]', 'Tidy acme/app\nThen report']]);
+  assert.deepEqual(labelled(r.briefs), labelled(r.timeline));
+  assert.match(r.chain, /Nothing is missing/);
+});
+
 test('the start chain lists each session up to the first, with what was found of it', () => {
   const { chain } = extractFrom(
     world({
       records: [
         { sessionId: SESSION, cliSessionId: 'cli-a', title: 'Worker', spawnedFrom: { sessionId: PARENT } },
-        { sessionId: PARENT, cliSessionId: 'cli-p', priorCliSessionIds: ['cli-lost'], title: 'Manager', spawnedFrom: { sessionId: GRANDPARENT, title: 'The planner' } },
+        { sessionId: PARENT, cliSessionId: 'cli-p', priorCliSessionIds: ['cli-lost'], title: 'Manager', spawnedFrom: { sessionId: GRANDPARENT, title: 'Manager', name: 'manager' } },
       ],
       transcripts: { 'cli-a': [started('Build it')], 'cli-p': [human('Plan')] },
     }),
   );
   assert.match(chain, /1\. this session: `local_aaaa` "Worker", 1 transcript/);
   assert.match(chain, /2\. started by: `local_bbbb` "Manager", record found, 1 transcript\(s\) found, 1 missing/);
-  assert.match(chain, /3\. started by: `local_cccc` "The planner", no record found/);
+  assert.match(chain, /3\. started by: `local_cccc` "\(no title\)", no record found/);
   assert.match(chain, /- part of local_bbbb, .*cli-lost/);
   assert.match(chain, /- the app's record of local_cccc/);
 });
 
 test('a missing parent is named, and the first session is still listed after the gap', () => {
-  const { chain, stdout } = extractFrom(
+  const { chain, stdout, briefs } = extractFrom(
     world({
       records: [
-        { sessionId: SESSION, cliSessionId: 'cli-a', spawnedFrom: { sessionId: PARENT, title: 'Manager' }, startChain: { firstSessionId: GRANDPARENT, depth: 2 } },
+        { sessionId: SESSION, cliSessionId: 'cli-a', title: 'Worker', spawnedFrom: { sessionId: PARENT, title: 'Worker', name: 'worker' }, startChain: { firstSessionId: GRANDPARENT, depth: 2 } },
         { sessionId: GRANDPARENT, cliSessionId: 'cli-g', title: 'The planner' },
       ],
       transcripts: { 'cli-a': [started('Build it')] },
     }),
   );
   assert.match(stdout, /the app's record of local_bbbb, which this session was started from/);
+  assert.match(chain, /2\. started by: `local_bbbb` "\(no title\)", no record found/);
+  assert.deepEqual(labelled(briefs)[0], [`message from session "(no title)" (${PARENT}) [opening brief]`, 'Build it']);
   assert.match(chain, /3\. the first session, after a gap: `local_cccc` "The planner", record found, 0 transcript/);
   assert.match(chain, /any transcript of local_cccc/);
 });
