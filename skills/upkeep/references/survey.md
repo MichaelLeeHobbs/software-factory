@@ -19,7 +19,7 @@ comparability fields, its report) comes from the skill's own run record in the l
   metric and stay out of coverage.
 - **Due.** The default threshold. A `source` unit is due after this many commits touching its scope,
   and never sooner than 7 days after its last valid run. A `runtime` unit is due after this many days.
-  The user may change a threshold in chat; say so in the scorecard stamp.
+  The user may change a threshold in chat; say so in the scorecard stamp, and pass it to the launch check as `--due <n>`. `bin/upkeep-lib.mjs` holds the Evidence and Due columns as `DUE`, and `upkeep-append check` refuses a unit that is not due; change both together.
 
 | Skill | Domain | Scope unit | Probe (applies when) | Setup | Evidence | Due |
 |---|---|---|---|---|---|---|
@@ -41,6 +41,27 @@ comparability fields, its report) comes from the skill's own run record in the l
 | optimize-comments | comments | package | source files with comments | none | none | never |
 | optimize-docs | prose docs | tree | prose docs beyond agent instruction files (README, `docs/`, guides) | none | none | never |
 | guardrails | lint, dead-code and copy-detection setup | repo | a `package.json` at the root (a JavaScript or TypeScript repo) | dependencies install from the lockfile | none | never |
+
+## Candidates (SKILL.md R0)
+
+What a run counts before it builds anything or spends model time, and how. A probe says whether an entry applies; this says whether a due unit has anything to examine. `upkeep-probe.mjs candidates` is code for the entries it names, with `--since` for the delta and `--work` for the probe canary; for the rest, R0 runs the read-only check given here by hand, with the same zero, canary and delta rules. Entries whose evidence is `none` record no metric, so R0 doesn't apply to them.
+
+| Skill | A candidate | Check |
+|---|---|---|
+| find-reinvention | a function, method or exported binding its inventory lists | the tool's inventory step (no model calls); fewer than two definitions is zero |
+| find-component-reinvention | a component or template file | `upkeep-probe.mjs <repo> --entry find-component-reinvention`; fewer than two is zero |
+| vocabulary-drift | a naming surface (source declarations, schema, routes, UI strings, docs) holding a declared name | a read-only search per surface; fewer than two surfaces is zero |
+| find-dependency-overlap | a direct dependency in a `package.json`, or a manifest it can't read (counted as one) | `upkeep-probe.mjs candidates`; fewer than two `package.json` dependencies and no other manifest is zero |
+| css-override-census | a style source (stylesheet, style block, CSS-in-JS, utility classes) | `upkeep-probe.mjs candidates` |
+| find-contract-drift | a data shape (DTO, model, schema file) on one side of a boundary | a read-only search per side; shapes on fewer than two sides is zero |
+| debt-ledger | a file with a marker or inline suppression (PATTERNS.md), or a lint baseline file | `upkeep-probe.mjs candidates` |
+| triage-todos | a file with a marker or a "temporary", "for now" or "remove once" comment | `upkeep-probe.mjs candidates` |
+| asset-garden | an image, font or SVG file outside dependency and build output | `upkeep-probe.mjs candidates`; the delta also counts a changed file that names an asset |
+| theme-parity | a style or theme file defining a second theme | `upkeep-probe.mjs <repo> --entry theme-parity` |
+| type-rhythm | a style or theme file defining a type or spacing scale | `upkeep-probe.mjs <repo> --entry type-rhythm` |
+| find-token-drift | a style or theme file holding a design value | `upkeep-probe.mjs candidates` |
+| pattern-census | a non-test source file under the type-checker config | `git ls-files` filtered to the config's include |
+| test-garden | a test file | the suite's own test listing, without running it |
 
 **Cross-readers.** find-component-reinvention and vocabulary-drift read
 find-reinvention's catalog when it exists. That is why Recommend breaks ties in its favour.

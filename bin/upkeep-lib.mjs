@@ -46,7 +46,7 @@ export const isIgnored = (root, rel) => git(root, ['check-ignore', '-q', '--', `
 
 // A linked worktree's main checkout, else null. Only a linked worktree or a submodule has a `.git` file, so the
 // main checkout pays one stat. A bare repo's worktrees have no main checkout.
-function mainCheckout(root) {
+export function mainCheckout(root) {
   try {
     if (!statSync(join(root, '.git')).isFile()) return null;
   } catch {
@@ -97,6 +97,29 @@ export const SCOPE_UNITS = Object.freeze({
   'optimize-comments': 'package',
   'optimize-docs': 'tree',
   guardrails: 'repo',
+});
+
+// skills/upkeep/references/survey.md's "Evidence" and "Due" columns: the commits (source) or days (runtime) after which a
+// unit is due again; test/upkeep-scope.test.mjs fails when they differ.
+export const DUE = Object.freeze({
+  'find-reinvention': { evidence: 'source', due: 25 },
+  'find-component-reinvention': { evidence: 'source', due: 25 },
+  'vocabulary-drift': { evidence: 'source', due: 25 },
+  'find-dependency-overlap': { evidence: 'source', due: 25 },
+  'css-override-census': { evidence: 'source', due: 25 },
+  'find-contract-drift': { evidence: 'source', due: 25 },
+  'debt-ledger': { evidence: 'source', due: 25 },
+  'triage-todos': { evidence: 'runtime', due: 30 },
+  'asset-garden': { evidence: 'source', due: 25 },
+  'theme-parity': { evidence: 'runtime', due: 30 },
+  'type-rhythm': { evidence: 'runtime', due: 30 },
+  'find-token-drift': { evidence: 'source', due: 25 },
+  'pattern-census': { evidence: 'source', due: 25 },
+  'test-garden': { evidence: 'runtime', due: 30 },
+  'test-purge': { evidence: 'none', due: null },
+  'optimize-comments': { evidence: 'none', due: null },
+  'optimize-docs': { evidence: 'none', due: null },
+  guardrails: { evidence: 'none', due: null },
 });
 
 // Why `entry` may not run at `scope`, or null. An entry the survey doesn't list (a custom audit) is the owner's call.

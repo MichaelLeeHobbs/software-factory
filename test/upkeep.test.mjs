@@ -84,7 +84,9 @@ test('upkeep checks the machine has room before each wave and runs heavy steps t
   const r1 = router.slice(router.indexOf('**R1.'), router.indexOf('**R2.'));
   assert.match(r1, /branch agent[^]*carries R4's\s+load-wrapper line/, "R1's branch agent never reads R4, so its brief carries the line");
   const setup = {};
-  for (const line of readFileSync(join(skill, 'references', 'survey.md'), 'utf8').split(/\r?\n/)) {
+  const surveyLines = readFileSync(join(skill, 'references', 'survey.md'), 'utf8').split(/\r?\n/);
+  const firstTable = surveyLines.findIndex((l) => l.startsWith('|'));
+  for (const line of surveyLines.slice(firstTable, surveyLines.findIndex((l, i) => i > firstTable && !l.startsWith('|')))) {
     const cells = line.split('|').map((c) => c.trim());
     if (/^\| [a-z]/.test(line)) setup[cells[1]] = cells[5];
   }

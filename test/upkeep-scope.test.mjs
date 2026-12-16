@@ -74,11 +74,11 @@ test('check passes a repo-unit entry at "." and a package-unit entry at its pack
   const root = repo();
   assert.deepEqual(append(['check', '--root', root, '--entry', 'vocabulary-drift']), {
     exit: 0,
-    out: { t: 'scope', entry: 'vocabulary-drift', scope: '.', unit: 'repo' },
+    out: { t: 'scope', entry: 'vocabulary-drift', scope: '.', unit: 'repo', due: 'never measured' },
     stderr: '',
   });
-  assert.deepEqual(append(['check', '--root', root, '--entry', 'theme-parity', '--package', 'apps/web/']).out, { t: 'scope', entry: 'theme-parity', scope: 'apps/web', unit: 'package' });
-  assert.deepEqual(append(['check', '--root', root, '--entry', 'my-custom-audit', '--package', 'apps/web']).out, { t: 'scope', entry: 'my-custom-audit', scope: 'apps/web', unit: null });
+  assert.deepEqual(append(['check', '--root', root, '--entry', 'theme-parity', '--package', 'apps/web/']).out, { t: 'scope', entry: 'theme-parity', scope: 'apps/web', unit: 'package', due: 'never measured' });
+  assert.deepEqual(append(['check', '--root', root, '--entry', 'my-custom-audit', '--package', 'apps/web']).out, { t: 'scope', entry: 'my-custom-audit', scope: 'apps/web', unit: null, due: 'no due gate' });
   assert.equal(existsSync(join(root, '.claude')), false);
   assert.equal(existsSync(join(root, '.clean-code')), false);
 });
@@ -86,8 +86,8 @@ test('check passes a repo-unit entry at "." and a package-unit entry at its pack
 test('check passes a tree-unit entry at a folder and a file-scope entry at a file the user named', () => {
   const root = repo();
   writeFileSync(join(root, 'apps', 'web', 'index.ts'), '// x\n');
-  assert.deepEqual(append(['check', '--root', root, '--entry', 'triage-todos', '--package', 'apps/web']).out, { t: 'scope', entry: 'triage-todos', scope: 'apps/web', unit: 'tree' });
-  assert.deepEqual(append(['check', '--root', root, '--entry', 'optimize-comments', '--package', 'apps/web/index.ts']).out, { t: 'scope', entry: 'optimize-comments', scope: 'apps/web/index.ts', unit: 'package' });
+  assert.deepEqual(append(['check', '--root', root, '--entry', 'triage-todos', '--package', 'apps/web']).out, { t: 'scope', entry: 'triage-todos', scope: 'apps/web', unit: 'tree', due: 'never measured' });
+  assert.deepEqual(append(['check', '--root', root, '--entry', 'optimize-comments', '--package', 'apps/web/index.ts']).out, { t: 'scope', entry: 'optimize-comments', scope: 'apps/web/index.ts', unit: 'package', due: 'no due gate' });
 });
 
 test('check refuses a scope folder or file that does not exist', () => {

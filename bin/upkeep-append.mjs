@@ -7,22 +7,26 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { git } from './swf-profile.mjs';
-import { CatalogHomeError, SCOPE_UNITS, ToolError, catalogHome, entryFolder, runTool, scopeUnitProblem } from './upkeep-lib.mjs';
+import { CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, runTool, scopeUnitProblem } from './upkeep-lib.mjs';
 
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo>
        upkeep-append.mjs settled --root <repo> --entry <entry> [--package <repo path, default .>]
        upkeep-append.mjs line --root <repo> --entry <entry> [--package <path>] --file <name>.jsonl
        upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name> [--empty]
-       upkeep-append.mjs check --root <repo> --entry <entry> [--package <path>]
+       upkeep-append.mjs check --root <repo> --entry <entry> [--package <path>] [--due <n>] [--not-due]
 
 ledger, settled and line read one JSON object, on one line, from standard input and append it to
   ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill")
-  settled: <ledger home>/<entry>/<package>/settled.jsonl, a settled decision (it needs
-           a string "decision")
+  settled: <ledger home>/<entry>/<package>/settled.jsonl, a decision (it needs a string
+           "decision", and "open": true or a non-empty "rule", "lint" or "reason")
   line:    <ledger home>/<entry>/<package>/<name>.jsonl, such as a history line
 write reads a whole file from standard input and replaces <ledger home>/<entry>/<package>/<name>
 (<ledger home>/<name> without --entry), such as report.md or a catalog file. check writes
-nothing and reads no input: it is the launch check that the entry may run at that scope.
+nothing and reads no input: it is the launch check that the entry may run at that scope. It
+refuses while a decision's latest line in settled.jsonl is "open": true (unsettled), and, for
+an entry whose survey.md evidence is source or runtime, while the unit is not due by
+LEDGER.md "Due" (not_due; the facts on stderr). --due <n> replaces the survey's threshold;
+--not-due runs a unit that is not due, on the owner's yes, and the record says "forced": true.
 A .jsonl file must hold one JSON object per non-empty line. Empty input is refused unless --empty says
 the file is meant to be empty.
 The ledger home is the one LEDGER.md "Where" names: in a linked worktree whose
@@ -33,7 +37,7 @@ allowlist.jsonl, which only the owner writes.
 
   {"t":"appended","path":"<file>","line":12,"shared":true}
   {"t":"written","path":"<file>","bytes":5120,"shared":true}
-  {"t":"scope","entry":"vocabulary-drift","scope":".","unit":"repo"}
+  {"t":"scope","entry":"vocabulary-drift","scope":".","unit":"repo","due":"never measured"}
 
 Every command refuses an entry whose survey.md scope unit is "repo" at any scope but "."
 (--package, or a ledger record's "scope"), and check also refuses a scope folder or file
@@ -50,8 +54,9 @@ a leading byte order mark.
 Exit codes: 0 done; 1 done, but the file is not what it should be (something else wrote
 it meanwhile; an appended record's line is null): check it; 2 nothing written: usage,
 input that is empty, not UTF-8, not one JSON object on one line, lacking its key, or a
-.jsonl line that is not an object (line names it), two catalog homes (named on stderr), or a
-scope the entry may not run at (wrong_scope or no_scope, named on stderr); 3 internal error, such
+.jsonl line that is not an object (line names it), two catalog homes (named on stderr), a
+scope the entry may not run at (wrong_scope or no_scope, named on stderr), or a check refused as
+unsettled or not_due (named on stderr); 3 internal error, such
 as a folder it may not write.`;
 
 const PLACE = { entry: { type: 'string' }, package: { type: 'string' }, file: { type: 'string' } };
@@ -60,7 +65,7 @@ const KINDS = {
   settled: { key: 'decision', entry: 'required', options: PLACE },
   line: { entry: 'required', file: 'jsonl', options: PLACE },
   write: { entry: 'optional', file: 'any', options: { ...PLACE, empty: { type: 'boolean' } } },
-  check: { entry: 'required', options: { entry: PLACE.entry, package: PLACE.package } },
+  check: { entry: 'required', options: { entry: PLACE.entry, package: PLACE.package, 'not-due': { type: 'boolean' }, due: { type: 'string' } } },
 };
 
 const ENTRY = /^[a-z0-9][a-z0-9-]*$/;
@@ -120,7 +125,8 @@ export function parse(argv) {
       process.stderr.write(`no folder or file ${pkg} in ${root}: give the scope as a repo path\n`);
       throw new ToolError(0, 'no_scope');
     }
-    return { kind, root, entry: values.entry, pkg, input: false };
+    if (values.due !== undefined && !/^[1-9]\d{0,5}$/.test(values.due)) throw usage();
+    return { kind, root, entry: values.entry, pkg, input: false, notDue: values['not-due'] === true, dueOverride: values.due === undefined ? undefined : Number(values.due) };
   }
   return { kind, root, entry: values.entry, pkg, file: values.file, empty };
 }
@@ -184,6 +190,13 @@ const newlines = (bytes) => bytes.reduce((n, b) => n + (b === 0x0a ? 1 : 0), 0);
 
 function append(parsed, stdin) {
   const text = lineOf(stdin, KINDS[parsed.kind].key);
+  if (parsed.kind === 'settled') {
+    const rec = JSON.parse(text);
+    if (rec.open !== true && !hasSetting(rec)) {
+      process.stderr.write('a settled line needs "open": true (R10) or a non-empty "rule", "lint" or "reason" (R12 step 4)\n');
+      throw new ToolError(1, 'missing_field');
+    }
+  }
   if (parsed.kind === 'ledger') {
     const { skill, scope } = JSON.parse(text);
     if (typeof scope === 'string') refuseScope(skill, scopePath(scope.replace(/\\/g, '/')), 1);
@@ -214,7 +227,75 @@ function write(parsed, stdin) {
   return { records: [{ t: 'written', path, bytes: body.length, shared }], exit: exact ? 0 : 1 };
 }
 
-const check = ({ entry, pkg }) => ({ records: [{ t: 'scope', entry, scope: pkg, unit: Object.hasOwn(SCOPE_UNITS, entry) ? SCOPE_UNITS[entry] : null }], exit: 0 });
+const readObjects = (path) => readJsonl(path).filter((rec) => rec && typeof rec === 'object' && !Array.isArray(rec));
+
+// A decision is open while its latest line in the file is `open: true` (SKILL.md R10 and R12 step 4).
+export function openDecisions(lines) {
+  const latest = new Map();
+  for (const rec of lines) if (typeof rec.decision === 'string') latest.set(rec.decision, rec);
+  return [...latest.values()].filter((rec) => rec.open === true).map((rec) => rec.decision);
+}
+
+const DAY = 86400000;
+const hasSetting = (rec) => ['rule', 'lint', 'reason'].some((k) => typeof rec[k] === 'string' && rec[k].trim());
+
+// Whether the unit is due again: LEDGER.md "Due", read from the latest ledger line for the entry and scope.
+// Null when the gate does not apply (evidence `none`, or an entry survey.md doesn't list).
+export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.now() }) {
+  const rule = DUE[entry];
+  if (!rule || rule.evidence === 'none') return null;
+  const threshold = dueOverride ?? rule.due;
+  const lines = ledger.filter((rec) => rec.skill === entry && scopePath(String(rec.scope ?? '.').replace(/\\/g, '/')) === pkg);
+  if (!lines.length) return { due: true, why: 'never measured' };
+  const time = (rec) => {
+    const t = Date.parse(rec.at ?? '');
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  const last = lines.reduce((a, b) => (time(b) >= time(a) ? b : a));
+  if (last.check !== 'pass') return { due: true, why: `the last run's check is ${last.check}` };
+  if (last.degraded) return { due: true, why: `the last run was degraded (${last.degraded})` };
+  if ((last.method ?? 'ok') !== 'ok') return { due: true, why: `the last run's method fell short (${[last.method].flat().join(', ')})` };
+  const commit = typeof last.commit === 'string' ? last.commit : 'none';
+  if (commit === 'none' || commit.endsWith('+dirty')) return { due: true, why: `the last run's commit is ${commit}` };
+  if (typeof last.report === 'string') {
+    const repo = catalogHome(root).shared ? (mainCheckout(root) ?? root) : root;
+    if (!existsSync(resolve(repo, last.report))) return { due: true, why: `the last run's report ${last.report} is missing` };
+  }
+  if (git(root, ['merge-base', '--is-ancestor', commit, 'HEAD'], { timeout: 10000 }) === null) return { due: true, why: `the last run's commit ${commit.slice(0, 7)} is not an ancestor of HEAD` };
+  const at = Date.parse(last.at ?? '');
+  const days = Number.isNaN(at) ? Infinity : Math.floor((now - at) / DAY);
+  const since = `last run ${commit.slice(0, 7)} on ${String(last.at ?? 'an unknown date').slice(0, 10)}`;
+  if (rule.evidence === 'runtime') return { due: days >= threshold, why: `${since}, ${days} days ago (due at ${threshold})` };
+  const counted = git(root, ['rev-list', '--count', `${commit}..HEAD`, ...(pkg === '.' ? [] : ['--', pkg])], { timeout: 10000 });
+  if (counted === null) return { due: true, why: `${since}; git could not count the commits since` };
+  const commits = Number(counted);
+  return { due: commits >= threshold && days >= 7, why: `${since}, ${commits} commits touching the scope since (due at ${threshold}) and ${days} days ago (due at 7)` };
+}
+
+function check({ root, entry, pkg, notDue, dueOverride }) {
+  const folder = (() => {
+    try {
+      return entryFolder(root, entry, pkg);
+    } catch (e) {
+      if (!(e instanceof CatalogHomeError)) throw e;
+      process.stderr.write(`${e.message}\n`);
+      throw new ToolError(0, 'two_homes');
+    }
+  })();
+  const open = openDecisions(readObjects(join(folder, 'settled.jsonl')));
+  if (open.length) {
+    process.stderr.write(`${open.length} open decision${open.length === 1 ? '' : 's'} in ${join(folder, 'settled.jsonl')}: settle each before the next run (SKILL.md R12 step 4):\n${open.map((d) => `  ${d}\n`).join('')}`);
+    throw new ToolError(0, 'unsettled');
+  }
+  const gate = dueReason({ root, entry, pkg, ledger: readObjects(join(catalogHome(root).home, 'ledger.jsonl')), dueOverride });
+  if (gate && !gate.due && !notDue) {
+    process.stderr.write(`${entry} at ${pkg} is not due: ${gate.why}. Run it anyway only on the owner's yes, with --not-due.\n`);
+    throw new ToolError(0, 'not_due');
+  }
+  const rec = { t: 'scope', entry, scope: pkg, unit: Object.hasOwn(SCOPE_UNITS, entry) ? SCOPE_UNITS[entry] : null, due: gate ? gate.why : 'no due gate' };
+  if (gate && !gate.due) rec.forced = true;
+  return { records: [rec], exit: 0 };
+}
 
 export const run = (parsed, stdin) => (parsed.kind === 'check' ? check(parsed) : parsed.kind === 'write' ? write(parsed, stdin) : append(parsed, stdin));
 
