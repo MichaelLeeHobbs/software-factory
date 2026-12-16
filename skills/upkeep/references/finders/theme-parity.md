@@ -17,7 +17,8 @@ Follow the [run protocol](../../SKILL.md#run-protocol-every-entry). Catalog and 
 
 - You can drive a browser: load a URL, run script in the page, set the viewport, take a screenshot. If
   not, run the [static check](theme-parity/STATIC.md) instead and say so in the first line of the report.
-- The user names the instance to audit: a local or test instance, never production. The user supplies
+- The instance: the run's own build when the app renders without a backend or sign-in, else one the
+  user names, a local or test instance, never production ([render.md](../render.md)). The user supplies
   any login state and real record IDs. You never enter credentials or create accounts.
 
 **Where data goes.** Never write text content into a row; use a hash of it. Keep screenshots in the work
@@ -79,8 +80,9 @@ Run the pixel ground-truth check (COLLECT.md) through `verify --check truth`. Th
 
 ## Check
 
-Beyond R9, **the run fails** when a fix line says PROVEN without its re-render output, or a number in
-the report did not come from the tool.
+Beyond R9, **the run fails** when a fix line says PROVEN without its re-render output, a number in
+the report did not come from the tool, or the repo changed during the run (render.md "After the last
+render").
 
 **Method** (R9) falls short when:
 - `canary`: a canary is missing or lands in the wrong bucket, or the token canary's fix is not PROVEN;
