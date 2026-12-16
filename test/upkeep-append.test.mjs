@@ -12,7 +12,7 @@ const append = (args, input) => {
   const r = spawnSync(process.execPath, [tool, ...args], { input, encoding: 'utf8' });
   return { exit: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
 };
-const RECORD = '{"skill":"optimize-comments","scope":".","check":"pass"}';
+const RECORD = '{"skill":"optimize-comments","scope":".","check":"pass","tokens":null,"tokens_why":"test","files":null}';
 
 // A main checkout at <dir>/main whose .gitignore is `ignore`, and a linked worktree at <dir>/wt.
 function checkouts(ignore) {
@@ -145,4 +145,29 @@ test('appends nothing for input that is not one object with its key, a bad entry
   const two = append(['ledger', '--root', main], RECORD);
   assert.deepEqual([two.exit, two.out.reason], [2, 'two_homes']);
   assert.match(two.stderr, /two clean-code catalog folders/);
+});
+
+test('a ledger line says its tokens and files, or why the spend is unknown; a measured run is logged for the R8 estimate', () => {
+  const { main } = checkouts('');
+  const config = join(main, '..', 'swf', 'config.json');
+  const runs = join(main, '..', 'swf', 'upkeep', 'runs.jsonl');
+  const ledger = (fields) => {
+    const r = spawnSync(process.execPath, [tool, 'ledger', '--root', main], { input: JSON.stringify({ skill: 'debt-ledger', scope: '.', at: '2026-12-16T10:00:00Z', check: 'pass', ...fields }), encoding: 'utf8', env: { ...process.env, SWF_CONFIG: config } });
+    return { exit: r.status, out: r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), stderr: r.stderr };
+  };
+  for (const fields of [{ files: 3 }, { tokens: null, files: 3 }, { tokens: null, tokens_why: ' ', files: 3 }, { tokens: '9', files: 3 }, { tokens: 1.5, files: 3 }, { tokens: 9 }, { tokens: 9, files: -1 }, { tokens: 9, tokens_why: '', files: 3 }]) {
+    const r = ledger(fields);
+    assert.deepEqual([r.exit, r.out[0]?.reason], [2, 'missing_field'], JSON.stringify(fields));
+    assert.match(r.stderr, /a ledger line needs "(tokens|files)"|"tokens_why" is a non-empty reason/);
+  }
+  assert.equal(existsSync(join(main, '.claude')), false, 'a refused line writes nothing');
+  assert.deepEqual(ledger({ tokens: null, tokens_why: 'no transcripts in this runtime', files: 3 }).out.map((r) => r.t), ['appended']);
+  assert.deepEqual(ledger({ tokens: 0, files: null, value: 0 }).out.map((r) => r.t), ['appended'], 'a zero spend and no file count are recorded, not logged');
+  assert.deepEqual(ledger({ tokens: 9000, files: 30, carried: 'abc1234' }).out.map((r) => r.t), ['appended'], 'a carried result is not a run of the entry');
+  assert.deepEqual(ledger({ tokens: 9000, files: 30, check: 'fail' }).out.map((r) => r.t), ['appended']);
+  assert.equal(existsSync(runs), false);
+  const logged = ledger({ tokens: 120000, files: 40 });
+  assert.deepEqual(logged.out.map((r) => r.t), ['appended', 'run_logged']);
+  const [line] = readFileSync(runs, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual({ ...line, repo: typeof line.repo }, { at: '2026-12-16T10:00:00Z', entry: 'debt-ledger', scope: '.', repo: 'string', files: 40, tokens: 120000 });
 });

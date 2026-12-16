@@ -356,7 +356,9 @@ is type-rhythm's logged-out canary, which its tool takes as a `no_signin` record
 canary needing such a construct adds that input to its tool with it.
 
 **R8. Budget and one approval.** Estimate cost as a range of weighted tokens from the real counts (plus
-build, render or query time where the entry has them). Lead the approval with the share of the weekly
+build, render or query time where the entry has them). An entry with no estimator of its own gets the range from
+`node ~/.claude/swf/bin/upkeep-plan.mjs estimate --entry <entry> --files <files in scope> --weekly <pct>[@<reset>]`:
+its last runs on this machine, or before its first run survey.md's first-run figure, which is a guess: say so in the approval. Lead the approval with the share of the weekly
 usage limit the run takes, as a range, and what is left after it, and the same for the 5-hour window
 when it is listed. Read the usage from the desktop app's `get_usage` ("Weekly · all models"
 `percentUsed` and `resetsAt`, and the 5-hour window when listed); where nothing exposes it, ask the human
@@ -444,7 +446,7 @@ rule replaces any other model-spend figure or unit an entry's `REPORT.md` shows 
 from tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
 time). Then append the run record with `upkeep-append.mjs ledger`, never Edit or Write
 ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"), one line in the format LEDGER.md "The record" gives, with the entry's own metric and
-`comparable` fields, R9's `method`, and the tool's `cents` (left out when the tool printed `null`). Then append each item of the report's decision list to `settled.jsonl` as `{"decision": "<its first line>", "date": "<today>", "open": true}` with `upkeep-append.mjs settled`: the next launch check refuses the scope until each is settled (R12 step 4). Hand back the report path, its
+`comparable` fields, R9's `method`, the tool's `weighted` as `tokens` and its `cents` (left out when the tool printed `null`), and the number of files in scope as `files` (`null` for an entry that counts none). `tokens` is `null` only when the spend tool failed, with that failure in `tokens_why`. Then append each item of the report's decision list to `settled.jsonl` as `{"decision": "<its first line>", "date": "<today>", "open": true}` with `upkeep-append.mjs settled`: the next launch check refuses the scope until each is settled (R12 step 4). Hand back the report path, its
 header and the decision list, each decision as a **Decide** line with its choices, your pick and the why
 (`swf:where-we-stand`'s `references/end-of-turn.md`).
 

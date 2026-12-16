@@ -11,7 +11,7 @@ Use `clean-code/` inside your agent's project configuration folder, or `.clean-c
 Replace `report.md` only after this run's own checks are done. Then append exactly one line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"find-contract-drift","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"breaking","value":<n>,"comparable":"mode=full;unparsed=<languages or none>","report":"<path to report.md>"}
+{"skill":"find-contract-drift","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"breaking","value":<n>,"comparable":"mode=full;unparsed=<languages or none>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

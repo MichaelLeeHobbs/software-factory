@@ -6,10 +6,19 @@ import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
-import { readJsonl } from './upkeep-lib.mjs';
+import { FIRST_RUN, readJsonl } from './upkeep-lib.mjs';
 
 export const USAGE = `Usage: upkeep-plan.mjs --tokens <low>-<high> [--point <tokens>]
                        [--weekly <percent used>[@<ISO reset>]] [--session <percent used>@<ISO reset>]
+       upkeep-plan.mjs estimate --entry <entry> --files <in-scope file count> [--weekly ...] [--session ...]
+
+estimate works out the range itself, for an entry with no estimator of its own: from the
+entry's last 5 runs in upkeep/runs.jsonl beside the config (which upkeep-append.mjs ledger
+appends to), tokens a file from lowest to highest times --files, never below the smallest
+run's total, the point at the mean rate; with no run yet, survey.md's "First run" figure,
+half to double, and the first line says it is a guess. It prints the same view, with
+"estimate" ({from: "history" or "first_run", runs, per_file, low, point, high}) and that
+sentence first in "lines".
 
 Prints one JSON line for a run that will spend between <low> and <high> weighted tokens
 (--point, the estimate itself, defaults to the middle): the run time in hours as a range,
@@ -41,6 +50,39 @@ export const WINDOWS = { weekly: { label: 'Weekly limit', key: 'weeklyTokens' },
 export const upkeepPath = (env, name) => join(dirname(configPath(env)), 'upkeep', name);
 export const costLogPath = (env) => upkeepPath(env, 'costs.jsonl');
 export const planLogPath = (env) => upkeepPath(env, 'plan.jsonl');
+// One line per measured run on this machine, any repo: upkeep-append.mjs ledger writes it, estimate reads it.
+export const runsLogPath = (env) => upkeepPath(env, 'runs.jsonl');
+
+const LAST_RUNS = 5;
+
+// R8's range of weighted tokens for `entry` on `files` in-scope files: per-file rates of its last runs on this
+// machine, lowest to highest, times `files`, never below the smallest of those runs; before any run, survey.md's
+// first-run figure, half to double.
+export function estimateTokens({ entry, files, env = process.env }) {
+  const runs = readJsonl(runsLogPath(env))
+    .filter((r) => r?.entry === entry && positive(r.files) && positive(r.tokens))
+    .slice(-LAST_RUNS);
+  if (!runs.length) {
+    const rate = Object.hasOwn(FIRST_RUN, entry ?? '') ? FIRST_RUN[entry] : null;
+    if (!rate) return null;
+    return { from: 'first_run', runs: 0, per_file: [rate / 2, rate * 2], low: Math.round((rate / 2) * files), point: Math.round(rate * files), high: Math.round(rate * 2 * files) };
+  }
+  const rates = runs.map((r) => r.tokens / r.files);
+  const floor = Math.min(...runs.map((r) => r.tokens));
+  const [lo, hi] = [Math.min(...rates), Math.max(...rates)];
+  const mean = rates.reduce((n, r) => n + r, 0) / rates.length;
+  const at = (rate) => Math.max(floor, Math.round(rate * files));
+  return { from: 'history', runs: runs.length, per_file: [Math.round(lo), Math.round(hi)], low: at(lo), point: at(mean), high: at(hi) };
+}
+
+const thousands = (n) => n.toLocaleString('en-US');
+
+export function estimateLine(entry, files, est) {
+  const range = `${thousands(est.low)} to ${thousands(est.high)} weighted tokens for ${thousands(files)} files`;
+  return est.from === 'first_run'
+    ? `First run of ${entry} on this machine: a guess, ${range} (survey.md's ${thousands(FIRST_RUN[entry])} a file, half to double).`
+    : `Estimate: ${range}, from ${entry}'s last ${est.runs === 1 ? 'run' : `${est.runs} runs`} on this machine (${thousands(est.per_file[0])} to ${thousands(est.per_file[1])} a file).`;
+}
 
 export class PlanError extends Error {}
 
@@ -166,10 +208,29 @@ function parseTokens(text) {
   return { low, high };
 }
 
-export function planCli(argv, env = process.env, now = Date.now()) {
+const READINGS = { weekly: { type: 'string' }, session: { type: 'string' } };
+
+function estimateCli(argv, env, now) {
   let values;
   try {
-    ({ values } = parseArgs({ args: argv, strict: true, options: { tokens: { type: 'string' }, point: { type: 'string' }, weekly: { type: 'string' }, session: { type: 'string' } } }));
+    ({ values } = parseArgs({ args: argv, strict: true, options: { entry: { type: 'string' }, files: { type: 'string' }, ...READINGS } }));
+  } catch (e) {
+    throw new PlanError(e.message);
+  }
+  if (!/^[1-9]\d{0,6}$/.test(values.files ?? '')) throw new PlanError('--files is the in-scope file count, a whole number above 0');
+  const files = Number(values.files);
+  const est = estimateTokens({ entry: values.entry, files, env });
+  if (!est) throw new PlanError(`no runs of ${values.entry ?? '(no --entry)'} in ${runsLogPath(env)} and no first-run figure for it in survey.md: estimate by hand`);
+  const config = readConfig(configPath(env));
+  const view = planView({ tokens: est, readings: parseReadings(values, { config, now }), env, config, now });
+  return { entry: values.entry, files, estimate: est, ...view, lines: [estimateLine(values.entry, files, est), ...planLines(view)] };
+}
+
+export function planCli(argv, env = process.env, now = Date.now()) {
+  if (argv[0] === 'estimate') return estimateCli(argv.slice(1), env, now);
+  let values;
+  try {
+    ({ values } = parseArgs({ args: argv, strict: true, options: { tokens: { type: 'string' }, point: { type: 'string' }, ...READINGS } }));
   } catch (e) {
     throw new PlanError(e.message);
   }

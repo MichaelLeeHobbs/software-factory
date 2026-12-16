@@ -6,7 +6,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
+import { repoKey } from './swf-load.mjs';
 import { git } from './swf-profile.mjs';
+import { runsLogPath } from './upkeep-plan.mjs';
 import { suiteCases } from './swf-test-delta.mjs';
 import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, readLines, runTool, scopeUnitProblem, suiteGrowth, suiteGrowthText } from './upkeep-lib.mjs';
 import { checkRecords, recordProblems } from './upkeep-records.mjs';
@@ -253,8 +255,13 @@ function lineFor(parsed, stdin) {
     }
   }
   if (parsed.kind === 'ledger') {
-    const { skill, scope } = JSON.parse(text);
-    if (typeof scope === 'string') refuseScope(skill, scopePath(scope.replace(/\\/g, '/')), 1);
+    const rec = JSON.parse(text);
+    if (typeof rec.scope === 'string') refuseScope(rec.skill, scopePath(rec.scope.replace(/\\/g, '/')), 1);
+    const missing = spendProblem(rec);
+    if (missing) {
+      process.stderr.write(`${missing}\n`);
+      throw new ToolError(1, 'missing_field');
+    }
   }
   return text;
 }
@@ -268,7 +275,37 @@ function append(parsed, stdin) {
   appendFileSync(path, add);
   const after = readFileSync(path);
   const exact = after.equals(Buffer.concat([before, add]));
-  return { records: [{ t: 'appended', path, line: exact ? newlines(after) : null, shared }], exit: exact ? 0 : 1 };
+  const records = [{ t: 'appended', path, line: exact ? newlines(after) : null, shared }];
+  if (parsed.kind === 'ledger' && exact) records.push(...logRun(parsed.root, JSON.parse(text)));
+  return { records, exit: exact ? 0 : 1 };
+}
+
+const count = (v) => Number.isInteger(v) && v >= 0;
+
+// R10: a new run record says what it spent and how many files it covered, or why the spend is unknown. Lines already
+// in a ledger without them stay valid.
+function spendProblem(rec) {
+  if (!(count(rec.tokens) || (rec.tokens === null && typeof rec.tokens_why === 'string' && rec.tokens_why.trim()))) {
+    return 'a ledger line needs "tokens", the weighted tokens upkeep-spend.mjs printed (a whole number), or "tokens": null with a non-empty "tokens_why" (R10)';
+  }
+  if (Object.hasOwn(rec, 'tokens_why') && !(typeof rec.tokens_why === 'string' && rec.tokens_why.trim())) return '"tokens_why" is a non-empty reason or left out (R10)';
+  if (!(count(rec.files) || rec.files === null)) return 'a ledger line needs "files", the in-scope file count the run covered (a whole number), or null when it has none (R10)';
+  return null;
+}
+
+// The machine-wide run log upkeep-plan.mjs estimate learns from (R8): a run that spent and covered files, and did
+// not carry a result forward. A failure to log leaves the ledger line in place.
+function logRun(root, rec) {
+  if (!(rec.tokens > 0 && rec.files > 0) || typeof rec.carried === 'string' || rec.check === 'fail') return [];
+  const path = runsLogPath(process.env);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    appendFileSync(path, `${JSON.stringify({ at: rec.at ?? new Date().toISOString(), entry: rec.skill, scope: rec.scope ?? '.', repo: repoKey(root), files: rec.files, tokens: rec.tokens })}\n`);
+    return [{ t: 'run_logged', path }];
+  } catch (e) {
+    process.stderr.write(`the run was not logged to ${path}: ${e.message}\n`);
+    return [];
+  }
 }
 
 // Through a temporary file and a rename, so a reader never sees half a report.
