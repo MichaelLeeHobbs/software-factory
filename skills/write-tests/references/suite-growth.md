@@ -12,7 +12,7 @@ Research for issue #142: what stops a test suite growing at write time, so the `
 | 4. Pair deletes with adds | **Adopt,** with a proof per deletion (the survivor and the break that turns it red) | `write-tests` rule; on-demand `tests` rule |
 | Mutation testing as a value check | **Keep as is** (already in `write-tests`); no gate: a full run is too costly to put in front of every PR | `write-tests` "Let a tool answer" |
 | Test impact analysis | **Drop for growth.** It cuts the cost of running a big suite, never its size; relevant to #133, not here | nowhere |
-| Threshold-triggered `test-purge` | **Proposed, not built:** upkeep is on hold | see "Prevention and the cure" |
+| Threshold-triggered `test-purge` | **Built (#145):** due at +20% cases since the last purge, at least 50 | upkeep's survey and launch check; the nightly maintenance `upkeep-due` step |
 
 ## What lean-suite teams do at write time
 
@@ -34,7 +34,7 @@ Research for issue #142: what stops a test suite growing at write time, so the `
 
 ## Prevention and the cure
 
-`test-purge` deletes tests that would not catch a real break, at a high cost, on demand. Prevention cuts what it finds in two ways: rules 1 and 2 stop the duplicates it mostly deletes from being written, and rule 4 deletes the ones a change obsoletes while the author still knows why. What is left for the gardener is drift nobody saw: tests made redundant by many small changes. A threshold would run it when that drift is likely rather than by hand: for example when the suite's cases grew by a set share since the last purge, read from `swf-test-delta.mjs --base <last purge commit>`. Upkeep is on hold, so this is a proposal for when it resumes, not a change.
+`test-purge` deletes tests that would not catch a real break, at a high cost, on demand. Prevention cuts what it finds in two ways: rules 1 and 2 stop the duplicates it mostly deletes from being written, and rule 4 deletes the ones a change obsoletes while the author still knows why. What is left for the gardener is drift nobody saw: tests made redundant by many small changes. A threshold runs it when that drift is likely rather than by hand: a scope is due once its cases grew by 20% since the last purge, and by at least 50, read with `swf-test-delta.mjs --base <last purge commit> --scope <scope>` (#145).
 
 ## Try-out on this repo
 

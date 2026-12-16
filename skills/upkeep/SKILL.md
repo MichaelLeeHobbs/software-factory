@@ -202,8 +202,8 @@ section below.
 
 **R0. Candidates first.** Before building a tool or spending model time, count what the run would
 examine, with the check [survey.md](references/survey.md) "Candidates" names (`upkeep-probe.mjs
-candidates` where it is code). It reads files only; R8's approval is not needed yet. Entries whose
-evidence is `none` skip this step.
+candidates` where it is code). It reads files only; R8's approval is not needed yet. Entries that
+record no metric (evidence `none` or `suite`) skip this step.
 
 1. **Delta.** For a `source` entry whose latest ledger line for the unit passed on a clean tree with
    `degraded` `false` (`comparable` `mode=full`), `method` `ok`, a commit that is an ancestor of HEAD
