@@ -50,7 +50,8 @@ risk flags copied from the merge gate file's Risk flags section, the conventions
 writes, no repository changes", and its own scratch folder.
 
 Then **check the likely ones against the code.** Only cards headed for Easy or Quick questions, at the
-pinned default-branch revision (`git fetch origin`, then `git rev-parse origin/<default>`): is it still
+pinned base-branch revision (`git fetch origin`, then `git rev-parse origin/<base branch>`, where
+`node ~/.claude/swf/bin/swf-profile.mjs --repo <repo> --base-branch` prints the base branch): is it still
 needed, is it already done, is there a pattern to copy, do the files it names exist? A card is **Easy
 only after this check passes**, never from its text. One found done or overtaken goes to **Close these**.
 
@@ -60,7 +61,7 @@ only after this check passes**, never from its text. One found done or overtaken
 | **Quick questions** | Would be Easy with one or two answers, each with a recommended default. |
 | **Risky or unclear** | Any risk flag below, three or more open questions, or you cannot tell what it asks. Goes to `swf:triage-card`. |
 | **Plan it** | Epic-sized, a new system or domain, more than one repository, or needs coordination with other people. Goes to `swf:shape-plan`. |
-| **Close these** | Done on the default branch, overtaken, or a duplicate, with the evidence. |
+| **Close these** | Done on the base branch, overtaken, or a duplicate, with the evidence. |
 
 **Risk flags** are the merge gate's [risk flags](../full-send/references/merge-gate.md#risk-flags), read
 here against the card instead of the diff.
@@ -80,7 +81,7 @@ Risky or unclear
 Plan it
 16. APP-1702 <title>: touches two repositories
 Close these
-19. APP-1599 <title>: done on the default branch in a1b2c3d
+19. APP-1599 <title>: done on the base branch in a1b2c3d
 ```
 
 Number across all tiers, titles as the tracker has them, someone else's card marked with their first

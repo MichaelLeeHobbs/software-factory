@@ -20,7 +20,7 @@ Build a table from the draft: card, verdict, citations.
 - Every verdict other than `UNCLEAR` and `NEEDS-DECISION` has at least one `path:line` (or, for `OBE`
   and `DUPLICATE`, a commit id or card key).
 - `NEEDS-DECISION` names its question. `UNCLEAR` names what is missing.
-- `DONE-ON-MAIN` says separately whether it is deployed, or says that deployment was not checked.
+- `DONE-ON-BASE` says separately whether it is deployed, or says that deployment was not checked.
 
 `FAIL` for each row that is missing what its verdict requires. Fix it by finding the evidence or by
 changing the verdict to `UNCLEAR`.
