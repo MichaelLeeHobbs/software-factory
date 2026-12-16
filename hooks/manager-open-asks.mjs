@@ -6,11 +6,12 @@
 // The app relays only a child's recap and last message (400 chars), so a wrap_up
 // ask without blocked: true, or an AskUserQuestion, never reaches the manager.
 // Any error or missing data lets the turn end: this hook must never trap a session.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { appRecord, blocks, clip, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, readTail, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
 import { childAskId, closedAsks, ledgerHome } from '../bin/swf-manager-ledger.mjs';
+import { asUserEntry, transcriptPath } from '../bin/swf-transcripts.mjs';
 import { OPEN_ASKS } from './lib/report-shape.mjs';
 
 const HOOK = 'open-asks';
@@ -47,25 +48,6 @@ const ARCHIVE = /\barchiv/i;
 // "Con…" or "the "Con..." card" reads as a message cut off mid-word.
 const CUT_OFF_QUOTE = /(["“‘`])[^"”’`\n]{0,60}(?:…|\.\.\.)\s*["”’`]/;
 
-// Claude Code names a project folder after its cwd with every non-alphanumeric character as '-'.
-const transcriptPath = (record) => {
-  const cliIds = [...new Set([record.lastAssistantCliSessionId, record.cliSessionId].filter(Boolean))];
-  for (const cli of cliIds) {
-    for (const cwd of [record.cwd, record.originCwd].filter(Boolean)) {
-      const p = join(projectsDir, cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${cli}.jsonl`);
-      if (existsSync(p)) return p;
-    }
-  }
-  if (!existsSync(projectsDir)) return null;
-  for (const dir of readdirSync(projectsDir)) {
-    for (const cli of cliIds) {
-      const p = join(projectsDir, dir, `${cli}.jsonl`);
-      if (existsSync(p)) return p;
-    }
-  }
-  return null;
-};
-
 // skills/manager/references/runs.md gives the manager exact openers; managers also write `Human's answer, from the
 // manager's chat: "…"` and `the human answered "…"` (#261). Those count only with the quoted words in the same sentence:
 // "hold until the human's answer to you arrives. Meanwhile: …" relays nothing.
@@ -74,13 +56,6 @@ const RELAY =
 // A question a child sends its manager is the manager's to answer (runs.md section 4), in any words.
 const TO_PARENT = 'SendMessage to parent';
 const settles = (ask, text) => ask.via === TO_PARENT || RELAY.test(text);
-
-// A message that reaches a session mid-turn is logged as an attachment, not a user entry.
-const asUserEntry = (entry) => {
-  const a = entry.type === 'attachment' && entry.attachment?.type === 'queued_command' ? entry.attachment : null;
-  if (!a?.origin?.kind) return entry;
-  return { type: 'user', timestamp: entry.timestamp, origin: a.origin, isMeta: a.isMeta, message: { role: 'user', content: a.prompt } };
-};
 
 // Older transcripts have no origin; then the text prefixes decide.
 const answersInChild = (entry, parents, ask) => {
@@ -201,7 +176,7 @@ const decide = (input) => {
     }
     if (record.isArchived) continue;
     known.push({ localId, title: record.title || label, key, finished: FINISHED.test(rowState ?? '') });
-    const path = transcriptPath(record);
+    const path = transcriptPath(record, projectsDir);
     if (!path) {
       log(`no transcript for ${localId}`);
       continue;

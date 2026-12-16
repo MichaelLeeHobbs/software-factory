@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { hookStateDir } from '../../bin/swf-config.mjs';
 import { findLedgers, isOpen, ledgerHome } from '../../bin/swf-manager-ledger.mjs';
 import { appRecord, findAppDirs, runningSessions } from '../../bin/swf-sessions.mjs';
+import { blocks, hasOwnText, isTool, resultText, userTexts } from '../../bin/swf-transcripts.mjs';
 
-export { appRecord, findAppDirs };
+export { appRecord, blocks, findAppDirs, hasOwnText, isTool, resultText, userTexts };
 
 const stateDir = hookStateDir();
 
@@ -94,34 +95,6 @@ export const readTail = (path, bytes) => {
   }
 };
 
-export const userTexts = (entry) => {
-  const content = entry.message?.content;
-  if (typeof content === 'string') return [content];
-  if (!Array.isArray(content)) return [];
-  return content.filter((b) => b.type === 'text').map((b) => b.text);
-};
-
-const AUTOMATED_PREFIXES = [
-  '<system-reminder',
-  '<task-notification',
-  '<local-command',
-  '<side-sessions-event',
-  '<ci-monitor-event',
-  '<command-name>',
-  '<command-message>',
-  'Caveat:',
-  '[Request interrupted',
-  'This session is being continued',
-  'Base directory for this skill',
-  'Stop hook feedback',
-];
-
-export const hasOwnText = (entry) =>
-  userTexts(entry).some((t) => {
-    const s = t.trim();
-    return s && !AUTOMATED_PREFIXES.some((p) => s.startsWith(p));
-  });
-
 // turnOrigin names the whole turn, so it holds after a compaction; older transcripts lack it, then
 // origin decides, and with neither the text prefixes do.
 export const humanStarted = (start) => {
@@ -129,11 +102,6 @@ export const humanStarted = (start) => {
   if (start.turnOrigin) return start.turnOrigin === 'human';
   if (start.origin) return start.origin.kind === 'human';
   return hasOwnText(start);
-};
-
-export const blocks = (entry, type) => {
-  const content = entry.message?.content;
-  return Array.isArray(content) ? content.filter((b) => b.type === type) : [];
 };
 
 export const clip = (s, n = 140) => {
@@ -150,11 +118,6 @@ export const lastAssistantText = (entries) => {
   }
   return '';
 };
-
-export const resultText = (block) =>
-  typeof block.content === 'string'
-    ? block.content
-    : (block.content ?? []).map((c) => c.text ?? '').join('');
 
 const MANAGER_SKILL = 'swf:manager';
 const MANAGER_COMMAND = `<command-name>/${MANAGER_SKILL}</command-name>`;
@@ -202,6 +165,3 @@ export const ledgerChildren = (owner) => {
   }
   return ids;
 };
-
-// A tool's name may carry an MCP server prefix (mcp__<server>__list_events).
-export const isTool = (name, bare) => name === bare || String(name ?? '').endsWith(`__${bare}`);

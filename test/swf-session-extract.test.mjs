@@ -1,0 +1,418 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { localDate } from '../bin/swf-cli.mjs';
+import { insideGitRepo, withoutReminders } from '../bin/swf-session-extract.mjs';
+
+const script = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-session-extract.mjs');
+const SESSION = 'local_aaaa';
+const PARENT = 'local_bbbb';
+const GRANDPARENT = 'local_cccc';
+
+const roots = [];
+after(() => {
+  for (const r of roots) rmSync(r, { recursive: true, force: true });
+});
+const tempRoot = () => {
+  roots.push(mkdtempSync(join(tmpdir(), 'session-extract-')));
+  return roots.at(-1);
+};
+
+let clock = 0;
+const tick = () => new Date(Date.UTC(2026, 11, 1, 10, 0, clock++)).toISOString();
+const entry = (type, content, extra = {}) => ({ type, uuid: `u-${clock}`, timestamp: tick(), message: { role: type, content }, ...extra });
+const human = (content, extra) => entry('user', content, { origin: { kind: 'human' }, ...extra });
+const unsigned = (content, extra) => entry('user', content, extra);
+const queued = (prompt, origin = { kind: 'human' }) => ({ type: 'attachment', uuid: `u-${clock}`, timestamp: tick(), attachment: { type: 'queued_command', prompt, ...(origin && { origin }) } });
+const peer = (from, body, extra = {}) => unsigned(`wrapped: ${body}`, { isMeta: true, origin: { kind: 'peer', from, name: 'The starter', body, ...extra } });
+const says = (text) => entry('assistant', [{ type: 'text', text }]);
+const calls = (id, name, input) => entry('assistant', [{ type: 'tool_use', id, name, input }]);
+const result = (id, content, extra = {}, isError = false) => unsigned([{ type: 'tool_result', tool_use_id: id, content, is_error: isError }], extra);
+
+const jsonl = (entries) => entries.map((e) => `${typeof e === 'string' ? e : JSON.stringify(e)}\n`).join('');
+
+// transcripts: { '<cli id>': entries } or { '<project>/<cli id>': entries }
+const world = ({ records = [{ sessionId: SESSION, cliSessionId: 'cli-a', title: 'Fix the export' }], transcripts = {} } = {}) => {
+  const root = tempRoot();
+  const org = join(root, 'app', 'account', 'org');
+  const projects = join(root, 'projects');
+  mkdirSync(org, { recursive: true });
+  mkdirSync(projects);
+  for (const r of records) writeFileSync(join(org, `${r.sessionId}.json`), JSON.stringify(r));
+  for (const [name, entries] of Object.entries(transcripts)) {
+    const file = join(projects, `${name.includes('/') ? name : `acme-app/${name}`}.jsonl`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, jsonl(entries));
+  }
+  return { root, projects, out: join(root, 'out') };
+};
+
+const run = (w, ...args) => {
+  const r = spawnSync(process.execPath, [script, ...args, '--projects', w.projects], { encoding: 'utf8', env: { ...process.env, SWF_HOOK_APP_DIR: join(w.root, 'app') } });
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+
+const extractFrom = (w, session = SESSION) => {
+  const r = run(w, '--session', session, '--out', w.out);
+  assert.equal(r.code, 0, r.stderr);
+  const read = (name) => readFileSync(join(w.out, `${name}.md`), 'utf8');
+  return { ...r, timeline: read('timeline'), human: read('human'), briefs: read('briefs'), chain: read('chain') };
+};
+const extractOf = (entries) => extractFrom(world({ transcripts: { 'cli-a': entries } }));
+
+const items = (page) =>
+  page.split(/^## /m).slice(1).map((chunk) => {
+    const [heading, ...rest] = chunk.split('\n');
+    const [, number, at, label] = /^(\d+)\. (\S+) (.*)$/.exec(heading);
+    return { number: Number(number), at, label, text: rest.filter((l) => l.startsWith('>')).map((l) => l.replace(/^> ?/, '')).join('\n') };
+  });
+const labelled = (page) => items(page).map(({ label, text }) => [label, text]);
+
+test('the timeline holds the conversation in order, each item with its time', () => {
+  const asked = human('Export the report as CSV');
+  const replied = says('The export works.');
+  const { timeline } = extractOf([asked, calls('t1', 'Skill', { skill: 'swf:run-plan', args: 'APP-12 --fast' }), replied]);
+  assert.deepEqual(items(timeline).map(({ at, label, text }) => [at, label, text]), [
+    [asked.timestamp, 'human [opening brief]', 'Export the report as CSV'],
+    [items(timeline)[1].at, 'skill call', 'swf:run-plan APP-12 --fast'],
+    [replied.timestamp, 'assistant', 'The export works.'],
+  ]);
+});
+
+test('text typed after a slash command is kept, whatever the tag order and with or without an author', () => {
+  const { human: page } = extractOf([
+    human('<command-message>swf:run-plan</command-message>\n<command-name>/swf:run-plan</command-name>\n<command-args>APP-12, but skip the docs</command-args>'),
+    unsigned('<command-name>/swf:done</command-name>\n<command-args>keep the <command-name> tag I typed</command-args>'),
+  ]);
+  assert.deepEqual(labelled(page), [
+    ['human, slash command [opening brief]', '/swf:run-plan APP-12, but skip the docs'],
+    ['human, slash command', '/swf:done keep the <command-name> tag I typed'],
+  ]);
+});
+
+test('a message typed while the session worked is kept and marked', () => {
+  const { human: page } = extractOf([human('Start on APP-12'), queued('Wait, use the old template')]);
+  assert.deepEqual(labelled(page)[1], ['human [sent while the session worked]', 'Wait, use the old template']);
+});
+
+test('an interruption is kept', () => {
+  const { human: page } = extractOf([human('Start on APP-12'), unsigned([{ type: 'text', text: '[Request interrupted by user for tool use]' }])]);
+  assert.deepEqual(labelled(page)[1], ['human, interrupted', '[Request interrupted by user for tool use]']);
+});
+
+test('an AskUserQuestion answer is kept with its question and note', () => {
+  const question = 'Which format?';
+  const { human: page } = extractOf([
+    human('Export it'),
+    calls('q1', 'AskUserQuestion', { questions: [{ question }] }),
+    result('q1', 'answered', { toolUseResult: { questions: [{ question }], answers: { [question]: 'CSV' }, annotations: { [question]: { notes: 'no header row' } } } }),
+    calls('q2', 'AskUserQuestion', { questions: [{ question: 'Ship it?' }] }),
+    result('q2', 'The user answered: "Ship it?"="Yes"'),
+  ]);
+  assert.deepEqual(labelled(page).slice(1), [
+    ['human, answered a question', `Question: ${question}\nAnswer: CSV\nNote: no header row`],
+    ['human, answered a question', 'The user answered: "Ship it?"="Yes"'],
+  ]);
+});
+
+test('the reason typed when refusing or stopping a tool call is kept, and a refusal with no reason still shows', () => {
+  const refusal = "The user doesn't want to proceed with this tool use. The tool use was rejected.";
+  const { human: page } = extractOf([
+    human('Tidy the branch'),
+    calls('r1', 'Bash', { command: 'git push --force' }),
+    result('r1', `${refusal} To tell you how to proceed, the user said:\nnever force-push here`, {}, true),
+    calls('r2', 'Edit', {}),
+    result('r2', refusal, {}, true),
+    calls('r3', 'Bash', {}),
+    result('r3', "The user doesn't want to take this action right now. It was stopped while running, not refused. the user said: too slow", {}, true),
+  ]);
+  assert.deepEqual(labelled(page).slice(1), [
+    ['human, refused a Bash call', 'never force-push here'],
+    ['human, refused a Edit call', `(no typed reason found) ${refusal}`],
+    ['human, stopped a running Bash call', 'too slow'],
+  ]);
+});
+
+test("another session's message is told apart from a subagent's report, and a notification is dropped", () => {
+  const { timeline, briefs } = extractOf([
+    human('Start'),
+    peer(PARENT, 'Use the old template'),
+    peer('agent-7', 'Built it'),
+    peer(PARENT, 'Child is done', { handback: true }),
+    queued('<task-notification>idle</task-notification>', { kind: 'task-notification' }),
+  ]);
+  assert.deepEqual(labelled(timeline).slice(1), [
+    [`message from session "The starter" (${PARENT})`, 'Use the old template'],
+    ['subagent report from "The starter" (agent-7)', 'Built it'],
+    [`subagent report from "The starter" (${PARENT})`, 'Child is done'],
+  ]);
+  assert.deepEqual(labelled(briefs).map(([label]) => label), ['human [opening brief]', `message from session "The starter" (${PARENT})`]);
+});
+
+test('each brief the session sent is kept with its receiver, and a failed send says so', () => {
+  const { briefs } = extractOf([
+    human('Split the work'),
+    calls('s1', 'SendMessage', { to: PARENT, message: 'Slice one is ready' }),
+    calls('s2', 'mcp__app__send_message', { session_id: 'local_dddd', message: 'Try again' }),
+    result('s2', 'no such session', {}, true),
+    calls('s3', 'mcp__app__start_session', { title: 'APP-13', prompt: 'Build APP-13', background: 'It follows APP-12' }),
+    calls('s4', 'Agent', { description: 'Review it', prompt: 'Review the diff' }),
+    calls('s5', 'mcp__app__wrap_up', { ask: 'Merge APP-12?' }),
+  ]);
+  assert.deepEqual(labelled(briefs).slice(1), [
+    [`sent to ${PARENT} with SendMessage`, 'Slice one is ready'],
+    ['sent to local_dddd with send_message (the call failed)', 'Try again'],
+    ['sent to a new session "APP-13" with start_session', 'Build APP-13\n\nBackground: It follows APP-12'],
+    ['sent to a subagent "Review it" with Agent', 'Review the diff'],
+    ['sent to the human with wrap_up', 'Merge APP-12?'],
+  ]);
+});
+
+test('pasted text and images in a human message are kept and labelled', () => {
+  const { human: page } = extractOf([human([{ type: 'text', text: 'Look at this <pasted_content id="1">row 7 is wrong</pasted_content>' }, { type: 'image', source: {} }])]);
+  assert.deepEqual(labelled(page)[0][1].split('\n'), ['Look at this [pasted]', 'row 7 is wrong', '[end of paste]', '', '[image]']);
+});
+
+test('other tool input and output and app notes never reach a file or stdout, and the words beside them stay', () => {
+  const secret = (n) => `FAKE-SECRET-${n}`;
+  const reminder = (text) => `<system-reminder>${text}</system-reminder>`;
+  const r = extractOf([
+    human([{ type: 'text', text: reminder(`quotes ${reminder('a note')} then ${secret(1)}`) }, { type: 'text', text: 'Fix the login page' }]),
+    calls('b1', 'Bash', { command: `deploy --token ${secret(2)}` }),
+    result('b1', `token=${secret(3)}`, { toolUseResult: { stdout: secret(4) } }),
+    calls('b2', 'Read', { file_path: '/app/.env' }),
+    result('b2', `denied ${secret(5)}`, {}, true),
+    human(`<wake>${secret(6)}</wake>`),
+    human(`<create-pr-command>${secret(7)}</create-pr-command>`),
+    unsigned(`Base directory for this skill: ${secret(8)}`, { isMeta: true }),
+    unsigned(`This session is being continued ${secret(9)}`, { isCompactSummary: true }),
+    entry('assistant', [{ type: 'text', text: `side work ${secret(10)}` }], { isSidechain: true }),
+    entry('assistant', [{ type: 'thinking', thinking: secret(11) }]),
+    peer(PARENT, `${reminder(secret(12))}Carry on`),
+    unsigned(`The app is in quiet mode ${secret(13)}`, { turnOrigin: 'host_synthetic' }),
+    queued(`Linked sessions now ${secret(14)}`, null),
+  ]);
+  const written = [r.timeline, r.human, r.briefs, r.chain, r.stdout, r.stderr].join('\n');
+  assert.deepEqual(written.match(/FAKE-SECRET-\d+/g), null);
+  assert.deepEqual(labelled(r.timeline), [
+    ['human [opening brief]', 'Fix the login page'],
+    [`message from session "The starter" (${PARENT})`, 'Carry on'],
+  ]);
+});
+
+test('a reminder tag the human typed about is their own words; one that opens a text and never closes is not', () => {
+  assert.equal(withoutReminders('why is there a <system-reminder> in my log?'), 'why is there a <system-reminder> in my log?');
+  assert.equal(withoutReminders('<system-reminder>cut off here'), '');
+  assert.equal(withoutReminders('<system-reminder>a <system-reminder>b</system-reminder> c</system-reminder>mine'), 'mine');
+});
+
+test('stdout gives counts and never message text', () => {
+  const { stdout } = extractOf([human('Fix the login page'), says('Fixed the login page')]);
+  assert.match(stdout, /human 1, assistant 1/);
+  assert.doesNotMatch(stdout, /login/);
+});
+
+test('a plain message with no author is left out and its time reported, but is the human\'s in a transcript that names none', () => {
+  const note = unsigned('Maybe the app wrote this');
+  const named = extractOf([human('Start'), note]);
+  assert.deepEqual(labelled(named.timeline), [['human [opening brief]', 'Start']]);
+  assert.match(named.chain, new RegExp(`taken as notes the app wrote: ${note.timestamp}`));
+  assert.match(named.stdout, /Left out: 1 plain message/);
+
+  const old = extractOf([unsigned('Caveat: the app wrote this'), unsigned('So did it write this', { isMeta: true }), unsigned('Start, the old way')]);
+  assert.deepEqual(labelled(old.timeline), [['human [opening brief]', 'Start, the old way']]);
+});
+
+test('every transcript of the session is read, oldest first, with no entry twice', () => {
+  const first = human('First');
+  const second = human('Second');
+  const w = world({
+    records: [{ sessionId: SESSION, cliSessionId: 'cli-a', lastAssistantCliSessionId: 'cli-b', priorCliSessionIds: ['cli-z', 'cli-b'] }],
+    transcripts: { 'cli-a': [first, second, human('Third')], 'other-folder/cli-z': [first], 'cli-b': [first, second] },
+  });
+  const { timeline, stdout, chain } = extractFrom(w);
+  assert.deepEqual(items(timeline).map((i) => i.text), ['First', 'Second', 'Third']);
+  assert.match(stdout, /3 transcript\(s\) read/);
+  assert.match(chain, /Nothing is missing/);
+  assert.equal(extractFrom(w, 'cli-b').timeline, timeline);
+});
+
+test('a missing transcript is named, and so is the opening brief that was in it', () => {
+  const w = world({ records: [{ sessionId: SESSION, cliSessionId: 'cli-a', priorCliSessionIds: ['cli-gone'] }], transcripts: { 'cli-a': [human('Later')] } });
+  const { stdout, chain, timeline } = extractFrom(w);
+  for (const page of [stdout, chain]) {
+    assert.match(page, /transcript cli-gone: deleted, or never written/);
+    assert.match(page, /the opening brief: it was in the oldest transcript/);
+  }
+  assert.deepEqual(labelled(timeline), [['human', 'Later']]);
+});
+
+test('lines that are not JSON are counted, not skipped in silence', () => {
+  const { stdout, timeline } = extractOf([human('Before'), '{"type":"user","mess', human('After')]);
+  assert.match(stdout, /1 line\(s\) of transcript cli-a/);
+  assert.deepEqual(items(timeline).map((i) => i.text), ['Before', 'After']);
+});
+
+test('the opening brief is the first message from the session that started this one, or the first prompt of a program run', () => {
+  const records = [
+    { sessionId: SESSION, cliSessionId: 'cli-a', spawnedFrom: { sessionId: PARENT } },
+    { sessionId: PARENT, cliSessionId: 'cli-p' },
+  ];
+  const child = world({ records, transcripts: { 'cli-p': [human('Plan')], 'cli-a': [unsigned('App note', { turnOrigin: 'host_synthetic' }), peer('local_dddd', 'Hello'), peer(PARENT, 'Build APP-12')] } });
+  assert.deepEqual(labelled(extractFrom(child).briefs)[1], [`message from session "The starter" (${PARENT}) [opening brief]`, 'Build APP-12']);
+
+  const lost = extractFrom(world({ records, transcripts: { 'cli-p': [human('Plan')], 'cli-a': [human('Build APP-12')] } }));
+  assert.deepEqual(labelled(lost.briefs), [['human [opening brief]', 'Build APP-12']]);
+  assert.match(lost.stdout, new RegExp(`a message from ${PARENT}, the session that started this one`));
+
+  const program = extractOf([unsigned('App note', { turnOrigin: 'host_synthetic' }), unsigned('Summarize acme/app', { turnOrigin: 'sdk' })]);
+  assert.deepEqual(labelled(program.briefs), [['prompt from a program [opening brief]', 'Summarize acme/app']]);
+});
+
+test('the start chain lists each session up to the first, with what was found of it', () => {
+  const { chain } = extractFrom(
+    world({
+      records: [
+        { sessionId: SESSION, cliSessionId: 'cli-a', title: 'Worker', spawnedFrom: { sessionId: PARENT } },
+        { sessionId: PARENT, cliSessionId: 'cli-p', priorCliSessionIds: ['cli-lost'], title: 'Manager', spawnedFrom: { sessionId: GRANDPARENT, title: 'The planner' } },
+      ],
+      transcripts: { 'cli-a': [peer(PARENT, 'Build it')], 'cli-p': [human('Plan')] },
+    }),
+  );
+  assert.match(chain, /1\. this session: `local_aaaa` "Worker", 1 transcript/);
+  assert.match(chain, /2\. started by: `local_bbbb` "Manager", record found, 1 transcript\(s\) found, 1 missing/);
+  assert.match(chain, /3\. started by: `local_cccc` "The planner", no record found/);
+  assert.match(chain, /- part of local_bbbb, .*cli-lost/);
+  assert.match(chain, /- the app's record of local_cccc/);
+});
+
+test('a missing parent is named, and the first session is still listed after the gap', () => {
+  const { chain, stdout } = extractFrom(
+    world({
+      records: [
+        { sessionId: SESSION, cliSessionId: 'cli-a', spawnedFrom: { sessionId: PARENT, title: 'Manager' }, startChain: { firstSessionId: GRANDPARENT, depth: 2 } },
+        { sessionId: GRANDPARENT, cliSessionId: 'cli-g', title: 'The planner' },
+      ],
+      transcripts: { 'cli-a': [peer(PARENT, 'Build it')] },
+    }),
+  );
+  assert.match(stdout, /the app's record of local_bbbb, which this session was started from/);
+  assert.match(chain, /3\. the first session, after a gap: `local_cccc` "The planner", record found, 0 transcript/);
+  assert.match(chain, /any transcript of local_cccc/);
+});
+
+test('sessions that name each other as the starter end the chain', () => {
+  const { chain } = extractFrom(
+    world({
+      records: [
+        { sessionId: SESSION, cliSessionId: 'cli-a', spawnedFrom: { sessionId: PARENT } },
+        { sessionId: PARENT, cliSessionId: 'cli-p', spawnedFrom: { sessionId: SESSION } },
+      ],
+      transcripts: { 'cli-a': [peer(PARENT, 'Build it')] },
+    }),
+  );
+  assert.equal(chain.match(/^\d+\. /gm).length, 2);
+});
+
+test('a transcript with no app record is read, and the unknown start chain is said', () => {
+  const { stdout, human: page } = extractFrom(world({ records: [], transcripts: { 'cli-solo': [human('From the terminal')] } }), 'cli-solo');
+  assert.deepEqual(labelled(page), [['human [opening brief]', 'From the terminal']]);
+  assert.match(stdout, /the app's record of this session: what started it and its other transcripts are unknown/);
+});
+
+test('an unknown session fails and writes nothing', () => {
+  const w = world();
+  for (const id of ['local_nope', 'cli-nope', '../cli-a']) {
+    assert.equal(run(w, '--session', id, '--out', w.out).code, 1, id);
+    assert.equal(existsSync(w.out), false, id);
+  }
+});
+
+const repoWith = (gitEntry) => {
+  const repo = join(tempRoot(), 'repo');
+  mkdirSync(repo);
+  if (gitEntry === 'folder') mkdirSync(join(repo, '.git'));
+  else writeFileSync(join(repo, '.git'), 'gitdir: elsewhere\n');
+  return repo;
+};
+
+test('--out in a repo, in a worktree, in a folder not made yet or through a link is refused with nothing written', () => {
+  const w = world({ transcripts: { 'cli-a': [human('Private words')] } });
+  const link = join(tempRoot(), 'link');
+  const linked = repoWith('folder');
+  mkdirSync(join(linked, 'docs'));
+  symlinkSync(join(linked, 'docs'), link, 'junction');
+  const within = repoWith('folder');
+  const outside = tempRoot();
+  symlinkSync(outside, join(within, 'out'), 'junction');
+  const cases = {
+    repo: [repoWith('folder')],
+    worktree: [repoWith('file')],
+    'not made yet': [repoWith('folder'), 'notes', 'deep'],
+    'a link into a repo': [link, 'notes'],
+    'a link in a repo that leads out of it': [within, 'out'],
+  };
+  for (const [name, parts] of Object.entries(cases)) {
+    const r = run(w, '--session', SESSION, '--out', join(...parts));
+    assert.equal(r.code, 2, name);
+    assert.match(r.stderr, /inside a git repo/, name);
+    assert.deepEqual(readdirSync(parts[0]).filter((f) => f !== '.git' && f !== 'out'), [], name);
+  }
+  assert.deepEqual(readdirSync(linked), ['.git', 'docs']);
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test('a path that cannot be decided counts as inside a repo', () => {
+  const root = tempRoot();
+  const target = join(root, 'gone');
+  mkdirSync(target);
+  symlinkSync(target, join(root, 'dangling'), 'junction');
+  rmSync(target, { recursive: true });
+  assert.equal(insideGitRepo(join(root, 'dangling', 'notes')), true);
+  assert.equal(insideGitRepo(undefined), true);
+  assert.equal(insideGitRepo(join(root, 'notes')), false);
+});
+
+test('--check-out exits 0 outside every repo and 2 inside one, and makes nothing', () => {
+  const w = world();
+  assert.equal(run(w, '--check-out', join(w.root, 'notes')).code, 0);
+  assert.equal(run(w, '--check-out', join(repoWith('folder'), 'notes')).code, 2);
+  assert.equal(existsSync(join(w.root, 'notes')), false);
+});
+
+test('--list gives each session that loaded the skill in the window once, the latest first', () => {
+  const daysAgo = (n, e) => ({ ...e, timestamp: new Date(Date.now() - n * 86400000).toISOString() });
+  const load = (n, skill) => daysAgo(n, calls(`k${n}`, 'Skill', { skill }));
+  const w = world({
+    records: [
+      { sessionId: SESSION, cliSessionId: 'cli-a', priorCliSessionIds: ['cli-b'], title: 'Build APP-12' },
+      { sessionId: PARENT, cliSessionId: 'cli-p', title: 'Other plugin' },
+    ],
+    transcripts: {
+      'cli-a': [load(3, 'swf:run-plan')],
+      'cli-b': [load(5, 'run-plan')],
+      'cli-slash': [daysAgo(1, human('<command-name>/swf:run-plan</command-name>'))],
+      'cli-p': [load(1, 'acme:run-plan')],
+      'cli-old': [load(40, 'swf:run-plan'), daysAgo(1, human('we ran run-plan long ago'))],
+      'acme-app/cli-slash/subagents/agent-1': [load(1, 'swf:run-plan')],
+    },
+  });
+  const list = (skill) => run(w, '--list', '--days', '30', '--skill', skill).stdout.trim().split('\n');
+  const day = (n) => localDate(new Date(Date.now() - n * 86400000));
+  assert.deepEqual(list('swf:run-plan'), [`cli-slash  ${day(1)}  (no title)`, `${SESSION}  ${day(3)}  Build APP-12`]);
+  assert.deepEqual(list('run-plan').map((l) => l.split(' ')[0]).sort(), ['cli-slash', SESSION, PARENT].sort());
+  assert.deepEqual(list('swf:batch'), ['No session loaded swf:batch in the last 30 days.']);
+});
+
+test('a missing value, an unknown argument or a bad --days is a usage error', () => {
+  const w = world();
+  for (const args of [['--session', SESSION], ['--out', w.out], ['--list', '--skill', 'x'], ['--list', '--skill', 'x', '--days', '0'], ['--verbose']]) {
+    const r = run(w, ...args);
+    assert.equal(r.code, 1, args.join(' '));
+    assert.match(r.stderr, /usage:/, args.join(' '));
+  }
+});
