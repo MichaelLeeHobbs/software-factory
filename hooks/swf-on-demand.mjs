@@ -2,8 +2,8 @@
 // once per rule per session and per subagent (subagents share the parent's session_id), and again when the transcript
 // shows the harness dropped the delivery (#203). PreToolUse delivers, a
 // `refuse` rule as the reason for refusing that call once (#180);
-// PostToolUse delivers a rule that waits on the call's result (a Jira transition to a finish status).
-// Any error lets the call through with nothing added: this hook runs on every shell call, file write, and session or subagent start.
+// PostToolUse delivers a rule that waits on the call's result (a Jira transition to a finish status, a big output).
+// Any error lets the call through with nothing added: this hook runs on every shell call, file read, search and write, listing, and session or subagent start.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,8 +25,23 @@ const ruleBody = (rule) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-const responseText = (response) =>
-  typeof response === 'string' ? response : [response?.stdout, response?.stderr, response?.output].filter((t) => typeof t === 'string').join('\n');
+// The harness swaps a shell output it saved to a file (persistedOutputPath) for a preview of about this length. A saved
+// Grep or MCP result carries no such mark, so it measures at its full size.
+const PREVIEW_CHARS = 2000;
+
+// The result as the model gets it, near enough to measure: the scan measures the transcript's copy, whose Read results have numbered lines.
+function responseText(response) {
+  if (typeof response === 'string') return response;
+  if (Array.isArray(response)) return response.map((b) => b?.text ?? '').join('\n');
+  if (typeof response?.file?.content === 'string') {
+    const first = response.file.startLine ?? 1;
+    return response.file.content.split('\n').map((line, i) => `${first + i}\t${line}`).join('\n');
+  }
+  const names = Array.isArray(response?.filenames) && !response.content ? response.filenames.join('\n') : '';
+  const content = Array.isArray(response?.content) ? responseText(response.content) : response?.content;
+  const text = [response?.stdout, response?.stderr, response?.output, content, names].filter((t) => typeof t === 'string' && t).join('\n');
+  return response?.persistedOutputPath ? text.slice(0, PREVIEW_CHARS) : text;
+}
 
 // A subagent's calls are logged in its own file beside the session's transcript.
 function transcriptOf(input) {

@@ -74,14 +74,17 @@ const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
 const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg' };
 const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
 
+// `A="x y"` is two tokens, `A=` and the value, which must not read as a word of the command.
+const isQuotedValue = (tokens, i) => i > 0 && /^[A-Za-z_]\w*=$/.test(tokens[i - 1]) && /^["']/.test(tokens[i]);
+
 // Each simple command as unquoted words, the program's bare name first, past env settings and wrappers
 // (`timeout 60 pnpm add`, `node .../pnpm.cjs add`, `& pnpm add`) and into `bash -c "..."`.
 export function simpleCommands(command) {
   const out = [];
   for (const segment of commandSegments(command)) {
-    let words = segment.map(unquote);
+    let words = segment.flatMap((w, i) => (isQuotedValue(segment, i) ? [] : [unquote(w)]));
     for (;;) {
-      if (/^[A-Za-z_]+=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
+      if (/^[A-Za-z_]\w*=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
       else if (words[0] === 'timeout') {
         words = words.slice(1);
         while (words[0]?.startsWith('-')) words = words.slice(1);
@@ -182,6 +185,10 @@ function bareReviewBrief({ name, input }) {
   return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
 }
 
+// A result this long is a big output, to the `search` rule and to the usage scan's cost by call pattern.
+export const BIG_OUTPUT_CHARS = 10_000;
+const READS_OR_LISTS = /^(Read|Grep|Glob)$|(^|__)list_\w+$/;
+
 // Each rule, keyed by its on-demand file's name, matches the tool calls the rule is for. `call` takes
 // { name, input } and returns a short label for a match, else null. Where `confirm` returns a check, the
 // match counts only once the call's result passes it: the hook delivers such a rule after the call, the
@@ -205,6 +212,10 @@ export const RULES = {
   },
   sessions: { call: (c) => (/(^|__)start_session$/.test(String(c.name ?? '')) ? 'start_session' : null), refuse: true },
   review: { call: (c) => (bareReviewBrief(c) ? `${c.name} review` : null), refuse: true },
+  search: {
+    call: (c) => (SHELL_TOOLS.has(c.name) || READS_OR_LISTS.test(String(c.name ?? '')) ? c.name : null),
+    confirm: () => (text) => text.length >= BIG_OUTPUT_CHARS,
+  },
   leftovers: {
     call: (c) => firstCardCall(c)?.label ?? null,
     confirm: (c) => Boolean(firstCardCall(c)?.transition) && ((text) => FINISH_STATUS.test(text)),

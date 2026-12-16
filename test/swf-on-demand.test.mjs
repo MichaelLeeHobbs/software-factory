@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DELIVERED, REFUSED, REVIEW_CHECKS } from '../bin/swf-rule-triggers.mjs';
+import { BIG_OUTPUT_CHARS, DELIVERED, REFUSED, REVIEW_CHECKS } from '../bin/swf-rule-triggers.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(ROOT, 'hooks', 'swf-on-demand.mjs');
@@ -38,8 +38,9 @@ function refused(...args) {
   assert.equal(out.additionalContext, undefined);
   return out.permissionDecisionReason;
 }
-const after = (command, tool_response, extra = {}) =>
-  hook(JSON.stringify({ hook_event_name: 'PostToolUse', session_id: 's1', tool_name: 'Bash', tool_input: { command }, tool_response, ...extra }));
+const afterTool = (tool_name, tool_input, tool_response, extra = {}) =>
+  hook(JSON.stringify({ hook_event_name: 'PostToolUse', session_id: 's1', tool_name, tool_input, tool_response, ...extra }));
+const after = (command, ...rest) => afterTool('Bash', { command }, ...rest);
 const rulesIn = (text) => [...(text ?? '').matchAll(DELIVERED)].map((m) => m[1]);
 const bash = (command, extra) => run('Bash', { command }, extra);
 
@@ -81,6 +82,27 @@ test('leftovers: a card read gets nothing, a close, merge or filing does, a Jira
   for (const [i, c] of ['gh pr merge 12 --merge', 'gh issue close 3', 'gh issue create --title x --body-file b.md', 'twg jira workitem create --space APP'].entries()) {
     assert.deepEqual(rulesIn(bash(c, { session_id: `l${i}` })), ['leftovers'], c);
   }
+});
+
+test('search: the first big output of a read, search, listing or shell call gets the rule, measured as the model sees it', () => {
+  const big = 'x'.repeat(BIG_OUTPUT_CHARS);
+  const file = (content) => ({ type: 'text', file: { filePath: 'a.ts', content, numLines: 1, startLine: 1, totalLines: 1 } });
+  const small = [
+    ['Bash', { stdout: big.slice(1), stderr: '' }],
+    ['Bash', { stdout: big, stderr: '', persistedOutputPath: 'C:/x/out.txt', persistedOutputSize: 40000 }],
+    ['Read', { type: 'image', file: { base64: big, type: 'image/png' } }],
+    ['Read', file('x')],
+    ['Agent', { content: [{ type: 'text', text: big }] }],
+  ];
+  for (const [tool, response] of small) assert.equal(afterTool(tool, {}, response), null, `${tool} ${JSON.stringify(response).slice(0, 60)}`);
+  for (const [i, [tool, response]] of [
+    ['Bash', { stdout: big, stderr: '' }],
+    ['Read', file('\n'.repeat(BIG_OUTPUT_CHARS / 4))],
+    ['Grep', { mode: 'content', content: big, filenames: [] }],
+    ['Glob', { filenames: [big] }],
+    ['mcp__ccd_session_mgmt__list_sessions', [{ type: 'text', text: big }]],
+  ].entries()) assert.deepEqual(rulesIn(afterTool(tool, {}, response, { session_id: `b${i}` })), ['search'], tool);
+  assert.equal(afterTool('Grep', {}, { content: big }, { session_id: 'b0' }), null, 'once per session');
 });
 
 test('sessions: the first start_session is refused once with the rule as the reason, so its brief can follow it (#180)', () => {
@@ -210,11 +232,13 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
     tests: ['Edit', { file_path: 'D:/r/test/a.test.mjs' }],
     sessions: ['mcp__ccd_session__start_session', { title: 'x', prompt: 'y' }],
     review: ['Agent', { description: 'Review the diff', prompt: 'Review the diff of branch x.' }],
+    search: ['Read', { file_path: 'a.log' }, { hook_event_name: 'PostToolUse', tool_response: 'x'.repeat(BIG_OUTPUT_CHARS) }],
   };
   for (const file of readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md'))) {
     const rule = file.slice(0, -3);
     assert.ok(triggers[rule], `no trigger in this test for ${rule}`);
-    const out = hookOutput(preInput(...triggers[rule], { session_id: `whole-${rule}` }));
+    const [tool, input, extra] = triggers[rule];
+    const out = hookOutput(preInput(tool, input, { ...extra, session_id: `whole-${rule}` }));
     const text = out.additionalContext ?? out.permissionDecisionReason;
     const source = readFileSync(join(ROOT, 'rules', 'on-demand', file), 'utf8').split(/\r?\n/);
     assert.ok(source.some((l) => /^Read before\b/.test(l)), `${file} has no "Read before" line to strip`);
@@ -223,13 +247,13 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
   }
 });
 
-test('hooks.json runs it before shell calls, file writes, and session and subagent starts, after shell calls, and after a compaction', () => {
+test('hooks.json runs it before shell calls, file writes, and session and subagent starts, after shell calls, reads, searches and listings, and after a compaction', () => {
   const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   const ours = (event) => hooks[event].find((h) => h.hooks.some((x) => x.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs"'));
   const matches = (event, tools) => tools.filter((t) => new RegExp(ours(event).matcher).test(t));
   assert.deepEqual(matches('PreToolUse', ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'TaskStop', 'mcp__x__Write', 'Agent', 'Task', 'mcp__ccd_session__start_session', 'start_session', 'restart_session', 'mcp__ccd_session__dismiss_task']), [
     'Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'mcp__ccd_session__start_session', 'start_session',
   ]);
-  assert.deepEqual(matches('PostToolUse', ['Bash', 'PowerShell', 'Write', 'Read']), ['Bash', 'PowerShell']);
+  assert.deepEqual(matches('PostToolUse', ['Bash', 'PowerShell', 'Read', 'Grep', 'Glob', 'mcp__x__list_sessions', 'Write', 'mcp__x__get_session', 'mcp__x__unlist_me']), ['Bash', 'PowerShell', 'Read', 'Grep', 'Glob', 'mcp__x__list_sessions']);
   assert.equal(ours('SessionStart').matcher, 'compact');
 });

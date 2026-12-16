@@ -49,9 +49,10 @@ async function scanFile(file, since, home) {
         if (firstRead[rule] === undefined || at < firstRead[rule]) firstRead[rule] = at;
       }
       if (c?.type === 'tool_result' && pending.has(c.tool_use_id)) {
-        const { rule, check, trigger } = pending.get(c.tool_use_id);
+        for (const { rule, check, trigger } of pending.get(c.tool_use_id)) {
+          if (firstTrigger[rule] === undefined && check(text)) firstTrigger[rule] = trigger;
+        }
         pending.delete(c.tool_use_id);
-        if (firstTrigger[rule] === undefined && check(text)) firstTrigger[rule] = trigger;
       }
       if (e.type !== 'assistant' || c?.type !== 'tool_use') continue;
       index++;
@@ -66,7 +67,7 @@ async function scanFile(file, since, home) {
         if (!label) continue;
         const trigger = { index, label, at: e.timestamp ?? null };
         const check = confirm?.(c);
-        if (check) pending.set(c.id, { rule, check, trigger });
+        if (check) pending.set(c.id, [...(pending.get(c.id) ?? []), { rule, check, trigger }]);
         else firstTrigger[rule] = trigger;
       }
     }
@@ -261,8 +262,9 @@ an edit to HTML, CSS or a component file, tests aside (ui), a repo config change
 (repo-config: settings, .gitignore, .mcp.json, plugin installs), a card moved to its finish
 state or a follow-up filed (leftovers: a Jira transition twg reports as Done, Review, Closed
 or Resolved, a GitHub issue closed, a GitHub PR merged, a card created), a write to a test
-file (tests), another session started (sessions), or a subagent started to review a change
-whose brief lacks the repeated-finding checks (review). The swf hook's
+file (tests), another session started (sessions), a subagent started to review a change
+whose brief lacks the repeated-finding checks (review), or a first big output from a read,
+search, listing or shell call (search). The swf hook's
 delivery of a rule counts as reading it. Main and subagent
 transcripts are checked separately; Bash and PowerShell calls both count.
 A session normally keeps the hooks it started with, so "Since the update" counts only the sessions
