@@ -191,6 +191,7 @@ test('no-ask-label: something waiting on the human needs a Needs you or Decide l
     '**Needs your yes:** merge PR 12?',
     '**Your call:** keep or replace?',
     '- **Needs you (2):**\n  - merge PR 12?',
+    '**Needs you (manager):** merge PR 12?',
   ]) {
     assert.deepEqual(waiting(top), [], top);
   }

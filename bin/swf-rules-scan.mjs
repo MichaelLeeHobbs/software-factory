@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
 import { deliveredRules, REFUSED, RULES, shellCommand, slash } from './swf-rule-triggers.mjs';
@@ -26,12 +26,14 @@ async function scanFile(file, since, home) {
   let index = 0;
   let uiSkillAt;
   let cwd = null;
+  let startedAt = null;
   let sessionId = info.sessionId;
   const pending = new Map();
   const callIndex = new Map();
   const badLines = await forEachEntry(file, (e) => {
     const inWindow = !e.timestamp || Date.parse(e.timestamp) >= since;
     cwd ??= e.cwd ?? null;
+    if (startedAt === null && e.timestamp) startedAt = Date.parse(e.timestamp);
     sessionId ??= e.sessionId ?? null;
     // A PreToolUse delivery is logged after the call it ran before; it counts as read just before that call.
     for (const rule of deliveredRules(e.attachment)) {
@@ -76,7 +78,7 @@ async function scanFile(file, since, home) {
   });
   const uiEdit = firstTrigger.ui?.index;
   const ui = uiEdit === undefined ? null : { loaded: uiSkillAt !== undefined, first: uiSkillAt < uiEdit };
-  return { ...info, sessionId, cwd, badLines, results, ui };
+  return { ...info, sessionId, cwd, startedAt, badLines, results, ui };
 }
 
 const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)$`);
@@ -102,6 +104,21 @@ export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now() })
   return out;
 }
 
+// When the swf plugin was last updated on this machine (the newest of its installs), or null when there is no record.
+// The plugins folder sits beside the transcripts' folder.
+export function pluginUpdatedAt(projectsDir) {
+  try {
+    const { plugins } = JSON.parse(readFileSync(join(dirname(projectsDir), 'plugins', 'installed_plugins.json'), 'utf8'));
+    const times = Object.entries(plugins)
+      .filter(([name]) => name.startsWith('swf@'))
+      .flatMap(([, installs]) => installs.map((i) => Date.parse(i.lastUpdated)))
+      .filter(Number.isFinite);
+    return times.length ? Math.max(...times) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function scanRules({ projectsDir, hours = 168, now = Date.now(), files, home = homedir(), hookDir = hookStateDir() }) {
   const since = now - hours * 3600_000;
   const skipped = [];
@@ -115,6 +132,12 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   }
   const rules = Object.fromEntries(Object.keys(RULES).map((r) => [r, { triggered: 0, sessions: 0, 'read-first': 0, 'read-late': 0, missed: 0 }]));
   const sessionsByRule = Object.fromEntries(Object.keys(RULES).map((r) => [r, new Set()]));
+  // A session normally keeps the hooks it started with and a subagent runs its parent's, so only sessions started after the
+  // last update show what the installed version delivers (#256).
+  const updatedAt = projectsDir ? pluginUpdatedAt(projectsDir) : null;
+  const starts = new Map(transcripts.filter((t) => !t.isSubagent).map((t) => [`${t.project}/${t.sessionId}`, t.startedAt]));
+  const sinceUpdate = updatedAt === null ? null : { at: new Date(updatedAt).toISOString(), rules: Object.fromEntries(Object.keys(RULES).map((r) => [r, { triggered: 0, sessions: 0, 'read-first': 0 }])) };
+  const currentSessions = Object.fromEntries(Object.keys(RULES).map((r) => [r, new Set()]));
   const misses = [];
   const uiSkill = { transcripts: 0, loaded: 0, loadedFirst: 0, subagents: { transcripts: 0, loaded: 0 }, repos: {} };
   for (const t of transcripts) {
@@ -127,16 +150,25 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
       if (t.ui.first) uiSkill.loadedFirst++;
     }
     const session = t.isSubagent ? t.parentSession : t.sessionId;
+    const startedAt = starts.get(`${t.project}/${session}`) ?? t.startedAt;
+    const current = sinceUpdate !== null && startedAt !== null && startedAt >= updatedAt;
     for (const r of t.results) {
       rules[r.rule].triggered++;
       rules[r.rule][r.status]++;
       sessionsByRule[r.rule].add(`${t.project}/${session}`);
+      if (current) {
+        const tally = sinceUpdate.rules[r.rule];
+        tally.triggered++;
+        if (r.status === 'read-first') tally['read-first']++;
+        currentSessions[r.rule].add(`${t.project}/${session}`);
+      }
       if (r.status !== 'read-first') {
         misses.push({
           rule: r.rule,
           status: r.status,
           trigger: r.trigger,
           at: r.at,
+          sinceUpdate: sinceUpdate && current,
           session,
           subagent: t.isSubagent,
           title: readTitle(projectsDir, t.project, session),
@@ -146,21 +178,30 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
     }
   }
   for (const [rule, set] of Object.entries(sessionsByRule)) rules[rule].sessions = set.size;
+  if (sinceUpdate) for (const [rule, set] of Object.entries(currentSessions)) sinceUpdate.rules[rule].sessions = set.size;
   misses.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   const badLines = transcripts.reduce((n, t) => n + t.badLines, 0);
   const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now });
-  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, uiSkill, endOfTurnRefusals, misses };
+  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, sinceUpdate, uiSkill, endOfTurnRefusals, misses };
 }
 
 const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '-');
 
+const since = (r) => (r.triggered ? `${r['read-first']}/${r.triggered} (${pct(r['read-first'], r.triggered)}), ${r.sessions} ${r.sessions === 1 ? 'session' : 'sessions'}` : '-');
+
 export function renderMarkdown(result, { top = 15, outFile } = {}) {
-  const { hours, rules, uiSkill, endOfTurnRefusals: refusals, misses, transcriptCount, skipped = [], badLines = 0 } = result;
+  const { hours, rules, sinceUpdate, uiSkill, endOfTurnRefusals: refusals, misses, transcriptCount, skipped = [], badLines = 0 } = result;
   const out = [`# On-demand rules, last ${hours}h: ${transcriptCount} transcripts`, ''];
-  out.push('| Rule | Transcripts | Sessions | Read first | Read late | Missed | Read-first rate |', '|---|---|---|---|---|---|---|');
+  out.push('| Rule | Transcripts | Sessions | Read first | Read late | Missed | Read-first rate | Since the update |', '|---|---|---|---|---|---|---|---|');
   for (const [rule, r] of Object.entries(rules)) {
-    out.push(`| ${rule} | ${r.triggered} | ${r.sessions} | ${r['read-first']} | ${r['read-late']} | ${r.missed} | ${pct(r['read-first'], r.triggered)} |`);
+    out.push(`| ${rule} | ${r.triggered} | ${r.sessions} | ${r['read-first']} | ${r['read-late']} | ${r.missed} | ${pct(r['read-first'], r.triggered)} | ${sinceUpdate ? since(sinceUpdate.rules[rule]) : '-'} |`);
   }
+  out.push(
+    '',
+    sinceUpdate
+      ? `Since the update: read first / transcripts in sessions started after the plugin's last update (${sinceUpdate.at.slice(0, 16)}). Older sessions ran the hooks of the version before it.`
+      : "Since the update: no record of the plugin's last update, so misses from before it can't be told apart.",
+  );
   if (uiSkill?.transcripts) {
     const sub = uiSkill.subagents;
     out.push(
@@ -179,7 +220,7 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
     out.push('', `## Not read first (newest ${Math.min(top, misses.length)} of ${misses.length})`, '');
     for (const m of misses.slice(0, top)) {
       const who = `${m.title ?? m.session ?? '?'}${m.subagent ? ' (subagent)' : ''}`;
-      out.push(`- ${m.rule}, ${m.status}: \`${m.trigger}\` in ${who}, ${m.folder}${m.at ? `, ${m.at.slice(0, 16)}` : ''}`);
+      out.push(`- ${m.rule}, ${m.status}: \`${m.trigger}\` in ${who}, ${m.folder}${m.at ? `, ${m.at.slice(0, 16)}` : ''}${m.sinceUpdate === false ? ', session started before the update' : ''}`);
     }
   }
   if (skipped.length || badLines) out.push('', `Skipped ${skipped.length} unreadable transcripts and ${badLines} bad lines.`);
@@ -223,6 +264,9 @@ or Resolved, a GitHub issue closed, a GitHub PR merged, a card created), a write
 file (tests), or another session started (sessions). The swf hook's
 delivery of a rule counts as reading it. Main and subagent
 transcripts are checked separately; Bash and PowerShell calls both count.
+A session normally keeps the hooks it started with, so "Since the update" counts only the sessions
+started after the swf plugin's last update (installed_plugins.json, in the plugins folder
+beside the transcripts' folder).
 It also counts the transcripts that edit a UI file and how many of them load a UI skill
 (a Skill call for modern-web-guidance, create-ui or refactor-ui), overall and per repo.
   --projects  transcript folder (default ~/.claude/projects)

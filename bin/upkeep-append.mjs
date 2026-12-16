@@ -7,7 +7,8 @@ import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:p
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { git } from './swf-profile.mjs';
-import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, readLines, runTool, scopeUnitProblem } from './upkeep-lib.mjs';
+import { suiteCases } from './swf-test-delta.mjs';
+import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, readLines, runTool, scopeUnitProblem, suiteGrowth, suiteGrowthText } from './upkeep-lib.mjs';
 import { checkRecords, recordProblems } from './upkeep-records.mjs';
 
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo> [--stage <dir>]
@@ -27,8 +28,9 @@ write reads a whole file from standard input and replaces <ledger home>/<entry>/
 (<ledger home>/<name> without --entry), such as report.md or a catalog file. check writes
 nothing and reads no input: it is the launch check that the entry may run at that scope. It
 refuses while a decision's latest line in settled.jsonl is "open": true (unsettled), and, for
-an entry whose survey.md evidence is source or runtime, while the unit is not due by
-LEDGER.md "Due" (not_due; the facts on stderr). --due <n> replaces the survey's threshold;
+an entry whose survey.md evidence is source, runtime or suite, while the unit is not due by
+LEDGER.md "Due" (not_due; the facts on stderr). --due <n> replaces the survey's threshold
+(the percentage of cases for suite; its floor stays);
 --not-due runs a unit that is not due, on the owner's yes, and the record says "forced": true.
 --stage <dir> (a folder outside the repo, such as <work folder>/records) checks the input the
 same way but writes nothing in the home: it appends the step to <dir>/manifest.jsonl (a write's
@@ -110,7 +112,7 @@ const scopePath = (raw) => posix.normalize(raw).replace(/\/$/, '');
 
 // A package as a repo path, or null: relative, inside the repo, a name Windows can hold. A staged manifest's package
 // passes through here too, so a hand-edited one can't write outside the home.
-function packageOf(raw) {
+export function packageOf(raw) {
   if (typeof raw !== 'string') return null;
   const given = raw.replace(/\\/g, '/');
   const pkg = scopePath(given);
@@ -323,6 +325,13 @@ export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.no
   const at = Date.parse(last.at ?? '');
   const days = Number.isNaN(at) ? Infinity : Math.floor((now - at) / DAY);
   const since = `last run ${commit.slice(0, 7)} on ${String(last.at ?? 'an unknown date').slice(0, 10)}`;
+  if (rule.evidence === 'suite') {
+    const left = Number.isInteger(last.cases) && last.cases >= 0 ? last.cases : suiteCases(root, commit, pkg)?.cases;
+    const current = suiteCases(root, 'HEAD', pkg)?.cases;
+    if (left === undefined || current === undefined) return { due: true, why: `${since}; git could not count the scope's test cases`, commit };
+    const growth = suiteGrowth(left, current, threshold, rule.floor);
+    return { due: growth.due, why: `${since}, ${suiteGrowthText(growth)} in the scope's tests since (due at ${threshold}%, at least ${rule.floor})`, growth, commit };
+  }
   if (rule.evidence === 'runtime') return { due: days >= threshold, why: `${since}, ${days} days ago (due at ${threshold})` };
   const counted = git(root, ['rev-list', '--count', `${commit}..HEAD`, ...(pkg === '.' ? [] : ['--', pkg])], { timeout: 10000 });
   if (counted === null) return { due: true, why: `${since}; git could not count the commits since` };
