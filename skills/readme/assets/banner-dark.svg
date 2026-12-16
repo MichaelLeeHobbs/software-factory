@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="440" viewBox="0 0 1000 440" role="img" aria-labelledby="t">
+<!-- Template. Replace every acme and 00, delete these comments, and keep the text under each "max" so wider fonts still fit. -->
+<title id="t">acme: finds the API routes nobody calls</title>
+<style>
+  .card { fill: #161b22; stroke: #30363d }
+  .panel { fill: #0d1117; stroke: #30363d }
+  .bar { fill: #21262d }
+  .strip { fill: #0f2d23 }
+  .dot { fill: #484f58 }
+  .ink { fill: #e6edf3 }
+  .muted { fill: #9198a1 }
+  .accent { fill: #3fb994 }
+  text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif }
+  .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace }
+</style>
+<!-- Below this line the light and dark files are the same: edit one, copy it to the other. -->
+<rect class="card" x="0.5" y="0.5" width="999" height="439" rx="16"/>
+
+<!-- Logo: swap in the project's own mark, or drop it and move the name to x="40". Name: max 10 characters. -->
+<rect class="accent" x="40" y="56" width="50" height="50" rx="12"/>
+<path class="card" d="M65 66 L80 96 H50 Z"/>
+<text class="ink" x="108" y="100" font-size="58" font-weight="800" letter-spacing="-1.5">acme</text>
+
+<!-- What it is: max 28 characters a line. -->
+<text class="ink" x="40" y="168" font-size="27" font-weight="650">Finds the API routes</text>
+<text class="ink" x="40" y="204" font-size="27" font-weight="650">nobody calls.</text>
+
+<!-- What you get: max 50 characters a line. -->
+<text class="muted" x="40" y="248" font-size="17.5">Reads your access logs and lists every route</text>
+<text class="muted" x="40" y="273" font-size="17.5">with no traffic, so you can delete it.</text>
+
+<!-- Best number, with whose it is and when. Drop this block when there is no sourced number. Number: max 10; lines: max 28. -->
+<rect class="strip" x="40" y="296" width="420" height="76" rx="10"/>
+<text class="accent" x="56" y="343" font-size="27" font-weight="800" letter-spacing="-0.5">00 of 00</text>
+<text class="ink" x="222" y="318" font-size="14">routes had no callers</text>
+<text class="muted" x="222" y="337" font-size="14">in acme/app,</text>
+<text class="muted" x="222" y="356" font-size="14">January 2026</text>
+
+<!-- Kind, licence, runtime, systems: max 62 characters. -->
+<text class="muted" x="40" y="408" font-size="14">Command-line tool  ·  MIT  ·  Node 00+</text>
+
+<!-- Real output only: run it and copy the lines. A library shows a call and what it returns. Caption: max 50; commands: max 44; output: max 48. -->
+<rect class="panel" x="500" y="34" width="460" height="372" rx="12"/>
+<path class="bar" d="M500.5 46 a11.5 11.5 0 0 1 11.5 -11.5 h436 a11.5 11.5 0 0 1 11.5 11.5 v22 h-459 z"/>
+<circle class="dot" cx="520" cy="52" r="5"/><circle class="dot" cx="538" cy="52" r="5"/><circle class="dot" cx="556" cy="52" r="5"/>
+<text class="muted" x="730" y="57" text-anchor="middle" font-size="13">acme/app</text>
+<text xml:space="preserve" class="mono ink" x="520" y="106" font-size="15" font-weight="600">$ acme scan logs/</text>
+<text xml:space="preserve" class="mono muted" x="520" y="134" font-size="13.5">GET  /v1/export   no calls in 00 days</text>
+<text xml:space="preserve" class="mono muted" x="520" y="154" font-size="13.5">POST /v1/import   no calls in 00 days</text>
+<text xml:space="preserve" class="mono accent" x="520" y="182" font-size="13.5" font-weight="600">00 routes, 00 with no calls</text>
+
+<!-- A second example. Drop it when one is enough, and center the first. -->
+<text xml:space="preserve" class="mono ink" x="520" y="242" font-size="15" font-weight="600">$ acme why /v1/export</text>
+<text xml:space="preserve" class="mono muted" x="520" y="270" font-size="13.5">last call   2026-01-00</text>
+<text xml:space="preserve" class="mono muted" x="520" y="290" font-size="13.5">defined in  src/routes/export.ts</text>
+<text xml:space="preserve" class="mono accent" x="520" y="318" font-size="13.5" font-weight="600">safe to delete</text>
+</svg>

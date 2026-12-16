@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="252" viewBox="0 0 1000 252" role="img" aria-labelledby="t">
+<!-- Template, for sourced numbers only. Replace every acme and 00, delete these comments, and keep the text under each "max" so wider fonts still fit. -->
+<title id="t">acme on acme/app, January 2026: 00 of 00 routes had no callers, 00 were deleted, 00 was a false alarm, a scan took 00 seconds</title>
+<style>
+  .card { fill: #161b22; stroke: #30363d }
+  .panel { fill: #0d1117; stroke: #30363d }
+  .ink { fill: #e6edf3 }
+  .muted { fill: #9198a1 }
+  .accent { fill: #3fb994 }
+  text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif }
+</style>
+<!-- Below this line the light and dark files are the same: edit one, copy it to the other. -->
+<rect class="card" x="0.5" y="0.5" width="999" height="251" rx="16"/>
+
+<!-- One tile per number. Number: max 7 characters at 44, max 9 at 36. Labels: max 24 a line.
+     Three tiles: drop the last, and place the rest at x="35", "350" and "665", each 300 wide, text 20 in.
+     Two tiles or fewer: drop the chart and write a sentence. -->
+<rect class="panel" x="35" y="24" width="222" height="156" rx="12"/>
+<text class="accent" x="55" y="90" font-size="36" font-weight="800" letter-spacing="-1">00 of 00</text>
+<text class="ink" x="55" y="130" font-size="15">routes had no callers</text>
+<text class="muted" x="55" y="153" font-size="15">in 00 days of logs</text>
+
+<rect class="panel" x="271" y="24" width="222" height="156" rx="12"/>
+<text class="accent" x="291" y="90" font-size="44" font-weight="800" letter-spacing="-1">00</text>
+<text class="ink" x="291" y="130" font-size="15">routes deleted</text>
+<text class="muted" x="291" y="153" font-size="15">with nothing broken</text>
+
+<rect class="panel" x="507" y="24" width="222" height="156" rx="12"/>
+<text class="accent" x="527" y="90" font-size="44" font-weight="800" letter-spacing="-1">00</text>
+<text class="ink" x="527" y="130" font-size="15">false alarm</text>
+<text class="muted" x="527" y="153" font-size="15">a yearly export job</text>
+
+<rect class="panel" x="743" y="24" width="222" height="156" rx="12"/>
+<text class="accent" x="763" y="90" font-size="44" font-weight="800" letter-spacing="-1">00 s</text>
+<text class="ink" x="763" y="130" font-size="15">for one scan</text>
+<text class="muted" x="763" y="153" font-size="15">of 00 GB of logs</text>
+
+<!-- Whose numbers and which dates: max 115 characters. -->
+<text class="muted" x="500" y="224" text-anchor="middle" font-size="15.5">One app (acme/app), January 1 to 31, 2026: 00 routes, 00 requests.</text>
+</svg>
