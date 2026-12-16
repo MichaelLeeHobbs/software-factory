@@ -19,7 +19,7 @@ comparability fields, its report) comes from the skill's own run record in the l
   metric and stay out of coverage.
 - **Due.** The default threshold. A `source` unit is due after this many commits touching its scope,
   and never sooner than 7 days after its last valid run. A `runtime` unit is due after this many days.
-  A `suite` unit is due once its scope's test cases grew by this share of the count at its last run, and by at least the stated number of cases (the floor), whichever is more.
+  A `suite` unit is due once its scope's test cases grew by this share of the count its last run left (the ledger line's `cases`, counted after the purge's deletions), and by at least the stated number of cases (the floor), whichever is more.
   The user may change a threshold in chat; say so in the scorecard stamp, and pass it to the launch check as `--due <n>` (for `suite`, the percentage; the floor stays). `bin/upkeep-lib.mjs` holds the Evidence and Due columns as `DUE`, and `upkeep-append check` refuses a unit that is not due; change both together.
 
 | Skill | Domain | Scope unit | Probe (applies when) | Setup | Evidence | Due |
@@ -45,7 +45,7 @@ comparability fields, its report) comes from the skill's own run record in the l
 
 ## Candidates (SKILL.md R0)
 
-What a run counts before it builds anything or spends model time, and how. A probe says whether an entry applies; this says whether a due unit has anything to examine. `upkeep-probe.mjs candidates` is code for the entries it names, with `--since` for the delta and `--work` for the probe canary; for the rest, R0 runs the read-only check given here by hand, with the same zero, canary and delta rules. Entries whose evidence is `none` record no metric, so R0 doesn't apply to them.
+What a run counts before it builds anything or spends model time, and how. A probe says whether an entry applies; this says whether a due unit has anything to examine. `upkeep-probe.mjs candidates` is code for the entries it names, with `--since` for the delta and `--work` for the probe canary; for the rest, R0 runs the read-only check given here by hand, with the same zero, canary and delta rules. Entries whose evidence is `none` or `suite` record no metric, so R0 doesn't apply to them.
 
 | Skill | A candidate | Check |
 |---|---|---|

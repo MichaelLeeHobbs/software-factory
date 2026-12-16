@@ -7,7 +7,7 @@ description: >-
   cleanup.
 metadata:
   group: "Upkeep"
-  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, and model fit"
+  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, and which test suites are due a purge"
 ---
 
 # Maintenance

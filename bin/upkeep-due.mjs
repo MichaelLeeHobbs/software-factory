@@ -7,8 +7,8 @@
 // --recent adds the repos sessions on this machine worked in over the last 30 days (swf-review-findings' list).
 // A linked worktree counts as its main checkout, whose ledger home it shares. Exit 1: a bad argument.
 import { existsSync } from 'node:fs';
-import { basename, join, posix, resolve } from 'node:path';
-import { dueReason } from './upkeep-append.mjs';
+import { basename, join, resolve } from 'node:path';
+import { dueReason, packageOf } from './upkeep-append.mjs';
 import { isMain } from './swf-cli.mjs';
 import { git } from './swf-profile.mjs';
 import { recentRepos } from './swf-review-findings.mjs';
@@ -37,20 +37,21 @@ export function purgeDue(root, { now = Date.now() } = {}) {
     throw e;
   }
   const ledger = readJsonl(join(home, 'ledger.jsonl')).filter((rec) => rec && typeof rec === 'object' && !Array.isArray(rec));
-  const scopes = [...new Set(ledger.filter((rec) => rec.skill === ENTRY && typeof rec.scope === 'string').map((rec) => posix.normalize(rec.scope.replace(/\\/g, '/')).replace(/\/$/, '')))].sort();
+  const raw = [...new Set(ledger.filter((rec) => rec.skill === ENTRY && typeof rec.scope === 'string').map((rec) => rec.scope))];
+  const bad = raw.filter((s) => packageOf(s) === null).sort();
+  const scopes = [...new Set(raw.map(packageOf).filter((s) => s !== null))].sort();
   const due = [];
   for (const scope of scopes) {
     const gate = dueReason({ root, entry: ENTRY, pkg: scope, ledger, now });
     if (gate?.growth?.due) due.push({ scope, ...gate });
   }
-  return { root, scopes: scopes.length, due };
+  return { root, scopes: scopes.length, due, ...(bad.length ? { skipped: `${ENTRY} scope${bad.length === 1 ? '' : 's'} ${bad.map((s) => JSON.stringify(s)).join(', ')} in its ledger ${bad.length === 1 ? 'is' : 'are'} not a repo folder` } : {}) };
 }
 
-export function itemLine(root, { scope, growth, why }) {
-  const since = /^last run ([0-9a-f]{7})/.exec(why)?.[1] ?? 'its last run';
+export function itemLine(root, { scope, growth, commit }) {
   const { due: percent, floor } = DUE[ENTRY];
   return (
-    `- [upkeep: ${ENTRY} due ${basename(root)} ${scope}] ${root} at ${scope}: ${suiteGrowthText(growth)} since ${since}, ` +
+    `- [upkeep: ${ENTRY} due ${basename(root)} ${scope}] ${root} at ${scope}: ${suiteGrowthText(growth)} since ${commit.slice(0, 7)}, ` +
     `past its due point of ${growth.need} (${percent}%, at least ${floor}). Run "/swf:upkeep ${ENTRY}" there when the suite can spare a purge.`
   );
 }
@@ -73,7 +74,14 @@ export async function main(argv = process.argv.slice(2), { recent = () => recent
   let scopes = 0;
   let due = 0;
   for (const root of roots.values()) {
-    const r = purgeDue(root);
+    let r;
+    try {
+      r = purgeDue(root);
+    } catch (e) {
+      // One repo's broken ledger or git must not hide every other repo's items.
+      out.push(`skipped ${root}: ${e.message}`);
+      continue;
+    }
     if (r.skipped) out.push(`skipped ${root}: ${r.skipped}`);
     scopes += r.scopes;
     due += r.due.length;

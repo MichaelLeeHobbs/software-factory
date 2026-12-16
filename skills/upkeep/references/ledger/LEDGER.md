@@ -63,9 +63,9 @@ Feed the tool (CONTRACT.md) these records, each line written with a JSON seriali
 5. One `git` record per ledger line whose commit is not `none`: whether the commit (without `+dirty`) is
    an ancestor of the current commit, and if so how many commits since then touch the scope's path
    (every commit for scope `.`). With git: `merge-base --is-ancestor` and `rev-list --count
-   <commit>..HEAD -- <scope>`. For a line of a `suite` skill whose commit is an ancestor, add
+   <commit>..HEAD -- <scope>`. For each key's latest line of a `suite` skill, when its commit is an ancestor, add
    `cases_before` and `cases_after` from `node ~/.claude/swf/bin/swf-test-delta.mjs <repo> --base <commit> --scope <scope> --json`:
-   its `suite.before.cases` and `suite.after.cases`.
+   its `suite.before.cases` and `suite.after.cases`, except that `cases_before` is the line's own `cases` when that is a whole number (the suite the purge left).
 
 Read every input from the repo; never from memory or an earlier sitting.
 
@@ -136,7 +136,7 @@ Read 16 lines: 10 shown, 1 duplicate, 4 superseded, 1 rejected (line 6: bad_fiel
 Every row ends with its ledger line number (`L7`); a row without one is a check failure. `#n` is the
 recommendation rank. A `suite` row (test-purge) records no value; its Value cell shows its growth from
 the row's case fields, `+230 cases (+23%) since a1b2c3d (due at 200)`: `cases_added`, that over
-`cases_before` as a whole percent, the row's commit and `cases_need`; `cases unknown` when they are null. A unit row the tool marks `unknown` shows "not in survey.md" when no unit has
+`cases_before` as a whole percent rounded down, the row's commit and `cases_need`; `cases unknown` when they are null. A unit row the tool marks `unknown` shows "not in survey.md" when no unit has
 that skill, and "scope not surveyed" otherwise.
 
 ## Sharing the ledger

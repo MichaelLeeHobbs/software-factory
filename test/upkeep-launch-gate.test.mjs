@@ -148,12 +148,14 @@ test('a suite unit is due by the cases its scope\'s test files gained since the 
     due: false,
     why: `last run ${line.commit.slice(0, 7)} on ${line.at.slice(0, 10)}, +49 cases (+49%) in the scope's tests since (due at 20%, at least 50)`,
     growth: { before: 100, after: 149, added: 49, need: 50, due: false },
+    commit: line.commit,
   });
   assert.equal(dueReason({ ...facts, pkg: '.', ledger: [{ ...line, scope: '.', report: null }] }).due, true, 'the repo scope counts every test file');
   cases('pkg/test/c.test.js', 100, 50);
   commit();
   assert.equal(dueReason(facts).due, true);
   assert.equal(dueReason({ ...facts, dueOverride: 60 }).due, false, '--due replaces the share; the floor stays');
+  assert.deepEqual(dueReason({ ...facts, ledger: [{ ...line, report: null, cases: 120 }] }).growth, { before: 120, after: 150, added: 30, need: 50, due: false }, "the line's cases, the suite the purge left, is the baseline, not its commit's count");
 });
 
 test('a runtime unit is due by days alone', () => {

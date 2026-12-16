@@ -61,6 +61,23 @@ test('only scopes that purged before and grew past their due point since become 
   );
 });
 
+test("a ledger scope that is no repo folder is named and skipped, and the repo's other scopes still count", async () => {
+  cases('web/test/a.test.js', 100);
+  const base = commit();
+  purged('web', base);
+  purged('../x', base);
+  cases('web/test/a.test.js', 150);
+  commit();
+  assert.equal(
+    await main([root]),
+    [
+      `skipped ${resolve(root)}: test-purge scope "../x" in its ledger is not a repo folder`,
+      `- [upkeep: test-purge due app web] ${resolve(root)} at web: +50 cases (+50%) since ${base.slice(0, 7)}, past its due point of 50 (20%, at least 50). Run "/swf:upkeep test-purge" there when the suite can spare a purge.`,
+      'checked 1 repo, 1 test-purge scope, 1 due',
+    ].join('\n')
+  );
+});
+
 test('a worktree counts as its main checkout, and a folder that is gone or no repo is skipped', async () => {
   cases('web/test/a.test.js', 100);
   const base = commit();

@@ -112,7 +112,7 @@ const scopePath = (raw) => posix.normalize(raw).replace(/\/$/, '');
 
 // A package as a repo path, or null: relative, inside the repo, a name Windows can hold. A staged manifest's package
 // passes through here too, so a hand-edited one can't write outside the home.
-function packageOf(raw) {
+export function packageOf(raw) {
   if (typeof raw !== 'string') return null;
   const given = raw.replace(/\\/g, '/');
   const pkg = scopePath(given);
@@ -326,10 +326,11 @@ export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.no
   const days = Number.isNaN(at) ? Infinity : Math.floor((now - at) / DAY);
   const since = `last run ${commit.slice(0, 7)} on ${String(last.at ?? 'an unknown date').slice(0, 10)}`;
   if (rule.evidence === 'suite') {
-    const [before, after] = [commit, 'HEAD'].map((rev) => suiteCases(root, rev, pkg));
-    if (!before || !after) return { due: true, why: `${since}; git could not count the scope's test cases` };
-    const growth = suiteGrowth(before.cases, after.cases, threshold, rule.floor);
-    return { due: growth.due, why: `${since}, ${suiteGrowthText(growth)} in the scope's tests since (due at ${threshold}%, at least ${rule.floor})`, growth };
+    const left = Number.isInteger(last.cases) && last.cases >= 0 ? last.cases : suiteCases(root, commit, pkg)?.cases;
+    const current = suiteCases(root, 'HEAD', pkg)?.cases;
+    if (left === undefined || current === undefined) return { due: true, why: `${since}; git could not count the scope's test cases`, commit };
+    const growth = suiteGrowth(left, current, threshold, rule.floor);
+    return { due: growth.due, why: `${since}, ${suiteGrowthText(growth)} in the scope's tests since (due at ${threshold}%, at least ${rule.floor})`, growth, commit };
   }
   if (rule.evidence === 'runtime') return { due: days >= threshold, why: `${since}, ${days} days ago (due at ${threshold})` };
   const counted = git(root, ['rev-list', '--count', `${commit}..HEAD`, ...(pkg === '.' ? [] : ['--', pkg])], { timeout: 10000 });

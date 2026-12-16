@@ -65,7 +65,7 @@ All five types go to `reduce`. Required fields, in the order they are checked:
   (without `+dirty`) is an ancestor of the current commit, and if so how many commits touching its scope
   came after it. Send `ancestor` false, `commits` 0 for a commit that cannot be found. Optional, checked
   only when present: `cases_before` and `cases_after`, each an `int`, the test cases in the scope's test
-  files at that commit and at the current commit. Send both for a line of a `suite` unit whose commit
+  files at the run's end (the record's own count, or at its commit without one) and at the current commit. Send both for a line of a `suite` unit whose commit
   is an ancestor.
 
 A `kind` outside its list, a `due` of 0 for `source`, `runtime` or `suite`, a `scope` or `time` of the wrong form,
@@ -151,7 +151,7 @@ ledger line, sorted by `line`; one `summary`.
 | `trend_key` | for `not_comparable`, the first `comparable` key that differs |
 | `days` | whole days from the latest valid record's `at` to `now` |
 | `commits` | commits touching the scope since the latest valid record; `null` when its age is unknown |
-| `cases_before`, `cases_added`, `cases_need` | present only on a row whose unit's kind is `suite`, right after `commits`: the scope's test cases at the latest valid record's commit, the cases added since (negative after a purge), and the added cases that make it due; all `null` when its age is unknown |
+| `cases_before`, `cases_added`, `cases_need` | present only on a row whose unit's kind is `suite`, right after `commits`: the scope's test cases the latest valid record left, the cases added since (negative when tests were deleted), and the added cases that make it due; all `null` when its age is unknown |
 | `ratio` | age over threshold, for a measured row of an applicable unit |
 | `due` | whether the row is due |
 | `rank` | the recommendation order among due rows, from 1 |
