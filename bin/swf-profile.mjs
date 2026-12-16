@@ -421,9 +421,10 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
   profile.baseBranch = null;
   if (values['base branch']) {
     const v = values['base branch'].value;
-    if (BRANCH.test(v) && !/\.\.|\/\/|@\{|\.lock$|\/$|^\/|\.$/.test(v)) profile.baseBranch = v;
+    // A remote or full ref (`origin/next`, `refs/heads/next`) would be looked up as `origin/origin/next` and miss.
+    if (BRANCH.test(v) && !/\.\.|\/\/|@\{|\.lock$|\/$|^\/|\.$|^HEAD$|^(refs|origin|upstream|remotes)\//.test(v)) profile.baseBranch = v;
     else {
-      errors.push({ line: values['base branch'].line, key: 'base branch', message: '`base branch` must be one branch name, such as `next`' });
+      errors.push({ line: values['base branch'].line, key: 'base branch', message: '`base branch` must be one branch name as origin names it, such as `next` (not `origin/next`)' });
       fixes.set('base branch', null);
     }
   }

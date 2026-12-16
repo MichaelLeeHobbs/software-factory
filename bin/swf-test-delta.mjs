@@ -51,8 +51,13 @@ const tryRun = (git, ...args) => {
   }
 };
 
+// A HEAD already on the profiled base (the base branch itself, as in a release PR) would show an empty delta
+// against it, so origin's default branch is its base.
+const onBase = (git, ref) => tryRun(git, 'merge-base', '--is-ancestor', 'HEAD', ref) !== null;
+
 function resolveBase(git, base, profiled) {
-  const candidates = base ? [base, `origin/${base}`] : [profiled && `origin/${profiled}`, tryRun(git, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'), 'origin/main', 'origin/master', 'main', 'master'];
+  const fromProfile = profiled && !onBase(git, `origin/${profiled}`) ? `origin/${profiled}` : null;
+  const candidates = base ? [base, `origin/${base}`] : [fromProfile, tryRun(git, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'), 'origin/main', 'origin/master', 'main', 'master'];
   for (const ref of candidates.filter(Boolean)) {
     const sha = tryRun(git, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
     if (sha) return { ref, sha };
