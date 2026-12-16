@@ -57,9 +57,9 @@ between cards.
 ## 2. Pin a source revision
 
 Fetch the remote, then record the full commit id of the base branch (`git fetch origin`, then
-`git rev-parse origin/<base branch>`, where `node ~/.claude/swf/bin/swf-profile.mjs --repo <repo> --base-branch`
-prints the base branch: swf:verbs Step 0). Changes merge there first, so the default branch can lack them until
-a release. Use that id for every read: `git show <rev>:<path>`,
+`git rev-parse origin/<base branch>`, where `node ~/.claude/swf/bin/swf-profile.mjs --repo <dir> --base-branch`
+prints the base branch: swf:verbs Step 0). When the base branch isn't the default branch, the default
+branch lacks what merged since the last release. Use that id for every read: `git show <rev>:<path>`,
 `git grep <pattern> <rev>`, `git log <rev>`. Never switch, reset or dirty the human's checkout.
 
 If the fetch fails, use the local ref and write in the report and the comment that the revision may be
@@ -79,7 +79,7 @@ or rewritten.
 | --- | --- | --- |
 | `VALID` | Still needed as written | The defect or gap at the revision, `path:line` |
 | `PARTIAL` | Some of it is done | What is done (commit, `path:line`) and exactly what remains |
-| `DONE-ON-BASE` | Implemented on the base branch | Commit, `path:line`, tests; deployed or not, stated apart |
+| `DONE-ON-BASE` | Implemented on the base branch | Commit, `path:line`, tests; deployed or not, and released to the default branch or not when that differs, stated apart |
 | `OBE` | Overtaken by events | The change, removal or decision that made it moot |
 | `DUPLICATE` | Same work as another card | The canonical card, and anything unique here to move to it |
 | `NEEDS-DECISION` | Blocked on a product or ownership call | The specific question |

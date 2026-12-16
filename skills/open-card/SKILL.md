@@ -35,7 +35,7 @@ plus whatever record the project keeps of cards it files. Card steps run with th
 ## 1. Ground it
 
 - **Pin a revision** in the fix's repository: `git fetch origin`, find the base branch with
-  `node ~/.claude/swf/bin/swf-profile.mjs --repo <repo> --base-branch`, and record the full commit id
+  `node ~/.claude/swf/bin/swf-profile.mjs --repo <fix repo> --base-branch`, and record the full commit id
   of `origin/<base branch>`. Check every claim
   the card will make at that revision, with `path:line`. Never switch, reset or dirty the human's
   checkout.

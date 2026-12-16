@@ -51,7 +51,7 @@ writes, no repository changes", and its own scratch folder.
 
 Then **check the likely ones against the code.** Only cards headed for Easy or Quick questions, at the
 pinned base-branch revision (`git fetch origin`, then `git rev-parse origin/<base branch>`, where
-`node ~/.claude/swf/bin/swf-profile.mjs --repo <repo> --base-branch` prints the base branch): is it still
+`node ~/.claude/swf/bin/swf-profile.mjs --base-branch` prints the base branch): is it still
 needed, is it already done, is there a pattern to copy, do the files it names exist? A card is **Easy
 only after this check passes**, never from its text. One found done or overtaken goes to **Close these**.
 
