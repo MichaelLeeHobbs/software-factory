@@ -7,7 +7,7 @@ rows never enter the counts.
 ## Header
 
 ```
-Theme parity: <app>  commit <hash>  <date>  instance <url the user named>
+Theme parity: <app>  commit <hash>  <date>  instance <own build of <commit> | <host:port> named by the user: why>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Browser: <name> <version>  viewport <w>  <OS>   Rendered: yes | no (static only)
 Threshold: WCAG 2.2 <AA|AAA>   Themes: <list>

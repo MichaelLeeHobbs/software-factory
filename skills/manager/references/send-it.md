@@ -18,12 +18,12 @@ No task in the start words: one line asking for `send it: <task>`. Past these ga
 3. **Start both children in this turn** (the app refuses `start_session` in later turns), each `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true`, `cwd` the repo:
    - **Shaper**, name `send-it-shape`: `Run /swf:shape-plan <the task, in the human's words>. Finish at a plan-ready card or epic with a run brief (never an explore card: this run builds with run-plan), read back, and report its key; start no build.` Skip it when the task is already a plan-ready card. Produces `doc`.
    - **Builder**, name `send-it-build`: `Parked: wait. When the manager sends "Go <KEY>", run /swf:run-plan <KEY>.` Produces `doc`. With no shaper, send `Go <KEY>` at once.
-   - Every brief carries runs.md's ask, tracking and authority lines, the background line, and the lines below. Who is `claude` on every row, all run.
+   - Every brief carries runs.md's tracking and authority lines, the background line, and the lines below; not its ask line, since here the human answers nothing and a child's questions come to you. Who is `claude` on every row, all run.
 4. One line to the human: what started, and that it reports when the run ends.
 
 ### Lines for every child
 
-- `Send it: the human answers no questions during this run. Decide every question yourself, best practice first, swf:thinking for a real either/or, and list each decision in your report with a one-line reason. Anything your skill says to stop and ask about comes to me as the first sentence of your final message, and I answer it.`
+- `Send it: the human answers no questions during this run. Decide every question yourself, best practice first, swf:thinking for a real either/or, and list each decision in your report with a one-line reason. Anything your skill says to stop and ask about comes to me as the first sentence of your final message (in the desktop app: wrap_up with blocked: true, never AskUserQuestion), and I answer it.`
 - `Hard stops: no real secrets or credentials, no production systems, nothing outward-facing beyond this repo's own tracker, branches and PRs (no publishing, messages or external accounts), no PHI, no spending money. Test values from the project's seed or example files are fine. Skip a hard-stop step and tell me.`
 - `Full stop: never merge a PR, deploy, or push to the default branch (swf:full-stop). Merging slice branches into your own branch is fine.`
 - A do-not-merge run: `Do not merge: put DO NOT MERGE in the PR title and the branch's first commit message.`
@@ -39,7 +39,7 @@ The builder's brief adds: `Keep two journals at the root of the run's branch (an
 - **The sign-off walkthrough** (run-plan step 4): skip it; the sign-off tasks go in the review journal.
 - **Plan ready:** `read` the shaper's key (label and run brief), then `send_message` the builder `Go <KEY>`, followed by any review items from shaping.
 - **Usage, at every check-in:** weekly past 90%, or a budget the human named in the start words spent: send each working child `Full send decision: budget reached; commit, push, put what's left in the review journal, and hand off.` A builder still parked gets no `Go`: the run ends early.
-- No digests and no interrupts: the ledger holds the state, and a check-in stays scheduled (runs.md section 4).
+- No digests and no interrupts: the ledger holds the state, and a check-in stays scheduled while a child works (runs.md section 4).
 
 ## End
 

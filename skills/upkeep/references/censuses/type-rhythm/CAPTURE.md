@@ -23,7 +23,8 @@ How to build the screen list, prepare a safe environment, run the capture loop a
 
 ## Environment
 
-- Ask which environment and host to use. Default to a test or staging environment. Production, or any
+- Use the run's own build when [render.md](../../render.md) allows it. Otherwise ask which environment
+  and host to use. Default to a test or staging environment. Production, or any
   environment holding real customer data, needs the user's separate explicit yes, recorded in the header.
 - The user starts the app and signs in once, in a browser profile used only for this run. Never type,
   store or ask for credentials.

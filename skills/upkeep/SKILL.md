@@ -311,6 +311,12 @@ everything but a run of the whole suite, and run a whole suite or a build on its
 exit code through. A build, one file, a subset or a mutant's run would read light and teach the
 repo's load profile the wrong class; a whole suite beside another heavy step reads high.
 
+**Rendering entries get their instance one way.** theme-parity and type-rhythm follow
+[render.md](references/render.md): their own build of the recorded commit, served on a port the OS
+picks, when the app renders without a backend or sign-in; otherwise the instance the user names,
+behind a lock so two runs never render on it at once; and a check afterwards that the repo is
+unchanged, which fails the run when it is not.
+
 **R5. Build and prove the tool.** Each entry's bookkeeping is a deterministic tool. Where the entry's
 step 0 says the tool ships, don't build it or read its `ALGORITHM.md`. Prove the installed copy against
 this skill's fixtures, which takes seconds and no tokens:
