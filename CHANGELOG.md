@@ -12,6 +12,13 @@ Part of #124.
 - **Open decisions block the next run.** At R10 a run appends each item of its decision list to `settled.jsonl` as `"open": true`. `upkeep-append settled` now refuses a line with neither `open` nor a `rule`, `lint` or `reason`. `upkeep-append check` exits 2 with `unsettled`, naming each decision, while a decision's latest line is open; nothing overrides that.
 - **Due thresholds are binding.** `upkeep-append check` reads the unit's latest ledger line and exits 2 with `not_due` and the facts ("0 commits touching the scope since (due at 25)") for a unit that is not due by LEDGER.md "Due". `--due <n>` replaces the threshold; `--not-due`, only on the owner's yes, runs it anyway and the record carries `forced: true`. "Keep going", "run everything" and a batch launch only due units. `DUE` in `bin/upkeep-lib.mjs` is survey.md's Evidence and Due columns, and a test fails when they differ.
 
+Fixes #256, #262.
+
+- **The rules scan separates a hook that isn't delivering from one that wasn't installed yet** (#256). A session keeps the hooks it started with, so `swf-rules-scan.mjs` has a **Since the update** column: read first / transcripts in sessions started after the swf plugin's last update on the machine. The miss list marks misses from before it, and the maintenance step judges its 80% bar on that column (`sinceUpdate` in the JSON).
+- **A report that only carries asks already put to the human is no longer refused** (#256). `no-ask-label` now passes a `You:` entry that an earlier report in the session carried and put to the human. A new entry, one that only ever stood in Left open, another PR's or card's, and a State that opens with "Waiting on you" are refused as before. A label with words in brackets, such as **Needs you (manager):**, counts.
+- The on-demand hook also runs before a bare `start_session` call, not only `mcp__…__start_session` (#256).
+- **New rule: versions move at release** (#262, `rules.md` "Before you add or change"). A version consumers see moves at most once between releases, and a merge that installed copies pull counts as a release. The pre-PR review brief says unreleased work needs no version bump. Other lines in `rules.md` and `windows.md` were shortened by as much, so the size cap stays.
+
 By hand: nothing.
 
 ## 0.84.0 (2026-12-13)

@@ -120,7 +120,7 @@ const ASK_WORDS = /(?:^|[^\p{L}])(?:needs? you(?:r \p{L}+)?|decide|questions?(?:
 const SHAPE_WORDS = new RegExp(`${ASK_WORDS.source}|(?:^|[^\\p{L}])(?:done|heads up)$`, 'iu');
 const hasLabel = (lines, words) =>
   lines.some((l) => {
-    const label = (labelOf(l) ?? '').replace(/[\s:.!?]+$/, '').replace(/\s*\(\d+\)$/, '');
+    const label = (labelOf(l) ?? '').replace(/[\s:.!?]+$/, '').replace(/\s*\([^()]*\)$/, '');
     return words.test(label) && (words === SHAPE_WORDS || !/nothing needs? you$/i.test(label));
   });
 // A manager keeps its asks on the asks page or its ledger and links them on one line ("**14 open asks:** [asks page](…)",
@@ -135,22 +135,23 @@ const NOT_DRAWN = {
   question: /^\s*(?:not shown|the app draws no box)\b/i,
   card: /^\s*(?:no card|not (?:shown|proposed)|refused?|started session)\b/i,
 };
-export const appAsks = (turnEntries) => {
+const appCalls = (turnEntries) => {
   const calls = new Map();
   for (const e of turnEntries) {
     if (e.isSidechain) continue;
     for (const u of e.type === 'assistant' ? blocks(e, 'tool_use') : []) {
       const input = u.input ?? {};
-      if (isTool(u.name, 'wrap_up') && typeof input.ask === 'string' && input.ask.trim()) calls.set(u.id, 'question');
-      else if (isTool(u.name, 'start_session') && input.initiation === 'own_initiative') calls.set(u.id, 'card');
+      if (isTool(u.name, 'wrap_up') && typeof input.ask === 'string' && input.ask.trim()) calls.set(u.id, { kind: 'question', text: input.ask });
+      else if (isTool(u.name, 'start_session') && input.initiation === 'own_initiative') calls.set(u.id, { kind: 'card', text: String(input.title ?? '') });
     }
     for (const r of e.type === 'user' ? blocks(e, 'tool_result') : []) {
-      const kind = calls.get(r.tool_use_id);
+      const kind = calls.get(r.tool_use_id)?.kind;
       if (kind && (r.is_error || NOT_DRAWN[kind].test(resultText(r)))) calls.delete(r.tool_use_id);
     }
   }
   return [...calls.values()];
 };
+export const appAsks = (turnEntries) => appCalls(turnEntries).map((c) => c.kind);
 
 // A step left until a condition (#218). Phrasings that as often mean a wait inside this session (a suite, CI, a
 // PR's merge) are left out, so a refusal names a step someone has to own; so are "when" and UI states
@@ -218,20 +219,73 @@ export const deferralProblems = (message) => {
 // "**1. shared-config PR #25**" or "## 2. Cards": a title inside the bold. "**1.** Merge PR 12?" is a numbered ask.
 const NUMBERED_SECTION = new RegExp(`^\\s{0,3}(?:#{1,6}\\s+(?:${BOLD})?|${BOLD})\\s*\\d{1,2}[.)]\\s+[^*_\\s]`);
 
-// Returns null when the message has no single Where we stand block of its own, else the problems found:
-// [{ check: 'undated' | 'no-ask-label' | 'numbered-sections', fix }]. `shownAsks` is how many asks the app
-// showed this turn (appAsks): one is taken as the ask, since which waiting item it covers can't be told.
-export const shapeProblems = (message, { today = localDate().slice(5), shownAsks = 0 } = {}) => {
+// The message's one Where we stand block and what stands above it, or null when it has none or several.
+const readReport = (message) => {
   const lines = readLines(message);
   const headers = lines.flatMap((l, i) => (l.kind === 'own' && isBlockHeader(l.text) ? [i] : []));
   if (headers.length !== 1) return null;
   const [header] = headers;
-  const above = lines.slice(0, header).filter((l) => l.kind !== 'code').map((l) => l.text);
-  const ownAbove = lines.slice(0, header).filter((l) => l.kind === 'own').map((l) => l.text);
+  const above = lines.slice(0, header);
   const block = lines.slice(header + 1).filter((l) => l.kind === 'own').map((l) => l.text);
-  const state = fieldText(block, 'state') ?? '';
   const leftOpen = fieldText(block, 'left open') ?? '';
-  const entries = youEntries(leftOpen);
+  return {
+    above: above.filter((l) => l.kind !== 'code').map((l) => l.text),
+    ownAbove: above.filter((l) => l.kind === 'own').map((l) => l.text),
+    state: fieldText(block, 'state') ?? '',
+    leftOpen,
+    entries: youEntries(leftOpen),
+    linksAsks: lines.some((l) => l.kind !== 'code' && OPEN_ASKS.test(l.text)),
+  };
+};
+
+const FILLER = new Set(['asked', 'since', 'both', 'rechecked', 'your', 'with', 'this', 'that', 'from']);
+const askWords = (text) =>
+  new Set((text.replace(new RegExp(DATE.source, 'gi'), ' ').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => /\d/.test(w) || (w.length > 3 && !FILLER.has(w))));
+const isNumber = (w) => /\d/.test(w);
+// Two wordings of one entry: every number in it (a PR, a card) and more than half of its words, since a carried
+// entry is reworded from turn to turn.
+const sameAsk = (earlier, entry) => {
+  const words = [...askWords(entry)];
+  const held = askWords(earlier);
+  return words.filter((w) => held.has(w)).length * 2 > words.length && words.every((w) => !isNumber(w) || held.has(w));
+};
+// Whether the text that put the asks is about this entry, which is a short form of it: one of its numbers, or one
+// word when it has none.
+const mentions = (text, entry) => {
+  const words = [...askWords(entry)];
+  const numbers = words.filter(isNumber);
+  const held = askWords(text);
+  return (numbers.length ? numbers : words).some((w) => held.has(w));
+};
+
+// The `You:` entries of the session's earlier reports that were put to the human then: above the block of a report
+// with an ask label, by the app beside it, or on a linked open-asks line. One of them carried in Left open has been
+// asked, so a turn that raises nothing new isn't refused (#256).
+export const statedAsks = (earlierEntries) => {
+  const stated = [];
+  let from = 0;
+  earlierEntries.forEach((e, i) => {
+    if (e.type !== 'assistant' || e.isSidechain) return;
+    for (const { text } of blocks(e, 'text')) {
+      const report = /where we stand/i.test(text) ? readReport(text) : null;
+      if (!report) continue;
+      const app = appCalls(earlierEntries.slice(from, i + 1)).map((c) => c.text);
+      from = i + 1;
+      const put = [...(hasLabel(report.above, ASK_WORDS) ? report.above : []), ...app].join('\n');
+      stated.push(...report.entries.map((entry) => entry.shown).filter((ask) => report.linksAsks || mentions(put, ask)));
+    }
+  });
+  return stated;
+};
+
+// Returns null when the message has no single Where we stand block of its own, else the problems found:
+// [{ check: 'undated' | 'no-ask-label' | 'numbered-sections', fix }]. `shownAsks` is how many asks the app
+// showed this turn (appAsks): one is taken as the ask, since which waiting item it covers can't be told. `stated` is
+// the asks earlier reports put to the human (statedAsks).
+export const shapeProblems = (message, { today = localDate().slice(5), shownAsks = 0, stated = [] } = {}) => {
+  const report = readReport(message);
+  if (!report) return null;
+  const { above, ownAbove, state, leftOpen, entries, linksAsks } = report;
   const problems = [];
 
   const undated = SHARED_DATE.test(leftOpen) ? [] : entries.filter((e) => !DATE.test(e.text));
@@ -244,14 +298,14 @@ export const shapeProblems = (message, { today = localDate().slice(5), shownAsks
     });
   }
 
-  const waits = entries.length > 0 || WAITING_ON_YOU.test(state);
-  const linksAsks = lines.some((l) => l.kind !== 'code' && OPEN_ASKS.test(l.text));
+  const unstated = entries.filter((e) => !stated.some((ask) => sameAsk(ask, e.shown)));
+  const waits = unstated.length > 0 || WAITING_ON_YOU.test(state);
   if (waits && !linksAsks && !hasLabel(above, ASK_WORDS)) {
     if (!shownAsks) {
       problems.push({
         check: 'no-ask-label',
         fix:
-          `${entries.length ? 'Left open has `You:` entries' : 'The State says it is waiting on the human'}, but no **Needs you:** or **Decide:** line comes before the block, and the app showed no ask this turn (a \`wrap_up\` question or a proposal card). ` +
+          `${unstated.length ? 'Left open has `You:` entries' : 'The State says it is waiting on the human'}, but no **Needs you:** or **Decide:** line comes before the block, and the app showed no ask this turn (a \`wrap_up\` question or a proposal card). ` +
           'Put every open ask at the top: a yes/no under **Needs you:** with the fact that makes yes safe, a choice under **Decide:** with its choices, your pick and the why.',
       });
     }
