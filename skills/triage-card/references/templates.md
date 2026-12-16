@@ -32,7 +32,7 @@ Post this on the card in the tracker's own format. Keep it readable by someone w
 
 ```
 Triage: <VERDICT> (<size>)
-Revision: <full commit id> of <repo>/<default branch><, may be stale: fetch failed>
+Revision: <full commit id> of <repo>/<base branch><, may be stale: fetch failed>
 
 What it is about: <two or three sentences>
 
