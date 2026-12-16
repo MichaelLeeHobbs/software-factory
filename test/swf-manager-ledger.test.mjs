@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   archiveCheck,
+  childAskId,
+  closeAsk,
+  closedAsks,
   createLedger,
   EXIT_LEDGER_HELD,
   EXIT_OPEN_ROWS,
@@ -318,6 +321,49 @@ describe('can-archive', () => {
   });
   test('a missing ledger path is an error, not a pass', () => {
     assert.equal(cli('can-archive', '--ledger', join(dir, 'nope.md')).status, 1);
+  });
+});
+
+describe('close-ask', () => {
+  const ask = childAskId('local_x', '2026-12-06T10:00:00.000Z');
+  const close = (how = 'answered via the manager chat', more = {}) => closeAsk({ home, owner: 'local_a', ask, how, time: '10:05', ...more });
+
+  test('the id is stable for one question and differs for the next', () => {
+    assert.match(ask, /^q-[0-9a-f]{8}$/);
+    assert.equal(childAskId('local_x', '2026-12-06T10:00:00.000Z'), ask);
+    assert.notEqual(childAskId('local_x', '2026-12-06T11:00:00.000Z'), ask);
+  });
+  test('adds a Relayed section when there is none, and keeps the rows and line endings', () => {
+    writeLedger(DATE, 'general', { owner: 'local_a', type: 'general' }, [row('APP-1', 'blocked')]);
+    const { path } = close();
+    const text = readFileSync(path, 'utf8');
+    assert.ok(text.endsWith(`## Relayed\r\n\r\n- 10:05 closed ${ask}: answered via the manager chat\r\n`));
+    assert.equal(/[^\r]\n/.test(text), false);
+    assert.deepEqual(parseLedger(text).rows.map((r) => r.state), ['blocked']);
+    assert.deepEqual([...closedAsks({ home })], [[ask, 'answered via the manager chat']]);
+  });
+  test('appends to the Relayed section, before the next one', () => {
+    const file = writeLedger(DATE, 'general', { owner: 'local_a', type: 'general' }, []);
+    writeFileSync(file, `${readFileSync(file, 'utf8')}\r\n## Relayed\r\n\r\n- 09:00 to [x](#local_x): Human's answer: "a"\r\n\r\n## Boards\r\n\r\n- APP: C:/src/app\r\n`);
+    close('superseded by\n APP-12');
+    assert.match(readFileSync(file, 'utf8'), /Human's answer: "a"\r\n- 10:05 closed q-[0-9a-f]{8}: superseded by APP-12\r\n\r\n## Boards/);
+  });
+  test("a close in an earlier day's ledger, or another manager's, still counts", () => {
+    writeLedger(YESTERDAY, 'general', { owner: 'local_a', type: 'general' }, []);
+    close();
+    writeLedger(DATE, 'general', { owner: 'local_b', type: 'general' }, []);
+    assert.equal(closedAsks({ home }).has(ask), true);
+  });
+  test('refuses a bad id, a reason that says neither how nor what, and an owner with no ledger', () => {
+    writeLedger(DATE, 'general', { owner: 'local_a', type: 'general' }, []);
+    assert.throws(() => close(undefined, { ask: 'q-1' }), /--ask must be/);
+    assert.throws(() => close('done'), /--how must start/);
+    assert.throws(() => close('answered via '), /--how must start/);
+    assert.throws(() => close(undefined, { owner: 'local_z' }), /No ledger is owned by local_z/);
+    assert.equal(closedAsks({ home }).size, 0);
+    const r = cli('close-ask', '--owner', 'local_a', '--ask', ask, '--how', 'answered via the child');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(JSON.parse(r.stdout).line, /^- \d\d:\d\d closed q-[0-9a-f]{8}: answered via the child$/);
   });
 });
 
