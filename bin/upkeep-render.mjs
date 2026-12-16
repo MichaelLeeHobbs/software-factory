@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // A rendering upkeep entry's instance and its guard rails: skills/upkeep/references/render.md.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { hookStateDir } from './swf-config.mjs';
-import { isAlive } from './swf-sessions.mjs';
+import { isAlive, processStarts, sameProcess } from './swf-sessions.mjs';
 import { removeTree } from './swf-worktree-remove.mjs';
 import { catalogHome } from './upkeep-lib.mjs';
 
@@ -40,6 +40,9 @@ function gitOut(root, args) {
   return r.stdout;
 }
 
+// A package-scoped entry may pass its package folder; git status paths and `git archive` both work from the top.
+const topLevel = (root) => resolve(gitOut(root, ['rev-parse', '--show-toplevel']).trim());
+
 function parsePax(buf) {
   const out = {};
   let i = 0;
@@ -69,23 +72,26 @@ function* tarEntries(fd) {
     const type = header[156] === 0 ? '0' : String.fromCharCode(header[156]);
     const prefix = field(345, 155);
     const name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100);
+    const mode = parseInt(field(100, 8).trim() || '0', 8);
     if (type === 'x' || type === 'g') {
       const body = Buffer.alloc(size);
       readSync(fd, body, 0, size, pos);
       if (type === 'x') pax = parsePax(body);
     } else {
-      yield { name: pax.path ?? name, type, size, offset: pos };
+      yield { name: pax.path ?? name, type, size, mode, offset: pos };
       pax = {};
     }
     pos += Math.ceil(size / 512) * 512;
   }
 }
 
+// null: a name this OS can't hold as one file (a `:` makes a Windows stream, a `\` a separator), skipped and listed.
 function safeTarget(dir, name) {
   const parts = name.split('/').filter((p) => p && p !== '.');
-  if (!parts.length || name.startsWith('/') || parts.some((p) => p === '..' || p.includes(':') || p.includes('\\'))) {
+  if (!parts.length || name.startsWith('/') || parts.includes('..')) {
     throw new RenderError('bad_archive', `the archive has an unsafe path: ${name}`);
   }
+  if (parts.some((p) => p.includes(':') || p.includes('\\'))) return null;
   return join(dir, ...parts);
 }
 
@@ -123,7 +129,8 @@ function linkModules(root, dir) {
   return links.sort();
 }
 
-export function exportCommit({ root, commit, to, modules = false }) {
+export function exportCommit({ root: given, commit, to, modules = false }) {
+  const root = topLevel(given);
   if (inside(root, to)) throw new RenderError('inside_repo', '--to must be outside the repo');
   if (existsSync(to) && readdirSync(to).length) throw new RenderError('not_empty', `${to} exists and is not empty`);
   let sha;
@@ -134,25 +141,33 @@ export function exportCommit({ root, commit, to, modules = false }) {
   }
   mkdirSync(to, { recursive: true });
   const tar = `${resolve(to)}.tar`;
-  gitOut(root, ['archive', '--format=tar', '-o', tar, sha]);
-  const fd = openSync(tar, 'r');
   let files = 0;
   const skipped = [];
   try {
-    for (const e of tarEntries(fd)) {
-      if (e.type === '5') mkdirSync(safeTarget(to, e.name), { recursive: true });
-      else if (e.type === '0' || e.type === '7') {
-        const target = safeTarget(to, e.name);
-        mkdirSync(join(target, '..'), { recursive: true });
-        copyOut(fd, e.offset, e.size, target);
-        files++;
-      } else skipped.push(e.name);
+    gitOut(root, ['archive', '--format=tar', '-o', tar, sha]);
+    const fd = openSync(tar, 'r');
+    try {
+      for (const e of tarEntries(fd)) {
+        const target = e.type === '5' || e.type === '0' || e.type === '7' ? safeTarget(to, e.name) : null;
+        if (!target) skipped.push(e.name);
+        else if (e.type === '5') mkdirSync(target, { recursive: true });
+        else {
+          mkdirSync(join(target, '..'), { recursive: true });
+          copyOut(fd, e.offset, e.size, target);
+          if (e.mode & 0o111 && process.platform !== 'win32') chmodSync(target, 0o755);
+          files++;
+        }
+      }
+    } finally {
+      closeSync(fd);
     }
+  } catch (e) {
+    removeTree(to);
+    throw e;
   } finally {
-    closeSync(fd);
-    unlinkSync(tar);
+    rmSync(tar, { force: true });
   }
-  writeFileSync(join(to, MARKER), `${JSON.stringify({ root: resolve(root), commit: sha })}\n`);
+  writeFileSync(join(to, MARKER), `${JSON.stringify({ root, commit: sha })}\n`);
   const links = modules ? linkModules(root, to) : [];
   return { t: 'exported', commit: sha, dir: resolve(to), files, links, skipped: skipped.sort() };
 }
@@ -211,7 +226,8 @@ function hashFile(path) {
 
 // Untracked and changed files outside git's ignore rules, each with its content hash, so a further edit to a file
 // that was already dirty still shows.
-export function snapshot(root) {
+export function snapshot(given) {
+  const root = topLevel(given);
   const head = gitOut(root, ['rev-parse', 'HEAD']).trim();
   const fields = gitOut(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']).split('\0');
   const entries = {};
@@ -226,7 +242,8 @@ export function snapshot(root) {
   return { head, entries };
 }
 
-export function compare(root, before) {
+export function compare(given, before) {
+  const root = topLevel(given);
   const after = snapshot(root);
   const home = catalogHome(root);
   const homeRel = home.shared ? null : relative(resolve(root), home.home).split(sep).join('/');
@@ -240,7 +257,12 @@ export function compare(root, before) {
   return { t: 'unchanged', ok: !headMoved && changed.length === 0, head_moved: headMoved, changed };
 }
 
-const lockFile = (host, port) => join(hookStateDir(), 'render-locks', `${host.replace(/[^A-Za-z0-9.-]/g, '_')}_${port}.json`);
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const lockKey = (host) => {
+  const h = host.trim().toLowerCase();
+  return LOOPBACK.has(h) ? 'localhost' : h.replace(/[^a-z0-9.-]/g, '_');
+};
+const lockFile = (host, port) => join(hookStateDir(), 'render-locks', `${lockKey(host)}_${port}.json`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function readLock(path) {
@@ -251,30 +273,73 @@ function readLock(path) {
   }
 }
 
+const startOf = (pid, starts) => {
+  const live = starts([pid]).get(pid);
+  return live ? (live.exact ?? (Number.isFinite(live.ms) ? String(Math.round(live.ms)) : null)) : null;
+};
+
+// Windows ends a killed holder without its exit handler and reuses pids, so a live pid counts only while it is still
+// the process that took the lock (its start time); a start that can't be read leaves the pid alone to decide.
+const holderAlive = (held, starts) => isAlive(held.pid) && sameProcess(held.procStart, starts([held.pid]).get(held.pid)) !== false;
+
+// Created whole by a hard link from a written temp file, so a lock never exists empty.
+function create(path, lock) {
+  const temp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.new`;
+  writeFileSync(temp, `${JSON.stringify(lock)}\n`);
+  try {
+    linkSync(temp, path);
+    return true;
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    return false;
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+// Breaking a stale lock happens under a mutex folder, rechecking the file is still the one judged stale. A mutex
+// left by a taker that died mid-break is cleared after a minute.
+function breakStale(path, held) {
+  const mutex = `${path}.takeover`;
+  try {
+    mkdirSync(mutex);
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    try {
+      if (Date.now() - statSync(mutex).mtimeMs > 60000) rmSync(mutex, { recursive: true, force: true });
+    } catch {}
+    return;
+  }
+  try {
+    if (JSON.stringify(readLock(path)) === JSON.stringify(held)) rmSync(path, { force: true });
+  } finally {
+    rmSync(mutex, { recursive: true, force: true });
+  }
+}
+
 // One holder per instance: a live process that keeps the file until it ends. A dead or expired holder is taken over.
-export async function takeLock({ host, port, waitSeconds = 3600, ttlMinutes = 240, now = Date.now, onWait = () => {} }) {
+export async function takeLock({ host, port, waitSeconds = 3600, ttlMinutes = 240, now = Date.now, onWait = () => {}, starts = processStarts }) {
   const path = lockFile(host, port);
   mkdirSync(join(path, '..'), { recursive: true });
   const until = now() + waitSeconds * 1000;
+  const procStart = startOf(process.pid, starts);
+  const seen = new Map();
+  const startsOnceAMinute = (pids) => {
+    const hit = seen.get(pids[0]);
+    if (hit && now() - hit.at < 60000) return hit.map;
+    const map = starts(pids);
+    seen.set(pids[0], { at: now(), map });
+    return map;
+  };
   let told = false;
   for (;;) {
-    const mine = { pid: process.pid, host, port: Number(port), started: new Date(now()).toISOString(), expires: now() + ttlMinutes * 60000 };
-    try {
-      writeFileSync(path, `${JSON.stringify(mine)}\n`, { flag: 'wx' });
-      return { path, lock: mine };
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-    }
+    const mine = { pid: process.pid, procStart, host, port: Number(port), started: new Date(now()).toISOString(), expires: now() + ttlMinutes * 60000 };
+    if (create(path, mine)) return { path, lock: mine };
     const held = readLock(path);
-    const stale = !held || !Number.isInteger(held.pid) || !isAlive(held.pid) || !(held.expires > now());
+    const stale = !held || !Number.isInteger(held.pid) || !(held.expires > now()) || !holderAlive(held, startsOnceAMinute);
     if (stale) {
-      const aside = `${path}.${process.pid}.stale`;
-      try {
-        renameSync(path, aside);
-        // Another taker may have written a fresh lock between the read and the rename: put it back unless one exists.
-        if (JSON.stringify(readLock(aside)) !== JSON.stringify(held)) linkSync(aside, path);
-      } catch {}
-      rmSync(aside, { force: true });
+      breakStale(path, held);
+      await sleep(50);
       continue;
     }
     if (now() >= until) return { path, busy: held };
@@ -324,7 +389,7 @@ export async function main(argv) {
       print(removeExport(resolve(values.dir)));
       return 0;
     case 'snapshot': {
-      if (inside(values.root, values.out)) throw new RenderError('inside_repo', '--out must be outside the repo');
+      if (inside(topLevel(resolve(values.root)), values.out)) throw new RenderError('inside_repo', '--out must be outside the repo');
       const snap = snapshot(resolve(values.root));
       writeFileSync(resolve(values.out), `${JSON.stringify(snap)}\n`);
       print({ t: 'snapshot', head: snap.head, entries: Object.keys(snap.entries).length });
