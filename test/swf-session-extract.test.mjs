@@ -29,6 +29,9 @@ const human = (content, extra) => entry('user', content, { origin: { kind: 'huma
 const unsigned = (content, extra) => entry('user', content, extra);
 const queued = (prompt, origin = { kind: 'human' }) => ({ type: 'attachment', uuid: `u-${clock}`, timestamp: tick(), attachment: { type: 'queued_command', prompt, ...(origin && { origin }) } });
 const peer = (from, body, extra = {}) => unsigned(`wrapped: ${body}`, { isMeta: true, origin: { kind: 'peer', from, name: 'The starter', body, ...extra } });
+// A session started by another gets its whole brief as its first entry, behind an app reminder, naming no sender.
+const started = (content) => unsigned(content, { turnOrigin: 'host_synthetic' });
+const reminder = (text) => `<system-reminder>${text}</system-reminder>`;
 const says = (text) => entry('assistant', [{ type: 'text', text }]);
 const calls = (id, name, input) => entry('assistant', [{ type: 'tool_use', id, name, input }]);
 const result = (id, content, extra = {}, isError = false) => unsigned([{ type: 'tool_result', tool_use_id: id, content, is_error: isError }], extra);
@@ -179,7 +182,6 @@ test('pasted text and images in a human message are kept and labelled', () => {
 
 test('other tool input and output and app notes never reach a file or stdout, and the words beside them stay', () => {
   const secret = (n) => `FAKE-SECRET-${n}`;
-  const reminder = (text) => `<system-reminder>${text}</system-reminder>`;
   const r = extractOf([
     human([{ type: 'text', text: reminder(`quotes ${reminder('a note')} then ${secret(1)}`) }, { type: 'text', text: 'Fix the login page' }]),
     calls('b1', 'Bash', { command: `deploy --token ${secret(2)}` }),
@@ -193,7 +195,7 @@ test('other tool input and output and app notes never reach a file or stdout, an
     entry('assistant', [{ type: 'text', text: `side work ${secret(10)}` }], { isSidechain: true }),
     entry('assistant', [{ type: 'thinking', thinking: secret(11) }]),
     peer(PARENT, `${reminder(secret(12))}Carry on`),
-    unsigned(`The app is in quiet mode ${secret(13)}`, { turnOrigin: 'host_synthetic' }),
+    started(`${reminder('a note')}<side-sessions-event>${secret(13)}</side-sessions-event>`),
     queued(`Linked sessions now ${secret(14)}`, null),
   ]);
   const written = [r.timeline, r.human, r.briefs, r.chain, r.stdout, r.stderr].join('\n');
@@ -222,6 +224,9 @@ test('a plain message with no author is left out and its time reported, but is t
   assert.deepEqual(labelled(named.timeline), [['human [opening brief]', 'Start']]);
   assert.match(named.chain, new RegExp(`taken as notes the app wrote: ${note.timestamp}`));
   assert.match(named.stdout, /Left out: 1 plain message/);
+
+  const behindReminder = extractOf([human('Start'), unsigned(`${reminder('a note')}Maybe the app wrote this`)]);
+  assert.match(behindReminder.stdout, /Left out: 1 plain message/);
 
   const old = extractOf([unsigned('Caveat: the app wrote this'), unsigned('So did it write this', { isMeta: true }), unsigned('Start, the old way')]);
   assert.deepEqual(labelled(old.timeline), [['human [opening brief]', 'Start, the old way']]);
@@ -257,20 +262,59 @@ test('lines that are not JSON are counted, not skipped in silence', () => {
   assert.deepEqual(items(timeline).map((i) => i.text), ['Before', 'After']);
 });
 
-test('the opening brief is the first message from the session that started this one, or the first prompt of a program run', () => {
-  const records = [
-    { sessionId: SESSION, cliSessionId: 'cli-a', spawnedFrom: { sessionId: PARENT } },
-    { sessionId: PARENT, cliSessionId: 'cli-p' },
-  ];
-  const child = world({ records, transcripts: { 'cli-p': [human('Plan')], 'cli-a': [unsigned('App note', { turnOrigin: 'host_synthetic' }), peer('local_dddd', 'Hello'), peer(PARENT, 'Build APP-12')] } });
-  assert.deepEqual(labelled(extractFrom(child).briefs)[1], [`message from session "The starter" (${PARENT}) [opening brief]`, 'Build APP-12']);
+test('a plain message whose turn has an origin the script does not know is left out and reported, and an event note is not', () => {
+  const unknown = unsigned('Carry on with APP-12', { turnOrigin: 'some_new_origin' });
+  const r = extractOf([human('Start'), unknown, started('<side-sessions-event>APP-13 is idle</side-sessions-event>')]);
+  assert.deepEqual(labelled(r.timeline), [['human [opening brief]', 'Start']]);
+  assert.match(r.stdout, /Left out: 1 plain message/);
+  assert.match(r.chain, new RegExp(`${unknown.timestamp} \\(turn origin some_new_origin\\)`));
+});
 
-  const lost = extractFrom(world({ records, transcripts: { 'cli-p': [human('Plan')], 'cli-a': [human('Build APP-12')] } }));
-  assert.deepEqual(labelled(lost.briefs), [['human [opening brief]', 'Build APP-12']]);
-  assert.match(lost.stdout, new RegExp(`a message from ${PARENT}, the session that started this one`));
+const STARTED_BY_PARENT = [
+  { sessionId: SESSION, cliSessionId: 'cli-a', spawnedFrom: { sessionId: PARENT, title: 'The starter' } },
+  { sessionId: PARENT, cliSessionId: 'cli-p' },
+];
 
-  const program = extractOf([unsigned('App note', { turnOrigin: 'host_synthetic' }), unsigned('Summarize acme/app', { turnOrigin: 'sdk' })]);
-  assert.deepEqual(labelled(program.briefs), [['prompt from a program [opening brief]', 'Summarize acme/app']]);
+test('the opening brief of a session another one started is its first entry, and a later message from that session is not', () => {
+  const brief = 'Build APP-12\nKeep the old template';
+  const starts = {
+    'behind a reminder': [`${reminder('FAKE-SECRET')}\n\n${brief}`, brief],
+    'with no reminder': [brief, brief],
+    'a slash command': [`${reminder('FAKE-SECRET')}<command-name>/swf:run-plan</command-name><command-args>APP-12</command-args>`, '/swf:run-plan APP-12'],
+  };
+  for (const [name, [content, expected]] of Object.entries(starts)) {
+    const r = extractFrom(world({ records: STARTED_BY_PARENT, transcripts: { 'cli-p': [human('Plan')], 'cli-a': [started(content), peer(PARENT, 'Go')] } }));
+    const messages = [
+      [`message from session "The starter" (${PARENT}) [opening brief]`, expected],
+      [`message from session "The starter" (${PARENT})`, 'Go'],
+    ];
+    assert.deepEqual(labelled(r.briefs), messages, name);
+    assert.deepEqual(labelled(r.timeline), messages, name);
+    assert.match(r.chain, /Nothing is missing/, name);
+    assert.doesNotMatch([r.timeline, r.human, r.briefs, r.chain, r.stdout].join('\n'), /FAKE-SECRET|system-reminder/, name);
+  }
+});
+
+test('with no app record the sender of the opening brief is unknown', () => {
+  const { briefs } = extractFrom(world({ records: [], transcripts: { 'cli-solo': [started('Build APP-12'), peer(PARENT, 'Go')] } }), 'cli-solo');
+  assert.deepEqual(labelled(briefs)[0], ['message from session (unknown) [opening brief]', 'Build APP-12']);
+});
+
+test('a brief that is not in the transcripts is reported, and one repeated in a later transcript is found', () => {
+  const lost = extractFrom(world({ records: STARTED_BY_PARENT, transcripts: { 'cli-p': [human('Plan')], 'cli-a': [peer(PARENT, 'Go')] } }));
+  assert.deepEqual(labelled(lost.briefs), [[`message from session "The starter" (${PARENT}) [opening brief]`, 'Go']]);
+  assert.match(lost.stdout, new RegExp(`the brief from ${PARENT}, the session that started this one`));
+
+  const [session, parent] = STARTED_BY_PARENT;
+  const repeated = extractFrom(world({ records: [{ ...session, priorCliSessionIds: ['cli-gone'] }, parent], transcripts: { 'cli-p': [human('Plan')], 'cli-a': [started('Build APP-12')] } }));
+  assert.match(labelled(repeated.briefs)[0][0], /\[opening brief\]$/);
+  assert.match(repeated.stdout, /transcript cli-gone/);
+  assert.doesNotMatch(repeated.stdout, /the opening brief/);
+});
+
+test('the opening brief of a program run is its first prompt', () => {
+  const { briefs } = extractOf([unsigned('Summarize acme/app', { turnOrigin: 'sdk' }), unsigned('Now acme/lib', { turnOrigin: 'sdk' })]);
+  assert.deepEqual(labelled(briefs), [['prompt from a program [opening brief]', 'Summarize acme/app'], ['prompt from a program', 'Now acme/lib']]);
 });
 
 test('the start chain lists each session up to the first, with what was found of it', () => {
@@ -280,7 +324,7 @@ test('the start chain lists each session up to the first, with what was found of
         { sessionId: SESSION, cliSessionId: 'cli-a', title: 'Worker', spawnedFrom: { sessionId: PARENT } },
         { sessionId: PARENT, cliSessionId: 'cli-p', priorCliSessionIds: ['cli-lost'], title: 'Manager', spawnedFrom: { sessionId: GRANDPARENT, title: 'The planner' } },
       ],
-      transcripts: { 'cli-a': [peer(PARENT, 'Build it')], 'cli-p': [human('Plan')] },
+      transcripts: { 'cli-a': [started('Build it')], 'cli-p': [human('Plan')] },
     }),
   );
   assert.match(chain, /1\. this session: `local_aaaa` "Worker", 1 transcript/);
@@ -297,7 +341,7 @@ test('a missing parent is named, and the first session is still listed after the
         { sessionId: SESSION, cliSessionId: 'cli-a', spawnedFrom: { sessionId: PARENT, title: 'Manager' }, startChain: { firstSessionId: GRANDPARENT, depth: 2 } },
         { sessionId: GRANDPARENT, cliSessionId: 'cli-g', title: 'The planner' },
       ],
-      transcripts: { 'cli-a': [peer(PARENT, 'Build it')] },
+      transcripts: { 'cli-a': [started('Build it')] },
     }),
   );
   assert.match(stdout, /the app's record of local_bbbb, which this session was started from/);
@@ -312,7 +356,7 @@ test('sessions that name each other as the starter end the chain', () => {
         { sessionId: SESSION, cliSessionId: 'cli-a', spawnedFrom: { sessionId: PARENT } },
         { sessionId: PARENT, cliSessionId: 'cli-p', spawnedFrom: { sessionId: SESSION } },
       ],
-      transcripts: { 'cli-a': [peer(PARENT, 'Build it')] },
+      transcripts: { 'cli-a': [started('Build it')] },
     }),
   );
   assert.equal(chain.match(/^\d+\. /gm).length, 2);
