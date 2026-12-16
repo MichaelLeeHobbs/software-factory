@@ -48,6 +48,7 @@
   h1 { font-size: 30px; line-height: 1.1; letter-spacing: -0.01em; }
   h2 { font-size: 12px; line-height: 1.4; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
   h3 { font-size: 15px; line-height: 1.3; }
+  h3, summary, tbody th { overflow-wrap: anywhere; }
   p, ul, ol, dl, dd { margin: 0; }
   p, li, dd { max-width: 72ch; overflow-wrap: anywhere; }
   ul, ol { padding-left: 18px; display: grid; gap: 6px; }
@@ -76,7 +77,7 @@
   table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 560px; font: inherit; color: inherit; }
   th, td { text-align: left; vertical-align: top; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); }
   thead th { color: var(--muted); font-weight: 600; border-bottom-color: var(--rule); }
-  tbody th { font-weight: 600; min-width: 96px; position: sticky; left: 0; background: var(--bg); }
+  tbody th { font-weight: 600; min-width: 96px; max-width: min(200px, 40vw); position: sticky; left: 0; background: var(--bg); }
 
   figure { margin: 0; display: grid; gap: 10px; min-width: 0; }
   figcaption { display: grid; gap: 8px; }
@@ -102,7 +103,7 @@
   .facts { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 12px; }
   .facts dt { color: var(--muted); font-weight: 600; }
 
-  .wave { display: grid; gap: 8px; min-width: 0; }
+  .wave { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
   .wave + .wave { border-top: 1px solid var(--line); padding-top: 14px; }
   .wave-head, .states { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   .states { color: var(--muted); }
