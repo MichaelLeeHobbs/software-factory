@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60" viewBox="0 0 200 60" role="img" aria-labelledby="t">
+  <title id="t">acme</title>
+  <rect width="200" height="60" fill="#161b22"/>
+  <text x="20" y="36" fill="#e6edf3">acme scan</text>
+</svg>
