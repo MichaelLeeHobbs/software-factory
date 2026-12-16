@@ -167,10 +167,25 @@ function cardCall([tool, area, verb, sub, ...rest]) {
 }
 const firstCardCall = (c) => simpleCommands(shellCommand(c)).map(cardCall).find(Boolean) ?? null;
 
+// The first line of the block rules/on-demand/review.md tells a reviewer's brief to carry.
+export const REVIEW_CHECKS = 'Repeated findings, check each:';
+const FIXES_A_REVIEW = /^\W*(?:re-?)?(?:fix|build|apply|address|implement|plan|write)\b/i;
+
+// "diff" anywhere, or "review one commit"; a bare "commit" would match every brief that says "do not commit".
+const REVIEWS_A_CHANGE = /\bdiff\b|\breview(?:ing)? (?:\w+ )?commits?\b/i;
+
+// A subagent started to review a change whose brief lacks the checks (issue #257).
+function bareReviewBrief({ name, input }) {
+  if (name !== 'Agent' && name !== 'Task') return false;
+  const description = String(input?.description ?? '');
+  const prompt = String(input?.prompt ?? '');
+  return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
+}
+
 // Each rule, keyed by its on-demand file's name, matches the tool calls the rule is for. `call` takes
 // { name, input } and returns a short label for a match, else null. Where `confirm` returns a check, the
 // match counts only once the call's result passes it: the hook delivers such a rule after the call, the
-// scan counts it as triggered only then. A `refuse` rule shapes the call's own input (a session's brief), which
+// scan counts it as triggered only then. A `refuse` rule shapes the call's own input (a session's or a reviewer's brief), which
 // is written before any context arrives, so the hook delivers it by refusing that call once.
 export const RULES = {
   deps: {
@@ -189,6 +204,7 @@ export const RULES = {
     },
   },
   sessions: { call: (c) => (/(^|__)start_session$/.test(String(c.name ?? '')) ? 'start_session' : null), refuse: true },
+  review: { call: (c) => (bareReviewBrief(c) ? `${c.name} review` : null), refuse: true },
   leftovers: {
     call: (c) => firstCardCall(c)?.label ?? null,
     confirm: (c) => Boolean(firstCardCall(c)?.transition) && ((text) => FINISH_STATUS.test(text)),

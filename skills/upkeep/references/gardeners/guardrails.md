@@ -26,6 +26,7 @@ Follow the [run protocol](../../SKILL.md#run-protocol-every-entry) R2, R3, R6, R
 | `any` | `@typescript-eslint/no-explicit-any` | present | typescript-eslint |
 | suppression comments | `@eslint-community/eslint-comments/require-description`, `@eslint-community/eslint-comments/no-unlimited-disable` | either rule present | dev dependency `@eslint-community/eslint-plugin-eslint-comments` |
 | CSS overrides and depth | stylelint `declaration-no-important`, `selector-max-id` (0), `selector-max-specificity` (`0,4,0`), `max-nesting-depth` (3), `no-duplicate-selectors`, `declaration-block-no-duplicate-properties` | each rule present; no stylelint config at all | stylelint |
+| tests that assert nothing | `vitest/expect-expect`, `vitest/valid-expect`, `vitest/no-conditional-expect`, or the same names under `jest/`, scoped to the repo's test files ([why these](../../../write-tests/SKILL.md#what-lint-should-catch)) | any of the rules present; no Vitest or Jest | dev dependency `@vitest/eslint-plugin` or `eslint-plugin-jest` |
 | copied blocks | jscpd, script `jscpd <source folders>` | a jscpd config or script, or another copy detector | dev dependency `jscpd` |
 
 For the ESLint classes, a repo with no ESLint, or one that lints JavaScript with another tool (Biome, oxlint), is decided: add no ESLint beside it.
@@ -81,7 +82,7 @@ Added rules land at `error`: ESLint and stylelint suppress only errors. The PR b
 
 ## Recipe proof
 
-A recipe is proven for real repos only when a run's step 7 passes on one; until then the report calls it **unproven** and shows what step 7 showed. When a run proves one, say so in the report and offer a card on the factory's repo to update this table. All recipes were trialled on a throwaway repo that lints through a shared config package treated as third-party (2026-12-07, ESLint 9 flat config; stylelint 18, knip 6, jscpd 5): every step 7 check passed, and `import-x/no-cycle` with the TypeScript resolver missed a two-file cycle that knip's `cycles` reported, which is why knip owns that class. The jscpd gate was rerun with jscpd 5.4.3 on 2026-12-08: the baseline update exits 0, the gate exits 0 with nothing new, 1 on a planted copy, and 0 after a baselined clone is removed (its entry stays).
+A recipe is proven for real repos only when a run's step 7 passes on one; until then the report calls it **unproven** and shows what step 7 showed. When a run proves one, say so in the report and offer a card on the factory's repo to update this table. Every recipe but "tests that assert nothing" (its rules were only checked on planted samples, 2026-12-16) was trialled on a throwaway repo that lints through a shared config package treated as third-party (2026-12-07, ESLint 9 flat config; stylelint 18, knip 6, jscpd 5): every step 7 check passed, and `import-x/no-cycle` with the TypeScript resolver missed a two-file cycle that knip's `cycles` reported, which is why knip owns that class. The jscpd gate was rerun with jscpd 5.4.3 on 2026-12-08: the baseline update exits 0, the gate exits 0 with nothing new, 1 on a planted copy, and 0 after a baselined clone is removed (its entry stays).
 
 | Recipe | Real-repo status |
 |---|---|

@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-Part of #124; fixes #252, #253, #254, #256, #258, #261, #262 and #281.
+Part of #124; fixes #252, #253, #254, #256, #257, #258, #261, #262 and #281.
 
 - **Candidates first** (SKILL.md R0). Before a run builds a tool or spends model time, it counts what it would examine. `upkeep-probe.mjs candidates --root <repo> --entry <entry> [--package <scope>]` does it for debt-ledger, triage-todos, asset-garden, find-dependency-overlap, css-override-census and find-token-drift; survey.md's new "Candidates" table names the check for every other entry.
   - **A zero proves itself.** `--work <folder>` writes a known candidate there and runs the same full check on it, which must find it. Without `--work`, nothing reads as zero or carries. No candidates in the scope with the canary found records `check: pass`, `method: ok`, value 0: a real 0, shown as clean, not "nothing to compare". A missed canary is a `canary` shortfall and the full run goes on.
@@ -30,6 +30,10 @@ Part of #124; fixes #252, #253, #254, #256, #258, #261, #262 and #281.
 - **New rule: versions move at release** (#262, `rules.md` "Before you add or change"). A version consumers see moves at most once between releases, and a merge that installed copies pull counts as a release. The pre-PR review brief says unreleased work needs no version bump. To stay under the size cap, other lines in `rules.md` and `windows.md` were shortened, and these were dropped: "Pick the tier yourself" (alarms), "Green CI doesn't replace it" (the review) and the `tail -n 5` trap.
 - A run a child session starts for the human is told the same as every child (#253, `rules/on-demand/sessions.md`): the manager gets the blockers it can settle and the final result, and the human's questions stay in that session. A session that started another one relays only its blockers and its final result once the human drives it.
 - **A render lock waits its full time** (#281). `upkeep-render.mjs lock --wait <s>` counts the wait from when it first finds a live holder, so a slow process-start query no longer uses it up and makes the lock report `busy` without `waiting`.
+- **Four review findings that kept repeating now have a check** (#257): a stale doc after a change, a duplicate of an existing helper, a weak test assertion, a hard-coded limit.
+  - **The reviewer is told to look.** A new on-demand rule, `review`, holds four checks for a reviewer's brief. The hook refuses a session's first reviewer's brief that lacks them, once, so it goes again with them in. run-plan, land-pr, batch and full-send put them in from the start.
+  - **Lint takes the mechanical part.** `swf:write-tests` names the rules that catch a test with no assertion, an unfinished `expect`, an assertion in an `if` and a truthiness-only check, and `upkeep` guardrails can add the first three to a repo. `skills/maintenance/references/finding-checks.md` lists each class's check, with ESLint entries to copy for limits and ruled helpers.
+  - **The nightly says whether a check works.** A repeated finding carries its earlier count. One that already has a check no longer asks for one each night; it is raised only when its count hasn't fallen four weeks after the check landed.
 
 By hand: optional: say "publish my swf pages" to update the asks page's wording about when a manager reads it and add the new skill to your Quick Reference.
 
