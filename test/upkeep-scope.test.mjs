@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENTRIES } from '../bin/upkeep-probe.mjs';
-import { SCOPE_UNITS, scopeUnitProblem } from '../bin/upkeep-lib.mjs';
+import { CATALOG_KINDS, SCOPE_UNITS, scopeUnitProblem } from '../bin/upkeep-lib.mjs';
 import { git, isolateGit } from './fixtures/git-sandbox.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -120,4 +120,43 @@ test('every write refuses a repo-unit entry at a package, and writes nothing', (
   }
   assert.equal(existsSync(join(root, '.claude')), false);
   assert.equal(existsSync(join(root, '.clean-code')), false);
+});
+
+// An entry's table is in the file under references/<finders|censuses|gardeners>/<entry>[/...] that has the heading.
+function keptTables() {
+  const refs = join(here, '..', 'skills', 'upkeep', 'references');
+  const tables = {};
+  for (const group of ['finders', 'censuses', 'gardeners']) {
+    for (const rel of readdirSync(join(refs, group), { recursive: true })) {
+      if (!rel.endsWith('.md')) continue;
+      const lines = readFileSync(join(refs, group, rel), 'utf8').split(/\r?\n/);
+      const at = lines.indexOf('## Kept and committed');
+      if (at < 0) continue;
+      const entry = rel.split(/[\\/]/)[0].replace(/\.md$/, '');
+      assert.equal(tables[entry], undefined, `${entry} has one "Kept and committed" table`);
+      const kinds = { record: [], state: [], output: [], owner: [] };
+      const header = lines.findIndex((l, i) => i > at && l.startsWith('|'));
+      assert.match(lines[header], /^\| File \| Kind \|$/, rel);
+      for (const line of lines.slice(header + 2)) {
+        if (!line.startsWith('|')) break;
+        const [file, kind] = line.split('|').slice(1, 3).map((c) => c.trim());
+        assert.ok(Object.hasOwn(kinds, kind), `${rel}: ${file} has a known kind`);
+        kinds[kind].push(file.replace(/^`|`$/g, ''));
+      }
+      tables[entry] = kinds;
+    }
+  }
+  return tables;
+}
+
+test('CATALOG_KINDS is each survey entry\'s "Kept and committed" table', () => {
+  const sorted = (k) => Object.fromEntries(Object.entries(k).map(([kind, files]) => [kind, [...files].sort()]));
+  const tables = keptTables();
+  assert.deepEqual(Object.keys(tables).sort(), Object.keys(SCOPE_UNITS).sort());
+  for (const entry of Object.keys(SCOPE_UNITS)) assert.deepEqual(sorted(CATALOG_KINDS[entry]), sorted(tables[entry]), entry);
+  for (const [entry, kinds] of Object.entries(CATALOG_KINDS)) {
+    assert.ok(kinds.record.includes('settled.jsonl'), `${entry} commits its settled decisions`);
+    const all = Object.values(kinds).flat();
+    assert.equal(new Set(all).size, all.length, `${entry} gives each file one kind`);
+  }
 });

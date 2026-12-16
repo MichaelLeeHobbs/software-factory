@@ -85,7 +85,7 @@ Also drafted, for the user to apply:
 - **Catalog lines** for the repo's agent context file, one per canonical component: name, import path,
   and one line on its states. Mark them valid only once the decision list is settled.
 
-## Appendix (catalog folder, not the report)
+## Appendix (work folder)
 
 - Every group with its verdicts, looks, pairs and evidence (`verdicts.jsonl`).
 - Removed since last run, and any family left with one member, which is a resolved duplicate.

@@ -122,6 +122,30 @@ export const DUE = Object.freeze({
   guardrails: { evidence: 'none', due: null },
 });
 
+// Each entry's "Kept and committed" table (its CATALOG.md or the file that lists its catalog files): `record` and `state`
+// files go in a record batch's commit, `output` stays out of git, `owner` only the user commits.
+// test/upkeep-scope.test.mjs fails when they differ.
+export const CATALOG_KINDS = Object.freeze({
+  'find-reinvention': { record: ['report.md', 'settled.jsonl'], state: ['judgments.jsonl', 'files.jsonl', 'calibration.jsonl', 'domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'history.jsonl', 'judge-tier.jsonl'], output: ['rows.jsonl'], owner: ['accepted.jsonl'] },
+  'find-component-reinvention': { record: ['report.md', 'settled.jsonl'], state: ['components.jsonl', 'adapters.jsonl', 'verdicts.jsonl', 'states.jsonl', 'history.jsonl'], output: [], owner: [] },
+  'vocabulary-drift': { record: ['report.md', 'settled.jsonl'], state: ['concepts.jsonl', 'mapping.jsonl', 'claims.jsonl', 'history.jsonl'], output: [], owner: [] },
+  'find-dependency-overlap': { record: ['report.md', 'settled.jsonl'], state: ['jobs.jsonl', 'packages.jsonl', 'verdicts.jsonl', 'history.jsonl'], output: [], owner: [] },
+  'css-override-census': { record: ['report.md', 'settled.jsonl'], state: ['prefixes.jsonl', 'causes.jsonl', 'layers.jsonl', 'history.jsonl'], output: [], owner: [] },
+  'find-contract-drift': { record: ['report.md', 'settled.jsonl'], state: ['verdicts.jsonl', 'history.jsonl'], output: ['configs.jsonl'], owner: ['accepted.jsonl'] },
+  'debt-ledger': { record: ['report.md', 'settled.jsonl'], state: ['items.jsonl', 'baselines.jsonl', 'ruleoffs.jsonl', 'patterns.jsonl', 'history.jsonl'], output: [], owner: [] },
+  'triage-todos': { record: ['report.md', 'settled.jsonl'], state: [], output: [], owner: [] },
+  'asset-garden': { record: ['report.md', 'settled.jsonl'], state: ['vocab.jsonl', 'labels.jsonl', 'history.jsonl'], output: ['appendix.md'], owner: ['keep.jsonl'] },
+  'theme-parity': { record: ['report.md', 'settled.jsonl'], state: ['screens.jsonl', 'clusters.jsonl', 'history.jsonl'], output: [], owner: ['allowlist.jsonl'] },
+  'type-rhythm': { record: ['report.md', 'settled.jsonl'], state: ['plan.jsonl', 'scale.jsonl', 'sources.md', 'rolemap.jsonl', 'exceptions.jsonl', 'history.jsonl'], output: ['tally.jsonl'], owner: [] },
+  'find-token-drift': { record: ['report.md', 'settled.jsonl'], state: ['config.jsonl', 'decisions.jsonl', 'values.jsonl', 'history.jsonl'], output: [], owner: [] },
+  'pattern-census': { record: ['report.md', 'settled.jsonl'], state: ['jobs.jsonl', 'sinks.jsonl', 'conduits.jsonl', 'conventions.jsonl', 'dispositions.jsonl', 'history.jsonl'], output: [], owner: [] },
+  'test-garden': { record: ['report.md', 'settled.jsonl'], state: ['history.jsonl'], output: [], owner: ['ignore.jsonl'] },
+  'test-purge': { record: ['settled.jsonl'], state: [], output: [], owner: [] },
+  'optimize-comments': { record: ['settled.jsonl'], state: [], output: [], owner: [] },
+  'optimize-docs': { record: ['settled.jsonl'], state: [], output: [], owner: [] },
+  guardrails: { record: ['settled.jsonl'], state: [], output: [], owner: [] },
+});
+
 // Why `entry` may not run at `scope`, or null. An entry the survey doesn't list (a custom audit) is the owner's call.
 export function scopeUnitProblem(entry, scope) {
   if (SCOPE_UNITS[entry] !== 'repo' || scope === '.') return null;

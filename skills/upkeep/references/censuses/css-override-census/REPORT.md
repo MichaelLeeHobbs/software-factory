@@ -53,7 +53,7 @@ The `z` records as a table with their proposed layer, then the drafted tokens.
 The top 10 `hot` rules with the proposed rewrite, then the top 10 `filestat` files by
 `important + internal_rules + deep_rules + id_rules`.
 
-## Appendix (catalog folder, not the report)
+## Appendix (work folder)
 
 - Every `!important` with its cause and `why` line.
 - Heads that match a UI dependency but got no prefix, each with its reason.

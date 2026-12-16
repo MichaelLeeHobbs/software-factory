@@ -79,7 +79,7 @@ Also drafted, for the user to apply:
 - **Convention lines** for silent and vague jobs, written as the convention source's own style, each
   naming the module to use.
 
-## Appendix (catalog folder, not the report)
+## Appendix (work folder)
 
 Every family per job with counts and owners, every conduit, every escape and audit disagreement with its
 ruling, and the unresolved hits still blocked.

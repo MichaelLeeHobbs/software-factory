@@ -87,6 +87,15 @@ both copies and diffing. Copied setup blocks inside test bodies are not covered;
 
 R10, with REPORT.md; hand back the "do this first" list as the decision list.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `history.jsonl` | state |
+| `ignore.jsonl` | owner |
+
 ## Check
 
 Beyond R9, **the run fails** when:
