@@ -66,10 +66,11 @@ const transcriptPath = (record) => {
   return null;
 };
 
-// skills/manager/references/runs.md gives the manager exact openers; managers also write "Human's answer, from the
-// manager's chat: …" and "The human answered: …" (#261). A nudge ("waiting on the human's answer: …") relays nothing.
+// skills/manager/references/runs.md gives the manager exact openers; managers also write `Human's answer, from the
+// manager's chat: "…"` and `the human answered "…"` (#261). Those count only with the quoted words in the same sentence:
+// "hold until the human's answer to you arrives. Meanwhile: …" relays nothing.
 const RELAY =
-  /From the brief:|Full send decision:|(?<!\b(?:wait|waiting|need|needs) (?:(?:on|for) )?(?:the )?)\bhuman(?:['’]s answers?|\s+answered)(?::|\s*["“]|(?:,| to\b| on\b| here\b)[^\n]{0,160}?:)/i;
+  /From the brief:|Full send decision:|(?<!\b(?:wait|waiting|need|needs) (?:(?:on|for) )?(?:the )?)\bhuman(?:['’]s answers?|\s+answered)(?::|\s*["“]|(?:,| to\b| on\b| here\b)(?:(?![.!?]\s)[^\n]){0,160}?:\s*["“])/i;
 // A question a child sends its manager is the manager's to answer (runs.md section 4), in any words.
 const TO_PARENT = 'SendMessage to parent';
 const settles = (ask, text) => ask.via === TO_PARENT || RELAY.test(text);
@@ -94,8 +95,10 @@ const answersInChild = (entry, parents, ask) => {
 };
 
 // parents: the session's starter and the manager whose ledger tracks it, who differ for a run started elsewhere (#190).
-const findAsk = (entries, parents) => {
-  let ask = null;
+// A question to the manager never replaces one that waits on the human: each is tracked on its own.
+const findAsks = (entries, parents) => {
+  let toHuman = null;
+  let toParent = null;
   for (const entry of entries.map(asUserEntry)) {
     if (entry.isSidechain) continue;
     if (entry.type === 'assistant') {
@@ -104,7 +107,7 @@ const findAsk = (entries, parents) => {
         let found = null;
         if (isTool(u.name, 'wrap_up')) {
           if (input.ask) found = { via: input.blocked ? 'wrap_up, blocked' : 'wrap_up, not blocked', text: input.ask };
-          else if (ask && !ask.closed) ask.closed = { by: 'superseded', at: entry.timestamp };
+          for (const ask of [toHuman, toParent]) if (ask && !ask.closed) ask.closed = { by: 'superseded', at: entry.timestamp };
         } else if (u.name === 'AskUserQuestion') {
           const text = (input.questions ?? []).map((q) => q.question).filter(Boolean).join(' / ');
           if (text) found = { via: 'AskUserQuestion', text, toolUseId: u.id };
@@ -115,15 +118,21 @@ const findAsk = (entries, parents) => {
             found = { via: TO_PARENT, text };
           }
         }
-        if (found) ask = { ...found, at: entry.timestamp, closed: null };
+        if (!found) continue;
+        const ask = { ...found, at: entry.timestamp, closed: null };
+        if (found.via === TO_PARENT) toParent = ask;
+        else toHuman = ask;
       }
-    } else if (ask && !ask.closed) {
+      continue;
+    }
+    for (const ask of [toHuman, toParent]) {
+      if (!ask || ask.closed) continue;
       const toolAnswer =
         ask.toolUseId && blocks(entry, 'tool_result').some((r) => r.tool_use_id === ask.toolUseId && !r.is_error);
       if (toolAnswer || answersInChild(entry, parents, ask)) ask.closed = { by: 'answered', at: entry.timestamp };
     }
   }
-  return ask;
+  return [toHuman, toParent].filter(Boolean);
 };
 
 // The manager's own messages to its children. A child at work reads a message only at its next step, so its
@@ -198,30 +207,34 @@ const decide = (input) => {
       continue;
     }
     let tail;
-    let ask;
+    let asks;
     try {
       tail = readTail(path, TAIL_BYTES);
-      ask = findAsk(parseLines(tail.text), [...new Set([record.spawnedFrom?.sessionId, myId].filter(Boolean))]);
+      asks = findAsks(parseLines(tail.text), [...new Set([record.spawnedFrom?.sessionId, myId].filter(Boolean))]);
     } catch (err) {
       log(`skipped ${localId}: ${err?.message ?? err}`);
       continue;
     }
-    if (!ask) {
+    if (!asks.length) {
       if (tail.truncated) log(`no ask in the last ${TAIL_BYTES} bytes of ${localId}; an older one would be missed`);
       continue;
     }
-    const askId = childAskId(localId, ask.at);
-    if (!ask.closed) {
-      const answer = sent.find((m) => m.to.includes(localId) && Date.parse(m.at) > Date.parse(ask.at) && settles(ask, m.text));
-      if (answer) ask.closed = { by: 'answered', at: answer.at };
+    for (const ask of asks) {
+      const askId = childAskId(localId, ask.at);
+      // A child holding a question dialog open may not read a message until the dialog is answered.
+      if (!ask.closed && !ask.toolUseId) {
+        const answer = sent.find((m) => m.to.includes(localId) && Date.parse(m.at) > Date.parse(ask.at) && settles(ask, m.text));
+        if (answer) ask.closed = { by: 'answered', at: answer.at };
+      }
+      if (!ask.closed) {
+        closedInLedgers ??= closedAsks({ home: ledgerHome() });
+        if (closedInLedgers.has(askId)) ask.closed = { by: 'answered', how: closedInLedgers.get(askId) };
+      }
+      const child = { localId, askId, title: record.title || label || localId, ...ask };
+      if (!ask.closed) open.push(child);
+      // A settled question to the manager was never the human's, so a 🟠 line about that child asks something else.
+      else if (ask.closed.by === 'answered' && ask.via !== TO_PARENT) answered.push(child);
     }
-    if (!ask.closed) {
-      closedInLedgers ??= closedAsks({ home: ledgerHome() });
-      if (closedInLedgers.has(askId)) ask.closed = { by: 'answered', how: closedInLedgers.get(askId) };
-    }
-    const child = { localId, askId, title: record.title || label || localId, ...ask };
-    if (!ask.closed) open.push(child);
-    else if (ask.closed.by === 'answered') answered.push(child);
   }
 
   const message =

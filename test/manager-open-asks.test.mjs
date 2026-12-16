@@ -457,7 +457,12 @@ test("the relay closes the ask in the words managers really use, and a message t
   for (const text of relays) {
     assert.equal(run(setup([{ transcript: withLines('wrapup-not-blocked', userLine(text, PARENT)) }]), { lastMessage: 'All quiet.' }), null, text);
   }
-  const nudges = ["Still waiting on the human's answer: hold PR 12.", "Hold until the human answers.", 'You need the human\'s answer: ask in your session.'];
+  const nudges = ["Still waiting on the human's answer: hold PR 12.", "Hold until the human answers.", 'You need the human\'s answer: ask in your session.',
+    "Hold PR 12 until the human's answer to your question arrives. Meanwhile: run the suite.",
+    'The human answered, but only about APP-5: yours is still open.',
+    "Once the human's answer on PR 12 is in, do two things: merge, deploy.",
+    "I'll pass on the human's answer to you by 10:30.",
+  ];
   for (const text of nudges) {
     assert.equal(run(setup([{ transcript: withLines('wrapup-not-blocked', userLine(text, PARENT)) }]), { lastMessage: 'All quiet.' })?.decision, 'block', text);
   }
@@ -491,6 +496,29 @@ test("a question a child sent the manager is the manager's to answer, in any wor
   assert.match(asked?.reason ?? '', /These children asked you/);
   assert.doesNotMatch(asked.reason, /wait on the human's answer/);
   assert.equal(run(env, { transcript: [MANAGER_START, ...MANAGER_SENT('Yes, restart it once the suite is done.')], lastMessage: 'Answered.' }), null);
+});
+
+const childCall = (name, input, at) => JSON.stringify({ type: 'assistant', timestamp: at, message: { role: 'assistant', content: [{ type: 'tool_use', id: `c-${at}`, name, input }] } });
+
+test("a question the manager settled does not refuse a later ask about that child", () => {
+  const lines = fixture('send-message-and-superseded').split('\n').slice(0, 3).join('\n');
+  const transcript = [MANAGER_START, ...MANAGER_SENT('APP-1 first.')];
+  assert.equal(run(setup([{ transcript: lines }]), { transcript, lastMessage: `🟠 You: merge app PR 12 from [child 1](#${localId(1)})?` }), null);
+});
+
+test("a question to the manager does not hide the child's open question for the human", () => {
+  const toParent = childCall('SendMessage', { to: MANAGER_LOCAL, message: 'Which card goes first?' }, '2026-12-04T15:20:00.000Z');
+  const env = setup([{ transcript: withLines('wrapup-blocked', toParent) }]);
+  assert.match(run(env, { lastMessage: 'All quiet.' })?.reason ?? '', /wait on the human's answer.*Deploy app-auth to prod\?.*These children asked you.*Which card goes first\?/s);
+  const answered = run(env, { transcript: [MANAGER_START, ...MANAGER_SENT('APP-1 first.')], lastMessage: 'All quiet.' });
+  assert.match(answered?.reason ?? '', /Deploy app-auth to prod\?/);
+  assert.doesNotMatch(answered.reason, /Which card goes first/);
+});
+
+test('a message sent to a child that holds a question dialog open does not close the question', () => {
+  const env = setup([{ transcript: fixture('ask-user-question') }]);
+  const transcript = [MANAGER_START, ...MANAGER_SENT(`Human's answer: "yes"`)];
+  assert.equal(run(env, { transcript, lastMessage: 'Relayed.' })?.decision, 'block');
 });
 
 test("a child's question for the human is pointed at, not asked again (#253)", () => {

@@ -47,7 +47,7 @@ told 11:30
 
 ## Relayed
 
-- 11:20 to [app-990](#local_…): Human's answer: "redirect it for 90 days"
+- 11:20 to [app-753](#local_…): Human's answer: "keep the old column for a month"
 - 11:40 to [app-1001](#local_…) (asks page): Human's answer: (asks page, 11:32) "no"
 - 12:05 closed q-1a2b3c4d: superseded by APP-1004
 - 11:25 to [app-753](#local_…), from the brief: "Facility scope applies to order desk only."
