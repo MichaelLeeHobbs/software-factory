@@ -192,10 +192,12 @@ export function previousClasses(outDir, date) {
   return [];
 }
 
-// Each repeat with its count on the oldest night stored in the 30 days before `date` (null when there is none), so
+const TREND_DAYS = 30;
+
+// Each repeat with its count on the oldest night stored in the TREND_DAYS before `date` (null when there is none), so
 // the report can say whether a check is making a class fall.
 export function withEarlierCount(found, outDir, date) {
-  const from = new Date(Date.parse(date) - 30 * DAY_MS).toISOString().slice(0, 10);
+  const from = new Date(Date.parse(date) - TREND_DAYS * DAY_MS).toISOString().slice(0, 10);
   const nights = priorNights(outDir, date).filter((d) => d >= from);
   const night = nights.find((d) => nightClasses(outDir, d));
   if (!night) return found.map((c) => ({ ...c, was: null }));

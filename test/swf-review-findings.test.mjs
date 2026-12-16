@@ -160,6 +160,8 @@ test("each repeat carries its count on the oldest night stored in the last 30 da
   night('2026-12-01', [{ class: 'stale doc', count: 5 }]);
   const oldest = { date: '2026-11-14', count: 8 };
   assert.deepEqual(await was('2026-12-14'), { 'stale doc': oldest, 'weak test': { ...oldest, count: 0 } });
+  writeFileSync(join(dir, '2026-11-14.json'), '{');
+  assert.deepEqual((await was('2026-12-14'))['stale doc'], { date: '2026-12-01', count: 5 }, 'a night it cannot read is skipped');
 });
 
 test('a finding without a class, or input that is not JSON, is refused with exit 2', async () => {

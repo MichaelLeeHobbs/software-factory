@@ -109,20 +109,24 @@ test('sessions: reading or messaging sessions gets nothing', () => {
   assert.equal(run('SendMessage', { to: 'local_1' }, { session_id: 'q' }), null);
 });
 
-test("review: a diff reviewer's brief without the repeated-finding checks is refused once; with them, or for other work, it passes (#257)", () => {
+test("review: a change reviewer's brief without the repeated-finding checks is refused once; with them, or for other work, it passes (#257)", () => {
   const prompt = "Review one branch's diff adversarially, once. Read-only.";
   const brief = { description: 'Adversarial review of #12 diff', prompt };
   const reason = refused('Agent', brief);
   assert.deepEqual([...reason.matchAll(REFUSED)].map((m) => m[1]), ['review']);
   assert.equal(run('Agent', brief), null, 'the retry passes, rewritten or not');
   assert.match(refused('Task', brief, { agent_id: 'a1' }), /Stale docs/);
+  for (const [i, input] of [
+    { description: 'Adversarial review of #12 diff', prompt: 'Read the change on branch x.' },
+    { description: 'Independent review of 12 fix', prompt: 'You are reviewing ONE commit with fresh eyes.' },
+  ].entries()) assert.match(refused('Agent', input, { session_id: `rc${i}` }), /Stale docs/, JSON.stringify(input));
   const block = reason.slice(reason.indexOf('> **'));
   assert.ok(block.includes(REVIEW_CHECKS), 'the block the rule hands over is the one the trigger looks for');
   for (const [i, input] of [
     { description: 'Adversarial review of #12 diff', prompt: `${prompt}\n\n${block}` },
     { description: 'Fix review findings', prompt: 'Fix these findings on the diff of branch x.' },
     { description: 'Build slice 3', prompt: 'Build it; a reviewer reads the diff later.' },
-    { description: 'Review the plan', prompt: 'Review a build plan adversarially.' },
+    { description: 'Review the plan', prompt: 'Review a build plan adversarially. Do not commit.' },
     { description: 'Preview the diff page', prompt: 'Open the diff page and screenshot it.' },
     {},
   ].entries()) assert.equal(run('Agent', input, { session_id: `rv${i}` }), null, JSON.stringify(input));

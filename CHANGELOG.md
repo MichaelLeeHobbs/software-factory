@@ -24,7 +24,7 @@ Part of #124; fixes #252, #253, #254, #257 and #261.
 - **Four review findings that kept repeating now have a check** (#257): a stale doc after a change, a duplicate of an existing helper, a weak test assertion, a hard-coded limit.
   - **The reviewer is told to look.** A new on-demand rule, `review`, holds four checks for a reviewer's brief. The hook refuses a session's first reviewer's brief that lacks them, once, so it goes again with them in. run-plan, land-pr, batch and full-send put them in from the start.
   - **Lint takes the mechanical part.** `swf:write-tests` names the rules that catch a test with no assertion, an unfinished `expect`, an assertion in an `if` and a truthiness-only check, and `upkeep` guardrails can add the first three to a repo. `skills/maintenance/references/finding-checks.md` lists each class's check, with ESLint entries to copy for limits and ruled helpers.
-  - **The nightly says whether a check works.** A repeated finding carries its earlier count. One that already has a check no longer asks for one each night; it is raised only when its count hasn't fallen in two weeks or more.
+  - **The nightly says whether a check works.** A repeated finding carries its earlier count. One that already has a check no longer asks for one each night; it is raised only when its count hasn't fallen four weeks after the check landed.
 
 By hand: optional: say "publish my swf pages" to update the asks page's wording about when a manager reads it.
 

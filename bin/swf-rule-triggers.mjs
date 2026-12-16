@@ -171,12 +171,15 @@ const firstCardCall = (c) => simpleCommands(shellCommand(c)).map(cardCall).find(
 export const REVIEW_CHECKS = 'Repeated findings, check each:';
 const FIXES_A_REVIEW = /^\W*(?:re-?)?(?:fix|build|apply|address|implement|plan|write)\b/i;
 
-// A subagent started to review a diff whose brief lacks the checks (issue #257).
+// "diff" anywhere, or "review one commit"; a bare "commit" would match every brief that says "do not commit".
+const REVIEWS_A_CHANGE = /\bdiff\b|\breview(?:ing)? (?:\w+ )?commits?\b/i;
+
+// A subagent started to review a change whose brief lacks the checks (issue #257).
 function bareReviewBrief({ name, input }) {
   if (name !== 'Agent' && name !== 'Task') return false;
   const description = String(input?.description ?? '');
   const prompt = String(input?.prompt ?? '');
-  return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && /\bdiff\b/i.test(prompt) && !prompt.includes(REVIEW_CHECKS);
+  return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
 }
 
 // Each rule, keyed by its on-demand file's name, matches the tool calls the rule is for. `call` takes

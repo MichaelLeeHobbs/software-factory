@@ -1,6 +1,6 @@
 # Briefing a review
 
-Read before starting a subagent that reviews a diff.
+Read before starting a subagent that reviews a diff or a commit.
 
 These findings keep coming back in review after review. Put this block in the reviewer's brief, word for word, beside what rules.md says to give it. A repo's own `review:` step wins: add only the checks it lacks.
 

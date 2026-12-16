@@ -2,14 +2,14 @@
 
 The finding classes that already have a check (rules.md, "Corrections become checks"). Lint owns the part a tool can decide; the pre-PR review owns the rest, through the block in `~/.claude/swf/on-demand/review.md`, which the on-demand rules hook hands an agent whose reviewer's brief lacks it.
 
-| Class | Lint, where the repo has a linter | Judgment |
-|---|---|---|
-| `stale doc after a change` | None. A search of the factory repo's last 90 merges (2026-12-16) for names a change removed that docs still use found one, a false match: these findings are sentences the new behaviour made wrong, not dead names | Review block, "Stale docs" |
-| `duplicate of an existing helper` | A guard rule per canonical function (`swf-guard.mjs add`, which needs no linter) and the lint entry below | Review block, "Duplicate helper"; rules.md "Reuse before you write" at build time; `find-reinvention` for copies already there |
-| `weak test assertion` | The rules in `swf:write-tests` "What lint should catch"; `swf:upkeep` guardrails adds them to a repo | Review block, "Weak test"; `swf:write-tests` |
-| `hard-coded limit` | The lint entry below | Review block, "Hard-coded limit" |
+| Class | Since | Lint, where the repo has a linter | Judgment |
+|---|---|---|---|
+| `stale doc or comment after a change` | 2026-12-16 | None. A search of the factory repo's last 90 merges (2026-12-16) for names a change removed that docs still use found one, a false match: these findings are sentences the new behaviour made wrong, not dead names | Review block, "Stale docs" |
+| `duplicate of an existing shared helper` | 2026-12-16 | A guard rule per canonical function (`swf-guard.mjs add`, which needs no linter) and the lint entry below | Review block, "Duplicate helper"; rules.md "Reuse before you write" at build time; `find-reinvention` for copies already there |
+| `weak test assertion` | 2026-12-16 | The rules in `swf:write-tests` "What lint should catch"; `swf:upkeep` guardrails adds them to a repo | Review block, "Weak test"; `swf:write-tests` |
+| `limit hard-coded outside shared config` | 2026-12-16 | The lint entry below | Review block, "Hard-coded limit" |
 
-A repo whose shared lint config already ships a rule for a class turns that rule on instead of copying an entry. A class with no row here has no check yet; when it gets one, add its row.
+A repo whose shared lint config already ships a rule for a class turns that rule on instead of copying an entry. A class with no row here has no check yet; when it gets one, add its row, with the class name the nightly already stored (the trend is counted by name) and the date the check landed.
 
 ## Lint entries to copy
 
@@ -34,4 +34,4 @@ ESLint's own `no-restricted-syntax`, so no plugin. The options of a later config
 }
 ```
 
-The limit entry reads names, so a limit called `n` gets past it, and so does arithmetic (`5 * 60 * 1000`); the review catches those.
+The limit entry reads names, so a limit called `n` gets past it. So do arithmetic (`5 * 60 * 1000`), a default (`limit = 20` in a parameter list or a destructuring), a class field and an upper-case object key. The review covers those.

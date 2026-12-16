@@ -1,6 +1,6 @@
 # Repeated review findings
 
-rules.md's "Corrections become checks" turns a review finding that repeats into a check. The pre-PR review lists each must-change finding in one line under the PR's Review heading, so merged PR bodies are the record. This step reads the last 30 days of them and raises each kind of finding that came up in 3 or more PRs. It reads; it writes nothing to the tracker or the code host.
+rules.md's "Corrections become checks" turns a review finding that repeats into a check. The pre-PR review lists each must-change finding in one line under the PR's Review heading, so merged PR bodies are the record. This step reads the last 30 days of them and counts each kind of finding that came up in 3 or more PRs: one with no check yet is raised, one with a check is followed to see that it falls. It reads; it writes nothing to the tracker or the code host.
 
 The script is `node ~/.claude/swf/bin/swf-review-findings.mjs` (written `rf` below; type it in full, there is no `rf` command). Its work files go in `<out>/work/`, where `<out>` is `<home>/review-findings` (in a dry run, `<home>/dry-run/review-findings`, passed as `--out`).
 
@@ -20,7 +20,7 @@ For each repo, `rf sections --repo <repo as the host names it, acme/app> < <out>
 
 ## 4. Classes
 
-`rf classes --date <date> --out <out>` prints the class names of the last night that found any. Give each finding a class: a few words naming the kind of defect, general enough that the same mistake in another file or repo gets the same class (`missing null guard on API response`, `error text names no fix`, `test asserts nothing`). No file names, numbers or quoted text. Reuse a name from [finding-checks.md](finding-checks.md) or a printed one whenever a finding fits it, so its count can be followed and an open item keeps its label. Leave out a finding that is no kind of mistake beyond its own change (a wrong issue number in that PR). Write `[{repo, number, url, class}]` to `<out>/work/findings.json`.
+`rf classes --date <date> --out <out>` prints the class names of the last night that found any. Give each finding a class: a few words naming the kind of defect, general enough that the same mistake in another file or repo gets the same class (`missing null guard on API response`, `error text names no fix`, `test asserts nothing`). No file names, numbers or quoted text. A finding that fits a row of [finding-checks.md](finding-checks.md) gets that row's class name, even when a printed one is close; otherwise reuse a printed name whenever it fits, so its count can be followed and an open item keeps its label. Leave out a finding that is no kind of mistake beyond its own change (a wrong issue number in that PR). Write `[{repo, number, url, class}]` to `<out>/work/findings.json`.
 
 ## 5. Repeats
 
@@ -36,7 +36,7 @@ Report in a headline line, `<n> merged PRs read in <r> repos (<s> skipped), <k> 
 
 `- [reviews: repeated finding <class>] <count> PRs in 30 days (<repos>): make it a check, per "Corrections become checks"; <PR links>`
 
-A repeat with a row has its check, so add its trend to the headline instead (`stale doc after a change 5, was 8 on 2026-12-14`). It gets an item only when `was` is 14 or more days old and the count hasn't fallen:
+A repeat with a row has its check, so add its trend to the headline instead (`weak test assertion 3, was 5 on 2026-12-14`). It gets an item only when both its row's Since and `was`'s date are 28 or more days ago, so the two counts share almost no PRs, and the count hasn't fallen:
 
 `- [reviews: check not working <class>] <count> PRs in 30 days, was <count> on <date> (<repos>): sharpen its review line or turn on its lint rule, per finding-checks.md; <PR links>`
 
