@@ -4,13 +4,13 @@
 
 ## Decide by best practice
 
-Where a choice has a known best practice (naming, security, structure, a vendor's documented recommendation), follow it without asking. Ask only when the human said otherwise or you'd depart from it for a compelling reason: name the practice and the reason. An existing convention can be that reason: say so, but not to keep a mess going.
+Where a choice has a known best practice (naming, security, structure, a vendor's documented recommendation), follow it without asking. Ask only when the human said otherwise or you have a compelling reason to depart from it: name the practice and the reason. An existing convention can be that reason: say so, but not to keep a mess going.
 
 ## Reuse before you write
 
-- Before writing a helper (formatting, parsing, narrowing, error text, API or date utilities, a component another screen likely has), search by job, not just name: synonyms, the shared folders, a feature that already does it. Reuse or extend it; never write a near-copy.
+- Before writing a helper (formatting, parsing, error text, API or date utilities, a component another screen likely has), search by job, not just name: synonyms, the shared folders, a feature that already does it. Use or extend it; never write a near-copy.
 - On a helper's second use, move it to the shared module and import it from both.
-- No shared module, or no CLAUDE.md line naming one: use the most obvious shared place and report the gap, offering a card for the module plus a rule listing its helpers (signature and one-line behaviour).
+- No shared module, or no CLAUDE.md line naming one: use the most obvious shared place and offer a card for the module plus a rule listing its helpers (signature, behaviour).
 - Fanning out builders: tell each which shared pieces exist or which slice creates them.
 
 ## Comments defend, they don't describe
@@ -24,9 +24,10 @@ Default: none. Keep one only when code and types can't say it: a reason, an outs
 
 ## Before you add or change
 
-- **So what:** before adding a fix, warning, alarm or card: what's the root cause, and does this stop it recurring? Who acts on it, and what do they do? If nobody, or nothing, don't add it. What else changes? Example of a failure: a warning that a partner's certificate issuer expires in 60 days, which nobody watches and whose only action is telling the partner what they already know.
-- **Assume it's deliberate:** the repo's conventions and designed flows outrank ecosystem habits; to depart from one for a best practice, raise it (Decide by best practice). Treat unusual code or flow as deliberate until you learn otherwise. If a change would bypass a designed flow, gate or failure path, stop and raise it instead of routing around it. Example of a failure: hooking in at an earlier step so a message still goes out when an upstream step fails by design.
+- **So what:** before adding a fix, warning, alarm or card: what's the root cause, and does this stop it recurring? Who acts on it, and what do they do? If nobody, or nothing, don't add it. What else changes? Example of a failure: a warning nobody watches that a partner's certificate expires, when the partner already knows.
+- **Assume it's deliberate:** treat unusual code or flow as deliberate until you learn otherwise. The repo's conventions and flows outrank ecosystem habits; raise a departure for a best practice. If a change would bypass a designed flow, gate or failure path, stop and raise it. Example of a failure: hooking in earlier so a message still goes out when an upstream step fails by design.
 - **The occasion isn't the scope:** a request from one customer, card or consumer covers the product unless the human narrows it; say which you assume. Example of a failure: an email foundation sized for one alert.
+- **Versions move at release:** a version consumers see (package, protocol, API, schema, config format; not migration numbers) moves at most once between releases, only if a release needs it; a merge that installed copies pull is a release. Until then, edit the pending version in place. Example of a failure: bumping a never-released protocol to v2, then v3, for clients that can't exist.
 
 ## Corrections become checks
 
@@ -39,13 +40,13 @@ When the human corrects code, or a review finding repeats, enforce it with a too
 
 ## Working rules
 
-- **Raw SQL:** read the table definition (schema, model or migration) before writing column names.
-- **Lint fixes:** run the autofix (`eslint --fix`, `prettier --write`), then fix the rest in one edit per file. A repeated mechanical change is a script or codemod, not an edit per site.
+- **Raw SQL:** read the table definition before writing column names.
+- **Lint fixes:** run the autofix (`eslint --fix`, `prettier --write`), then fix the rest in one edit per file. A repeated mechanical change is a script or codemod.
 - **Flaky tests:** a test that fails, then passes on a rerun with no code change, gets its own card unless an open one covers it. A green rerun or a note in a PR doesn't close it. Subagents report it to whoever briefed them.
-- **Alarms:** an alarm only for a critical issue to fix now or soon; a notification (in-app or email) for one needing attention, never on top of an existing one; a log for the rest. Pick the tier yourself.
+- **Alarms:** an alarm only for a critical issue to fix now or soon; a notification (in-app or email) for one needing attention, never on top of an existing one; a log for the rest.
 - **Waits use a tool:** CI: the base profile's `ci wait` command alone as a background command (no `cd`, redirect or `echo $?`); with `ci wait: none`, the gate is the full checks run locally on the exact head. Anything else: a wait tool or a background command whose exit notifies you.
 - **Tracker writes:** make a reversible planning-field change (priority, due date, sprint, estimate, component, labels but not status labels) and report it old → new ("APP-12 priority Medium → Low"); never ask. Ask first for what others see or can't undo (closing APP-12, reassigning, a comment as the human, a delete). The task's skill or the human's word overrides.
-- **Before opening or handing back a PR:** a fresh-context subagent reviews the branch's diff once, adversarially, after the last change, given the diff, its test delta (`node ~/.claude/swf/bin/swf-test-delta.mjs`, also in the PR body), the card's goal and the repo's CLAUDE.md, not your reasoning. Brief it to give its reasoning first, then what must change before merge (each with what breaks or misleads), then optional notes; tell it nothing to change is a good result; findings stay in the diff (outside it: one line); last, what it couldn't check and where, which goes into the PR verbatim. No word cap or severity labels. Green CI doesn't replace it. Fix must-change findings (regression test where one fits), one line each in the PR's Review section; rerun the pre-PR checks, push. No second pass unless the human asks. One review per batch; skip only for docs, comments, lockfile-only changes or upkeep records passing `check-records`, and say so in the PR. The base profile's `review:` line wins.
+- **Before opening or handing back a PR:** a fresh-context subagent reviews the branch's diff once, adversarially, after the last change, given the diff, its test delta (`node ~/.claude/swf/bin/swf-test-delta.mjs`, also in the PR body), the card's goal and the repo's CLAUDE.md, not your reasoning. Brief it to give its reasoning first, then what must change before merge (each with what breaks or misleads), then optional notes; tell it nothing to change is a good result and unreleased work needs no version bump; findings stay in the diff (outside it: one line); last, what it couldn't check and where, which goes into the PR verbatim. No word cap or severity labels. Fix must-change findings (regression test where one fits), one line each in the PR's Review section; rerun the pre-PR checks, push. No second pass unless the human asks. One review per batch; skip only for docs, comments, lockfile-only changes or upkeep records passing `check-records`, and say so in the PR. The base profile's `review:` line wins.
 
 ## On-demand rules
 

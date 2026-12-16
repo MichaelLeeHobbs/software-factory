@@ -10,17 +10,20 @@ node ~/.claude/swf/bin/swf-rules-scan.mjs --hours 168 --out <home>/rules
 
 It prints one row per rule over the last 7 days: transcripts and sessions where the rule's moment came up, how many read the file first, late or never, and the newest misses. The full JSON is in `<home>/rules/<date>.json`. A rule's moment is matched from tool calls (a dependency command, a UI file edit, a repo config change, a card moved to its finish state, a PR merged or a card filed, a reviewer's brief without the repeated-finding checks), so treat the rates as a signal, not proof. Main and subagent transcripts are checked separately.
 
+**Since the update** counts only the sessions started after the swf plugin's last update on this machine (`sinceUpdate` in the JSON; null when there is no install record). A session normally keeps the hooks it started with, so a miss from before the update says nothing about the installed version; the miss list marks those.
+
 It also prints the UI skill adoption line: of the transcripts that edited a UI file, how many loaded `modern-web-guidance` or a repo's `create-ui`/`refactor-ui` (a `Skill` call), how many before the first UI edit, subagents apart, and the top repos (`uiSkill` in the JSON). Typing a skill's slash command isn't a `Skill` call, so the count runs low.
 
 It also prints how often the end-of-turn report check (`hooks/end-of-turn-shape.mjs`) refused a turn, by day and by check, from its log (`end-of-turn-shape.log` in the OS temp folder's `swf-manager-hooks/`; `endOfTurnRefusals` in the JSON, null when there is no log). Each refusal makes the session send a second message after its report.
 
 ## 2. Judge
 
-- **A rule read first in under 80% of its transcripts, across at least 3 sessions:** the hook isn't delivering. Look at two or three of its misses in the JSON: was the session on a plugin version without the hook, did the hook fail (its log is `swf-on-demand.log` in the OS temp folder's `swf-manager-hooks/`), or did the trigger match something that isn't the rule's moment? Propose one fix:
-  - fix the hook, or say the misses predate the update and need another week;
+- **A rule read first in under 80% of its transcripts since the update, across at least 3 sessions:** the hook isn't delivering. Look at two or three of its misses since the update in the JSON: did the hook fail (its log is `swf-on-demand.log` in the OS temp folder's `swf-manager-hooks/`), or did the trigger match something that isn't the rule's moment? Propose one fix:
+  - fix the hook;
   - narrow the trigger in `bin/swf-rule-triggers.mjs` if it was a false match.
 - **Read late:** the agent found the file after acting, so the hook missed the call. Same fix as a miss.
-- **Fewer than 3 sessions for a rule over 7 days:** too few to judge; say so.
+- **Below 80% over the 7 days but not since the update:** the misses came from an older version; say so and propose nothing.
+- **Fewer than 3 sessions for a rule since the update:** too few to judge; say so. With no install record, judge the 7-day rate and check each miss's plugin version first.
 - **End-of-turn refusals:** no bar; compare with last week's JSON. When they rise, or one check dominates, read two or three of the refused turns and propose a fix to the check or to `end-of-turn.md`.
 - **UI skill adoption:** no bar; it tracks whether the UI line in repos' CLAUDE.md and UI briefs works. Compare it with last week's JSON. A repo with many UI-editing transcripts and few loads: check its CLAUDE.md with `node ~/.claude/swf/bin/swf-ui-line.mjs --repo <repo>` and propose the line only when it exits 1 (exit 0 includes a repo that declined it with a `No UI line:` line).
 
@@ -32,4 +35,4 @@ Run the scan, show the table and the misses, and walk through the judgment with 
 
 ## Unattended run (nightly)
 
-Report in at most 6 lines: a headline with each rule's read-first rate (`deps 4/5, ui 0/3, ...`), the UI skill adoption (`UI skill 10/41, last week 7/38`) and the end-of-turn refusals (`end-of-turn refusals 9, last week 31`), then a "For the human" line per rule below the bar with its proposed fix in one sentence. "For the human: nothing" when every rule with enough transcripts passes.
+Report in at most 6 lines: a headline with each rule's read-first rate since the update (`deps 4/5, ui 0/3, ...`), the UI skill adoption (`UI skill 10/41, last week 7/38`) and the end-of-turn refusals (`end-of-turn refusals 9, last week 31`), then a "For the human" line per rule below the bar with its proposed fix in one sentence. "For the human: nothing" when every rule with enough transcripts passes.

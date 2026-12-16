@@ -41,7 +41,7 @@
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/swf-guard.mjs\"", "timeout": 5 }]
       },
       {
-        "matcher": "^(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Agent|Task)$|__start_session$",
+        "matcher": "^(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Agent|Task)$|(^|__)start_session$",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs\"", "timeout": 5 }]
       },
       {
