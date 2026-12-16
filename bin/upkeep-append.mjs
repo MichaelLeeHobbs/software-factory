@@ -286,7 +286,7 @@ function append(parsed, stdin) {
   return { records, exit: exact ? 0 : 1 };
 }
 
-const count = (v) => Number.isInteger(v) && v >= 0;
+const count = (v) => Number.isSafeInteger(v) && v >= 0;
 
 // R10: a new run record says what it spent and how many files it covered, or why the spend is unknown. Lines already
 // in a ledger without them stay valid.

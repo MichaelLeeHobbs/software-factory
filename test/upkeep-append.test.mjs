@@ -162,6 +162,7 @@ test('a ledger line says its tokens and files, or why the spend is unknown; a me
     [{ tokens: null, tokens_why: ' ', files: 3 }, 'bad_field'],
     [{ tokens: '9', files: 3 }, 'bad_field'],
     [{ tokens: 1.5, files: 3 }, 'bad_field'],
+    [{ tokens: 1e300, files: 3 }, 'bad_field'],
     [{ tokens: 9, files: -1 }, 'bad_field'],
     [{ tokens: 9, files: '3' }, 'bad_field'],
     [{ tokens: 9, tokens_why: '', files: 3 }, 'bad_field'],

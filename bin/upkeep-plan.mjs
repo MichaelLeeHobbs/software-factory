@@ -57,10 +57,7 @@ export const runsLogPath = (env) => upkeepPath(env, 'runs.jsonl');
 const LAST_RUNS = 5;
 export const FEW_RUNS = 3;
 
-// R8's range of weighted tokens for `entry` on `files` in-scope files: per-file rates of its last runs on this
-// machine, lowest to highest, widened to at least half to double the mean while there are fewer than FEW_RUNS, times
-// `files`, never below the cheapest of those runs that covered no more files; before any run, survey.md's first-run
-// figure, half to double.
+// The range skills/upkeep/SKILL.md R8 defines.
 export function estimateTokens({ entry, files, env = process.env }) {
   const runs = readJsonl(runsLogPath(env))
     .filter((r) => r?.entry === entry && positive(r.files) && positive(r.tokens))

@@ -98,7 +98,7 @@ The run fails when a gate command's result changed, a resolved config shows a ch
 
 ## Run record
 
-When the run ends, at whatever step, append one line to the ledger with `upkeep-append.mjs ledger` ([LEDGER.md](../ledger/LEDGER.md#writing)) as optimize-comments' [RUN-RECORD.md](optimize-comments/RUN-RECORD.md#run-record) shows, with `skill` `guardrails`, `scope` `.`, `check` `fail` when the Check above failed or the run stopped before step 8 and `pass` otherwise, `metric` and `value` null, `comparable` `mode=full`, and `report` null.
+When the run ends, at whatever step, append one line to the ledger with `upkeep-append.mjs ledger` ([LEDGER.md](../ledger/LEDGER.md#writing)) as optimize-comments' [RUN-RECORD.md](optimize-comments/RUN-RECORD.md#run-record) shows, with `skill` `guardrails`, `scope` `.`, `check` `fail` when the Check above failed or the run stopped before step 8 and `pass` otherwise, `metric` and `value` null, `comparable` `mode=full`, `report` null, `files` [R8's file count](../../SKILL.md#run-protocol-every-entry) of `.`, and `tokens` the `weighted` that `node ~/.claude/swf/bin/upkeep-spend.mjs --since <start>` prints, `<start>` being the UTC time (with `Z`) you noted when the run began (add `--brief "<one line of your own brief>"` if you are a subagent), or `null` with the tool's failure in `tokens_why`. The ledger refuses a line without `tokens` and `files`.
 
 ## Kept and committed
 
