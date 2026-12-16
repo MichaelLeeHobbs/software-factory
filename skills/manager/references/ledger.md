@@ -19,8 +19,9 @@ type: general
 | Card | Repo | Session | Worktree | Who | Produces | State | PR | Last checked | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | APP-753 Order desk facility scope | app | [app-753](#local_…) | C:\src\app\.claude\worktrees\app-753 | human | pr | green, waiting on merge | #412 | 10:40 | merge |
-| APP-990 Retire old upload page | app | [app-990](#local_…) | C:\src\app\.claude\worktrees\app-990 | human | pr | blocked | | 11:05 | decision 1 |
+| APP-990 Retire old upload page | app | [app-990](#local_…) | C:\src\app\.claude\worktrees\app-990 | human | pr | blocked | | 11:05 | answer in child: the old upload URL [ask 4c11f0 todo done v1] |
 | APP-1001 Archive old report jobs | app | [app-1001](#local_…) | | human | decision | blocked | | 11:15 | decision 2 |
+| - dashboard-timeout | reports | - | | claude | pr | held | | 11:25 | dashboard times out on 90 days; done: loads under 2 s; start in the human's next turn |
 | - flaky-login-test | app | [flaky-login-test](#local_…) | | claude | doc | running | | 11:10 | child, not a card; from 2026-12-05/acme-rebuild |
 | APP-1002 Vendor feed format | app | [app-1002](#local_…) | | outside | doc | waiting outside | | 11:20 | vendor support ticket; answer expected 2026-12-09 |
 | APP-1010 Add export button | app | [app-1010](#local_…) | | claude | pr | queued | | 11:30 | queue 1 |
@@ -37,7 +38,7 @@ told 11:30
 
 ## Decisions pending
 
-1. APP-990: keep the old upload URL as a redirect, or drop it? a. redirect, b. drop. My pick: a, external bookmarks exist. Unblocks the APP-990 run. [ask a7f3c1 choice a,b v1]
+1. APP-1003 and APP-1004 change the same screen: which runs first? a. APP-1003, b. APP-1004. My pick: a, APP-1004 reads its new field. Unblocks both runs. [ask a7f3c1 choice a,b v1]
 2. APP-1001: keep the card? yes or no. My pick: no, the jobs stopped running in October. Unblocks the APP-1001 triage. [ask 9e02bd yesno yes,no v1]
 
 ## Decided for you
@@ -48,6 +49,7 @@ told 11:30
 
 - 11:20 to [app-990](#local_…): Human's answer: "redirect it for 90 days"
 - 11:40 to [app-1001](#local_…) (asks page): Human's answer: (asks page, 11:32) "no"
+- 12:05 closed q-1a2b3c4d: superseded by APP-1004
 - 11:25 to [app-753](#local_…), from the brief: "Facility scope applies to order desk only."
 
 ## Held for the digest
@@ -76,12 +78,12 @@ Every row carries both, set when the child starts and kept current in the same w
 | Who | Means |
 |---|---|
 | `claude` | The child can finish alone. Nothing waits on the human. |
-| `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `merge`, `merge typed in child`, `click card`, `sign-in` or `prod approval`. |
-| `outside` | It waits on someone outside the factory (a vendor, another team, a customer) and can't move for hours or days. Notes start with who and when an answer is expected. The check-in can then be hours out (runs.md section 4). |
+| `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `answer in child: <topic>`, `merge`, `merge typed in child`, `click card`, `sign-in` or `prod approval`. |
+| `outside` | It waits on someone outside the factory (a vendor, another team, a customer) and can't move for hours or days. Notes start with who and when an answer is expected. It needs no check-in (runs.md section 4); one past its date goes in the next digest. |
 
 "Anything need me?" is the rows where Who is `human`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
 
-- A question goes under Decisions pending, the run is green and waiting on a merge, or it needs a sign-in or approval: `human`.
+- A question waits in the child or under Decisions pending, the run is green and waiting on a merge, or it needs a sign-in or approval: `human`.
 - The answer is relayed, the brief answers the question, or the merge is done: `claude`.
 - Only an outside party can move it next: `outside`. When they do, or the human asks you to chase it, `claude` or `human` again.
 
@@ -100,11 +102,12 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 | State | Means |
 |---|---|
 | `proposed` | Offered as a session card in a turn the human didn't start (runs.md section 4); becomes `running` once they click it. Who is `human`. |
+| `held` | Work that turned up in a turn the human didn't start and that a card can't carry (runs.md section 4); no session yet. Notes hold the brief; you start or offer it in the human's next turn. Who is `claude`. |
 | `parked` | Started in the human's turn but held at the gate until you send `Go` (runs.md section 1). Who is `claude`. |
 | `queued` | Started in the human's turn but held at the gate for room on the machine until you send `Go` (runs.md, Room on the machine); listed under **Queue**, in order. Who is `claude`. |
 | `running` | Started, no verified report waiting on anyone. Who is `claude`. |
 | `waiting outside` | Nothing to do until someone outside the factory answers; Notes say who and when. Who is `outside`. |
-| `blocked` | Stopped on a question that's the human's; it's under Decisions pending. Who is `human`. |
+| `blocked` | Stopped on a question that's the human's: in the child (Notes `answer in child: <topic>`), or yours under Decisions pending (Notes `decision <n>`). Who is `human`. |
 | `green, waiting on merge` | PR open, green and passed the merge checks, verified live. Who is `human`. |
 | `merged, deploy pending` | PR merged, verified live; the deploy isn't verified yet (repos whose profile says `main deploys: prod` or `staging`). |
 | `merged` | PR merged and deployed where that applies; cards may not be final yet. |

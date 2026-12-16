@@ -6,10 +6,12 @@
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs create --type ... [--scope <s>] --owner <session id> [--take-over <gone owner>] [--date D]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs open   [--date D] [--type general|scoped|send-it|global] [--scope <s>]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs can-archive (--owner <session id> | --ledger <path>)
+//   node ~/.claude/swf/bin/swf-manager-ledger.mjs close-ask --owner <session id> --ask <q-…> --how "answered via <where>" | "superseded by <card or PR>"
 //
 // Prints JSON. Exit 1: bad input or a ledger that can't be written. Exit 2 (can-archive): open rows remain.
 // Exit 3 (create --type global): another owner holds today's global ledger; prints { held: [{ path, slug, owner }] }.
 // Config: manager.ledgerHome in ~/.claude/swf/config.json (or the file in env SWF_CONFIG).
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -278,6 +280,47 @@ export function archiveCheck({ home, owner, ledger }) {
   return { mayArchive: open.length === 0, ledgers: ledgers.map((l) => l.path), open };
 }
 
+// A child's question to the human, named by its session and the time it was asked: a later question in the same
+// session gets another id, so a close never hides it.
+export const childAskId = (sessionId, at) => `q-${createHash('sha256').update(`${sessionId}@${at}`).digest('hex').slice(0, 8)}`;
+
+const ASK_ID = /^q-[0-9a-f]{8}$/;
+const CLOSED_HOW = /^(answered via|superseded by) \S/;
+const CLOSED_ASK = /\bclosed (q-[0-9a-f]{8}): ((?:answered via|superseded by) \S.*)$/gm;
+
+// Every ledger, not only the caller's: a close moves with no row, so the next manager still finds it here.
+export function closedAsks({ home }) {
+  const closed = new Map();
+  for (const l of dateFolders(home).flatMap((d) => readLedgers(join(home, d), d))) {
+    for (const [, id, how] of readFileSync(l.path, 'utf8').replace(/\r/g, '').matchAll(CLOSED_ASK)) closed.set(id, how.trim());
+  }
+  return closed;
+}
+
+export function closeAsk({ home, owner, ask, how, time }) {
+  if (!owner) throw new UsageError('--owner <session id> is required.');
+  if (!ASK_ID.test(ask ?? '')) throw new UsageError(`--ask must be the q-… id the open-asks hook printed, got "${ask}".`);
+  const reason = String(how ?? '').replace(/\s+/g, ' ').trim();
+  if (!CLOSED_HOW.test(reason)) throw new UsageError('--how must start "answered via <where>" or "superseded by <card or PR>".');
+  const ledger = findLedgers({ home, owner }).at(-1);
+  if (!ledger) throw new UsageError(`No ledger is owned by ${owner}.`);
+  const text = readFileSync(ledger.path, 'utf8');
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const line = `- ${time} closed ${ask}: ${reason}`;
+  const lines = text.trimEnd().split(/\r?\n/);
+  const heading = lines.findIndex((l) => /^##\s+relayed\s*$/i.test(l));
+  if (heading === -1) {
+    lines.push('', '## Relayed', '', line);
+  } else {
+    const next = lines.findIndex((l, i) => i > heading && /^##\s/.test(l));
+    let end = next === -1 ? lines.length : next;
+    while (end > heading + 1 && !lines[end - 1].trim()) end--;
+    lines.splice(end, 0, ...(end === heading + 1 ? ['', line] : [line]));
+  }
+  writeFileSync(ledger.path, lines.join(eol) + eol);
+  return { path: ledger.path, ask, line };
+}
+
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const opts = {};
@@ -322,8 +365,14 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
         err(`Refused: ${result.open.length} open row(s): ${result.open.map((r) => r.card || r.session || '?').join('; ')}. Hand them to a general manager first (references/handover.md).`);
         return EXIT_OPEN_ROWS;
       }
+      case 'close-ask': {
+        const now = new Date();
+        const time = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+        print(closeAsk({ home, owner: opts.owner, ask: opts.ask, how: opts.how, time }));
+        return 0;
+      }
       default:
-        throw new UsageError('Usage: swf-manager-ledger.mjs home | name | create | open | can-archive (see the file header).');
+        throw new UsageError('Usage: swf-manager-ledger.mjs home | name | create | open | can-archive | close-ask (see the file header).');
     }
   } catch (e) {
     err(e.message);

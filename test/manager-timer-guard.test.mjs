@@ -51,7 +51,7 @@ const run = ({ transcript, children = [], rows = [], stopHookActive = false, sta
   writeFileSync(config, JSON.stringify({ manager: { ledgerHome: home } }));
   const live = [{ pid: 1, sessionId: MANAGER_CLI, hostSessionId: MANAGER_LOCAL, status: 'busy' }];
   children.forEach((c, i) => {
-    const localId = `local_child${i}`;
+    const localId = c.id ?? `local_child${i}`;
     live.push({ pid: 100 + i, sessionId: `cli-child${i}`, hostSessionId: localId, status: c.status });
     writeFileSync(
       join(orgDir, `${localId}.json`),
@@ -137,46 +137,40 @@ test('a one-shot with another prompt is not a check-in timer', () => {
   assert.equal(run({ transcript, children: [busy] })?.decision, 'block');
 });
 
-test('an open ledger row with no child working still needs a check-in', () => {
-  for (const state of ['parked', 'proposed', 'green, waiting on merge', 'blocked']) {
+test('a running or queued row with no child working still needs a check-in', () => {
+  for (const state of ['running', 'queued']) {
     const out = run({ transcript: [MANAGER_START], children: [{ status: 'idle' }], rows: [['APP-1 Card', state]] });
     assert.equal(out?.decision, 'block', state);
-    assert.match(out.reason, new RegExp(`1 open ledger row\\(s\\) \\(APP-1 Card: ${state}\\)`));
+    assert.match(out.reason, new RegExp(`1 running or queued ledger row\\(s\\) \\(APP-1 Card: ${state}\\)`));
+    assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(25))], rows: [['APP-1 Card', state]] }), null, state);
   }
 });
 
-test('an open ledger row with a pending check-in passes', () => {
-  assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(25))], rows: [['APP-1 Card', 'parked']] }), null);
+const idleRows = [
+  ['APP-1 Card', 'parked'],
+  ['APP-2 Card', 'proposed', 'local_child-p', 'click card', 'human'],
+  ['APP-3 Card', 'held', 'local_child-q', 'brief'],
+  ['APP-4 Card', 'blocked', 'local_child-r', 'answer in child: the redirect', 'human'],
+  ['APP-5 Card', 'green, waiting on merge', 'local_child-s', 'merge', 'human'],
+  ['APP-6 Card', 'waiting outside', 'local_child-t', 'vendor ticket', 'outside'],
+  ['APP-7 Card', 'failed'],
+  ['APP-8 Card', 'finished, archive pending', 'local_child-u', 'archive'],
+  ['APP-9 Card', 'running', 'local_child-v', 'sign-in', 'human'],
+];
+
+test('rows that move only on a message or an answer need no check-in', () => {
+  for (const row of idleRows) assert.equal(run({ transcript: [MANAGER_START], rows: [row] }), null, row[1]);
+  assert.equal(run({ transcript: [MANAGER_START], children: [{ status: 'idle' }], rows: idleRows }), null);
+  assert.equal(run({ transcript: [MANAGER_START], rows: [...idleRows, ['APP-10 Card', 'running', 'local_child-w']] })?.decision, 'block');
 });
 
-test('a failed row, or one waiting only on a refused archive, needs no check-in', () => {
-  const rows = [['APP-1 Card', 'failed'], ['APP-2 Card', 'finished, archive pending', 'local_child-y', 'archive']];
-  assert.equal(run({ transcript: [MANAGER_START], rows }), null);
-  assert.equal(run({ transcript: [MANAGER_START], rows: [...rows, ['APP-3 Card', 'blocked', 'local_child-z', 'decision 1']] })?.decision, 'block');
-});
-
-const outsideRow = ['APP-4 Card', 'blocked', 'local_child-o', 'vendor support ticket, answer expected 2026-12-11', 'outside'];
-
-test('rows all waiting on an outside party need a check-in, a few hours out', () => {
-  const out = run({ transcript: [MANAGER_START], rows: [outsideRow] });
-  assert.equal(out?.decision, 'block');
-  assert.match(out.reason, /1 open ledger row\(s\), all waiting on an outside party \(APP-4 Card: blocked\)/);
-  assert.match(out.reason, /a few hours from now/);
-});
-
-test('rows all waiting on an outside party accept a check-in hours away', () => {
-  assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(6 * 60))], rows: [outsideRow] }), null);
-});
-
-test('a check-in hours away is too late once a row waits on the human or a child works', () => {
+test('a check-in hours away is too late while a child works or a row runs', () => {
   const late = [MANAGER_START, ...checkinTimer(inMinutes(6 * 60))];
-  const human = run({ transcript: late, rows: [outsideRow, ['APP-5 Card', 'green, waiting on merge', 'local_child-h', 'merge', 'human']] });
-  assert.equal(human?.decision, 'block');
-  assert.match(human.reason, /1 open ledger row\(s\) \(APP-5 Card: green, waiting on merge\) and no check-in timer due within 45 minutes \(the pending one fires at \d\d:\d\d\)/);
-  assert.match(human.reason, /20-30 minutes from now/);
-  const child = run({ transcript: late, children: [busy], rows: [outsideRow] });
-  assert.equal(child?.decision, 'block');
-  assert.match(child.reason, /child 0/);
+  assert.equal(run({ transcript: late, rows: idleRows }), null);
+  const row = run({ transcript: late, rows: [['APP-5 Card', 'running']] });
+  assert.match(row?.reason ?? '', /1 running or queued ledger row\(s\) \(APP-5 Card: running\) and no check-in timer due within 45 minutes \(the pending one fires at \d\d:\d\d\)/);
+  assert.match(row.reason, /20-30 minutes from now/);
+  assert.match(run({ transcript: late, children: [busy] })?.reason ?? '', /child 0/);
 });
 
 test('a check-in due within 45 minutes is enough, and one past that is not', () => {
@@ -199,14 +193,36 @@ test('a recurring check-in counts as due when it fires at least every 45 minutes
   }
 });
 
-test('a recurring check-in hours apart is enough when every open row waits outside', () => {
-  assert.equal(run({ transcript: recurring('0 */6 * * *'), rows: [outsideRow] }), null);
+test('a recurring check-in with nothing running must be deleted before the turn ends', () => {
+  for (const rows of [[], idleRows]) {
+    const out = run({ transcript: recurring('*/30 * * * *'), children: [{ status: 'idle' }], rows });
+    assert.equal(out?.decision, 'block');
+    assert.match(out.reason, /CronDelete abc12345/);
+    assert.doesNotMatch(out.reason, /CronCreate/);
+  }
+  const deleted = [...recurring('*/30 * * * *'), toolUse('d1', 'CronDelete', { id: 'abc12345' })];
+  assert.equal(run({ transcript: deleted, rows: idleRows }), null);
 });
 
-test('a row in state waiting outside counts as outside even when its Who was left as claude', () => {
-  const row = ['APP-6 Card', 'waiting outside', 'local_child-w', 'customer sign-off expected Friday'];
-  assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(6 * 60))], rows: [row] }), null);
-  assert.match(run({ transcript: [MANAGER_START], rows: [row] })?.reason ?? '', /all waiting on an outside party/);
+test('a recurring check-in is kept while a row runs, and one worded "job" is read too', () => {
+  assert.equal(run({ transcript: recurring('*/30 * * * *'), rows: [['APP-1 Card', 'running']] }), null);
+  const worded = recurring('7,37 * * * *');
+  worded[2] = toolResult('t1', 'Scheduled recurring job def67890 (7,37 * * * *).');
+  assert.match(run({ transcript: worded })?.reason ?? '', /CronDelete def67890/);
+});
+
+test('a recurring check-in whose id is unknown, or a leftover one-shot, never holds an idle manager', () => {
+  const unknown = recurring('*/30 * * * *');
+  unknown[2] = toolResult('t1', 'Scheduled. It repeats.');
+  assert.equal(run({ transcript: unknown }), null);
+  assert.equal(run({ transcript: [MANAGER_START, ...checkinTimer(inMinutes(25))], rows: idleRows }), null);
+});
+
+test("a busy run in the ledger that another session started counts, since its reports never wake this manager", () => {
+  const id = 'local_00000000-0000-0000-0000-000000000001';
+  const children = [{ status: 'busy', parent: 'local_other', id }];
+  const out = run({ transcript: [MANAGER_START], children, rows: [['APP-1 Card', 'blocked', id, 'answer in child', 'human']] });
+  assert.match(out?.reason ?? '', /1 child session\(s\) still working \(child 0\)/);
 });
 
 test("closed rows and the manager's own row need no check-in", () => {

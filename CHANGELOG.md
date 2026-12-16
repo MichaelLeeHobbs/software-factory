@@ -4,15 +4,19 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-Part of #124.
+Part of #124; fixes #252, #253, #254 and #261.
 
 - **Candidates first** (SKILL.md R0). Before a run builds a tool or spends model time, it counts what it would examine. `upkeep-probe.mjs candidates --root <repo> --entry <entry> [--package <scope>]` does it for debt-ledger, triage-todos, asset-garden, find-dependency-overlap, css-override-census and find-token-drift; survey.md's new "Candidates" table names the check for every other entry.
   - **A zero proves itself.** `--work <folder>` writes a known candidate there and runs the same full check on it, which must find it. Without `--work`, nothing reads as zero or carries. No candidates in the scope with the canary found records `check: pass`, `method: ok`, value 0: a real 0, shown as clean, not "nothing to compare". A missed canary is a `canary` shortfall and the full run goes on.
   - **A delta carries the last result forward.** For a `source` entry, `--since <commit> [--at <rev>]` checks only the files changed in the scope since the last run, at both commits. It applies only after a clean, undegraded run with a verified report, never after a `+dirty` one. If none is a candidate at either and the canary was found, the run writes a report "Carried from <commit>" and a ledger line with the last result, the current commit and `carried`, with no model time. asset-garden also counts a changed file that names an asset. find-dependency-overlap counts `package.json` dependencies with or without a lockfile, and a manifest it can't read (pyproject.toml, go.mod and the like) keeps its count above zero.
 - **Open decisions block the next run.** At R10 a run appends each item of its decision list to `settled.jsonl` as `"open": true`. `upkeep-append settled` now refuses a line with neither `open` nor a `rule`, `lint` or `reason`. `upkeep-append check` exits 2 with `unsettled`, naming each decision, while a decision's latest line is open; nothing overrides that.
 - **Due thresholds are binding.** `upkeep-append check` reads the unit's latest ledger line and exits 2 with `not_due` and the facts ("0 commits touching the scope since (due at 25)") for a unit that is not due by LEDGER.md "Due". `--due <n>` replaces the threshold; `--not-due`, only on the owner's yes, runs it anyway and the record carries `forced: true`. "Keep going", "run everything" and a batch launch only due units. `DUE` in `bin/upkeep-lib.mjs` is survey.md's Evidence and Due columns, and a test fails when they differ.
+- **A child's question is asked and answered in the child** (#253). A question only the human can answer stays in the session that has it, which ends its turn marked as waiting; the manager points at it in one line and never rewords or re-asks it. A child messages its manager only for what the manager can settle: scope, order between runs, a fact it holds. The ask line in child briefs, `parent-session.md`, the ledger, the asks page and the digest template all say so.
+- **A woken manager proposes or holds a start, and never retries one** (#252). In a turn the human didn't start, new work becomes a session card, or a row in the new `held` state when a card can't carry it (another repo). A refused `start_session` is not tried again.
+- **No check-in poll while nothing runs** (#254). The timer guard asks for a check-in only while a child works or a row is `running` or `queued`, and refuses to end a turn on a recurring one otherwise. Parked, held, blocked, proposed, green and outside rows move on a message. A manager checks its children with `get_session` on each row's session, not `list_sessions`. An answer ticked on the asks page while nothing runs is read when you next message the manager.
+- **The open-asks hook closes a child question answered through the manager** (#261). It reads the relay in the words managers really use, an answer that reached the child mid-turn, and the manager's own sent message before it shows in the child. `swf-manager-ledger.mjs close-ask` closes one by its id as `answered via` or `superseded by`. A question a child sent the manager is worded as the manager's to answer.
 
-By hand: nothing.
+By hand: optional: say "publish my swf pages" to update the asks page's wording about when a manager reads it.
 
 ## 0.84.0 (2026-12-13)
 
