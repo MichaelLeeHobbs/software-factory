@@ -1,0 +1,346 @@
+<title>{{planTitle}}</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="One-page overview of the {{planTitle}} plan: how it works, the assumptions it rests on, user stories, what changes, risks, data and security, build waves and rollout. Also called a design overview or plan summary.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* Layout: a spec sheet. Section names sit in a left rail, content to the right; one column on a phone. */
+  :root {
+    --bg: #f5f2ec;
+    --surface: #fffdf8;
+    --ink: #1c1915;
+    --muted: #675f55;
+    --line: #ddd5c8;
+    --rule: #c9bfb0;
+    --accent: #c2410c;
+    --accent-ink: #ffffff;
+    --accent-soft: #fbe6d8;
+    --code-bg: #efe9df;
+    --focus: #1d4ed8;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --cond: "IBM Plex Sans Condensed", "Arial Narrow", "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15130f; --surface: #1e1b16; --ink: #eee8dd; --muted: #a59c8e; --line: #332e27; --rule: #4a4339;
+      --accent: #ff7b3a; --accent-ink: #1a0d04; --accent-soft: #3b2314; --code-bg: #2a261f; --focus: #93b4ff;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15130f; --surface: #1e1b16; --ink: #eee8dd; --muted: #a59c8e; --line: #332e27; --rule: #4a4339;
+    --accent: #ff7b3a; --accent-ink: #1a0d04; --accent-soft: #3b2314; --code-bg: #2a261f; --focus: #93b4ff;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.55 var(--sans); }
+  .wrap {
+    max-width: 1040px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 24px 48px;
+  }
+  h1, h2, h3 { font-family: var(--cond); text-wrap: balance; margin: 0; }
+  h1 { font-size: 30px; line-height: 1.1; letter-spacing: -0.01em; }
+  h2 { font-size: 12px; line-height: 1.4; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+  h3 { font-size: 15px; line-height: 1.3; }
+  p, ul, ol, dl, dd { margin: 0; }
+  p, li, dd { max-width: 72ch; overflow-wrap: anywhere; }
+  ul, ol { padding-left: 18px; display: grid; gap: 6px; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  code { font-family: var(--mono); font-size: 12px; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  section { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 10px 24px; padding-block: 22px; border-top: 1px solid var(--rule); }
+  section > h2 { padding-top: 2px; }
+  .body { display: grid; gap: 14px; min-width: 0; }
+  .part { display: grid; gap: 6px; min-width: 0; }
+
+  #summary { grid-template-columns: minmax(0, 1fr); gap: 12px; border-top: 0; border-bottom: 3px solid var(--ink); padding-block: 0 18px; }
+  #summary + section { border-top: 0; }
+  .plate { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font: 600 12px var(--mono); color: var(--muted); }
+  .plate::before { content: ""; width: 26px; height: 10px; background: repeating-linear-gradient(-45deg, var(--accent) 0 5px, transparent 5px 10px); border: 1px solid var(--accent); }
+  .lede { font-size: 15px; line-height: 1.5; max-width: 68ch; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; }
+  .chips li { border: 1px solid var(--rule); background: var(--surface); border-radius: 999px; padding: 2px 10px; font-variant-numeric: tabular-nums; }
+  .chips .status { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  .chips a { color: inherit; }
+
+  .source, .none { color: var(--muted); }
+  .source { font-size: 12px; }
+  .scroll { overflow-x: auto; max-width: 100%; }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 560px; font: inherit; color: inherit; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); }
+  thead th { color: var(--muted); font-weight: 600; border-bottom-color: var(--rule); }
+  tbody th { font-weight: 600; min-width: 96px; position: sticky; left: 0; background: var(--bg); }
+
+  figure { margin: 0; display: grid; gap: 10px; min-width: 0; }
+  figcaption { display: grid; gap: 8px; }
+  .diagram { display: block; width: 100%; min-width: 760px; height: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+  .diagram text { font: 13px var(--sans); fill: var(--ink); }
+  .diagram .name { font-weight: 600; }
+  .diagram .note { font-size: 12px; fill: var(--muted); }
+  .diagram .tag { font: 600 11px var(--mono); fill: var(--accent); }
+  .box-old { fill: var(--bg); stroke: var(--muted); stroke-width: 1; }
+  .box-new { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 3; }
+  .hatch { fill: none; stroke: var(--accent); stroke-width: 3; }
+  .flow-old { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+  .flow-new { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 7 4; }
+  .tip-old { fill: var(--muted); }
+  .tip-new { fill: var(--accent); }
+  .key { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--muted); }
+  .key span { display: inline-flex; align-items: center; gap: 8px; }
+  .key svg { flex: none; }
+
+  .assumptions { list-style: none; padding: 0; counter-reset: assumption; gap: 10px; }
+  .assumptions li { counter-increment: assumption; max-width: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; display: grid; gap: 6px; }
+  .assumptions h3::before { content: counter(assumption) ". "; color: var(--accent); }
+  .facts { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 12px; }
+  .facts dt { color: var(--muted); font-weight: 600; }
+
+  .wave { display: grid; gap: 8px; min-width: 0; }
+  .wave + .wave { border-top: 1px solid var(--line); padding-top: 14px; }
+  .wave-head, .states { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .states { color: var(--muted); }
+  .state { font: 600 12px var(--mono); border-radius: 4px; padding: 1px 7px; border: 1px solid var(--muted); }
+  .state-planned { border-style: dashed; color: var(--muted); }
+  .state-building { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .state-merged { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+  .state-merged::before { content: "\2713\00a0"; }
+  .slice { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; max-width: none; }
+  .slice summary { cursor: pointer; font-weight: 600; }
+  .slice .facts { padding-top: 10px; }
+
+  @media (max-width: 720px) {
+    section { grid-template-columns: minmax(0, 1fr); }
+    h1 { font-size: 26px; }
+  }
+</style>
+
+<!-- Fill every double-brace placeholder. A "Repeat" comment marks one example item: copy it as often as needed, or replace the list or table with <p class="none">No new tables.</p> when there is nothing to say. -->
+<main class="wrap">
+  <section id="summary" aria-labelledby="summary-h">
+    <p class="plate"><span>Plan overview</span> <span>Updated <time datetime="{{updatedIso}}">{{updatedText}}</time></span></p>
+    <h1 id="summary-h">{{planTitle}}</h1>
+    <p class="lede">{{lede}}</p>
+    <ul class="chips" aria-label="Where the plan stands">
+      <li class="status">{{status}}</li>
+      <li>Round {{round}}</li>
+      <li>Cards: {{cardsState}}</li>
+      <li>Slices: {{sliceCount}}</li>
+      <li>Waves: {{waveCount}}</li>
+      <li>New tables: {{newTableCount}}</li>
+    </ul>
+  </section>
+
+  <section id="why-now" aria-labelledby="why-now-h">
+    <h2 id="why-now-h">Why now</h2>
+    <div class="body">
+      <p>{{whyNow}}</p>
+      <ul>
+        <!-- Repeat: one per number -->
+        <li>{{whyNowNumber}} <span class="source">Source: {{whyNowSource}}</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="how-it-works" aria-labelledby="how-it-works-h">
+    <h2 id="how-it-works-h">How it works</h2>
+    <div class="body">
+      <figure>
+        <div class="scroll" tabindex="0" role="region" aria-label="Diagram">
+          <!-- Redraw for the plan: keep box-old and flow-old for what exists, and box-new, the hatch, the NEW tag and flow-new for what the plan adds. Text stays 11 to 13 units high. -->
+          <svg class="diagram" viewBox="0 0 800 170" role="img" aria-label="{{diagramClaim}}">
+            <defs>
+              <marker id="tip-old" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path class="tip-old" d="M0 0 10 5 0 10z"/></marker>
+              <marker id="tip-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path class="tip-new" d="M0 0 10 5 0 10z"/></marker>
+              <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path class="hatch" d="M0 0V8"/></pattern>
+            </defs>
+            <rect class="box-old" x="20" y="45" width="180" height="80" rx="4"/>
+            <text class="name" x="110" y="82" text-anchor="middle">{{existingPart}}</text>
+            <text class="note" x="110" y="102" text-anchor="middle">{{existingPartJob}}</text>
+            <path class="flow-new" d="M200 85H306" marker-end="url(#tip-new)"/>
+            <text class="note" x="253" y="74" text-anchor="middle">{{newFlow}}</text>
+            <rect class="box-new" x="310" y="45" width="180" height="80" rx="4"/>
+            <rect x="311.5" y="46.5" width="177" height="9" fill="url(#hatch)"/>
+            <text class="tag" x="400" y="36" text-anchor="middle">NEW</text>
+            <text class="name" x="400" y="86" text-anchor="middle">{{newPart}}</text>
+            <text class="note" x="400" y="106" text-anchor="middle">{{newPartJob}}</text>
+            <path class="flow-old" d="M490 85H598" marker-end="url(#tip-old)"/>
+            <text class="note" x="544" y="74" text-anchor="middle">{{existingFlow}}</text>
+            <rect class="box-old" x="600" y="45" width="180" height="80" rx="4"/>
+            <text class="name" x="690" y="82" text-anchor="middle">{{otherExistingPart}}</text>
+            <text class="note" x="690" y="102" text-anchor="middle">{{otherExistingPartJob}}</text>
+          </svg>
+        </div>
+        <figcaption>
+          <div class="key">
+            <span><svg width="34" height="20" aria-hidden="true"><rect class="box-new" x="2" y="2" width="30" height="16" rx="3"/><rect x="3.5" y="3.5" width="27" height="5" fill="url(#hatch)"/></svg> New part: heavy border, striped top, tagged NEW</span>
+            <span><svg width="34" height="20" aria-hidden="true"><rect class="box-old" x="2" y="2" width="30" height="16" rx="3"/></svg> Existing part: thin border</span>
+            <span><svg width="34" height="20" aria-hidden="true"><path class="flow-new" d="M1 10H33"/></svg> New flow: dashed</span>
+            <span><svg width="34" height="20" aria-hidden="true"><path class="flow-old" d="M1 10H33"/></svg> Existing flow: solid</span>
+          </div>
+          <p><strong>The key change:</strong> {{keyChange}}</p>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="assumptions" aria-labelledby="assumptions-h">
+    <h2 id="assumptions-h">Load-bearing assumptions</h2>
+    <div class="body">
+      <ol class="assumptions">
+        <!-- Repeat: 3 to 5, the weakest first -->
+        <li>
+          <h3>{{assumptionChoice}}</h3>
+          <dl class="facts">
+            <dt>Rests on</dt><dd>{{assumptionRestsOn}}</dd>
+            <dt>If it's wrong</dt><dd>{{assumptionIfWrong}}</dd>
+          </dl>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="user-stories" aria-labelledby="user-stories-h">
+    <h2 id="user-stories-h">User stories</h2>
+    <div class="body">
+      <div class="scroll" tabindex="0" role="region" aria-label="User stories table">
+        <table>
+          <thead><tr><th scope="col">Role</th><th scope="col">What they do, and why</th><th scope="col">Permission</th></tr></thead>
+          <tbody>
+            <!-- Repeat: one row per story, grouped by role -->
+            <tr><th scope="row">{{storyRole}}</th><td>{{story}}</td><td><code>{{storyPermission}}</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="changes" aria-labelledby="changes-h">
+    <h2 id="changes-h">What changes from today</h2>
+    <div class="body">
+      <div class="scroll" tabindex="0" role="region" aria-label="Changes table">
+        <table>
+          <thead><tr><th scope="col">Area</th><th scope="col">Today</th><th scope="col">New</th></tr></thead>
+          <tbody>
+            <!-- Repeat: one row per area -->
+            <tr><th scope="row">{{changeArea}}</th><td>{{changeToday}}</td><td>{{changeNew}}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="risks" aria-labelledby="risks-h">
+    <h2 id="risks-h">Risks and failure modes</h2>
+    <div class="body">
+      <div class="scroll" tabindex="0" role="region" aria-label="Failure modes table">
+        <table>
+          <thead><tr><th scope="col">Dependency</th><th scope="col">When it hangs</th><th scope="col">When it fails</th><th scope="col">When it floods</th></tr></thead>
+          <tbody>
+            <!-- Repeat: one row per dependency -->
+            <tr><th scope="row">{{riskDependency}}</th><td>{{riskHangs}}</td><td>{{riskFails}}</td><td>{{riskFloods}}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="data-security" aria-labelledby="data-security-h">
+    <h2 id="data-security-h">Data and security</h2>
+    <div class="body">
+      <div class="part">
+        <h3>New tables</h3>
+        <ul>
+          <!-- Repeat: one per table -->
+          <li><code>{{tableName}}</code> {{tableHolds}}</li>
+        </ul>
+      </div>
+      <div class="part">
+        <h3>Where sensitive data flows</h3>
+        <p>{{sensitiveDataFlow}}</p>
+      </div>
+      <div class="part">
+        <h3>What the risk score rests on</h3>
+        <p><strong>{{riskScore}}.</strong> {{riskScoreBasis}}</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="waves" aria-labelledby="waves-h">
+    <h2 id="waves-h">Waves</h2>
+    <div class="body">
+      <p class="states"><span class="state state-planned">planned</span> not started <span class="state state-building">building</span> under way <span class="state state-merged">merged</span> in the integration branch</p>
+      <!-- Repeat: one per wave. Its chip is one of the three above, class and word together. -->
+      <article class="wave">
+        <div class="wave-head"><h3>Wave {{waveNumber}}: {{waveDelivers}}</h3><span class="state state-planned">planned</span></div>
+        <!-- Repeat: one per slice, in one of two forms. Before the cards are filed: -->
+        <details class="slice">
+          <summary>{{sliceTitle}}</summary>
+          <dl class="facts">
+            <dt>Goal</dt><dd>{{sliceGoal}}</dd>
+            <dt>Owns</dt><dd>{{sliceOwns}}</dd>
+            <dt>Accepted when</dt><dd>{{sliceAcceptance}}</dd>
+            <dt>Needs</dt><dd>{{sliceNeeds}}</dd>
+          </dl>
+        </details>
+        <!-- Once filed, or when the plan is kept in pushed files: -->
+        <p class="slice"><a href="{{sliceUrl}}" target="_blank" rel="noopener">{{sliceKey}} {{sliceTitle}}</a></p>
+      </article>
+    </div>
+  </section>
+
+  <section id="rollout" aria-labelledby="rollout-h">
+    <h2 id="rollout-h">Rollout</h2>
+    <div class="body">
+      <ol>
+        <!-- Repeat: one per step, in order -->
+        <li>{{rolloutStep}}</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="decisions" aria-labelledby="decisions-h">
+    <h2 id="decisions-h">Decisions and scope</h2>
+    <div class="body">
+      <div class="part">
+        <h3>Decided</h3>
+        <ul>
+          <!-- Repeat: one per decision -->
+          <li>{{decided}}</li>
+        </ul>
+      </div>
+      <div class="part">
+        <h3>Follow-up cards</h3>
+        <ul>
+          <!-- Repeat: one per card -->
+          <li><a href="{{followUpUrl}}" target="_blank" rel="noopener">{{followUpKey}} {{followUpTitle}}</a></li>
+        </ul>
+      </div>
+      <div class="part">
+        <h3>Not in this plan</h3>
+        <ul>
+          <!-- Repeat: one per item -->
+          <li>{{notInPlan}}</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="where-it-lives" aria-labelledby="where-it-lives-h">
+    <h2 id="where-it-lives-h">Where the plan lives</h2>
+    <div class="body">
+      <dl class="facts">
+        <dt>Repo</dt><dd>{{repo}}</dd>
+        <dt>Branch</dt><dd><code>{{branch}}</code></dd>
+        <dt>Paths</dt><dd>{{paths}}</dd>
+        <dt>Epic</dt><dd><a href="{{epicUrl}}" target="_blank" rel="noopener">{{epicKey}} {{epicTitle}}</a></dd>
+      </dl>
+    </div>
+  </section>
+</main>
