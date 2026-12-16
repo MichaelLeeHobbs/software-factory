@@ -52,7 +52,8 @@ Before any wide run, ask once and wait, unless the user already said:
    at `.` or at the one folder or file the user names; neither runs per package.
    `node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>`
    exits 2 for a scope the entry may not run at or that doesn't exist; every write the run makes
-   refuses a repo-unit entry at any scope but `.`.
+   refuses a repo-unit entry at any scope but `.`. It also exits 2 while a decision from the last run
+   is open (`unsettled`, R12) and for a unit that is not due (`not_due`, with the facts; Recommend).
 3. **What they already know**: known copies, a known flaky test. Entries fail the run
    when a known item goes missing, so this list is a free check.
 
@@ -145,6 +146,11 @@ before package scope. List `needs_setup` units apart with what is missing; they 
 When nothing is due, say so: "Nothing is due; the last change to a measured scope was <date>." Then
 name the row nearest its threshold.
 
+"Keep going", "run everything" and a batch launch only due units. When the owner names a unit that is
+not due, ask once with the launch check's facts ("not due: 3 commits touched apps/web since 2026-11-25
+(threshold 25); run anyway?"); only their yes for that unit adds `--not-due` to its launch check, and
+its run record carries `"forced": true`. A threshold the owner changed in chat goes in as `--due <n>`.
+
 ### Hand off
 
 For the pick (or the unit the user chose), give one line and ask the scope question for it:
@@ -162,8 +168,8 @@ block, filled in, and that nothing in the brief contradicts:
 
 ```
 Upkeep run: <entry> at scope <scope> in <repo>.
-First command: node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>
-On exit 2 (wrong_scope or no_scope) run nothing and report the refusal.
+First command: node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope> [--due <n>] [--not-due]
+On exit 2 (wrong_scope, no_scope, unsettled or not_due) run nothing and report the refusal with its stderr.
 Approval (R8): from the user in session <session id> at <UTC time>: "<the user's words>"; cap <cap> weighted tokens.
 Copy the Approval line unchanged into the report (with no report file, the report you return).
 Read the entry's reference file and follow it unchanged.
@@ -193,6 +199,28 @@ find-reinvention first where it applies, and draft the `.gitattributes` line fro
 
 Each entry's file names only what differs from these steps. Where an entry says "R5" it means the
 section below.
+
+**R0. Candidates first.** Before building a tool or spending model time, count what the run would
+examine, with the check [survey.md](references/survey.md) "Candidates" names (`upkeep-probe.mjs
+candidates` where it is code). It reads files only; R8's approval is not needed yet. Entries whose
+evidence is `none` skip this step.
+
+1. **Delta.** For a `source` entry whose latest ledger line for the unit passed on a clean tree with
+   `method` `ok` and a commit that is an ancestor of HEAD, check only the files changed in the scope
+   since that commit (`--since <commit>`), at both commits. If none is a candidate at either, the last
+   result still stands: carry it forward. Write a report whose header has the current commit, the last
+   value and today's date, then `Carried from <last commit>: no candidate changed (<the probe's why>).`,
+   then the previous report's body; append a ledger line copying the last line's `metric`, `value`,
+   `comparable`, `check`, `degraded` and `method`, with the current `commit` and `at` and `"carried":
+   "<last commit>"`. No model time, no canaries beyond the probe canary. Otherwise go on.
+2. **Count.** Check the whole scope, with the probe canary (`--work <work folder>`): a known candidate
+   the check writes into the work folder and must find. A missed canary is a `canary` shortfall (R9);
+   the full run goes on.
+3. **Zero.** When the scope holds no candidate and the canary was found, the run is done: write a
+   report whose header has the commit, value 0 and the date, then `No candidates: <the check's
+   evidence>. Probe canary: found.`, and append a ledger line with `check` `pass`, `degraded` `false`,
+   `method` `ok`, `value` 0 and `comparable` `mode=full`. That is a real 0, shown as clean; it is not
+   the empty condition (R9), so add no `empty=1`.
 
 **R1. What a run writes.** In the target repo, only the entry's catalog folder (under the ledger home,
 LEDGER.md "Where") and one ledger line. It edits no code and commits nothing, unless the entry says it
@@ -386,7 +414,7 @@ rule replaces any other model-spend figure or unit an entry's `REPORT.md` shows 
 from tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
 time). Then append the run record with `upkeep-append.mjs ledger`, never Edit or Write
 ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"), one line in the format LEDGER.md "The record" gives, with the entry's own metric and
-`comparable` fields, R9's `method`, and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
+`comparable` fields, R9's `method`, and the tool's `cents` (left out when the tool printed `null`). Then append each item of the report's decision list to `settled.jsonl` as `{"decision": "<its first line>", "date": "<today>", "open": true}` with `upkeep-append.mjs settled`: the next launch check refuses the scope until each is settled (R12 step 4). Hand back the report path, its
 header and the decision list, each decision as a **Decide** line with its choices, your pick and the why
 (`swf:where-we-stand`'s `references/end-of-turn.md`).
 
@@ -414,13 +442,16 @@ stopped instead of told:
 4. Record each settled decision as one line of `settled.jsonl` in the entry's catalog folder, appended with
    `node ~/.claude/swf/bin/upkeep-append.mjs settled --root <repo> --entry <entry> [--package <scope>]`
    (LEDGER.md "Writing"), never Edit or Write: `decision`
-   (the decision list item's first line), `date`, and whichever of `rule` (the guard rule's name),
-   `lint` (the config file and the rule's id) and `reason` apply. The owner commits the rules file, the
+   (the decision list item's first line, exactly as R10 recorded it open), `date`, and whichever of `rule` (the guard rule's name),
+   `lint` (the config file and the rule's id) and `reason` apply; the tool refuses a line with none of
+   them. "Deferred, because ..." is a valid `reason`. A decision is settled once its latest line is not
+   `open`; until then `upkeep-append check` refuses the scope (`unsettled`, naming each), and nothing
+   overrides that. The owner commits the rules file, the
    lint entry and this line together in one reviewed PR; the run commits nothing.
 
 The check runs at the start of the next run of that entry, at R6, not in this one: the run record is
 written at R10, before this step. Name, above the new report's header, every `settled.jsonl` line with
-none of `rule`, `lint` or `reason`; every `rule` with no line in the rules file at the pinned commit;
+none of `rule`, `lint` or `reason` that is not `open` (written before the tool required one); every `rule` with no line in the rules file at the pinned commit;
 every `lint` entry missing from its config; and every item of the previous report's decision list with
 no `settled.jsonl` line, as still open or settled without a record, for the owner to say which.
 
