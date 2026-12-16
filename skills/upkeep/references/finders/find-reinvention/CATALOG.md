@@ -108,13 +108,29 @@ stage summary and `tokens`. There is no `verdicts.jsonl`; a catalog that has one
 **Never in the catalog:** the work folder (jobs, answers, plans, harnesses, run output) and the canaries.
 The tools ship with the factory (step 0), so no copy of them goes here either.
 
-## What is committed
+## Kept and committed
 
-The owner commits the catalog files above, all but `rows.jsonl`, and `judge-tier.jsonl`, in a reviewed
-PR; a run never commits. A description is a judgment: committing `judgments.jsonl` is what lets the next
-run, on any clone, skip the calls. `rows.jsonl` is regenerated each run and git-ignored: `init` creates
-`clean-code/.gitignore` or appends `find-reinvention/**/rows.jsonl` to it, never touching its other
-lines. Other entries on the same machine still read it.
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `judgments.jsonl` | state |
+| `files.jsonl` | state |
+| `calibration.jsonl` | state |
+| `domains.jsonl` | state |
+| `mapping.jsonl` | state |
+| `nojob.jsonl` | state |
+| `history.jsonl` | state |
+| `judge-tier.jsonl` | state |
+| `rows.jsonl` | output |
+| `accepted.jsonl` | owner |
+
+`finish` still writes `rows.jsonl` into the catalog folder, because other entries on the same machine
+read it, so `init` creates `clean-code/.gitignore` or appends `find-reinvention/**/rows.jsonl` to it,
+never touching its other lines.
+
+For how records and state are committed, see SKILL.md R1. A description is a judgment: committing
+`judgments.jsonl` is what lets the next run, on any clone, skip the calls.
 
 Two branches that both ran add lines to the same `judgments.jsonl` and `files.jsonl`. `init` says
 whether the repo's `.gitattributes` holds the union lines, and gives the missing ones when not

@@ -1,0 +1,4 @@
+reduce
+{"t":"now","at":"2026-11-15T12:00:00Z"}
+{"t":"unit","skill":"test-purge","scope":"a","kind":"suite","due":20,"applies":true,"absent":[],"floor":1.5}
+{"t":"unit","skill":"test-purge","scope":"b","kind":"suite","due":20,"applies":true,"absent":[],"floor":50}

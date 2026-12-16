@@ -49,6 +49,18 @@ Write every JSONL file sorted, one compact object per line, so a re-run's change
 and anything else temporary. The hash identifies an item without its text, so a token or hostname left in
 a comment is not copied into a second file.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `items.jsonl` | state |
+| `baselines.jsonl` | state |
+| `ruleoffs.jsonl` | state |
+| `patterns.jsonl` | state |
+| `history.jsonl` | state |
+
 ## Re-running
 
 1. Build and prove the tool (step 0). Inventory and check coverage as on a first run (steps 2 and 3).

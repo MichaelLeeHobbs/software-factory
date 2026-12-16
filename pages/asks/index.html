@@ -106,7 +106,7 @@
   </div>
   <p class="note" id="note" hidden></p>
   <section id="list" aria-live="polite"></section>
-  <p class="foot">Each manager reads this page at its next check-in, about every 30 minutes, or as soon as you say "check-in" in its chat. Done means "I did my part, please check": the manager closes the row once it has checked. Merges, deploys and other go-aheads are answered in the manager's chat.</p>
+  <p class="foot">Each manager reads this page about every 30 minutes while its runs are working. When nothing is running it waits for you: say "check-in" in its chat after you answer here. Done means "I did my part, please check": the manager closes the row once it has checked. Merges, deploys and other go-aheads are answered in the manager's chat.</p>
 </main>
 
 <script>
@@ -263,8 +263,8 @@
       sent.append(el('span', null, ask.kind === 'todo' ? 'You marked it done.' : `Sent: ${labelOf(ask, str(answer.option))}`));
       if (answer.note) sent.append(el('span', null, `Note: ${str(answer.note)}`));
       sent.append(el('span', 'small', ask.kind === 'todo'
-        ? 'Your manager checks it at its next check-in and closes the row once it has.'
-        : "Your manager relays it at its next check-in. To change it, tell the manager in its chat."));
+        ? 'Your manager checks it when it next reads this page and closes the row once it has.'
+        : "Your manager relays it when it next reads this page. To change it, tell the manager in its chat."));
       card.append(sent);
     } else {
       const field = el('input', 'note-field');

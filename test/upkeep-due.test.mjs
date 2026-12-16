@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { main } from '../bin/upkeep-due.mjs';
+import { git, isolateGit } from './fixtures/git-sandbox.mjs';
+
+const bin = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin');
+
+let dir;
+let root;
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'upkeep-due-')));
+  isolateGit(dir);
+  root = join(dir, 'app');
+  mkdirSync(root);
+  git(root, 'init', '--quiet');
+  writeFileSync(join(root, '.gitignore'), '.claude/\n');
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const cases = (path, n) => {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), Array.from({ length: n }, (_, i) => `test('case ${i}', () => {});\n`).join(''));
+};
+const commit = () => {
+  git(root, 'add', '-A');
+  git(root, 'commit', '--quiet', '-m', 'c');
+  return git(root, 'rev-parse', 'HEAD');
+};
+const purged = (scope, commitSha, check = 'pass') => {
+  const line = { skill: 'test-purge', scope, at: new Date().toISOString().slice(0, 19) + 'Z', commit: commitSha, check, degraded: false, metric: null, value: null, comparable: 'mode=full', report: null };
+  const r = spawnSync(process.execPath, [join(bin, 'upkeep-append.mjs'), 'ledger', '--root', root], { input: JSON.stringify(line), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+};
+
+test('only scopes that purged before and grew past their due point since become items, once per scope', async () => {
+  cases('web/test/a.test.js', 100);
+  cases('api/test/a.test.js', 100);
+  cases('cli/test/a.test.js', 100);
+  cases('lib/test/a.test.js', 100);
+  const base = commit();
+  purged('web', base);
+  purged('api', base);
+  purged('cli', base, 'fail');
+  cases('web/test/a.test.js', 160);
+  cases('api/test/a.test.js', 149);
+  cases('cli/test/a.test.js', 400);
+  cases('lib/test/a.test.js', 400);
+  commit();
+  assert.equal(
+    await main([root, join(root, 'web')]),
+    [
+      `- [upkeep: test-purge due app web] ${resolve(root)} at web: +60 cases (+60%) since ${base.slice(0, 7)}, past its due point of 50 (20%, at least 50). Run "/swf:upkeep test-purge" there when the suite can spare a purge.`,
+      'checked 1 repo, 3 test-purge scopes, 1 due',
+    ].join('\n'),
+    'api is one short; cli is due for its failed run, which the scorecard shows; lib never purged'
+  );
+});
+
+test("a ledger scope that is no repo folder is named and skipped, and the repo's other scopes still count", async () => {
+  cases('web/test/a.test.js', 100);
+  const base = commit();
+  purged('web', base);
+  purged('../x', base);
+  cases('web/test/a.test.js', 150);
+  commit();
+  assert.equal(
+    await main([root]),
+    [
+      `skipped ${resolve(root)}: test-purge scope "../x" in its ledger is not a repo folder`,
+      `- [upkeep: test-purge due app web] ${resolve(root)} at web: +50 cases (+50%) since ${base.slice(0, 7)}, past its due point of 50 (20%, at least 50). Run "/swf:upkeep test-purge" there when the suite can spare a purge.`,
+      'checked 1 repo, 1 test-purge scope, 1 due',
+    ].join('\n')
+  );
+});
+
+test('a worktree counts as its main checkout, and a folder that is gone or no repo is skipped', async () => {
+  cases('web/test/a.test.js', 100);
+  const base = commit();
+  purged('web', base);
+  cases('web/test/a.test.js', 150);
+  commit();
+  const wt = join(dir, 'wt');
+  git(root, 'worktree', 'add', '--quiet', '-b', 'side', wt);
+  assert.equal(await main([join(dir, 'gone'), dir], { recent: () => [root] }), 'checked 0 repos, 0 test-purge scopes, 0 due', 'without --recent the recent repos are not read');
+  const both = await main(['--recent', wt], { recent: () => [root] });
+  assert.match(both, /^- \[upkeep: test-purge due app web\] .* \+50 cases \(\+50%\)/);
+  assert.match(both, /\nchecked 1 repo, 1 test-purge scope, 1 due$/);
+});
+
+test('the CLI names its usage on a bad argument', () => {
+  for (const args of [[], ['--all']]) {
+    const r = spawnSync(process.execPath, [join(bin, 'upkeep-due.mjs'), ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 1, args.join(' '));
+    assert.match(r.stderr, /usage: upkeep-due\.mjs \[<repo>\.\.\.\] \[--recent\]/);
+  }
+});

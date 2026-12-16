@@ -128,6 +128,9 @@ test('appends nothing for input that is not one object with its key, a bad entry
     [['write', '--root', main, '--entry', 'find-reinvention', '--file', 'accepted.jsonl'], RECORD, 'usage'],
     [['line', '--root', main, '--entry', 'triage-todos', '--file', 'keep.jsonl'], RECORD, 'usage'],
     [['write', '--root', main, '--entry', 'theme-parity', '--file', 'allowlist.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'test-garden', '--file', 'ignore.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'type-rhythm', '--file', 'tally.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'asset-garden', '--file', 'appendix.md'], 'x', 'usage'],
     [['settled', '--root', main, '--entry', 'a', '--empty'], '{"decision":"x"}', 'usage'],
   ];
   for (const [args, input, reason, line] of refused) {
