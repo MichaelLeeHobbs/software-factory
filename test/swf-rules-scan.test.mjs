@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
+import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -236,6 +236,16 @@ test('a Jira transition through the twg-json helper counts on a JSON finish stat
   assert.deepEqual(r.rules.leftovers, { triggered: 1, sessions: 1, 'read-first': 0, 'read-late': 0, missed: 1 });
 });
 
+test('search: the first big output counts, with a transition in the same call counted too; smaller outputs never do', async () => {
+  const big = 'x'.repeat(BIG_OUTPUT_CHARS);
+  transcript('p/big.jsonl', [call('Grep', { pattern: 'x' }, ago(1), 'g1'), result('g1', big), delivered('g1', 'search')]);
+  transcript('p/both.jsonl', [call('Bash', { command: 'twg jira workitem transition --id APP-1 --transition-id 31' }, ago(1), 'b1'), result('b1', `Transitioned APP-1 → Done\n${big}`)]);
+  transcript('p/small.jsonl', [call('Read', { file_path: 'a.ts' }, ago(1), 'r1'), result('r1', big.slice(1))]);
+  const { rules } = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(rules.search, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
+  assert.equal(rules.leftovers.missed, 1);
+});
+
 test('a read made before the window still counts for a trigger inside it', async () => {
   transcript('p/span.jsonl', [call('Read', { file_path: 'C:/Users/dev/.claude/swf/on-demand/deps.md' }, ago(200)), bash('pnpm add zod')]);
   const r = await scanRules({ projectsDir: projects, hours: 168, home: HOME });
@@ -251,7 +261,7 @@ test('calls before the window are ignored, and a bad line is counted without los
 });
 
 test('a GitHub issue close counts without a result; a trigger label skips cd and variable setup', async () => {
-  transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; gh issue close 12 --comment done')]);
+  transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; T="C:/my notes"; U="a b" gh issue close 12 --comment done')]);
   const result = await scanRules({ projectsDir: projects, home: HOME });
   assert.equal(result.rules.leftovers.missed, 1);
   assert.equal(result.misses[0].trigger, 'gh issue close');

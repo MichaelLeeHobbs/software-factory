@@ -4,13 +4,14 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
+import { BIG_OUTPUT_CHARS, gitCall, simpleCommands, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, newCall, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
 // One weight set for every model: swf-model.mjs and upkeep-run.mjs budget their calls in these units.
 // The scan ranks by PRICES instead, since cache-read discounts and model prices differ by model.
 export const WEIGHTS = { input: 1, cacheWrite: 1.25, cacheRead: 0.1, output: 5 };
-const BIG_RESULT_CHARS = 15000;
 const IMAGE_CHARS = 6000;
+const CHARS_PER_TOKEN = 4;
 
 const rates = (input, output, cacheRead) => ({ input, output, cacheRead, write5m: input * 1.25, write1h: input * 2 });
 const FABLE_5_2 = rates(8, 40, 0.2);
@@ -44,15 +45,18 @@ const FAST_MULTIPLIER = 2;
 
 const priceKey = (model) => String(model).replace(/\[.*\]$/, '').replace(/-\d{8}$/, '');
 
-// A call's list price in dollars, or null when its model has no row in PRICES.
-export function priceCall(model, u) {
+const promptTokens = (u) => (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+
+// A call's list price in dollars, or null when its model has no row in PRICES. To price part of a call, pass the whole
+// call's prompt, which picks the rate card.
+export function priceCall(model, u, prompt = promptTokens(u)) {
   let card = PRICES[priceKey(model)];
   if (!card) return null;
   const input = u.input_tokens ?? 0;
   const read = u.cache_read_input_tokens ?? 0;
   const write = u.cache_creation_input_tokens ?? 0;
   const write1h = Math.min(u.cache_creation?.ephemeral_1h_input_tokens ?? 0, write);
-  if (card.long && input + read + write > card.long.above) card = card.long;
+  if (card.long && prompt > card.long.above) card = card.long;
   const dollars =
     input * card.input +
     (u.output_tokens ?? 0) * card.output +
@@ -62,8 +66,7 @@ export function priceCall(model, u) {
   return (dollars / 1e6) * (u.speed === 'fast' ? FAST_MULTIPLIER : 1);
 }
 
-const tokenCount = (u) =>
-  (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0);
+const tokenCount = (u) => promptTokens(u) + (u.output_tokens ?? 0);
 const roundDollars = (n) => Math.round(n * 1e4) / 1e4;
 
 function resultSize(content) {
@@ -72,6 +75,67 @@ function resultSize(content) {
     return content.reduce((n, c) => n + (c.text?.length ?? (c.type === 'image' ? IMAGE_CHARS : 0)), 0);
   }
   return 0;
+}
+
+const SILENT = new Set(['cd', 'echo', 'export', 'set', 'sleep', 'mkdir']);
+const SEARCHES = new Set(['grep', 'rg', 'egrep', 'Select-String', 'findstr']);
+const gitVerb = (words) => gitCall(words, '')?.verb;
+
+// What kind of call an output came from, named so a habit shows up as one row: a pipeline that dumps or searches files
+// is named for that, any other shell call for its git diff, show or log, else its first command.
+export function callPattern({ name, input = {} }) {
+  if (name === '?') return 'a call before the window';
+  if (name === 'Read') return input.offset || input.limit || input.pages ? 'Read, part of a file' : 'Read, whole file';
+  if (name === 'Grep') {
+    if (input.output_mode !== 'content') return 'Grep, files or counts';
+    const context = Math.max(...['-A', '-B', '-C', 'context'].map((flag) => Number(input[flag]) || 0));
+    return context > 3 || input.head_limit === 0 ? 'Grep, content with wide context or no limit' : 'Grep, content';
+  }
+  if (name !== 'Bash' && name !== 'PowerShell') return String(name).replace(/^mcp__.+?__/, '');
+  const commands = simpleCommands(withoutHeredocs(String(input.command ?? ''))).filter(([tool]) => !SILENT.has(tool));
+  if (commands.some(([tool]) => ['cat', 'type', 'Get-Content'].includes(tool))) return 'shell: cat';
+  if (commands.some((words) => SEARCHES.has(words[0]) || gitVerb(words) === 'grep')) return 'shell: grep';
+  const first = commands.find((words) => ['diff', 'show', 'log'].includes(gitVerb(words))) ?? commands[0] ?? ['other'];
+  const [tool] = first;
+  if (['sed', 'head', 'tail', 'awk'].includes(tool)) return 'shell: sed, head, tail';
+  return `shell: ${[tool, gitVerb(first)].filter(Boolean).join(' ')}`;
+}
+
+// What a transcript's big outputs cost by call pattern, an estimate: each is written to the cache by the next call and
+// read back by every later one, until a compaction drops it.
+function outputCosts() {
+  const patterns = {};
+  let fresh = {};
+  let carried = {};
+  return {
+    patterns,
+    add(pattern, chars) {
+      const p = (patterns[pattern] ??= { results: 0, chars: 0, dollars: 0 });
+      p.results++;
+      p.chars += chars;
+      fresh[pattern] = (fresh[pattern] ?? 0) + chars / CHARS_PER_TOKEN;
+    },
+    call(model, u) {
+      const write = u.cache_creation_input_tokens ?? 0;
+      const hourShare = write ? Math.min(1, (u.cache_creation?.ephemeral_1h_input_tokens ?? 0) / write) : 0;
+      for (const pattern of new Set([...Object.keys(carried), ...Object.keys(fresh)])) {
+        const added = fresh[pattern] ?? 0;
+        const part = {
+          cache_read_input_tokens: carried[pattern] ?? 0,
+          cache_creation_input_tokens: added,
+          cache_creation: { ephemeral_1h_input_tokens: added * hourShare },
+          speed: u.speed,
+        };
+        patterns[pattern].dollars += priceCall(model, part, promptTokens(u)) ?? 0;
+        carried[pattern] = (carried[pattern] ?? 0) + added;
+      }
+      fresh = {};
+    },
+    compact() {
+      fresh = {};
+      carried = {};
+    },
+  };
 }
 
 export const weigh = (u) =>
@@ -156,7 +220,8 @@ async function scanTranscript(file, since) {
   const reads = {};
   const bashCmds = {};
   const seen = new Set();
-  const toolById = {};
+  const callById = {};
+  const outputs = outputCosts();
   const startup = { shape: null, blobs: [], done: false };
   // The floor is the transcript's very first call, counted only in the window it fell in, so a long session isn't
   // counted again each day. A forked transcript opens with another session's entries (requestSessionId names that
@@ -170,7 +235,7 @@ async function scanTranscript(file, since) {
         return;
       }
       const u = e.message.usage;
-      const tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+      const tokens = promptTokens(u);
       if (tokens === 0) return;
       startup.done = true;
       if (!e.timestamp || Date.parse(e.timestamp) < since) return;
@@ -186,10 +251,12 @@ async function scanTranscript(file, since) {
     }
     s.sessionId ??= e.sessionId ?? null;
     s.cwd ??= e.cwd ?? null;
+    if (e.type === 'system' && e.subtype === 'compact_boundary') outputs.compact();
     const m = e.message;
     if (!m) return;
     if (newCall(e, seen)) {
       const u = m.usage;
+      outputs.call(m.model, u);
       s.calls++;
       s.models[m.model] = (s.models[m.model] ?? 0) + 1;
       const bm = (s.byModel[m.model] ??= { calls: 0, weighted: 0, dollars: 0 });
@@ -206,8 +273,7 @@ async function scanTranscript(file, since) {
       s.cacheWrite += u.cache_creation_input_tokens ?? 0;
       s.cacheRead += u.cache_read_input_tokens ?? 0;
       s.output += u.output_tokens ?? 0;
-      const ctx = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-      if (ctx > s.peakContext) s.peakContext = ctx;
+      s.peakContext = Math.max(s.peakContext, promptTokens(u));
     }
     if (!Array.isArray(m.content)) {
       if (e.type === 'user' && typeof m.content === 'string') s.userMsgs++;
@@ -215,7 +281,7 @@ async function scanTranscript(file, since) {
     }
     for (const c of m.content) {
       if (c.type === 'tool_use') {
-        toolById[c.id] = c.name;
+        callById[c.id] = c;
         s.toolCalls[c.name] = (s.toolCalls[c.name] ?? 0) + 1;
         const fp = c.input?.file_path;
         if (c.name === 'Read' && fp) reads[fp] = (reads[fp] ?? 0) + 1;
@@ -224,11 +290,15 @@ async function scanTranscript(file, since) {
           bashCmds[k] = (bashCmds[k] ?? 0) + 1;
         }
       } else if (c.type === 'tool_result') {
-        const name = toolById[c.tool_use_id] ?? '?';
+        const call = callById[c.tool_use_id] ?? { name: '?' };
+        const { name } = call;
         const n = resultSize(c.content);
         s.resultCharsByTool[name] = (s.resultCharsByTool[name] ?? 0) + n;
         if (c.is_error) s.toolErrors++;
-        if (n > BIG_RESULT_CHARS) s.bigResults.push({ tool: name, chars: n });
+        if (n >= BIG_OUTPUT_CHARS) {
+          s.bigResults.push({ tool: name, chars: n });
+          outputs.add(callPattern(call), n);
+        }
       } else if (c.type === 'text' && e.type === 'user' && !e.isMeta) {
         s.userMsgs++;
       }
@@ -246,6 +316,7 @@ async function scanTranscript(file, since) {
   s.repeatedReads = Object.entries(reads).filter(([, n]) => n >= 3).map(([f, n]) => ({ file: f, n }));
   s.repeatedBash = Object.entries(bashCmds).filter(([, n]) => n >= 3).map(([cmd, n]) => ({ cmd, n }));
   s.bigResults.sort((a, b) => b.chars - a.chars).splice(10);
+  s.bigOutputs = outputs.patterns;
   return s;
 }
 
@@ -311,7 +382,23 @@ export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), fil
   const total = groups.reduce((n, g) => n + g.weighted, 0);
   const dollars = roundDollars(groups.reduce((n, g) => n + g.dollars, 0));
   const startupFloor = summariseFloors(groups);
-  return { generated: new Date(now).toISOString(), hours, dollars, total, unpriced, transcriptCount: transcripts.length, skipped, badLines, models, startupFloor, groups };
+  const bigOutputs = sumOutputs(transcripts);
+  return { generated: new Date(now).toISOString(), hours, dollars, total, unpriced, transcriptCount: transcripts.length, skipped, badLines, models, startupFloor, bigOutputs, groups };
+}
+
+function sumOutputs(transcripts) {
+  const patterns = {};
+  for (const s of transcripts) {
+    for (const [pattern, { results, chars, dollars }] of Object.entries(s.bigOutputs)) {
+      const p = (patterns[pattern] ??= { pattern, results: 0, chars: 0, dollars: 0 });
+      p.results += results;
+      p.chars += chars;
+      p.dollars += dollars;
+    }
+  }
+  const rows = Object.values(patterns).sort((a, b) => b.dollars - a.dollars || b.chars - a.chars);
+  const dollars = roundDollars(rows.reduce((n, p) => n + p.dollars, 0));
+  return { atLeastChars: BIG_OUTPUT_CHARS, dollars, patterns: rows.map((p) => ({ ...p, dollars: roundDollars(p.dollars) })) };
 }
 
 export const FLOOR_JUMP = 5000;
@@ -412,6 +499,23 @@ function renderFloor(floor) {
   return lines;
 }
 
+const OUTPUT_ROWS = 8;
+
+function renderOutputs({ atLeastChars, dollars, patterns }, total) {
+  if (!patterns.length) return [`Big outputs: none of ${k(atLeastChars)} characters or more.`];
+  const rest = patterns.length - OUTPUT_ROWS;
+  return [
+    `## Big outputs by call pattern: about ${usd(dollars)}, ${pct(dollars, total)}% of the total`,
+    '',
+    `Results of ${k(atLeastChars)} characters or more. The cost is an estimate: written to the cache once, then read back by every later call until a compaction.`,
+    '',
+    '| Call | Results | Characters | Cost |',
+    '|---|---|---|---|',
+    ...patterns.slice(0, OUTPUT_ROWS).map((p) => `| ${p.pattern} | ${p.results} | ${k(p.chars)} | ${usd(p.dollars)} |`),
+    ...(rest > 0 ? ['', `${rest} cheaper ${rest === 1 ? 'pattern is' : 'patterns are'} in the JSON only.`] : []),
+  ];
+}
+
 export function renderMarkdown(result, { top = 20, outFile } = {}) {
   const { hours, dollars, total, unpriced, groups, transcriptCount, models, skipped = [], badLines = 0 } = result;
   const out = [
@@ -448,6 +552,7 @@ export function renderMarkdown(result, { top = 20, outFile } = {}) {
     );
   }
   out.push('', ...renderFloor(result.startupFloor));
+  out.push('', ...renderOutputs(result.bigOutputs, dollars));
   out.push('', `## Waste signals (sessions in the table)`);
   for (const g of shown) {
     const all = [g.main, ...g.subagents].filter(Boolean);
@@ -503,6 +608,8 @@ write x1.25, cache read x0.1, output x5, any model) as "total" and "weighted".
 Also reports the startup floor: the first call's context of each session started in
 the window, its median, the median session's tokens by source, and the change against
 the scans saved in --out over the previous 7 days.
+And it estimates what big outputs (${BIG_OUTPUT_CHARS} characters or more) cost by call
+pattern: whole-file reads, shell cat, wide Greps and so on ("bigOutputs" in the JSON).
   --projects  transcript folder (default ~/.claude/projects)
   --out       folder for the full JSON, written as <local date>.json
               (default <maintenance.home>/efficiency/data; maintenance.home is set in

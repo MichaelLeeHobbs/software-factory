@@ -79,6 +79,8 @@ const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, ''
 export function simpleCommands(command) {
   const out = [];
   for (const segment of commandSegments(command)) {
+    // A quoted value is its own token, so `A="x y"` is two.
+    while (/^\w+=$/.test(segment[0] ?? '') && /^["']/.test(segment[1] ?? '')) segment.splice(0, 2);
     let words = segment.map(unquote);
     for (;;) {
       if (/^[A-Za-z_]+=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
@@ -182,6 +184,10 @@ function bareReviewBrief({ name, input }) {
   return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
 }
 
+// A result this long is a big output, to the `search` rule and to the usage scan's cost by call pattern.
+export const BIG_OUTPUT_CHARS = 10_000;
+const READS_OR_LISTS = /^(Read|Grep|Glob)$|(^|__)list_\w+$/;
+
 // Each rule, keyed by its on-demand file's name, matches the tool calls the rule is for. `call` takes
 // { name, input } and returns a short label for a match, else null. Where `confirm` returns a check, the
 // match counts only once the call's result passes it: the hook delivers such a rule after the call, the
@@ -205,6 +211,10 @@ export const RULES = {
   },
   sessions: { call: (c) => (/(^|__)start_session$/.test(String(c.name ?? '')) ? 'start_session' : null), refuse: true },
   review: { call: (c) => (bareReviewBrief(c) ? `${c.name} review` : null), refuse: true },
+  search: {
+    call: (c) => (SHELL_TOOLS.has(c.name) || READS_OR_LISTS.test(String(c.name ?? '')) ? c.name : null),
+    confirm: () => (text) => text.length >= BIG_OUTPUT_CHARS,
+  },
   leftovers: {
     call: (c) => firstCardCall(c)?.label ?? null,
     confirm: (c) => Boolean(firstCardCall(c)?.transition) && ((text) => FINISH_STATUS.test(text)),
