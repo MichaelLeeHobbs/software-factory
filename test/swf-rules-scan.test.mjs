@@ -262,6 +262,8 @@ test('calls before the window are ignored, and a bad line is counted without los
 
 test('a GitHub issue close counts without a result; a trigger label skips cd and variable setup', async () => {
   transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; T="C:/my notes"; U="a b" gh issue close 12 --comment done')]);
+  for (const c of ['A="x y" pnpm add z', 'CI=1 A="x y" pnpm add z', 'A1="x" B2=3 pnpm add z', 'sudo A="x" pnpm add z', "timeout 60 npx A='x' pnpm add z"]) assert.equal(isDependencyCommand(c), true, c);
+  assert.equal(isDependencyCommand('A="pnpm add z" node x.mjs'), false);
   const result = await scanRules({ projectsDir: projects, home: HOME });
   assert.equal(result.rules.leftovers.missed, 1);
   assert.equal(result.misses[0].trigger, 'gh issue close');

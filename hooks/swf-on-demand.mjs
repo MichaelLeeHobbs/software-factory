@@ -25,7 +25,8 @@ const ruleBody = (rule) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-// The harness swaps an output it saved to a file (persistedOutputPath) for a preview of about this length.
+// The harness swaps a shell output it saved to a file (persistedOutputPath) for a preview of about this length. A saved
+// Grep or MCP result carries no such mark, so it measures at its full size.
 const PREVIEW_CHARS = 2000;
 
 // The result as the model gets it, near enough to measure: the scan measures the transcript's copy, whose Read results have numbered lines.

@@ -218,13 +218,20 @@ test('a big output costs its cache write once and a cache read on each later cal
     toolResult('t4', big),
     assistant('b2', { cache_creation_input_tokens: 100 }),
   ]);
+  // Over 100K tokens of prompt, Haiku 5.5 writes for an hour at $1 per million: 2,500 tokens are $0.0025.
+  transcript('work-a/s2.jsonl', [
+    assistant('c1', { input_tokens: 1 }, { content: [toolUse('t5', 'Glob', { pattern: '**' })] }),
+    toolResult('t5', 'x'.repeat(10_000)),
+    assistant('c2', { cache_creation_input_tokens: 200_000, cache_creation: { ephemeral_1h_input_tokens: 200_000 } }, { model: 'claude-haiku-5-5' }),
+  ]);
   const result = await scanUsage({ projectsDir: projects, hours: 24 });
   assert.deepEqual(result.bigOutputs, {
     atLeastChars: 10_000,
-    dollars: 0.182,
+    dollars: 0.1845,
     patterns: [
       { pattern: 'shell: cat', results: 2, chars: 80_000, dollars: 0.132 },
       { pattern: 'Read, whole file', results: 1, chars: 40_000, dollars: 0.05 },
+      { pattern: 'Glob', results: 1, chars: 10_000, dollars: 0.0025 },
     ],
   });
   const md = renderMarkdown(result);

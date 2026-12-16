@@ -74,16 +74,17 @@ const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
 const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg' };
 const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
 
+// `A="x y"` is two tokens, `A=` and the value, which must not read as a word of the command.
+const isQuotedValue = (tokens, i) => i > 0 && /^[A-Za-z_]\w*=$/.test(tokens[i - 1]) && /^["']/.test(tokens[i]);
+
 // Each simple command as unquoted words, the program's bare name first, past env settings and wrappers
 // (`timeout 60 pnpm add`, `node .../pnpm.cjs add`, `& pnpm add`) and into `bash -c "..."`.
 export function simpleCommands(command) {
   const out = [];
   for (const segment of commandSegments(command)) {
-    // A quoted value is its own token, so `A="x y"` is two.
-    while (/^\w+=$/.test(segment[0] ?? '') && /^["']/.test(segment[1] ?? '')) segment.splice(0, 2);
-    let words = segment.map(unquote);
+    let words = segment.flatMap((w, i) => (isQuotedValue(segment, i) ? [] : [unquote(w)]));
     for (;;) {
-      if (/^[A-Za-z_]+=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
+      if (/^[A-Za-z_]\w*=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
       else if (words[0] === 'timeout') {
         words = words.slice(1);
         while (words[0]?.startsWith('-')) words = words.slice(1);
