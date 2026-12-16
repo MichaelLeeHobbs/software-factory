@@ -36,7 +36,7 @@ Append the line only after step 5's checks are done, or when a cards-first pass 
 pass or fail:
 
 ```
-{"skill":"optimize-comments","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":null,"value":null,"comparable":"mode=full","report":null}
+{"skill":"optimize-comments","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":null,"value":null,"comparable":"mode=full","report":null,"tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

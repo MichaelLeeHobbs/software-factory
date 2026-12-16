@@ -32,8 +32,9 @@ const commit = () => {
   return git(root, 'rev-parse', 'HEAD');
 };
 const purged = (scope, commitSha, check = 'pass') => {
-  const line = { skill: 'test-purge', scope, at: new Date().toISOString().slice(0, 19) + 'Z', commit: commitSha, check, degraded: false, metric: null, value: null, comparable: 'mode=full', report: null };
-  const r = spawnSync(process.execPath, [join(bin, 'upkeep-append.mjs'), 'ledger', '--root', root], { input: JSON.stringify(line), encoding: 'utf8' });
+  const line = { skill: 'test-purge', scope, at: new Date().toISOString().slice(0, 19) + 'Z', commit: commitSha, check, degraded: false, metric: null, value: null, comparable: 'mode=full', report: null, tokens: 90000, files: 40 };
+  const env = { ...process.env, SWF_CONFIG: join(dir, 'swf', 'config.json') };
+  const r = spawnSync(process.execPath, [join(bin, 'upkeep-append.mjs'), 'ledger', '--root', root], { input: JSON.stringify(line), encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
 };
 

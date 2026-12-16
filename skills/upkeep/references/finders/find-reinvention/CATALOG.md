@@ -39,7 +39,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"find-reinvention","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"jobs_2plus","value":<n>,"comparable":"mode=full;accepted=<n>;domains=<n>;nojob=<n>","report":"<path to report.md>","tokens":<n>}
+{"skill":"find-reinvention","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"jobs_2plus","value":<n>,"comparable":"mode=full;accepted=<n>;domains=<n>;nojob=<n>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |
@@ -55,7 +55,8 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 | `value` | the integer on the report's `Jobs implemented 2+ times` line, or `null` when the run stopped before `finish` produced it |
 | `comparable` | `mode=full`, or `mode=degraded` with `degraded: parser`, then `;` and this skill's fields sorted by key: `accepted` (lines in `accepted.jsonl`, 0 without one; each line can lower `value` without a code change), `domains` (lines in `domains.jsonl`; the list is append-only, so its length is its version), `empty` (`1`, only when `finish` printed `empty: true`), `nojob` (lines in `nojob.jsonl`) |
 | `report` | repo-relative path of this run's `report.md` |
-| `tokens` | `finish`'s `tokens`, the model-weighted tokens this run's stages spent; left out when the run stopped before `finish` |
+| `tokens` | the `weighted` that SKILL.md R10's `upkeep-spend.mjs` printed for the run, whether or not it reached `finish`; `null` only when that tool failed, with its failure in `tokens_why` |
+| `files` | SKILL.md R8's file count of the scope (not `init`'s source-file count), `null` only when git could not list it |
 
 Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, the line on standard input, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)); its exit 0 is the check that the file grew by exactly that line and no earlier line changed. Order in
 the file does not matter.

@@ -57,7 +57,7 @@ Take the `ledger` records in `line` order. For each, remove one trailing CR from
 1. **Duplicates.** A text equal to an earlier record's text is a duplicate: print a `problem` with
    `reason` `duplicate` and `of` set to the smallest earlier `line` with that text. It takes no further
    part.
-2. **Rejection.** Check the rest as CONTRACT.md "Ledger records" says (`method`, `tokens` then `cents` last, each only when present). A failure is a `problem` with its
+2. **Rejection.** Check the rest as CONTRACT.md "Ledger records" says (`method`, `tokens`, `tokens_why`, `files` then `cents` last, each only when present). A failure is a `problem` with its
    reason (and `field` for `missing_field` and `bad_field`). Rejected records take no further part.
 3. The rest are **valid records**. A valid record is **dirty** when `commit` ends in `+dirty`. Its
    **base commit** is `commit` without `+dirty`.

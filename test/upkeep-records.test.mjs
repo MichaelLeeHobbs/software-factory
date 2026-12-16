@@ -10,7 +10,7 @@ import { reportProblems } from '../bin/upkeep-records.mjs';
 
 const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-append.mjs');
 const cli = (args, input = '') => {
-  const r = spawnSync(process.execPath, [tool, ...args], { input, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [tool, ...args], { input, encoding: 'utf8', env: { ...process.env, SWF_CONFIG: join(dir, 'swf', 'config.json') } });
   return { exit: r.status, out: r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), stderr: r.stderr };
 };
 
@@ -20,7 +20,7 @@ const APPROVAL = 'Approval (R8): from the user in session s-1 at 2026-12-16T10:0
 const report = ({ commit, check = 'pass', method = 'Method: ok', date = '2026-12-16', value = 3, approval = true, top = '' }) =>
   `${top}Check: ${check}\n${method}\nReinvention audit: .  commit ${commit}  ${date}\nJobs implemented 2+ times: ${value} (first run)\n${approval ? `${APPROVAL}\n` : ''}\n## Decision list\n\n1. Keep formatDate in src/dates.ts.\n`;
 const ledgerLine = (commit, extra = {}) =>
-  JSON.stringify({ skill: 'find-reinvention', scope: '.', at: '2026-12-16T11:00:00Z', commit, check: 'pass', degraded: false, method: 'ok', metric: 'jobs_2plus', value: 3, comparable: 'mode=full', report: REPORT, ...extra });
+  JSON.stringify({ skill: 'find-reinvention', scope: '.', at: '2026-12-16T11:00:00Z', commit, check: 'pass', degraded: false, method: 'ok', metric: 'jobs_2plus', value: 3, comparable: 'mode=full', report: REPORT, tokens: 412000, files: 180, ...extra });
 
 let dir;
 let repo;

@@ -39,8 +39,9 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
   runs [--record <file>]                plan the side-by-side runs (runs.plan.jsonl), leaving out stored results;
                       --record stores the session's results for planned pairs
   finish --run-cap N [--weekly <pct>[@<ISO reset>]] [--session <pct>@<ISO reset>]
-                                        accepted and tally, the catalog files, canaries.result.jsonl, and tokens
-                                        for the ledger line; tally's spend is spend.jsonl per stage against
+                                        accepted and tally, the catalog files, canaries.result.jsonl, and the
+                                        stages' tokens (not the ledger line's tokens: R10 takes upkeep-spend's
+                                        weighted for the whole run); tally's spend is spend.jsonl per stage against
                                         --run-cap, the run cap the owner approved (plus any later approval),
                                         and over_cap says whether tokens passed it; exit 1 when the
                                         run fails; empty from init; method is ok or the canary and

@@ -24,7 +24,7 @@ Append the line only after step 6's report is done. Append exactly one line to `
 pass or fail:
 
 ```
-{"skill":"optimize-docs","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":null,"value":null,"comparable":"mode=full","report":null}
+{"skill":"optimize-docs","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":null,"value":null,"comparable":"mode=full","report":null,"tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

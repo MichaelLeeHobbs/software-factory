@@ -159,6 +159,30 @@ export function suiteGrowthText({ before, added }) {
   return `${added < 0 ? '' : '+'}${added} case${Math.abs(added) === 1 ? '' : 's'}${share}`;
 }
 
+// survey.md's "First run" column: weighted tokens a file, the R8 estimate before an entry has run on this machine
+// (upkeep-plan.mjs estimate). Guesses until runs.jsonl has a run of the entry; test/upkeep-plan.test.mjs fails when
+// they differ from the survey.
+export const FIRST_RUN = Object.freeze({
+  'find-reinvention': 3000,
+  'find-component-reinvention': 8000,
+  'vocabulary-drift': 2000,
+  'find-dependency-overlap': 1500,
+  'css-override-census': 1000,
+  'find-contract-drift': 3000,
+  'debt-ledger': 500,
+  'triage-todos': 1000,
+  'asset-garden': 1500,
+  'theme-parity': 2000,
+  'type-rhythm': 2000,
+  'find-token-drift': 800,
+  'pattern-census': 2500,
+  'test-garden': 1500,
+  'test-purge': 4000,
+  'optimize-comments': 3000,
+  'optimize-docs': 5000,
+  guardrails: 1000,
+});
+
 // Why `entry` may not run at `scope`, or null. An entry the survey doesn't list (a custom audit) is the owner's call.
 export function scopeUnitProblem(entry, scope) {
   if (SCOPE_UNITS[entry] !== 'repo' || scope === '.') return null;

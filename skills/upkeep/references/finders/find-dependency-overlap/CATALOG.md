@@ -13,7 +13,7 @@ Ask the user once before the first write, naming the folder and the shared `clea
 Replace `report.md` only after this run's own checks are done. Then append exactly one line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"find-dependency-overlap","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"real_families","value":<n>,"comparable":"mode=full;apps=<measured apps>","report":"<path to report.md>"}
+{"skill":"find-dependency-overlap","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"real_families","value":<n>,"comparable":"mode=full;apps=<measured apps>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

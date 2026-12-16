@@ -66,7 +66,7 @@ Append the line after the report is written and its checks are done, before step
 line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"triage-todos","scope":".","at":"2026-11-18T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"stale_markers","value":19,"comparable":"mode=full;spec=1;unmarked=on","report":"<path to report.md>"}
+{"skill":"triage-todos","scope":".","at":"2026-11-18T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"stale_markers","value":19,"comparable":"mode=full;spec=1;unmarked=on","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

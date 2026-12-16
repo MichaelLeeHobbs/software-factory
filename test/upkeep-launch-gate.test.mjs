@@ -41,7 +41,7 @@ function repo() {
 function measured(root, entry, { at = ago(0), commit, report = true, ...rest } = {}) {
   const path = `.claude/clean-code/${entry}/report.md`;
   if (report) assert.equal(append(['write', '--root', root, '--entry', entry, '--file', 'report.md'], '# report\n').exit, 0);
-  const line = { skill: entry, scope: '.', at, commit, check: 'pass', degraded: false, method: 'ok', metric: 'm', value: 3, comparable: 'mode=full', report: path, ...rest };
+  const line = { skill: entry, scope: '.', at, commit, check: 'pass', degraded: false, method: 'ok', metric: 'm', value: 3, comparable: 'mode=full', report: path, tokens: null, tokens_why: 'test', files: null, ...rest };
   assert.equal(append(['ledger', '--root', root], JSON.stringify(line)).exit, 0);
   return line;
 }

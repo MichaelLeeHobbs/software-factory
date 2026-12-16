@@ -105,8 +105,10 @@ failure deciding:
 | `comparable` | `name` made of `key=value` pairs joined by `;`, split at each pair's first `=`; every key non-empty and distinct, a value may be empty; the first pair `mode=full` or `mode=degraded` |
 | `report` | `name` or `null` |
 | `method` | optional: absent (read as `ok`), `ok`, or a non-empty array of distinct values from `canary`, `coverage`, `process`. Any other value, `null` and `[]` included, is `bad_field` |
-| `tokens` | optional: absent, or an `int`. Absent is never `missing_field`; any other value, `null` included, is `bad_field`. Never printed |
-| `cents` | optional, as `tokens`: the run's list-price spend in US cents. Never printed |
+| `tokens` | optional: absent, an `int`, or `null` when the record's `tokens_why` is a `name`. Absent is never `missing_field`; any other value, and `null` without such a `tokens_why`, is `bad_field`. Never printed |
+| `tokens_why` | optional: absent, or a `name`. Any other value is `bad_field`. Never printed |
+| `files` | optional: absent, an `int`, or `null`. Any other value is `bad_field`. Never printed |
+| `cents` | optional: absent, or an `int`, the run's list-price spend in US cents. Any other value, `null` included, is `bad_field`. Never printed |
 
 A ledger text identical to the text of a ledger record with a smaller `line` (after removing one
 trailing CR from both) is a duplicate: dropped before any check, never rejected.
