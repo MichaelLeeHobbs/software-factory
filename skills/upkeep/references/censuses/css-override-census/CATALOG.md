@@ -45,6 +45,17 @@ Write every JSONL file sorted, one object per line, so a re-run shows as a reada
 **Never in the catalog:** the built tool, the inventory, census output, slices and worker returns.
 Those live in the work folder. Rebuild the tool from the spec and prove it on every run.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `prefixes.jsonl` | state |
+| `causes.jsonl` | state |
+| `layers.jsonl` | state |
+| `history.jsonl` | state |
+
 ## Re-running
 
 1. Build and prove the tool. Inventory and check coverage as on a first run.

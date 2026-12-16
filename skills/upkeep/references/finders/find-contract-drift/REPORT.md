@@ -87,7 +87,7 @@ Also drafted, for the user to apply:
 - **The cause**, if the repo's agent context file or contributing guide tells contributors to declare
   types locally: quote that line and draft the replacement.
 
-## Appendix (catalog folder, not the report)
+## Appendix (work folder)
 
 - Every group's `gdiff`, cells, renames and verdicts (`verdicts.jsonl`).
 - LATENT and LOOSE counts per group.

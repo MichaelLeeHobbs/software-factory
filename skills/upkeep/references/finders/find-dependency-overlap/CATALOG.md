@@ -46,6 +46,17 @@ Write every JSONL file sorted, one object per line, so a re-run's changes show a
 write tool outputs, extractor output, build output, canaries or harnesses here; they stay in the work
 folder.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `jobs.jsonl` | state |
+| `packages.jsonl` | state |
+| `verdicts.jsonl` | state |
+| `history.jsonl` | state |
+
 ## Re-running
 
 1. Build and prove the tool (step 0), take a fresh inventory and run `sites` (steps 1 and 2) as on a

@@ -7,7 +7,7 @@ rows never enter the counts.
 ## Header
 
 ```
-Theme parity: <app>  commit <hash>  <date>  instance <url the user named>
+Theme parity: <app>  commit <hash>  <date>  instance <own build of <commit> | <host:port> named by the user: why>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Browser: <name> <version>  viewport <w>  <OS>   Rendered: yes | no (static only)
 Threshold: WCAG 2.2 <AA|AAA>   Themes: <list>
@@ -79,7 +79,7 @@ Also drafted, for the user to apply:
 - A line for the repo's agent context file naming the theme files and the rule "never set a colour token
   in one theme scope without the others".
 
-## Appendix (catalog folder, not the report)
+## Appendix (work folder)
 
 Every cluster, every fixed colour (passing ones too), every fix's before and after tables, every
 blocked screen with its reason, and the routes not rendered.

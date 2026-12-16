@@ -62,6 +62,19 @@ Write every JSONL file sorted, one object per line, so a re-run's changes read a
 **Never in the catalog:** the built tool, the scanner, scan output, samples, readers' outputs, canary
 files, or a per-site list. Rebuild the tool from the spec and prove it against the fixtures on every run.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `jobs.jsonl` | state |
+| `sinks.jsonl` | state |
+| `conduits.jsonl` | state |
+| `conventions.jsonl` | state |
+| `dispositions.jsonl` | state |
+| `history.jsonl` | state |
+
 ## Re-running
 
 1. Build and prove the tool; regenerate and prove the scanner against the scanner cases.

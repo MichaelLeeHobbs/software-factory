@@ -126,3 +126,10 @@ not append a second run record.
 A condition that could not be checked counts as holding. The run is `partial` when any marker is Unproven, or when version
 control or tracker access was missing. Step 3 is the slow one: look up issues one at a time, write each
 result to the work folder as you go, and resume from there.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
