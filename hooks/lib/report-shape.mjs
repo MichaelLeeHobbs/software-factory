@@ -120,7 +120,7 @@ const ASK_WORDS = /(?:^|[^\p{L}])(?:needs? you(?:r \p{L}+)?|decide|questions?(?:
 const SHAPE_WORDS = new RegExp(`${ASK_WORDS.source}|(?:^|[^\\p{L}])(?:done|heads up)$`, 'iu');
 const hasLabel = (lines, words) =>
   lines.some((l) => {
-    const label = (labelOf(l) ?? '').replace(/[\s:.!?]+$/, '').replace(/\s*\(\d+\)$/, '');
+    const label = (labelOf(l) ?? '').replace(/[\s:.!?]+$/, '').replace(/\s*\([^()]*\)$/, '');
     return words.test(label) && (words === SHAPE_WORDS || !/nothing needs? you$/i.test(label));
   });
 // A manager keeps its asks on the asks page or its ledger and links them on one line ("**14 open asks:** [asks page](…)",
