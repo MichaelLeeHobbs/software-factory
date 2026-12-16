@@ -81,6 +81,23 @@ test('a branch made from origin/main tracks origin/main and is still a candidate
   assert.equal(res.skipped.liveUpstream, 1);
 });
 
+test("the profile's base branch is the base, and neither it nor origin's default branch is ever a candidate", () => {
+  commit('CLAUDE.md', '## Factory profile\n\n```\ntracker: github-issues\nhost: github\nbase branch: next\n```\n', 'profile');
+  pushMain();
+  git(wt, 'switch', '--quiet', '-c', 'next');
+  commit('n.txt', 'n\n', 'next moves on');
+  git(wt, 'push', '--quiet', 'origin', 'next');
+  git(wt, 'branch', '--quiet', 'done', 'next');
+  git(wt, 'switch', '--quiet', 'main');
+  git(wt, 'branch', '--quiet', 'trunk', 'main');
+  git(wt, 'push', '--quiet', 'origin', 'trunk');
+  git(wt, 'remote', 'set-head', 'origin', 'trunk');
+  const res = prune();
+  assert.equal(res.base, 'origin/next');
+  assert.deepEqual(res.wouldDelete, ['done']);
+  assert.equal(res.skipped.base, 3, 'main, next and trunk, the default branch');
+});
+
 test('checked-out, recently touched and kept-by-pattern branches are never candidates', () => {
   git(wt, 'worktree', 'add', '--quiet', '-b', 'in-worktree', join(dir, 'other-wt'), 'main');
   git(wt, 'branch', '--quiet', 'keep/me', 'main');

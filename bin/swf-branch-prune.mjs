@@ -18,6 +18,7 @@ import { branchWork, gitRunner, loadCache, OutOfTime, patchIdCacheFile, saveCach
 import { globToRegExp, isMain, localDate } from './swf-cli.mjs';
 import { configPath, expandHome, maintenanceHome, readConfig } from './swf-config.mjs';
 import { repoKey } from './swf-load.mjs';
+import { profiledBase } from './swf-profile.mjs';
 import { CheckError, resolveBase } from './swf-unpushed.mjs';
 
 export const PRUNED = 'refs/swf-pruned';
@@ -64,12 +65,12 @@ export function lastTouched(commonDir, name, fallback = null) {
   return text.trim() ? null : fallback;
 }
 
-const baseNames = (baseRef) => new Set(['main', 'master', baseRef.replace(/^origin\//, '').replace(/^refs\/(heads|remotes\/[^/]+)\//, '')]);
+const baseNames = (...refs) => new Set(['main', 'master', ...refs.filter(Boolean).map((r) => r.replace(/^origin\//, '').replace(/^refs\/(heads|remotes\/[^/]+)\//, ''))]);
 
-export function candidates({ heads, pruned }, { baseRef, keep = [], commonDir, now = Date.now(), minAgeHours = MIN_AGE_HOURS }) {
+export function candidates({ heads, pruned }, { baseRef, defaultRef = null, keep = [], commonDir, now = Date.now(), minAgeHours = MIN_AGE_HOURS }) {
   const skipped = { base: 0, checkedOut: 0, kept: 0, liveUpstream: 0, restored: [], recent: 0 };
   const keepRes = keep.map(globToRegExp);
-  const bases = baseNames(baseRef);
+  const bases = baseNames(baseRef, defaultRef);
   const restored = new Set(pruned.map((p) => `${p.name}\0${p.sha}`));
   const out = [];
   for (const h of heads) {
@@ -161,11 +162,12 @@ export function branchPrune({ dir, base, fetch = false, mergedHeads = [], keep =
   if (tryRun(['rev-parse', '--git-dir']) === null) throw new CheckError(`${dir} is not a git checkout.`);
   if (fetch && tryRun(['remote', 'get-url', 'origin']) !== null) tryRun(['fetch', '--quiet', '--prune', 'origin']);
   const legacy = (...args) => run(args).trim();
-  const baseRef = resolveBase(legacy, base);
+  const baseRef = resolveBase(legacy, base ?? profiledBase(dir));
   if (!baseRef) throw new CheckError(`no base branch found in ${dir}: pass --base <branch>.`);
   const commonDir = run(['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
   const refs = readRefs(run);
-  const { list, skipped } = candidates(refs, { baseRef, keep, commonDir, now, minAgeHours });
+  const defaultRef = tryRun(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])?.trim() || null;
+  const { list, skipped } = candidates(refs, { baseRef, defaultRef, keep, commonDir, now, minAgeHours });
   const cacheFile = stateDir ? patchIdCacheFile(stateDir, repoKey(dir)) : null;
   const cache = loadCache(cacheFile);
   const { base: baseSha, results, patchIds } = branchWork({ run, baseRef, tips: list, mergedHeads: new Set(mergedHeads), cache });
