@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -77,3 +77,75 @@ export function newCall(entry, seen) {
   seen.add(m.id);
   return m;
 }
+
+export const userTexts = (entry) => {
+  const content = entry.message?.content;
+  if (typeof content === 'string') return [content];
+  if (!Array.isArray(content)) return [];
+  return content.filter((b) => b.type === 'text').map((b) => b.text);
+};
+
+const AUTOMATED_PREFIXES = [
+  '<system-reminder',
+  '<task-notification',
+  '<local-command',
+  '<side-sessions-event',
+  '<ci-monitor-event',
+  '<command-name>',
+  '<command-message>',
+  'Caveat:',
+  '[Request interrupted',
+  'This session is being continued',
+  'Base directory for this skill',
+  'Stop hook feedback',
+];
+
+export const isOwnText = (text) => {
+  const s = text.trim();
+  return s !== '' && !AUTOMATED_PREFIXES.some((p) => s.startsWith(p));
+};
+
+export const hasOwnText = (entry) => userTexts(entry).some(isOwnText);
+
+export const blocks = (entry, type) => {
+  const content = entry.message?.content;
+  return Array.isArray(content) ? content.filter((b) => b.type === type) : [];
+};
+
+export const resultText = (block) =>
+  typeof block.content === 'string'
+    ? block.content
+    : (block.content ?? []).map((c) => c.text ?? '').join('');
+
+// A tool's name may carry an MCP server prefix (mcp__<server>__list_events).
+export const isTool = (name, bare) => name === bare || String(name ?? '').endsWith(`__${bare}`);
+
+// A message that reaches a session mid-turn is logged as an attachment, not a user entry.
+export const asUserEntry = (entry) => {
+  const a = entry.type === 'attachment' && entry.attachment?.type === 'queued_command' ? entry.attachment : null;
+  if (!a?.origin?.kind) return entry;
+  return { type: 'user', timestamp: entry.timestamp, origin: a.origin, isMeta: a.isMeta, message: { role: 'user', content: a.prompt } };
+};
+
+// More than one project folder can hold a session's transcript: a session can move folders.
+export function* transcriptsNamed(cliIds, projectsDir) {
+  if (!existsSync(projectsDir)) return;
+  for (const dir of readdirSync(projectsDir)) {
+    for (const cli of cliIds) {
+      const p = join(projectsDir, dir, `${cli}.jsonl`);
+      if (existsSync(p)) yield p;
+    }
+  }
+}
+
+// Claude Code names a project folder after its cwd with every non-alphanumeric character as '-'.
+export const transcriptPath = (record, projectsDir) => {
+  const cliIds = [...new Set([record.lastAssistantCliSessionId, record.cliSessionId].filter(Boolean))];
+  for (const cli of cliIds) {
+    for (const cwd of [record.cwd, record.originCwd].filter(Boolean)) {
+      const p = join(projectsDir, cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${cli}.jsonl`);
+      if (existsSync(p)) return p;
+    }
+  }
+  return transcriptsNamed(cliIds, projectsDir).next().value ?? null;
+};
