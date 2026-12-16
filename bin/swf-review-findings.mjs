@@ -164,25 +164,43 @@ export function repeats(findings, { min = 3 } = {}) {
 
 const DATED = /^(\d{4}-\d{2}-\d{2})\.json$/;
 
-export function previousClasses(outDir, date) {
-  let names;
+// Stored nights before `date`, oldest first.
+function priorNights(outDir, date) {
   try {
-    names = readdirSync(outDir);
+    return readdirSync(outDir)
+      .map((n) => DATED.exec(n)?.[1])
+      .filter((d) => d && d < date)
+      .sort();
   } catch {
     return [];
   }
-  const prior = names
-    .map((n) => DATED.exec(n)?.[1])
-    .filter((d) => d && d < date)
-    .sort()
-    .reverse();
-  for (const night of prior) {
-    try {
-      const classes = JSON.parse(readFileSync(join(outDir, `${night}.json`), 'utf8')).classes ?? [];
-      if (classes.length) return classes.map((c) => c.class);
-    } catch {}
+}
+
+const nightClasses = (outDir, night) => {
+  try {
+    return JSON.parse(readFileSync(join(outDir, `${night}.json`), 'utf8')).classes ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export function previousClasses(outDir, date) {
+  for (const night of priorNights(outDir, date).reverse()) {
+    const classes = nightClasses(outDir, night);
+    if (classes?.length) return classes.map((c) => c.class);
   }
   return [];
+}
+
+// Each repeat with its count on the oldest night stored in the 30 days before `date` (null when there is none), so
+// the report can say whether a check is making a class fall.
+export function withEarlierCount(found, outDir, date) {
+  const from = new Date(Date.parse(date) - 30 * DAY_MS).toISOString().slice(0, 10);
+  const nights = priorNights(outDir, date).filter((d) => d >= from);
+  const night = nights.find((d) => nightClasses(outDir, d));
+  if (!night) return found.map((c) => ({ ...c, was: null }));
+  const counts = new Map(nightClasses(outDir, night).map((c) => [keyOf(c.class), c.count]));
+  return found.map((c) => ({ ...c, was: { date: night, count: counts.get(keyOf(c.class)) ?? 0 } }));
 }
 
 function parseArgs(argv) {
@@ -228,7 +246,8 @@ export async function main(argv, { stdin = () => readFileSync(0, 'utf8'), out = 
     } else if (command === 'repeats') {
       const date = needDate(opts);
       const min = positive(opts.min, 'min', 3);
-      const result = repeats(parseJson(stdin()), { min });
+      const { classes, repeats: found } = repeats(parseJson(stdin()), { min });
+      const result = { classes, repeats: withEarlierCount(found, outDir, date) };
       mkdirSync(outDir, { recursive: true });
       writeFileSync(join(outDir, `${date}.json`), `${JSON.stringify({ date, min, ...result }, null, 2)}\n`);
       out(JSON.stringify(result.repeats, null, 2));

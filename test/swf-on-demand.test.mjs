@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DELIVERED, REFUSED } from '../bin/swf-rule-triggers.mjs';
+import { DELIVERED, REFUSED, REVIEW_CHECKS } from '../bin/swf-rule-triggers.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(ROOT, 'hooks', 'swf-on-demand.mjs');
@@ -109,6 +109,25 @@ test('sessions: reading or messaging sessions gets nothing', () => {
   assert.equal(run('SendMessage', { to: 'local_1' }, { session_id: 'q' }), null);
 });
 
+test("review: a diff reviewer's brief without the repeated-finding checks is refused once; with them, or for other work, it passes (#257)", () => {
+  const prompt = "Review one branch's diff adversarially, once. Read-only.";
+  const brief = { description: 'Adversarial review of #12 diff', prompt };
+  const reason = refused('Agent', brief);
+  assert.deepEqual([...reason.matchAll(REFUSED)].map((m) => m[1]), ['review']);
+  assert.equal(run('Agent', brief), null, 'the retry passes, rewritten or not');
+  assert.match(refused('Task', brief, { agent_id: 'a1' }), /Stale docs/);
+  const block = reason.slice(reason.indexOf('> **'));
+  assert.ok(block.includes(REVIEW_CHECKS), 'the block the rule hands over is the one the trigger looks for');
+  for (const [i, input] of [
+    { description: 'Adversarial review of #12 diff', prompt: `${prompt}\n\n${block}` },
+    { description: 'Fix review findings', prompt: 'Fix these findings on the diff of branch x.' },
+    { description: 'Build slice 3', prompt: 'Build it; a reviewer reads the diff later.' },
+    { description: 'Review the plan', prompt: 'Review a build plan adversarially.' },
+    { description: 'Preview the diff page', prompt: 'Open the diff page and screenshot it.' },
+    {},
+  ].entries()) assert.equal(run('Agent', input, { session_id: `rv${i}` }), null, JSON.stringify(input));
+});
+
 test('one call matching two rules gets both; a test file gets the tests rule, not ui; other tools and bad input get nothing', () => {
   assert.deepEqual(rulesIn(bash('pnpm add zod && gh pr merge 3', { session_id: 's4' })).sort(), ['deps', 'leftovers']);
   assert.deepEqual(rulesIn(run('Write', { file_path: 'D:/src/app/page.test.tsx' }, { session_id: 's5' })), ['tests']);
@@ -186,6 +205,7 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
     leftovers: ['Bash', { command: 'gh issue close 3' }],
     tests: ['Edit', { file_path: 'D:/r/test/a.test.mjs' }],
     sessions: ['mcp__ccd_session__start_session', { title: 'x', prompt: 'y' }],
+    review: ['Agent', { description: 'Review the diff', prompt: 'Review the diff of branch x.' }],
   };
   for (const file of readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md'))) {
     const rule = file.slice(0, -3);
@@ -199,12 +219,12 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
   }
 });
 
-test('hooks.json runs it before shell calls and file writes, after shell calls, and after a compaction', () => {
+test('hooks.json runs it before shell calls, file writes, and session and subagent starts, after shell calls, and after a compaction', () => {
   const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   const ours = (event) => hooks[event].find((h) => h.hooks.some((x) => x.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs"'));
   const matches = (event, tools) => tools.filter((t) => new RegExp(ours(event).matcher).test(t));
-  assert.deepEqual(matches('PreToolUse', ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'TaskStop', 'mcp__x__Write', 'mcp__ccd_session__start_session', 'mcp__ccd_session__dismiss_task']), [
-    'Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__ccd_session__start_session',
+  assert.deepEqual(matches('PreToolUse', ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'TaskStop', 'mcp__x__Write', 'Agent', 'Task', 'mcp__ccd_session__start_session', 'mcp__ccd_session__dismiss_task']), [
+    'Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'mcp__ccd_session__start_session',
   ]);
   assert.deepEqual(matches('PostToolUse', ['Bash', 'PowerShell', 'Write', 'Read']), ['Bash', 'PowerShell']);
   assert.equal(ours('SessionStart').matcher, 'compact');
