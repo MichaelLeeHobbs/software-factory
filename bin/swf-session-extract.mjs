@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { expandHome } from './swf-config.mjs';
 import { appRecord, appRecords } from './swf-sessions.mjs';
-import { asUserEntry, blocks, forEachEntry, hasOwnText, isOwnText, isTool, readTitle, resultText, transcriptFiles, transcriptInfo, transcriptsNamed, userTexts } from './swf-transcripts.mjs';
+import { asUserEntry, blocks, forEachEntry, isOwnText, isTool, readTitle, resultText, transcriptFiles, transcriptInfo, transcriptsNamed, userTexts } from './swf-transcripts.mjs';
 
 export class ExtractError extends Error {}
 
@@ -156,9 +156,12 @@ const answerText = (block, result) => {
     .join('\n\n');
 };
 
-// Turns transcript entries into items, oldest transcript first. `leftOut` holds the time of each plain message that
-// names no author in a transcript that names them elsewhere: taken as the app's, but reported, since that is a guess.
-export function conversationReader() {
+const partText = ({ command, text }) => (command ? `/${command.name} ${command.args}`.trim() : text);
+
+// Turns transcript entries into items, oldest transcript first. `starter` is the record's `spawnedFrom`: the brief a
+// session was started with names no sender. `leftOut` holds the time of each plain message that names no author this
+// script knows, in a transcript that names them elsewhere: taken as the app's, but reported, since that is a guess.
+export function conversationReader(starter) {
   const items = [];
   const leftOut = [];
   const seen = new Set();
@@ -207,15 +210,22 @@ export function conversationReader() {
     add(entry, report ? 'report' : 'peer', text, { from: oneLine(from), name: oneLine(name) });
   };
 
+  const leaveOut = (entry) => {
+    const origin = entry.turnOrigin && entry.turnOrigin !== 'human' ? oneLine(entry.turnOrigin) : '';
+    if (!userTexts(entry).map(ownWords).some(origin ? Boolean : isOwnText)) return;
+    leftOut.push(`${entry.timestamp ?? 'no time'}${origin ? ` (turn origin ${origin})` : ''}`);
+  };
+
   const authorOf = (entry) => {
     const kind = entry.origin?.kind;
     if (kind) return kind === 'human' ? 'human' : null;
     if (!namesAuthors) return 'human';
-    if (entry.turnOrigin && entry.turnOrigin !== 'human') {
-      return entry.turnOrigin === 'sdk' && !blocks(entry, 'tool_result').length ? 'program' : null;
+    if (!blocks(entry, 'tool_result').length) {
+      if (entry.turnOrigin === 'sdk') return 'program';
+      if (entry.turnOrigin === 'host_synthetic') return 'starter';
     }
-    if (contentBlocks(entry).some((b) => b.type === 'text' && slashCommand(b.text))) return 'human';
-    if (hasOwnText(entry)) leftOut.push(entry.timestamp ?? 'no time');
+    if ((!entry.turnOrigin || entry.turnOrigin === 'human') && contentBlocks(entry).some((b) => b.type === 'text' && slashCommand(b.text))) return 'human';
+    leaveOut(entry);
     return null;
   };
 
@@ -226,10 +236,14 @@ export function conversationReader() {
     }
     const author = authorOf(entry);
     if (!author) return;
-    for (const { command, text } of typedParts(entry, entry.origin ? () => true : (t) => isOwnText(withoutReminders(t)))) {
-      const words = command ? `/${command.name} ${command.args}`.trim() : text;
-      const kind = author === 'program' ? 'program' : command ? 'command' : 'human';
-      add(entry, kind, words, { queued });
+    if (author === 'starter') {
+      const text = typedParts(entry, () => true).map(partText).join('\n\n');
+      if (text) add(entry, 'peer', text, { from: oneLine(starter?.sessionId), name: oneLine(starter?.title ?? starter?.name), brief: true });
+      return;
+    }
+    for (const part of typedParts(entry, entry.origin ? () => true : (t) => isOwnText(withoutReminders(t)))) {
+      const kind = author === 'program' ? 'program' : part.command ? 'command' : 'human';
+      add(entry, kind, partText(part), { queued });
     }
   };
 
@@ -253,7 +267,7 @@ export function conversationReader() {
         readResults(entry);
         if (entry.origin?.kind === 'peer') readPeer(entry);
         else if (!entry.isMeta) readPrompt(entry, queued);
-      } else if (queued && hasOwnText({ message: { content: raw.attachment.prompt } })) leftOut.push(raw.timestamp ?? 'no time');
+      } else if (queued) leaveOut({ timestamp: raw.timestamp, message: { content: raw.attachment.prompt } });
     },
   };
 }
@@ -348,7 +362,7 @@ const chainPage = ({ id, record, chain, files, notFound, leftOut }) => {
     '',
     '## Left out',
     '',
-    leftOut.length ? `Plain messages that name no author, taken as notes the app wrote: ${leftOut.join(', ')}` : 'Nothing.',
+    leftOut.length ? `Plain messages that name no known author, taken as notes the app wrote: ${leftOut.join(', ')}` : 'Nothing.',
     '',
   ];
   return lines.join('\n');
@@ -364,16 +378,15 @@ const findRecord = (id, notFound) => {
 
 // The opening brief, or null with the reason in `notFound`.
 const openingOf = (items, record, firstIsMissing, notFound) => {
+  const incoming = items.find((i) => INCOMING_KINDS.includes(i.kind));
+  if (incoming?.brief) return incoming;
   if (firstIsMissing) {
     notFound.push('the opening brief: it was in the oldest transcript, which is missing');
     return null;
   }
-  const incoming = items.find((i) => INCOMING_KINDS.includes(i.kind));
   const parent = record?.spawnedFrom?.sessionId;
-  const brief = parent ? items.find((i) => i.kind === 'peer' && i.from === parent) : incoming;
-  if (brief) return brief;
-  if (incoming) notFound.push(`a message from ${parent}, the session that started this one: the first message that came in is marked as the opening brief instead`);
-  else notFound.push('an opening brief: nothing came in from the human, another session or a program');
+  if (!incoming) notFound.push('an opening brief: nothing came in from the human, another session or a program');
+  else if (parent) notFound.push(`the brief from ${parent}, the session that started this one: the first message that came in is marked as the opening brief instead`);
   return incoming ?? null;
 };
 
@@ -387,7 +400,7 @@ export async function extract({ session, out, projectsDir }) {
   if (!record && !files.length) throw new ExtractError(`no app record and no transcript for ${session}`);
   notFound.push(...missing.map((m) => `transcript ${m}: deleted, or never written`));
 
-  const reader = conversationReader();
+  const reader = conversationReader(record?.spawnedFrom);
   for (const file of files) {
     reader.startTranscript();
     try {
@@ -506,7 +519,7 @@ export async function main(argv, { out = (s) => process.stdout.write(`${s}\n`), 
     out(`Wrote:\n${result.written.map((f) => `  ${f}`).join('\n')}`);
     out(`Items: ${countByKind(result.items)}.`);
     out(result.notFound.length ? `Not found:\n${result.notFound.map((n) => `  - ${n}`).join('\n')}` : 'Not found: nothing is missing.');
-    if (result.leftOut.length) out(`Left out: ${result.leftOut.length} plain message(s) that name no author; their times are in chain.md.`);
+    if (result.leftOut.length) out(`Left out: ${result.leftOut.length} plain message(s) that name no known author; their times are in chain.md.`);
     return 0;
   } catch (e) {
     if (!(e instanceof ExtractError)) throw e;
