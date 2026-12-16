@@ -87,7 +87,7 @@ Also drafted, for the user to apply: lines for the repo's agent context file, on
 role, once the decisions are settled: `Body text: 14px or 16px, weight 400, line 20px (tokens: ...)`.
 If a component library sets an off-scale size by default, draft the theme override.
 
-## Appendix (catalog folder, not the report)
+## Appendix (work folder)
 
 - The full `tally` output (`tally.jsonl`).
 - Unassigned site keys left after the pilot, and the role map.

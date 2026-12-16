@@ -112,7 +112,7 @@ cache, and they stay out of coverage, `accepted`, `tally` and the catalog.
 Exit 1 names an `accepted.jsonl` line or canaries to replant: fix that and run `init` again. Short
 coverage files (`short`) are worth fixing first too, with an exclusion or a pattern record (ROWS.md), since
 a run that keeps them is unproven. `union: missing` in the summary gives the `.gitattributes` lines the report drafts
-(`union_lines`, CATALOG.md "What is committed").
+(`union_lines`, CATALOG.md "Kept and committed").
 
 ## 2. Describe
 

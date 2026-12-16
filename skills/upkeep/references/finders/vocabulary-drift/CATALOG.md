@@ -59,6 +59,17 @@ commit. Canary concepts and claims never enter the catalog.
 temporary. Those live in a work folder outside the repo. Rebuild the tool from the spec and prove it
 against the fixtures on every run.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `concepts.jsonl` | state |
+| `mapping.jsonl` | state |
+| `claims.jsonl` | state |
+| `history.jsonl` | state |
+
 ## Re-running
 
 1. Build and prove the tool (step 0). Inventory and check coverage as on a first run (step 1).

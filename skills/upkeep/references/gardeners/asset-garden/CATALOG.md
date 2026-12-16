@@ -25,7 +25,7 @@ delete the legacy folder. Never read the legacy folder again, and never delete i
 | `labels.jsonl` | `sha` (or package export), `icon`, `meanings`, `date` | `sha` |
 | `history.jsonl` | one line per run: date, commit, candidates, confirmed unused, groups per tier, mixed meanings | `date` |
 | `report.md` | the last report | |
-| `appendix.md` | the last run's finding rows and verdicts, blocked rows, patterns, label sample results | |
+| `appendix.md` | the last run's finding rows and verdicts, blocked rows, patterns, label sample results; in the work folder, not the catalog | |
 
 Write every JSONL file sorted, one object per line, so a re-run's changes read as a diff.
 
@@ -33,6 +33,18 @@ Write every JSONL file sorted, one object per line, so a re-run's changes read a
 query strings, absolute paths, people's names or email addresses, or raw usage-context text. Before
 saving, search the folder for `@`, an IP address pattern, `token=` and absolute path prefixes. Any match
 fails the run until it is removed.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `vocab.jsonl` | state |
+| `labels.jsonl` | state |
+| `history.jsonl` | state |
+| `appendix.md` | output |
+| `keep.jsonl` | owner |
 
 ## Re-running
 
