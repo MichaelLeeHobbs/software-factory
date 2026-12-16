@@ -40,7 +40,7 @@ A round is a `shape-plan` reply or a `debate-plan` round that changed the plan. 
 Change only the sections the round touched, plus the round, the status and the timestamp.
 
 - **In the session that published it:** edit the same file and publish it again.
-- **In a later session:** `read` the artifact at its link, edit the page file that returns, and publish it with `url` and no `icon`. The published page is the only source; no copy goes in the repo.
+- **In a later session:** `read` the artifact at its link. The result holds the page inside the wrapper publishing adds, so save only the page itself, from its `<title>` through `</main>`, to the same scratchpad path as a first publish. Edit that and publish it with `url` and no `icon`. The published page is the only source; no copy goes in the repo.
 - **Refused because the page changed since you read it:** read it again, merge your change and publish.
 
 ### When this account can't update it

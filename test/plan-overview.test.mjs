@@ -59,6 +59,7 @@ function templateProblems(html) {
   for (const [, before] of html.matchAll(/([^\n]*\n[^\n]*\n)[ \t]*<(?:table|svg class="diagram")/g)) if (!/<div class="scroll"/.test(before)) problems.push('a table or the diagram is outside a .scroll box');
 
   for (const [tag] of html.matchAll(/<!doctype|<\/?(?:html|head|body|script)\b/gi)) problems.push(`not page content: ${tag}`);
+  if (!/^<title>(?:(?!<\/main>)[\s\S])*<\/main>\s*$/.test(html)) problems.push('content outside <title> to </main>, which a republish loses');
   if (html.split('{{').length - 1 !== [...html.matchAll(/\{\{[a-z]\w*\}\}/gi)].length) problems.push('a malformed placeholder');
   return problems;
 }
@@ -86,6 +87,8 @@ const BREAKS = [
   ['larger body type', (h) => h.replace('font: 13px/1.55', 'font: 15px/1.55'), /^body type/],
   ['a document wrapper', (h) => `<!doctype html>${h}`, /^not page content/],
   ['a script', (h) => `${h}<script></script>`, /^not page content/],
+  ['content before the title', (h) => `<p>Draft</p>\n${h}`, /^content outside/],
+  ['content after the main element', (h) => `${h}<footer>Draft</footer>\n`, /^content outside/],
   ['a placeholder the leftover check would miss', (h) => h.replace('{{lede}}', '{{ lede }'), /^a malformed placeholder/],
 ];
 test('the template check catches each careless edit: a lost section, dark block, freshness field, key, scroll box or placeholder', () => {
@@ -107,7 +110,12 @@ test('the skill says what each of the template\'s sections holds, in the same or
   assert.deepEqual(rows, Object.keys(SECTIONS));
 });
 
-const LINK = /\]\([^)\s]*plan-overview\/SKILL\.md(#[\w-]+)?\)/;
+test('a later session saves only the page out of what read returns, so a republish never wraps it twice', () => {
+  const step = markdownSection(doc('skills/plan-overview/SKILL.md'), 'Republish to the same link').split('\n').find((l) => l.startsWith('- **In a later session:**')) ?? '';
+  assert.match(step, /save only the page itself, from its `<title>` through `<\/main>`/);
+});
+
+const LINK =/\]\([^)\s]*plan-overview\/SKILL\.md(#[\w-]+)?\)/;
 const line = (start) => (text) => text.split('\n').find((l) => l.startsWith(start)) ?? '';
 const under = (heading) => (text) => markdownSection(text, heading);
 const CALLS = [
