@@ -102,7 +102,7 @@ test('sessions started before the plugin was last updated are kept out of the si
   assert.deepEqual(r.misses.filter((m) => m.sinceUpdate).map((m) => [m.session, m.subagent]), [['new2', true]]);
   const md = renderMarkdown(r);
   assert.match(md, /^\| tests \|.*\| 33% \| 2\/3 \(67%\), 2 sessions \|$/m);
-  assert.equal(md.match(/, before the update$/gm).length, 3);
+  assert.equal(md.match(/, session started before the update$/gm).length, 3);
 });
 
 test('leftovers: closing, merging or filing a card counts; reading a card or a PR does not', async () => {

@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadCases } from '../evals/end-of-turn/run.mjs';
 import { shapeRefusals } from '../bin/swf-rules-scan.mjs';
-import { appAsks, deferralProblems, shapeProblems, statedAsks } from '../hooks/lib/report-shape.mjs';
+import { appAsks, deferralProblems, shapeProblems } from '../hooks/lib/report-shape.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hook = join(root, 'hooks', 'end-of-turn-shape.mjs');
@@ -451,41 +451,6 @@ test('the hook accepts a turn whose only ask the app showed, and refuses the nea
   assert.equal(stop(waiting, [])?.decision, 'block', 'no ask anywhere');
   assert.equal(stop(cardOnly, [], [TURN('u-old'), ...card()])?.decision, 'block', "an earlier turn's card");
   assert.equal(stop(waiting, question('Not shown: merge does not hold right now.', true))?.decision, 'block', 'a question the app refused');
-});
-
-const ENTRY = 'You: merge PR 12 into next (asked 12-08).';
-const earlierReport = (top, leftOpen = ENTRY, calls = []) => [TURN('u-old'), ...calls, SAID(report({ top, state: 'Waiting on you.', leftOpen }))];
-
-test('statedAsks: an entry counts once a report put it to the human, not when it only stood in Left open (#256)', () => {
-  const shown = (...args) => statedAsks(earlierReport(...args)).length;
-  assert.equal(shown('**Needs you:** merge PR 12?'), 1);
-  assert.equal(shown('**Done:** PR 13 merged.', ENTRY, question()), 1, 'a wrap_up question about it');
-  assert.equal(shown('**14 open asks:** [asks page](https://claude.ai/artifact/0f3c9a1e)'), 1, 'a linked asks page');
-  assert.equal(shown('**Done:** PR 12 is open.'), 0, 'no ask label');
-  assert.equal(shown('**Needs you:** merge PR 14?'), 0, 'the label was for another PR');
-  assert.equal(shown('**Needs you:** merge PR 12?', 'You: rotate the staging key (asked 12-08).'), 0, 'an entry the asks never mentioned');
-  assert.equal(shown('**Done:** PR 13 merged.', ENTRY, question('Not shown: merge does not hold right now.', true)), 0, 'a question the app refused');
-  assert.equal(statedAsks([...question(), ...earlierReport('**Done:** x.', 'Nothing'), ...earlierReport('**Done:** PR 12 is open.')]).length, 0, "another report's question");
-  assert.equal(statedAsks(earlierReport('**Needs you:** merge PR 12?').map((e) => ({ ...e, isSidechain: true }))).length, 0, "a subagent's report");
-});
-
-test('no-ask-label: a status reply that only carries asks already put to the human passes; a new or changed one does not (#256)', () => {
-  const dir = scratch();
-  let turn = 0;
-  const stop = (message, before = earlierReport('**Needs you:** merge PR 12 into next?')) => {
-    turn += 1;
-    return run(dir, { lastMessage: message, transcript: [...before, TURN(`u-${turn}`), SAID(message)] });
-  };
-  const carried = (leftOpen, state = 'In progress: slice 3 is next.') => report({ top: 'Slice 2 is merged.', state, leftOpen });
-  assert.equal(stop(carried(ENTRY)), null);
-  assert.equal(stop(carried('You: PR 12 merge into next, CI is green (asked 12-08).')), null, 'reworded');
-  for (const [name, message, before] of [
-    ['never put to the human', carried(ENTRY), earlierReport('**Done:** PR 12 is open.')],
-    ['no earlier report', carried(ENTRY), []],
-    ['another PR', carried('You: merge PR 14 into next (asked 12-08).')],
-    ['a new ask beside the carried one', carried(`\n  - ${ENTRY}\n  - You: rotate the staging key (asked 12-09).`)],
-    ['a State that waits on the human', carried(ENTRY, 'Waiting on you: the merge.')],
-  ]) assert.match(stop(message, before)?.reason ?? '', /no \*\*Needs you:\*\* or \*\*Decide:\*\* line/, name);
 });
 
 test('a refusal asks for only the missing lines and the block, unless the body is organised by workstream', () => {

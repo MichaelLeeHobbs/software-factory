@@ -14,10 +14,10 @@ Part of #124.
 
 Fixes #256, #262.
 
-- **The rules scan separates a hook that isn't delivering from one that wasn't installed yet** (#256). A session keeps the hooks it started with, so `swf-rules-scan.mjs` has a **Since the update** column: read first / transcripts in sessions started after the swf plugin's last update on the machine. The miss list marks misses from before it, and the maintenance step judges its 80% bar on that column (`sinceUpdate` in the JSON).
-- **A report that only carries asks already put to the human is no longer refused** (#256). `no-ask-label` now passes a `You:` entry that an earlier report in the session carried and put to the human. A new entry, one that only ever stood in Left open, another PR's or card's, and a State that opens with "Waiting on you" are refused as before. A label with words in brackets, such as **Needs you (manager):**, counts.
+- **The rules scan separates a hook that isn't delivering from one that wasn't installed yet** (#256). A session keeps the hooks it started with, so `swf-rules-scan.mjs` has a **Since the update** column: read first / transcripts in sessions started after the swf plugin's last update on the machine. The miss list marks sessions that started before it, and the maintenance step judges its 80% bar on that column (`sinceUpdate` in the JSON).
+- **The end-of-turn check accepts an ask label with words in brackets** (#256), such as **Needs you (manager):**. The other refused turns sampled for the issue broke the rule it checks, that every open ask stands at the top every turn, so the check is otherwise unchanged.
 - The on-demand hook also runs before a bare `start_session` call, not only `mcp__…__start_session` (#256).
-- **New rule: versions move at release** (#262, `rules.md` "Before you add or change"). A version consumers see moves at most once between releases, and a merge that installed copies pull counts as a release. The pre-PR review brief says unreleased work needs no version bump. Other lines in `rules.md` and `windows.md` were shortened by as much, so the size cap stays.
+- **New rule: versions move at release** (#262, `rules.md` "Before you add or change"). A version consumers see moves at most once between releases, and a merge that installed copies pull counts as a release. The pre-PR review brief says unreleased work needs no version bump. To stay under the size cap, other lines in `rules.md` and `windows.md` were shortened, and these were dropped: "Pick the tier yourself" (alarms), "Green CI doesn't replace it" (the review) and the `tail -n 5` trap.
 
 By hand: nothing.
 

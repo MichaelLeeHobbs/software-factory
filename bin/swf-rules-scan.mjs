@@ -220,7 +220,7 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
     out.push('', `## Not read first (newest ${Math.min(top, misses.length)} of ${misses.length})`, '');
     for (const m of misses.slice(0, top)) {
       const who = `${m.title ?? m.session ?? '?'}${m.subagent ? ' (subagent)' : ''}`;
-      out.push(`- ${m.rule}, ${m.status}: \`${m.trigger}\` in ${who}, ${m.folder}${m.at ? `, ${m.at.slice(0, 16)}` : ''}${m.sinceUpdate === false ? ', before the update' : ''}`);
+      out.push(`- ${m.rule}, ${m.status}: \`${m.trigger}\` in ${who}, ${m.folder}${m.at ? `, ${m.at.slice(0, 16)}` : ''}${m.sinceUpdate === false ? ', session started before the update' : ''}`);
     }
   }
   if (skipped.length || badLines) out.push('', `Skipped ${skipped.length} unreadable transcripts and ${badLines} bad lines.`);

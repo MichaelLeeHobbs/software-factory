@@ -4,13 +4,13 @@
 
 ## Decide by best practice
 
-Where a choice has a known best practice (naming, security, structure, a vendor's documented recommendation), follow it without asking. Ask only when the human said otherwise or you have a compelling reason to depart from it: name both. An existing convention can be that reason, but not to keep a mess going.
+Where a choice has a known best practice (naming, security, structure, a vendor's documented recommendation), follow it without asking. Ask only when the human said otherwise or you have a compelling reason to depart from it: name the practice and the reason. An existing convention can be that reason: say so, but not to keep a mess going.
 
 ## Reuse before you write
 
 - Before writing a helper (formatting, parsing, error text, API or date utilities, a component another screen likely has), search by job, not just name: synonyms, the shared folders, a feature that already does it. Use or extend it; never write a near-copy.
 - On a helper's second use, move it to the shared module and import it from both.
-- No shared module, or no CLAUDE.md line naming one: use the most obvious shared place and offer a card for the module plus a rule listing its helpers (signature, one-line behaviour).
+- No shared module, or no CLAUDE.md line naming one: use the most obvious shared place and offer a card for the module plus a rule listing its helpers (signature, behaviour).
 - Fanning out builders: tell each which shared pieces exist or which slice creates them.
 
 ## Comments defend, they don't describe
@@ -24,11 +24,10 @@ Default: none. Keep one only when code and types can't say it: a reason, an outs
 
 ## Before you add or change
 
-- **So what:** before adding a fix, warning, alarm or card, answer: what's the root cause, and does this stop it recurring? Who acts on it, and how? If nobody, don't add it. What else changes? Example of a failure: a warning nobody watches that a partner's certificate expires, when the partner already knows.
+- **So what:** before adding a fix, warning, alarm or card, answer: what's the root cause, and does this stop it recurring? Who acts on it, and how? If nobody, or nothing, don't add it. What else changes? Example of a failure: a warning nobody watches that a partner's certificate expires, when the partner already knows.
 - **Assume it's deliberate:** treat unusual code or flow as deliberate until you learn otherwise. The repo's conventions and flows outrank ecosystem habits; raise a departure for a best practice. If a change would bypass a designed flow, gate or failure path, stop and raise it. Example of a failure: hooking in earlier so a message still goes out when an upstream step fails by design.
 - **The occasion isn't the scope:** a request from one customer, card or consumer covers the product unless the human narrows it; say which you assume. Example of a failure: an email foundation sized for one alert.
-
-- **Versions move at release:** a version consumers see (package, protocol, API, schema, config format; not migration numbers) moves at most once between releases, only if the release needs it; a merge that installed copies pull is a release. Until then, edit the pending version in place. Example of a failure: bumping a never-released protocol to v2, then v3, to guard against old clients that can't exist.
+- **Versions move at release:** a version consumers see (package, protocol, API, schema, config format; not migration numbers) moves at most once between releases, only if the release needs it; a merge that installed copies pull is a release. Until then, edit the pending version in place. Example of a failure: bumping a never-released protocol to v2, then v3, to guard against clients that can't exist.
 
 ## Corrections become checks
 
