@@ -10,13 +10,13 @@ The script is `node ~/.claude/swf/bin/swf-review-findings.mjs` (written `rf` bel
 
 ## 2. Merged changes
 
-For each repo, with the verbs (`swf:verbs`, the adapter its profile's `host:` names), `search-changes` for changes merged in the last 30 days, with each one's body; run nothing beyond what the adapter's `search-changes` row says for that. Save the result as it comes, a JSON array, to `<out>/work/<k>-changes.json` (`<k>` counting the repos), without reading the bodies yourself: the script reads them. A repo whose search fails is skipped; count it.
+For each repo, with the verbs (`swf:verbs`, the adapter its profile's `host:` names), `search-changes` for changes merged in the last 30 days, with each one's body; run nothing beyond what the adapter's `search-changes` row says for that. Save the result as it comes, a JSON array, to `<out>/work/<k>-changes.json` (`<k>` counting the repos), without reading the bodies yourself: the script reads them. A change whose body couldn't be read (the adapter's output didn't parse, or had no body field) stays in the array with its number and no `body` or `description` field: never write an empty body for it, which would read as a PR with nothing to find. A repo whose search fails is skipped; count it.
 
 If no repo's search succeeded, stop here and report the step as failed (`failed: no merged changes could be read`), so the night's open `reviews:` items are carried rather than cleared.
 
 ## 3. Review sections
 
-For each repo, `rf sections --repo <repo as the host names it, acme/app> < <out>/work/<k>-changes.json > <out>/work/<k>-sections.json`, and read those files. Each change's `mustChange` lists its must-change findings, one line each. Where it is `null` the script couldn't read the must-change group safely, and `review` holds the whole Review section: take from it only what the reviewer said must change before merge, never optional notes or what it couldn't check. A `review` of `null` means the PR has no Review section; skip it.
+For each repo, `rf sections --repo <repo as the host names it, acme/app> < <out>/work/<k>-changes.json > <out>/work/<k>-sections.json`, and read those files. Each change's `mustChange` lists its must-change findings, one line each. Where it is `null` the script couldn't read the must-change group safely, and `review` holds the whole Review section: take from it only what the reviewer said must change before merge, never optional notes or what it couldn't check. A `review` of `null` means the PR has no Review section; skip it. A change with `unreadable: true` had no body to read: count it per repo, and never count it as a PR that found nothing. If every change in every repo is unreadable, stop and report the step as failed (`failed: all <u> merged PRs were unreadable; check the host adapter's search-changes row`), so open `reviews:` items are carried rather than cleared.
 
 ## 4. Classes
 
@@ -32,8 +32,10 @@ Run the steps, then show each repeat with its PRs. For one the human wants made 
 
 ## Unattended run (nightly)
 
-Report in a headline line, `<n> merged PRs read in <r> repos (<s> skipped), <k> repeated findings`, then one item per repeat:
+Report in a headline line, `<n> merged PRs found (<u> of them unreadable) in <r> repos (<s> skipped), <k> repeated findings`, then one item per repeat:
 
 `- [reviews: repeated finding <class>] <count> PRs in 30 days (<repos>): make it a check, per "Corrections become checks"; <PR links>`
 
-"For the human: nothing" when nothing repeats. Classes, counts and links only: never quote a finding, a PR body or a transcript.
+When any PR was unreadable, add one item: `- [reviews: unreadable PR bodies] <u> merged PRs in <repos> had no body the script could read: check the host adapter's search-changes row`.
+
+"For the human: nothing" only when nothing repeats and no PR was unreadable. Classes, counts and links only: never quote a finding, a PR body or a transcript.
