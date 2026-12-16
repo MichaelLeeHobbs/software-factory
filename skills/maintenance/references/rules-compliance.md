@@ -10,7 +10,7 @@ node ~/.claude/swf/bin/swf-rules-scan.mjs --hours 168 --out <home>/rules
 
 It prints one row per rule over the last 7 days: transcripts and sessions where the rule's moment came up, how many read the file first, late or never, and the newest misses. The full JSON is in `<home>/rules/<date>.json`. A rule's moment is matched from tool calls (a dependency command, a UI file edit, a repo config change, a card moved to its finish state, a PR merged or a card filed), so treat the rates as a signal, not proof. Main and subagent transcripts are checked separately.
 
-**Since the update** counts only the sessions started after the swf plugin's last update on this machine (`sinceUpdate` in the JSON; null when there is no install record). A session keeps the hooks it started with, so a miss from before the update says nothing about the installed version; the miss list marks those.
+**Since the update** counts only the sessions started after the swf plugin's last update on this machine (`sinceUpdate` in the JSON; null when there is no install record). A session normally keeps the hooks it started with, so a miss from before the update says nothing about the installed version; the miss list marks those.
 
 It also prints the UI skill adoption line: of the transcripts that edited a UI file, how many loaded `modern-web-guidance` or a repo's `create-ui`/`refactor-ui` (a `Skill` call), how many before the first UI edit, subagents apart, and the top repos (`uiSkill` in the JSON). Typing a skill's slash command isn't a `Skill` call, so the count runs low.
 

@@ -132,7 +132,7 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   }
   const rules = Object.fromEntries(Object.keys(RULES).map((r) => [r, { triggered: 0, sessions: 0, 'read-first': 0, 'read-late': 0, missed: 0 }]));
   const sessionsByRule = Object.fromEntries(Object.keys(RULES).map((r) => [r, new Set()]));
-  // A session keeps the hooks it started with and a subagent runs its parent's, so only sessions started after the
+  // A session normally keeps the hooks it started with and a subagent runs its parent's, so only sessions started after the
   // last update show what the installed version delivers (#256).
   const updatedAt = projectsDir ? pluginUpdatedAt(projectsDir) : null;
   const starts = new Map(transcripts.filter((t) => !t.isSubagent).map((t) => [`${t.project}/${t.sessionId}`, t.startedAt]));
@@ -264,7 +264,7 @@ or Resolved, a GitHub issue closed, a GitHub PR merged, a card created), a write
 file (tests), or another session started (sessions). The swf hook's
 delivery of a rule counts as reading it. Main and subagent
 transcripts are checked separately; Bash and PowerShell calls both count.
-A session keeps the hooks it started with, so "Since the update" counts only the sessions
+A session normally keeps the hooks it started with, so "Since the update" counts only the sessions
 started after the swf plugin's last update (installed_plugins.json, in the plugins folder
 beside the transcripts' folder).
 It also counts the transcripts that edit a UI file and how many of them load a UI skill
