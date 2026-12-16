@@ -321,7 +321,7 @@ function breakStale(path, held) {
 export async function takeLock({ host, port, waitSeconds = 3600, ttlMinutes = 240, now = Date.now, onWait = () => {}, starts = processStarts }) {
   const path = lockFile(host, port);
   mkdirSync(join(path, '..'), { recursive: true });
-  const until = now() + waitSeconds * 1000;
+  let until;
   const procStart = startOf(process.pid, starts);
   const seen = new Map();
   const startsOnceAMinute = (pids) => {
@@ -342,6 +342,8 @@ export async function takeLock({ host, port, waitSeconds = 3600, ttlMinutes = 24
       await sleep(50);
       continue;
     }
+    // The wait counts from the first live holder seen: the process-start queries before it can take seconds (#281).
+    until ??= now() + waitSeconds * 1000;
     if (now() >= until) return { path, busy: held };
     if (!told) onWait(held);
     told = true;
