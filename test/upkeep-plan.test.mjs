@@ -162,7 +162,7 @@ describe('upkeep-plan CLI', () => {
 });
 
 describe('the R8 estimate for an entry with no estimator of its own', () => {
-  it("scales the entry's last five runs' per-file rates on this machine, never below the smallest run", () => {
+  it("scales the entry's last five runs' per-file rates on this machine, never below the cheapest run that covered no more files", () => {
     const e = env();
     writeLines(runsLogPath(e), [
       { entry: 'debt-ledger', files: 10, tokens: 900_000 },
@@ -173,7 +173,19 @@ describe('the R8 estimate for an entry with no estimator of its own', () => {
       ...Array.from({ length: 3 }, () => ({ entry: 'debt-ledger', files: 40, tokens: 100_000 })),
     ]);
     assert.deepEqual(estimateTokens({ entry: 'debt-ledger', files: 200, env: e }), { from: 'history', runs: 5, per_file: [2000, 3000], low: 400_000, point: 500_000, high: 600_000 });
-    assert.deepEqual(estimateTokens({ entry: 'debt-ledger', files: 10, env: e }), { from: 'history', runs: 5, per_file: [2000, 3000], low: 100_000, point: 100_000, high: 100_000 });
+    assert.deepEqual(estimateTokens({ entry: 'debt-ledger', files: 10, env: e }), { from: 'history', runs: 5, per_file: [2000, 3000], low: 20_000, point: 25_000, high: 30_000 }, 'runs over more files set no floor');
+    assert.deepEqual(estimateTokens({ entry: 'debt-ledger', files: 45, env: e }), { from: 'history', runs: 5, per_file: [2000, 3000], low: 100_000, point: 112_500, high: 135_000 }, 'a 40-file run costing 100,000 floors a 45-file estimate');
+  });
+
+  it('widens a range built from fewer than three runs to at least half to double their mean rate', () => {
+    const e = env();
+    writeLines(runsLogPath(e), [{ entry: 'debt-ledger', files: 100, tokens: 1_000_000 }]);
+    const one = estimateTokens({ entry: 'debt-ledger', files: 300, env: e });
+    assert.deepEqual(one, { from: 'history', runs: 1, per_file: [5000, 20_000], low: 1_500_000, point: 3_000_000, high: 6_000_000 });
+    assert.equal(estimateLine('debt-ledger', 300, one), "Estimate: 1,500,000 to 6,000,000 weighted tokens for 300 files, from debt-ledger's last run on this machine (5,000 to 20,000 a file, at least half to double the mean until it has 3 runs).");
+    writeLines(runsLogPath(e), [{ entry: 'debt-ledger', files: 100, tokens: 1_000_000 }, { entry: 'debt-ledger', files: 100, tokens: 1_200_000 }, { entry: 'debt-ledger', files: 100, tokens: 800_000 }]);
+    assert.deepEqual(estimateTokens({ entry: 'debt-ledger', files: 100, env: e }).per_file, [8000, 12_000], 'three runs: their own spread');
+    assert.match(estimateLine('debt-ledger', 1, estimateTokens({ entry: 'debt-ledger', files: 1, env: e })), / for 1 file, /);
   });
 
   it("starts from survey.md's first-run figure, half to double, and says it is a guess; an unknown entry gets none", () => {
@@ -202,9 +214,10 @@ describe('the R8 estimate for an entry with no estimator of its own', () => {
     writeLines(runsLogPath(e), [{ entry: 'debt-ledger', files: 100, tokens: 1_000_000 }]);
     const out = planCli(['estimate', '--entry', 'debt-ledger', '--files', '200', '--weekly', '40@2026-12-14T09:00:00Z'], e, NOW);
     assert.deepEqual(out.lines, [
-      "Estimate: 2,000,000 to 2,000,000 weighted tokens for 200 files, from debt-ledger's last run on this machine (10,000 to 10,000 a file).",
-      'Weekly limit: 2% to 2% of it for this run, 58% to 58% left after; resets 2026-12-14T09:00:00Z.',
+      "Estimate: 1,000,000 to 4,000,000 weighted tokens for 200 files, from debt-ledger's last run on this machine (5,000 to 20,000 a file, at least half to double the mean until it has 3 runs).",
+      'Weekly limit: 1% to 4% of it for this run, 56% to 59% left after; resets 2026-12-14T09:00:00Z.',
     ]);
+    assert.throws(() => planCli(['estimate', '--files', '3'], e, NOW), /estimate needs --entry <entry>/);
     const r = spawnSync(process.execPath, [CLI, 'estimate', '--entry', 'my-audit', '--files', '3'], { encoding: 'utf8', env: { ...process.env, ...env() } });
     assert.equal(r.status, 2);
     assert.match(r.stderr, /^no runs of my-audit in .* and no first-run figure for it in survey\.md: estimate by hand/);

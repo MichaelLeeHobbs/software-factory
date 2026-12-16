@@ -213,8 +213,8 @@ record no metric (evidence `none` or `suite`) skip this step.
    stands: carry it forward. Write a report whose header has the current commit, the last
    value and today's date, then `Carried from <last commit>: no candidate changed (<the probe's why>).`,
    then the previous report's body; append a ledger line copying the last line's `metric`, `value`,
-   `comparable`, `check`, `degraded` and `method`, with the current `commit` and `at` and `"carried":
-   "<last commit>"`. No model time, no canaries beyond the probe canary. The run is done there: append
+   `comparable`, `check`, `degraded` and `method`, with the current `commit` and `at`, `"carried":
+   "<last commit>"`, `"tokens": 0` and `files` R8's file count. No model time, no canaries beyond the probe canary. The run is done there: append
    no settled lines, since the carried body's decisions were appended when they were made. Otherwise
    go on.
 2. **Count.** Check the whole scope, with the probe canary (`--work <work folder>`): a known candidate
@@ -223,8 +223,8 @@ record no metric (evidence `none` or `suite`) skip this step.
 3. **Zero.** When the scope holds no candidate and the canary was found, the run is done: write a
    report whose header has the commit, value 0 and the date, then `No candidates: <the check's
    evidence>. Probe canary: found.`, and append a ledger line with `check` `pass`, `degraded` `false`,
-   `method` `ok`, `value` 0 and `comparable` `mode=full`. That is a real 0, shown as clean; it is not
-   the empty condition (R9), so add no `empty=1`.
+   `method` `ok`, `value` 0, `comparable` `mode=full`, `"tokens": 0` and `files` R8's file count. That is a real 0, shown as clean; it is not
+   the empty condition (R9), so add no `empty=1`. A line with `tokens` 0 is never logged for R8's estimate.
 
 **R1. What a run writes.** In the target repo, only the entry's catalog folder (under the ledger home,
 LEDGER.md "Where") and one ledger line. It edits no code and commits nothing, unless the entry says it
@@ -356,8 +356,8 @@ is type-rhythm's logged-out canary, which its tool takes as a `no_signin` record
 canary needing such a construct adds that input to its tool with it.
 
 **R8. Budget and one approval.** Estimate cost as a range of weighted tokens from the real counts (plus
-build, render or query time where the entry has them). An entry with no estimator of its own gets the range from
-`node ~/.claude/swf/bin/upkeep-plan.mjs estimate --entry <entry> --files <files in scope> --weekly <pct>[@<reset>]`:
+build, render or query time where the entry has them). **R8's file count** of a scope is the number of files git lists in it, the same for every entry whatever its candidates are: `git -C <repo> ls-files --cached --others --exclude-standard -- <scope>`, counted by line. An entry with no estimator of its own gets the range from
+`node ~/.claude/swf/bin/upkeep-plan.mjs estimate --entry <entry> --files <R8's file count> --weekly <pct>[@<reset>]`:
 its last runs on this machine, or before its first run survey.md's first-run figure, which is a guess: say so in the approval. Lead the approval with the share of the weekly
 usage limit the run takes, as a range, and what is left after it, and the same for the 5-hour window
 when it is listed. Read the usage from the desktop app's `get_usage` ("Weekly · all models"
@@ -446,7 +446,7 @@ rule replaces any other model-spend figure or unit an entry's `REPORT.md` shows 
 from tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
 time). Then append the run record with `upkeep-append.mjs ledger`, never Edit or Write
 ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"), one line in the format LEDGER.md "The record" gives, with the entry's own metric and
-`comparable` fields, R9's `method`, the tool's `weighted` as `tokens` and its `cents` (left out when the tool printed `null`), and the number of files in scope as `files` (`null` for an entry that counts none). `tokens` is `null` only when the spend tool failed, with that failure in `tokens_why`. Then append each item of the report's decision list to `settled.jsonl` as `{"decision": "<its first line>", "date": "<today>", "open": true}` with `upkeep-append.mjs settled`: the next launch check refuses the scope until each is settled (R12 step 4). Hand back the report path, its
+`comparable` fields, R9's `method`, the tool's `weighted` as `tokens` and its `cents` (left out when the tool printed `null`), and R8's file count of the scope as `files` (`null` only when git could not list it). `tokens` is `null` only when the spend tool failed, with that failure in `tokens_why`. Then append each item of the report's decision list to `settled.jsonl` as `{"decision": "<its first line>", "date": "<today>", "open": true}` with `upkeep-append.mjs settled`: the next launch check refuses the scope until each is settled (R12 step 4). Hand back the report path, its
 header and the decision list, each decision as a **Decide** line with its choices, your pick and the why
 (`swf:where-we-stand`'s `references/end-of-turn.md`).
 

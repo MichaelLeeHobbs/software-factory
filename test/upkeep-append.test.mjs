@@ -152,19 +152,31 @@ test('a ledger line says its tokens and files, or why the spend is unknown; a me
   const config = join(main, '..', 'swf', 'config.json');
   const runs = join(main, '..', 'swf', 'upkeep', 'runs.jsonl');
   const ledger = (fields) => {
-    const r = spawnSync(process.execPath, [tool, 'ledger', '--root', main], { input: JSON.stringify({ skill: 'debt-ledger', scope: '.', at: '2026-12-16T10:00:00Z', check: 'pass', ...fields }), encoding: 'utf8', env: { ...process.env, SWF_CONFIG: config } });
+    const r = spawnSync(process.execPath, [tool, 'ledger', '--root', main], { input: JSON.stringify({ skill: 'debt-ledger', scope: '.', at: '2026-12-16T10:00:00Z', check: 'pass', degraded: false, comparable: 'mode=full', ...fields }), encoding: 'utf8', env: { ...process.env, SWF_CONFIG: config } });
     return { exit: r.status, out: r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), stderr: r.stderr };
   };
-  for (const fields of [{ files: 3 }, { tokens: null, files: 3 }, { tokens: null, tokens_why: ' ', files: 3 }, { tokens: '9', files: 3 }, { tokens: 1.5, files: 3 }, { tokens: 9 }, { tokens: 9, files: -1 }, { tokens: 9, tokens_why: '', files: 3 }]) {
+  const refused = [
+    [{ files: 3 }, 'missing_field'],
+    [{ tokens: 9 }, 'missing_field'],
+    [{ tokens: null, files: 3 }, 'bad_field'],
+    [{ tokens: null, tokens_why: ' ', files: 3 }, 'bad_field'],
+    [{ tokens: '9', files: 3 }, 'bad_field'],
+    [{ tokens: 1.5, files: 3 }, 'bad_field'],
+    [{ tokens: 9, files: -1 }, 'bad_field'],
+    [{ tokens: 9, files: '3' }, 'bad_field'],
+    [{ tokens: 9, tokens_why: '', files: 3 }, 'bad_field'],
+  ];
+  for (const [fields, reason] of refused) {
     const r = ledger(fields);
-    assert.deepEqual([r.exit, r.out[0]?.reason], [2, 'missing_field'], JSON.stringify(fields));
+    assert.deepEqual([r.exit, r.out[0]?.reason], [2, reason], JSON.stringify(fields));
     assert.match(r.stderr, /a ledger line needs "(tokens|files)"|"tokens_why" is a non-empty reason/);
   }
   assert.equal(existsSync(join(main, '.claude')), false, 'a refused line writes nothing');
   assert.deepEqual(ledger({ tokens: null, tokens_why: 'no transcripts in this runtime', files: 3 }).out.map((r) => r.t), ['appended']);
-  assert.deepEqual(ledger({ tokens: 0, files: null, value: 0 }).out.map((r) => r.t), ['appended'], 'a zero spend and no file count are recorded, not logged');
-  assert.deepEqual(ledger({ tokens: 9000, files: 30, carried: 'abc1234' }).out.map((r) => r.t), ['appended'], 'a carried result is not a run of the entry');
-  assert.deepEqual(ledger({ tokens: 9000, files: 30, check: 'fail' }).out.map((r) => r.t), ['appended']);
+  assert.deepEqual(ledger({ tokens: 0, files: 30, value: 0 }).out.map((r) => r.t), ['appended'], "R0's no-candidates line spends 0 and is not logged");
+  assert.deepEqual(ledger({ tokens: 9000, files: null }).out.map((r) => r.t), ['appended'], 'no file count is recorded, not logged');
+  const notFull = [{ carried: 'abc1234' }, { check: 'fail' }, { check: 'partial' }, { degraded: 'parser' }, { comparable: 'mode=full;empty=1', value: 0 }];
+  for (const fields of notFull) assert.deepEqual(ledger({ tokens: 9000, files: 30, ...fields }).out.map((r) => r.t), ['appended'], `${JSON.stringify(fields)} is not a full run of the entry`);
   assert.equal(existsSync(runs), false);
   const logged = ledger({ tokens: 120000, files: 40 });
   assert.deepEqual(logged.out.map((r) => r.t), ['appended', 'run_logged']);

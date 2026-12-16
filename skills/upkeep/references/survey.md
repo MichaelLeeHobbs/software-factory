@@ -21,7 +21,7 @@ comparability fields, its report) comes from the skill's own run record in the l
   and never sooner than 7 days after its last valid run. A `runtime` unit is due after this many days.
   A `suite` unit is due once its scope's test cases grew by this share of the count its last run left (the ledger line's `cases`, counted after the purge's deletions), and by at least the stated number of cases (the floor), whichever is more.
   The user may change a threshold in chat; say so in the scorecard stamp, and pass it to the launch check as `--due <n>` (for `suite`, the percentage; the floor stays). `bin/upkeep-lib.mjs` holds the Evidence and Due columns as `DUE`, and `upkeep-append check` refuses a unit that is not due; change both together.
-- **First run.** Weighted tokens a file for R8's estimate before the entry has run on this machine: `upkeep-plan.mjs estimate` gives half to double this times the in-scope file count, and the approval calls it a guess. After the first run, the estimate comes from the entry's own runs in `upkeep/runs.jsonl` beside the config. `bin/upkeep-lib.mjs` holds this column as `FIRST_RUN`; change both together.
+- **First run.** Weighted tokens a file for R8's estimate before the entry has run on this machine: `upkeep-plan.mjs estimate` gives half to double this times SKILL.md R8's file count of the scope, and the approval calls it a guess. After the first run, the estimate comes from the entry's own runs in `upkeep/runs.jsonl` beside the config. `bin/upkeep-lib.mjs` holds this column as `FIRST_RUN`; change both together.
 
 | Skill | Domain | Scope unit | Probe (applies when) | Setup | Evidence | Due | First run |
 |---|---|---|---|---|---|---|---|

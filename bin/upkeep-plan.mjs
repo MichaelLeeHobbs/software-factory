@@ -14,9 +14,10 @@ export const USAGE = `Usage: upkeep-plan.mjs --tokens <low>-<high> [--point <tok
 
 estimate works out the range itself, for an entry with no estimator of its own: from the
 entry's last 5 runs in upkeep/runs.jsonl beside the config (which upkeep-append.mjs ledger
-appends to), tokens a file from lowest to highest times --files, never below the smallest
-run's total, the point at the mean rate; with no run yet, survey.md's "First run" figure,
-half to double, and the first line says it is a guess. It prints the same view, with
+appends to), tokens a file from lowest to highest (at least half to double the mean under 3
+runs) times --files, never below the cheapest of those runs that covered no more files, the
+point at the mean rate; with no run yet, survey.md's "First run" figure, half to double, and
+the first line says it is a guess. --files is SKILL.md R8's file count of the scope. It prints the same view, with
 "estimate" ({from: "history" or "first_run", runs, per_file, low, point, high}) and that
 sentence first in "lines".
 
@@ -54,10 +55,12 @@ export const planLogPath = (env) => upkeepPath(env, 'plan.jsonl');
 export const runsLogPath = (env) => upkeepPath(env, 'runs.jsonl');
 
 const LAST_RUNS = 5;
+export const FEW_RUNS = 3;
 
 // R8's range of weighted tokens for `entry` on `files` in-scope files: per-file rates of its last runs on this
-// machine, lowest to highest, times `files`, never below the smallest of those runs; before any run, survey.md's
-// first-run figure, half to double.
+// machine, lowest to highest, widened to at least half to double the mean while there are fewer than FEW_RUNS, times
+// `files`, never below the cheapest of those runs that covered no more files; before any run, survey.md's first-run
+// figure, half to double.
 export function estimateTokens({ entry, files, env = process.env }) {
   const runs = readJsonl(runsLogPath(env))
     .filter((r) => r?.entry === entry && positive(r.files) && positive(r.tokens))
@@ -68,9 +71,11 @@ export function estimateTokens({ entry, files, env = process.env }) {
     return { from: 'first_run', runs: 0, per_file: [rate / 2, rate * 2], low: Math.round((rate / 2) * files), point: Math.round(rate * files), high: Math.round(rate * 2 * files) };
   }
   const rates = runs.map((r) => r.tokens / r.files);
-  const floor = Math.min(...runs.map((r) => r.tokens));
-  const [lo, hi] = [Math.min(...rates), Math.max(...rates)];
   const mean = rates.reduce((n, r) => n + r, 0) / rates.length;
+  let [lo, hi] = [Math.min(...rates), Math.max(...rates)];
+  if (runs.length < FEW_RUNS) [lo, hi] = [Math.min(lo, mean / 2), Math.max(hi, mean * 2)];
+  const smaller = runs.filter((r) => r.files <= files).map((r) => r.tokens);
+  const floor = smaller.length ? Math.min(...smaller) : 0;
   const at = (rate) => Math.max(floor, Math.round(rate * files));
   return { from: 'history', runs: runs.length, per_file: [Math.round(lo), Math.round(hi)], low: at(lo), point: at(mean), high: at(hi) };
 }
@@ -78,10 +83,10 @@ export function estimateTokens({ entry, files, env = process.env }) {
 const thousands = (n) => n.toLocaleString('en-US');
 
 export function estimateLine(entry, files, est) {
-  const range = `${thousands(est.low)} to ${thousands(est.high)} weighted tokens for ${thousands(files)} files`;
-  return est.from === 'first_run'
-    ? `First run of ${entry} on this machine: a guess, ${range} (survey.md's ${thousands(FIRST_RUN[entry])} a file, half to double).`
-    : `Estimate: ${range}, from ${entry}'s last ${est.runs === 1 ? 'run' : `${est.runs} runs`} on this machine (${thousands(est.per_file[0])} to ${thousands(est.per_file[1])} a file).`;
+  const range = `${thousands(est.low)} to ${thousands(est.high)} weighted tokens for ${thousands(files)} ${files === 1 ? 'file' : 'files'}`;
+  if (est.from === 'first_run') return `First run of ${entry} on this machine: a guess, ${range} (survey.md's ${thousands(FIRST_RUN[entry])} a file, half to double).`;
+  const widened = est.runs < FEW_RUNS ? `, at least half to double the mean until it has ${FEW_RUNS} runs` : '';
+  return `Estimate: ${range}, from ${entry}'s last ${est.runs === 1 ? 'run' : `${est.runs} runs`} on this machine (${thousands(est.per_file[0])} to ${thousands(est.per_file[1])} a file${widened}).`;
 }
 
 export class PlanError extends Error {}
@@ -217,10 +222,11 @@ function estimateCli(argv, env, now) {
   } catch (e) {
     throw new PlanError(e.message);
   }
+  if (!values.entry) throw new PlanError('estimate needs --entry <entry>');
   if (!/^[1-9]\d{0,6}$/.test(values.files ?? '')) throw new PlanError('--files is the in-scope file count, a whole number above 0');
   const files = Number(values.files);
   const est = estimateTokens({ entry: values.entry, files, env });
-  if (!est) throw new PlanError(`no runs of ${values.entry ?? '(no --entry)'} in ${runsLogPath(env)} and no first-run figure for it in survey.md: estimate by hand`);
+  if (!est) throw new PlanError(`no runs of ${values.entry} in ${runsLogPath(env)} and no first-run figure for it in survey.md: estimate by hand`);
   const config = readConfig(configPath(env));
   const view = planView({ tokens: est, readings: parseReadings(values, { config, now }), env, config, now });
   return { entry: values.entry, files, estimate: est, ...view, lines: [estimateLine(values.entry, files, est), ...planLines(view)] };

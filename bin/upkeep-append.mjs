@@ -22,7 +22,12 @@ export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo> [--stage <di
        upkeep-append.mjs check-records --root <repo> --base <rev> [--canaries <file>]...
 
 ledger, settled and line read one JSON object, on one line, from standard input and append it to
-  ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill")
+  ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill"; "tokens", a
+           whole number or null beside a non-empty "tokens_why"; and "files", a whole number
+           or null: missing_field when one is absent, bad_field when it has another value). A
+           run that passed in full (check "pass", degraded false, no empty=1, not carried)
+           with tokens and files above 0 is also logged to upkeep/runs.jsonl beside the
+           config for upkeep-plan.mjs estimate: {"t":"run_logged","path":"<file>"}
   settled: <ledger home>/<entry>/<package>/settled.jsonl, a decision (it needs a string
            "decision", and "open": true or a non-empty "rule", "lint" or "reason")
   line:    <ledger home>/<entry>/<package>/<name>.jsonl, such as a history line
@@ -79,7 +84,8 @@ Exit codes: 0 done; 1 done, but the file is not what it should be (something els
 it meanwhile; an appended record's line is null): check it, or check-records (or apply's
 check after writing) found problems, each named in "problems"; 2 nothing written: usage,
 a staged record apply's check refused (its "problems" name each), a bad manifest line,
-input that is empty, not UTF-8, not one JSON object on one line, lacking its key, or a
+input that is empty, not UTF-8, not one JSON object on one line, lacking its key (or a
+ledger line's tokens or files: missing_field, or bad_field for a bad value), or a
 .jsonl line that is not an object (line names it), two catalog homes (named on stderr), a
 scope the entry may not run at (wrong_scope or no_scope, named on stderr), or a check refused as
 unsettled or not_due (named on stderr); 3 internal error, such
@@ -257,10 +263,10 @@ function lineFor(parsed, stdin) {
   if (parsed.kind === 'ledger') {
     const rec = JSON.parse(text);
     if (typeof rec.scope === 'string') refuseScope(rec.skill, scopePath(rec.scope.replace(/\\/g, '/')), 1);
-    const missing = spendProblem(rec);
-    if (missing) {
-      process.stderr.write(`${missing}\n`);
-      throw new ToolError(1, 'missing_field');
+    const problem = spendProblem(rec);
+    if (problem) {
+      process.stderr.write(`${problem.text}\n`);
+      throw new ToolError(1, problem.reason);
     }
   }
   return text;
@@ -285,22 +291,28 @@ const count = (v) => Number.isInteger(v) && v >= 0;
 // R10: a new run record says what it spent and how many files it covered, or why the spend is unknown. Lines already
 // in a ledger without them stay valid.
 function spendProblem(rec) {
-  if (!(count(rec.tokens) || (rec.tokens === null && typeof rec.tokens_why === 'string' && rec.tokens_why.trim()))) {
-    return 'a ledger line needs "tokens", the weighted tokens upkeep-spend.mjs printed (a whole number), or "tokens": null with a non-empty "tokens_why" (R10)';
-  }
-  if (Object.hasOwn(rec, 'tokens_why') && !(typeof rec.tokens_why === 'string' && rec.tokens_why.trim())) return '"tokens_why" is a non-empty reason or left out (R10)';
-  if (!(count(rec.files) || rec.files === null)) return 'a ledger line needs "files", the in-scope file count the run covered (a whole number), or null when it has none (R10)';
+  const why = typeof rec.tokens_why === 'string' && rec.tokens_why.trim();
+  const tokens = 'a ledger line needs "tokens", the weighted tokens upkeep-spend.mjs printed (a whole number), or "tokens": null with a non-empty "tokens_why" (R10)';
+  const files = 'a ledger line needs "files", R8\'s file count of the scope (a whole number), or null when it could not be counted (R10)';
+  if (!Object.hasOwn(rec, 'tokens')) return { reason: 'missing_field', text: tokens };
+  if (!(count(rec.tokens) || (rec.tokens === null && why))) return { reason: 'bad_field', text: tokens };
+  if (Object.hasOwn(rec, 'tokens_why') && !why) return { reason: 'bad_field', text: '"tokens_why" is a non-empty reason or left out (R10)' };
+  if (!Object.hasOwn(rec, 'files')) return { reason: 'missing_field', text: files };
+  if (!(count(rec.files) || rec.files === null)) return { reason: 'bad_field', text: files };
   return null;
 }
 
-// The machine-wide run log upkeep-plan.mjs estimate learns from (R8): a run that spent and covered files, and did
-// not carry a result forward. A failure to log leaves the ledger line in place.
+// The machine-wide run log upkeep-plan.mjs estimate learns from (R8): only a run that passed in full, spent and
+// covered files, since a carried, no-candidates, empty, degraded or partial run's rate says nothing about the next
+// full run. A failure to log leaves the ledger line in place.
 function logRun(root, rec) {
-  if (!(rec.tokens > 0 && rec.files > 0) || typeof rec.carried === 'string' || rec.check === 'fail') return [];
+  const full = rec.check === 'pass' && rec.degraded === false && typeof rec.carried !== 'string' && !/(^|;)empty=1(;|$)/.test(String(rec.comparable ?? ''));
+  if (!(full && rec.tokens > 0 && rec.files > 0)) return [];
   const path = runsLogPath(process.env);
   try {
     mkdirSync(dirname(path), { recursive: true });
-    appendFileSync(path, `${JSON.stringify({ at: rec.at ?? new Date().toISOString(), entry: rec.skill, scope: rec.scope ?? '.', repo: repoKey(root), files: rec.files, tokens: rec.tokens })}\n`);
+    const scope = scopePath(String(rec.scope ?? '.').replace(/\\/g, '/'));
+    appendFileSync(path, `${JSON.stringify({ at: rec.at ?? new Date().toISOString(), entry: rec.skill, scope, repo: repoKey(root), files: rec.files, tokens: rec.tokens })}\n`);
     return [{ t: 'run_logged', path }];
   } catch (e) {
     process.stderr.write(`the run was not logged to ${path}: ${e.message}\n`);
