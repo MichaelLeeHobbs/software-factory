@@ -14,3 +14,7 @@ Before the report:
 6. Nothing merged to a `main deploys: prod` repo without the human's yes for that PR or a grant in the brief.
 
 A batch runs these as checks 1 to 6, then its own: [swf:batch's check](../../batch/references/check.md).
+
+## The overview page
+
+Only when the brief has an **Overview:** line; report it as "overview". The page, read back at the brief's link, shows each wave's chip and the status as they are now ([swf:plan-overview](../../plan-overview/SKILL.md#check)), or the report says in one line why it couldn't be updated. Its failure is reported and never holds up the run.

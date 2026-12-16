@@ -28,6 +28,7 @@ A skill started by "you or Claude" also runs when you ask for it in plain words;
 | `swf:thinking` | Planning | you or Claude | Brainstorm a problem, or steelman both sides of an either/or |
 | `swf:shape-plan` | Planning | you or Claude | Work an idea into an agreed plan, then file the card or epic with a run brief |
 | `swf:debate-plan` | Planning | you or Claude | A panel of agents argues a design out in rounds (costly) |
+| `swf:plan-overview` | Planning | you or Claude | Put a plan on one page at a link that stays current through planning and the build |
 | `swf:explore` | Planning | you or Claude | A moonshot with a number to hit: benchmark, budgeted do-not-merge branch, findings, cards (costly) |
 | `swf:run-plan` | Building | you or Claude | Build a plan-ready card or epic wave by wave and open the PRs |
 | `swf:batch` | Building | you or Claude | Propose a batch of small cards from the board, stop for your pick, build each on a cheap builder, ship them as one PR with per-card evidence |

@@ -25,4 +25,6 @@ Before presenting a decision, re-check each fact under its **Rests on** against 
 
 3. Record each answer in the draft, with anything the human added, before presenting the next. An answer that changes a later decision's premise: re-check that premise before you present it.
 
+A plan that needs more than one card has an overview page: update it before the first decision and again when the walk ends or stops, not between ([swf:plan-overview, Rounds](../../plan-overview/SKILL.md#rounds)).
+
 The walk closes in shape-plan's own steps.
