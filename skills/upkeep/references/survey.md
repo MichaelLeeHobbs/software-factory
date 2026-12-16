@@ -15,11 +15,12 @@ comparability fields, its report) comes from the skill's own run record in the l
   `degraded` values a skill records, so a degraded run and a missing setup line up.
 - **model-auth.** The headless `claude` sign-in a lean run calls the model through. The Survey runs `node ~/.claude/swf/bin/swf-model.mjs check --no-probe`, which finds `claude` and reads its sign-in at no token cost and never sends the probe; any line it prints other than `ready:` makes the unit needs setup `model-auth`, with that line as the fix.
 - **Evidence.** `source` skills age by commits touching the scope; `runtime` skills by days, because
-  their evidence (logs, CI runs, rendered pages) changes without a commit. `none` skills record no
+  their evidence (logs, CI runs, rendered pages) changes without a commit. `suite` skills age by the test cases the scope's test files gained since the last run (`swf-test-delta.mjs`'s count), because what they clear builds up as tests are written. `none` skills record no
   metric and stay out of coverage.
 - **Due.** The default threshold. A `source` unit is due after this many commits touching its scope,
   and never sooner than 7 days after its last valid run. A `runtime` unit is due after this many days.
-  The user may change a threshold in chat; say so in the scorecard stamp, and pass it to the launch check as `--due <n>`. `bin/upkeep-lib.mjs` holds the Evidence and Due columns as `DUE`, and `upkeep-append check` refuses a unit that is not due; change both together.
+  A `suite` unit is due once its scope's test cases grew by this share of the count at its last run, and by at least the stated number of cases (the floor), whichever is more.
+  The user may change a threshold in chat; say so in the scorecard stamp, and pass it to the launch check as `--due <n>` (for `suite`, the percentage; the floor stays). `bin/upkeep-lib.mjs` holds the Evidence and Due columns as `DUE`, and `upkeep-append check` refuses a unit that is not due; change both together.
 
 | Skill | Domain | Scope unit | Probe (applies when) | Setup | Evidence | Due |
 |---|---|---|---|---|---|---|
@@ -37,7 +38,7 @@ comparability fields, its report) comes from the skill's own run record in the l
 | find-token-drift | design token drift | package | colour, spacing, radius, font-size, shadow or z-index values in styles or a theme file | a runtime with arbitrary-precision integers; **parser** for each style syntax (a hand-written fallback exists) | source | 25 commits |
 | pattern-census | convention coverage | package | a type-checker config (`tsconfig.json` or the language's equivalent) and a stated convention (agent context file, contributing guide, project skill or lint config) | **parser** with name resolution (a compiler or type-checker API) | source | 25 commits |
 | test-garden | slow, flaky and weak tests | repo | test files and a CI config file | the suite runs locally with per-test durations; **ci-history**: read access to the CI provider's runs for the flaky lane | runtime | 30 days |
-| test-purge | low-value tests | package | test files | the suite runs locally | none | never |
+| test-purge | low-value tests | package | test files | the suite runs locally | suite | 20%, at least 50 cases |
 | optimize-comments | comments | package | source files with comments | none | none | never |
 | optimize-docs | prose docs | tree | prose docs beyond agent instruction files (README, `docs/`, guides) | none | none | never |
 | guardrails | lint, dead-code and copy-detection setup | repo | a `package.json` at the root (a JavaScript or TypeScript repo) | dependencies install from the lockfile | none | never |

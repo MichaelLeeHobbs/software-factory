@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DUE } from '../bin/upkeep-lib.mjs';
+import { DUE, suiteGrowth, suiteGrowthText } from '../bin/upkeep-lib.mjs';
 import { dueReason, openDecisions } from '../bin/upkeep-append.mjs';
 import { git, isolateGit } from './fixtures/git-sandbox.mjs';
 
@@ -55,7 +55,8 @@ test('the due table is survey.md\'s Evidence and Due columns (#124)', () => {
   for (const line of lines.slice(header + 2)) {
     if (!line.startsWith('|')) break;
     const row = line.split('|').map((c) => c.trim());
-    fromSurvey[row[1]] = { evidence: row[evidenceAt], due: row[dueAt] === 'never' ? null : Number(row[dueAt].split(' ')[0]) };
+    const floor = /, at least (\d+) cases$/.exec(row[dueAt]);
+    fromSurvey[row[1]] = { evidence: row[evidenceAt], due: row[dueAt] === 'never' ? null : Number(row[dueAt].split(' ')[0].replace(/[%,]+$/, '')), ...(floor ? { floor: Number(floor[1]) } : {}) };
   }
   assert.deepEqual({ ...DUE }, fromSurvey);
 });
@@ -117,6 +118,42 @@ test('a source unit is due once enough commits touch its scope and a week has pa
   assert.equal(r.exit, 0, r.stderr);
   assert.equal(r.out.forced, undefined);
   assert.match(r.out.due, /2 commits touching the scope since \(due at 2\) and 8 days ago/);
+});
+
+test('a suite unit needs the larger of its share of the cases and its floor', () => {
+  assert.deepEqual(suiteGrowth(1000, 1199, 20, 50), { before: 1000, after: 1199, added: 199, need: 200, due: false });
+  assert.equal(suiteGrowth(1000, 1200, 20, 50).due, true);
+  assert.deepEqual([suiteGrowth(100, 149, 20, 50).need, suiteGrowth(100, 150, 20, 50).due], [50, true], 'the floor wins on a small suite');
+  assert.deepEqual([suiteGrowth(0, 0, 20).need, suiteGrowth(0, 0, 20).due], [1, false], 'an empty scope needs one case');
+  assert.equal(suiteGrowth(101, 121, 20, 0).need, 21, 'a share rounds up');
+  assert.equal(suiteGrowth(300, 240, 20, 50).due, false, 'a purge leaves the count below its baseline');
+  assert.deepEqual([212, 1, -60, 0].map((added) => suiteGrowthText({ before: 920, added })), ['+212 cases (+23%)', '+1 case (+0%)', '-60 cases (-6%)', '+0 cases (+0%)']);
+  assert.equal(suiteGrowthText({ before: 0, added: 4 }), '+4 cases');
+});
+
+test('a suite unit is due by the cases its scope\'s test files gained since the last run', () => {
+  const { root, commit } = repo();
+  const cases = (path, from, n) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), Array.from({ length: n }, (_, i) => `test('case ${from + i}', () => {});\n`).join(''));
+  };
+  cases('pkg/test/a.test.js', 0, 100);
+  cases('other/test/b.test.js', 0, 10);
+  const line = measured(root, 'test-purge', { commit: commit(), scope: 'pkg', metric: null, value: null, report: false });
+  const facts = { root, entry: 'test-purge', pkg: 'pkg', ledger: [{ ...line, report: null }] };
+  cases('pkg/test/c.test.js', 100, 49);
+  cases('other/test/b.test.js', 0, 500);
+  commit();
+  assert.deepEqual(dueReason(facts), {
+    due: false,
+    why: `last run ${line.commit.slice(0, 7)} on ${line.at.slice(0, 10)}, +49 cases (+49%) in the scope's tests since (due at 20%, at least 50)`,
+    growth: { before: 100, after: 149, added: 49, need: 50, due: false },
+  });
+  assert.equal(dueReason({ ...facts, pkg: '.', ledger: [{ ...line, scope: '.', report: null }] }).due, true, 'the repo scope counts every test file');
+  cases('pkg/test/c.test.js', 100, 50);
+  commit();
+  assert.equal(dueReason(facts).due, true);
+  assert.equal(dueReason({ ...facts, dueOverride: 60 }).due, false, '--due replaces the share; the floor stays');
 });
 
 test('a runtime unit is due by days alone', () => {

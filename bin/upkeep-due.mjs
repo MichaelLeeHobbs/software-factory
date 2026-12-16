@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+// The nightly maintenance check for upkeep's test-purge (#145): each scope that has purged before and whose test
+// cases have since grown past its due point, as one open item for swf-open-items.mjs, then a count line.
+//
+//   node ~/.claude/swf/bin/upkeep-due.mjs [<repo>...] [--recent]
+//
+// --recent adds the repos sessions on this machine worked in over the last 30 days (swf-review-findings' list).
+// A linked worktree counts as its main checkout, whose ledger home it shares. Exit 1: a bad argument.
+import { existsSync } from 'node:fs';
+import { basename, join, posix, resolve } from 'node:path';
+import { dueReason } from './upkeep-append.mjs';
+import { isMain } from './swf-cli.mjs';
+import { git } from './swf-profile.mjs';
+import { recentRepos } from './swf-review-findings.mjs';
+import { norm } from './swf-worktree-owners.mjs';
+import { CatalogHomeError, DUE, catalogHome, mainCheckout, readJsonl, suiteGrowthText } from './upkeep-lib.mjs';
+
+export const ENTRY = 'test-purge';
+const USAGE = 'usage: upkeep-due.mjs [<repo>...] [--recent]';
+export class DueError extends Error {}
+
+export function repoRoot(dir) {
+  if (!dir || !existsSync(dir)) return null;
+  const top = git(dir, ['rev-parse', '--show-toplevel'], { timeout: 10000 });
+  return top ? resolve(mainCheckout(top) ?? top) : null;
+}
+
+// The test-purge scopes in `root`'s ledger whose cases grew past their due point since their last run. A scope
+// due for another reason (a failed or dirty last run, a commit not on HEAD) is the scorecard's to show, not a
+// nightly item.
+export function purgeDue(root, { now = Date.now() } = {}) {
+  let home;
+  try {
+    home = catalogHome(root).home;
+  } catch (e) {
+    if (e instanceof CatalogHomeError) return { root, scopes: 0, due: [], skipped: e.message };
+    throw e;
+  }
+  const ledger = readJsonl(join(home, 'ledger.jsonl')).filter((rec) => rec && typeof rec === 'object' && !Array.isArray(rec));
+  const scopes = [...new Set(ledger.filter((rec) => rec.skill === ENTRY && typeof rec.scope === 'string').map((rec) => posix.normalize(rec.scope.replace(/\\/g, '/')).replace(/\/$/, '')))].sort();
+  const due = [];
+  for (const scope of scopes) {
+    const gate = dueReason({ root, entry: ENTRY, pkg: scope, ledger, now });
+    if (gate?.growth?.due) due.push({ scope, ...gate });
+  }
+  return { root, scopes: scopes.length, due };
+}
+
+export function itemLine(root, { scope, growth, why }) {
+  const since = /^last run ([0-9a-f]{7})/.exec(why)?.[1] ?? 'its last run';
+  const { due: percent, floor } = DUE[ENTRY];
+  return (
+    `- [upkeep: ${ENTRY} due ${basename(root)} ${scope}] ${root} at ${scope}: ${suiteGrowthText(growth)} since ${since}, ` +
+    `past its due point of ${growth.need} (${percent}%, at least ${floor}). Run "/swf:upkeep ${ENTRY}" there when the suite can spare a purge.`
+  );
+}
+
+export async function main(argv = process.argv.slice(2), { recent = () => recentRepos() } = {}) {
+  const dirs = [];
+  let withRecent = false;
+  for (const arg of argv) {
+    if (arg === '--recent') withRecent = true;
+    else if (arg.startsWith('-')) throw new DueError(`unknown option ${arg}; ${USAGE}`);
+    else dirs.push(arg);
+  }
+  if (!dirs.length && !withRecent) throw new DueError(`name a repo or pass --recent; ${USAGE}`);
+  const roots = new Map();
+  for (const dir of [...dirs, ...(withRecent ? await recent() : [])]) {
+    const root = repoRoot(dir);
+    if (root && !roots.has(norm(root))) roots.set(norm(root), root);
+  }
+  const out = [];
+  let scopes = 0;
+  let due = 0;
+  for (const root of roots.values()) {
+    const r = purgeDue(root);
+    if (r.skipped) out.push(`skipped ${root}: ${r.skipped}`);
+    scopes += r.scopes;
+    due += r.due.length;
+    out.push(...r.due.map((d) => itemLine(root, d)));
+  }
+  out.push(`checked ${roots.size} repo${roots.size === 1 ? '' : 's'}, ${scopes} ${ENTRY} scope${scopes === 1 ? '' : 's'}, ${due} due`);
+  return out.join('\n');
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    console.log(await main());
+  } catch (err) {
+    if (!(err instanceof DueError)) throw err;
+    console.error(`upkeep-due: ${err.message}`);
+    process.exit(1);
+  }
+}
