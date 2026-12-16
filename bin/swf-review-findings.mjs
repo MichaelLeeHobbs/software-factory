@@ -126,14 +126,24 @@ export function mustChange(section) {
   return found;
 }
 
+// A change with no `body` or `description` field, or one that isn't text, is unreadable, never an empty body: an adapter
+// whose output didn't parse would otherwise make every PR look clean (#246). A field that is null is an empty body.
+const bodyOf = (c) => {
+  const field = Object.hasOwn(c, 'body') ? c.body : Object.hasOwn(c, 'description') ? c.description : undefined;
+  return field === null || typeof field === 'string' ? field ?? '' : undefined;
+};
+
 export function sections(changes, defaultRepo) {
   if (!Array.isArray(changes)) throw new FindingsError('sections reads a JSON array of changes, as the adapter returns them');
-  return changes.map((c) => {
+  return changes.map((change) => {
+    const c = change !== null && typeof change === 'object' && !Array.isArray(change) ? change : {};
     const repo = c.repo ?? defaultRepo;
     const number = c.number ?? c.id;
     const url = c.url ?? c.links?.html?.href;
-    if (!repo || number === undefined) throw new FindingsError(`each change needs a repo (or --repo) and a number: ${JSON.stringify({ repo, number, url })}`);
-    const review = reviewSection(c.body ?? c.description);
+    if (!repo) throw new FindingsError(`each change needs a repo (or --repo): ${JSON.stringify({ number, url })}`);
+    const body = bodyOf(c);
+    if (body === undefined || number === undefined) return { repo, number: number ?? null, url: url ?? null, unreadable: true };
+    const review = reviewSection(body);
     const must = mustChange(review);
     return must === null ? { repo, number, url, mustChange: null, review } : { repo, number, url, mustChange: must };
   });

@@ -103,6 +103,26 @@ test("sections reads one repo's adapter output as it comes, GitHub's or Bitbucke
   assert.match(errs.join('\n'), /needs a repo \(or --repo\)/);
 });
 
+test('a change whose body is missing or not text is unreadable, never an empty body that finds nothing (#246)', () => {
+  const [missing, summaryOnly, raw, noNumber] = sections(
+    [{ id: 3, links: { html: { href: 'u3' } } }, { id: 4, description: { raw: '## Review\nx' } }, 'PR #5\n{"id":5,', { description: '## Review\nx' }],
+    'acme/svc',
+  );
+  assert.deepEqual(missing, { repo: 'acme/svc', number: 3, url: 'u3', unreadable: true });
+  assert.deepEqual(summaryOnly, { repo: 'acme/svc', number: 4, url: null, unreadable: true });
+  assert.deepEqual(raw, { repo: 'acme/svc', number: null, url: null, unreadable: true });
+  assert.deepEqual(noNumber, { repo: 'acme/svc', number: null, url: null, unreadable: true });
+});
+
+test('an empty or null body is read: the PR has no Review section, and it is not unreadable', () => {
+  const read = sections([{ number: 1, body: '' }, { number: 2, body: null }, { id: 3, description: '' }], 'acme/app');
+  assert.deepEqual(read.map((s) => [s.number, s.unreadable, s.mustChange, s.review]), [
+    [1, undefined, null, null],
+    [2, undefined, null, null],
+    [3, undefined, null, null],
+  ]);
+});
+
 const finding = (repo, number, cls) => ({ repo, number, url: `https://example.test/${repo}/pull/${number}`, class: cls });
 
 test('a class repeats when it comes up in enough distinct PRs, counted once per PR, whatever its case or spacing', () => {
