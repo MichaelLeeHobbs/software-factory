@@ -75,7 +75,9 @@ test("a report agrees with its ledger line only when its header prints the line'
   }
   assert.deepEqual(reportProblems({ ...rec, method: ['canary', 'coverage'] }, report({ commit: 'a'.repeat(40), method: 'Method: unproven (coverage: 3 of 40 missed; canary: C2 missed)' })), []);
   const carried = report({ commit: 'a'.repeat(40), approval: false }).replace('## Decision', 'Carried from 1234567: no candidate changed (none in scope).\n\n## Decision');
-  assert.deepEqual(reportProblems(rec, carried), [], 'a carried report spent nothing, so it needs no approval');
+  assert.deepEqual(reportProblems({ ...rec, carried: '1234567' }, carried), [], 'a carried report spent nothing, so it needs no approval');
+  assert.match(reportProblems(rec, carried).join('\n'), /lacks R8's line Approval/, 'a header saying Carried from vouches for nothing the line does not say');
+  assert.match(reportProblems({ ...rec, value: 16 }, report({ commit: 'a'.repeat(40), value: 7 })).join('\n'), /lacks the value 16/, "the run date's digits are not a value");
 });
 
 test('a staged run writes nothing in the home; apply writes it all into the repo as record-only, and check-records passes the commit', () => {
@@ -118,7 +120,7 @@ test('check-records names each change that is not a record, a deleted file, and 
   writeFileSync(join(repo, HOME, 'find-reinvention', 'sheet.csv'), 'a,b\n');
   writeFileSync(join(repo, HOME, 'ledger.jsonl'), `${readFileSync(join(repo, HOME, 'ledger.jsonl'), 'utf8')}${ledgerLine(commit)}\n`);
   writeFileSync(join(repo, 'src', 'b.ts'), 'export const b = 1;\n');
-  const checked = cli(['check-records', '--root', repo]);
+  const checked = cli(['check-records', '--root', repo, '--base', 'HEAD']);
   assert.equal(checked.exit, 1);
   assert.deepEqual(
     checked.out[0].problems.map((p) => `${p.problem} ${p.path}`).sort(),
@@ -134,13 +136,64 @@ test('check-records names each change that is not a record, a deleted file, and 
   );
 });
 
-test('a home git ignores is not committable, so check-records checks nothing in git', () => {
+test('a home git ignores is not committable: check-records fails it, and apply writes into it with no PR to gate', () => {
   writeFileSync(join(repo, '.gitignore'), '.claude/clean-code/\n');
   git(repo, 'rm', '--quiet', '-r', '--cached', '.claude');
   git(repo, 'add', '.gitignore');
   git(repo, 'commit', '--quiet', '-m', 'ignore the catalog');
-  writeFileSync(join(repo, HOME, 'ledger.jsonl'), `${ledgerLine(commit)}\n`);
-  assert.deepEqual(cli(['check-records', '--root', repo]), { exit: 0, out: [{ t: 'records', base: 'HEAD', home: HOME, committable: false, lines: 0, files: 0, problems: [] }], stderr: '' });
+  const notCommittable = { t: 'records', base: 'HEAD', home: HOME, committable: false, lines: 0, files: 0, problems: [{ problem: 'not_committable', path: HOME, detail: 'git ignores the ledger home' }] };
+  stageRun();
+  const applied = cli(['apply', '--root', repo, '--from', join(work, 'records')]);
+  assert.equal(applied.exit, 0, applied.stderr);
+  assert.deepEqual(applied.out.at(-1), notCommittable);
+  writeFileSync(join(repo, 'src', 'a.ts'), 'export const a = 2;\n');
+  assert.deepEqual(cli(['check-records', '--root', repo, '--base', 'HEAD']), { exit: 1, out: [notCommittable], stderr: '' });
+});
+
+test('check-records sees committed and index-only changes since the merge base, and lost record lines', () => {
+  writeFileSync(join(repo, 'src', 'c.ts'), 'export const c = 1;\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '--quiet', '-m', 'code on the branch');
+  writeFileSync(join(repo, 'src', 'a.ts'), 'export const a = 2;\n');
+  git(repo, 'add', 'src/a.ts');
+  writeFileSync(join(repo, 'src', 'a.ts'), 'export const a = 1;\n');
+  writeFileSync(join(repo, HOME, 'ledger.jsonl'), '{"skill":"test-purge","scope":".","check":"fail"}\n');
+  const checked = cli(['check-records', '--root', repo, '--base', commit]);
+  assert.equal(checked.exit, 1);
+  assert.deepEqual(checked.out[0].problems.map((p) => `${p.problem} ${p.path}`).sort(), [`lines_removed ${HOME}/ledger.jsonl`, 'outside_home src/a.ts', 'outside_home src/c.ts']);
+  assert.equal(cli(['check-records', '--root', repo]).out[0].reason, 'usage', '--base is required');
+});
+
+test("a ledger line's report is a tracked file under the ledger home, and an entry that keeps a report names one", () => {
+  mkdirSync(join(repo, HOME, 'find-reinvention'), { recursive: true });
+  writeFileSync(join(repo, HOME, 'find-reinvention', 'report.md'), report({ commit }));
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), 'report.md\n');
+  const lines = [ledgerLine(commit, { report: 'src/a.ts' }), ledgerLine(commit, { report: `${HOME}/../src/a.ts` }), ledgerLine(commit, { report: join(repo, 'src', 'a.ts') }), ledgerLine(commit, { report: null }), ledgerLine(commit)];
+  writeFileSync(join(repo, HOME, 'ledger.jsonl'), `${readFileSync(join(repo, HOME, 'ledger.jsonl'), 'utf8')}${lines.join('\n')}\n`);
+  const checked = cli(['check-records', '--root', repo, '--base', 'HEAD']);
+  assert.equal(checked.exit, 1);
+  assert.deepEqual(checked.out[0].problems.map((p) => p.problem), ['report_outside_home', 'report_outside_home', 'report_outside_home', 'report_missing', 'report_missing']);
+  assert.equal(checked.out[0].problems.at(-1).path, REPORT, 'an ignored, untracked report is not part of the change');
+});
+
+test('apply refuses a manifest whose package or file would write outside the home or into the wrong kind of file', () => {
+  mkdirSync(join(work, 'records', 'files'), { recursive: true });
+  writeFileSync(join(work, 'records', 'files', '1-report.md'), 'escaped\n');
+  const manifests = [
+    { op: 'write', entry: 'find-reinvention', package: 'a\\..\\..\\..\\..', file: 'report.md', body: '1-report.md' },
+    { op: 'write', entry: 'find-reinvention', package: 'C:/x', file: 'report.md', body: '1-report.md' },
+    { op: 'line', entry: 'find-reinvention', package: '.', file: 'report.md', line: '{"a":1}' },
+    { op: 'write', package: 'src', file: 'report.md', body: '1-report.md' },
+    { op: 'ledger', entry: 'find-reinvention', package: '.', line: ledgerLine(commit) },
+  ];
+  for (const op of manifests) {
+    writeFileSync(join(work, 'records', 'manifest.jsonl'), `${JSON.stringify(op)}\n`);
+    const applied = cli(['apply', '--root', repo, '--from', join(work, 'records')]);
+    assert.equal(applied.out[0]?.reason, 'bad_manifest', JSON.stringify(op));
+  }
+  assert.equal(git(repo, 'status', '--porcelain'), '', 'nothing was written in the repo');
+  assert.equal(existsSync(join(dir, 'report.md')), false, 'nor beside it');
+  assert.equal(cli(['write', '--root', repo, '--entry', 'constructor', '--file', 'x.md'], 'x').exit, 0, 'an entry named like an Object key is an ordinary entry');
 });
 
 test('--stage refuses a folder inside the repo, apply a folder with no or a bad manifest, and check-records an unknown base', () => {

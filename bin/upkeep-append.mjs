@@ -16,7 +16,7 @@ export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo> [--stage <di
        upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name> [--empty] [--stage <dir>]
        upkeep-append.mjs check --root <repo> --entry <entry> [--package <path>] [--due <n>] [--not-due]
        upkeep-append.mjs apply --root <batch worktree> --from <dir> [--from <dir>]...
-       upkeep-append.mjs check-records --root <repo> [--base <rev, default HEAD>] [--canaries <file>]...
+       upkeep-append.mjs check-records --root <repo> --base <rev> [--canaries <file>]...
 
 ledger, settled and line read one JSON object, on one line, from standard input and append it to
   ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill")
@@ -36,12 +36,15 @@ file goes to <dir>/files/). apply replays every staged step of each --from folde
 into the ledger home of --root, after checking the staged records with check-records' record
 checks (canary IDs from each <dir>/canaries.txt, one per line); then it checks the result with
 check-records against HEAD. check-records writes nothing: it checks that every change since
---base (commits, the work tree and untracked files) is a record or state file in the ledger
-home (by the entry's CATALOG.md "Kept and committed" table), that each new ledger line's
-report exists and its header agrees with the line (commit, value, date, Check:, Method:),
-that each report holds R8's Approval line (not a carried or no-candidates report), and that
-no canary ID appears in a changed catalog file. A home git ignores is not committable: it
-prints "committable": false and checks nothing in git.
+the merge base of --base and HEAD (commits, the index, the work tree and untracked files) is
+a record or state file in the ledger home (by the entry's CATALOG.md "Kept and committed"
+table), that ledger.jsonl and settled.jsonl lost no line, that each new ledger line's report
+is a tracked file under the home and its header agrees with the line (commit, value, date,
+Check:, Method:), that each report holds R8's Approval line (not a carried or no-candidates
+report), and that no canary ID appears in a changed catalog file. A home git ignores is not
+committable: it prints "committable": false with the problem not_committable (apply still
+exits 0 there: there is no PR). A failed git call is the problem git_failed. apply is not
+idempotent: apply again only in a fresh batch worktree.
 A .jsonl file must hold one JSON object per non-empty line. Empty input is refused unless --empty says
 the file is meant to be empty.
 The ledger home is the one LEDGER.md "Where" names: in a linked worktree whose
@@ -99,11 +102,23 @@ const FILE = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9_-])?$/;
 const NOT_HERE = new Set(['ledger.jsonl', 'settled.jsonl', 'accepted.jsonl', 'keep.jsonl', 'allowlist.jsonl']);
 const NOT_HERE_ENTRIES = new Set(['guard']);
 const notHere = (entry, file) =>
-  NOT_HERE.has(file.toLowerCase()) || NOT_HERE_ENTRIES.has(entry) || ['output', 'owner'].some((kind) => CATALOG_KINDS[entry]?.[kind].includes(file));
+  NOT_HERE.has(file.toLowerCase()) || NOT_HERE_ENTRIES.has(entry) || (Object.hasOwn(CATALOG_KINDS, entry ?? '') && ['output', 'owner'].some((kind) => CATALOG_KINDS[entry][kind].includes(file)));
 
 const usage = () => new ToolError(0, 'usage');
 
 const scopePath = (raw) => posix.normalize(raw).replace(/\/$/, '');
+
+// A package as a repo path, or null: relative, inside the repo, a name Windows can hold. A staged manifest's package
+// passes through here too, so a hand-edited one can't write outside the home.
+function packageOf(raw) {
+  if (typeof raw !== 'string') return null;
+  const given = raw.replace(/\\/g, '/');
+  const pkg = scopePath(given);
+  return !pkg || posix.isAbsolute(given) || /[:*?"<>|]/.test(pkg) || pkg.split('/').includes('..') ? null : pkg;
+}
+
+// Whether `file` may be written by a `kind` step of `entry`.
+const fileAllowed = (kind, entry, file) => typeof file === 'string' && FILE.test(file) && !notHere(entry, file) && (KINDS[kind].file !== 'jsonl' || file.endsWith('.jsonl'));
 
 function refuseScope(entry, scope, line) {
   const problem = scopeUnitProblem(entry, scope);
@@ -133,8 +148,8 @@ export function parse(argv) {
     return { kind, root, from: values.from.map((dir) => resolve(dir)), input: false };
   }
   if (kind === 'check-records') {
-    if (values.base === '' || values.base?.startsWith('-')) throw usage();
-    return { kind, root, base: values.base ?? 'HEAD', canaries: (values.canaries ?? []).map((f) => resolve(f)), input: false };
+    if (!values.base || values.base.startsWith('-')) throw usage();
+    return { kind, root, base: values.base, canaries: (values.canaries ?? []).map((f) => resolve(f)), input: false };
   }
   const stage = values.stage === undefined ? undefined : resolve(values.stage);
   if (stage !== undefined) {
@@ -143,9 +158,7 @@ export function parse(argv) {
   }
   if (kind === 'ledger') return { kind, root, stage };
   if (spec.file) {
-    const file = values.file ?? '';
-    if (!FILE.test(file) || notHere(values.entry, file)) throw usage();
-    if (spec.file === 'jsonl' && !file.endsWith('.jsonl')) throw usage();
+    if (!fileAllowed(kind, values.entry, values.file)) throw usage();
   } else if (values.file !== undefined || values.empty !== undefined) throw usage();
   const empty = values.empty === true;
   if (values.entry === undefined && spec.entry === 'optional') {
@@ -153,9 +166,8 @@ export function parse(argv) {
     return { kind, root, file: values.file, empty, stage };
   }
   if (!ENTRY.test(values.entry ?? '')) throw usage();
-  const raw = (values.package ?? '.').replace(/\\/g, '/');
-  const pkg = scopePath(raw);
-  if (!pkg || posix.isAbsolute(raw) || /[:*?"<>|]/.test(pkg) || pkg.split('/').includes('..')) throw usage();
+  const pkg = packageOf(values.package ?? '.');
+  if (!pkg) throw usage();
   refuseScope(values.entry, pkg, 0);
   if (kind === 'check') {
     if (!existsSync(join(root, pkg))) {
@@ -215,7 +227,10 @@ function home(root, run) {
     const { home: dir, shared } = catalogHome(root);
     if (run.kind === 'ledger') return { path: join(dir, 'ledger.jsonl'), shared };
     const folder = run.entry ? entryFolder(root, run.entry, run.pkg) : dir;
-    return { path: join(folder, run.kind === 'settled' ? 'settled.jsonl' : run.file), shared };
+    const path = join(folder, run.kind === 'settled' ? 'settled.jsonl' : run.file);
+    const inHome = relative(dir, path);
+    if (!inHome || inHome === '..' || inHome.startsWith(`..${sep}`) || isAbsolute(inHome)) throw new ToolError(0, 'usage');
+    return { path, shared };
   } catch (e) {
     if (!(e instanceof CatalogHomeError)) throw e;
     process.stderr.write(`${e.message}\n`);
@@ -382,11 +397,12 @@ function readStaged(root, dirs) {
         throw badManifest(dir, i + 1, 'not JSON');
       }
       if (!op || !OPS.has(op.op)) throw badManifest(dir, i + 1, 'no known op');
-      const parsed = { kind: op.op, root, ...(op.entry === undefined ? {} : { entry: op.entry, pkg: op.package }), ...(op.file === undefined ? {} : { file: op.file }), empty: op.empty === true };
       const spec = KINDS[op.op];
-      if ((spec.entry === 'required' || op.entry !== undefined) && (!ENTRY.test(op.entry ?? '') || typeof op.package !== 'string' || op.package.split('/').includes('..') || posix.isAbsolute(op.package))) throw badManifest(dir, i + 1, 'a bad entry or package');
-      if (spec.file && (!FILE.test(op.file ?? '') || notHere(op.entry, op.file))) throw badManifest(dir, i + 1, 'a bad file name');
-      if (op.entry !== undefined && scopeUnitProblem(op.entry, op.package)) throw badManifest(dir, i + 1, scopeUnitProblem(op.entry, op.package));
+      const pkg = op.entry === undefined ? undefined : packageOf(op.package);
+      if (op.entry === undefined ? spec.entry === 'required' || op.package !== undefined : !spec.entry || !ENTRY.test(op.entry) || !pkg) throw badManifest(dir, i + 1, 'a bad entry or package');
+      if (spec.file ? !fileAllowed(op.op, op.entry, op.file) : op.file !== undefined) throw badManifest(dir, i + 1, 'a bad file name');
+      if (op.entry !== undefined && scopeUnitProblem(op.entry, pkg)) throw badManifest(dir, i + 1, scopeUnitProblem(op.entry, pkg));
+      const parsed = { kind: op.op, root, ...(op.entry === undefined ? {} : { entry: op.entry, pkg }), ...(op.file === undefined ? {} : { file: op.file }), empty: op.empty === true };
       let input;
       if (op.op === 'write') {
         const body = typeof op.body === 'string' && FILE.test(op.body) ? join(dir, 'files', op.body) : null;
@@ -423,7 +439,9 @@ function apply({ root, from }) {
     const full = resolve(shared ? (mainCheckout(root) ?? root) : root, path);
     return existsSync(full) ? readFileSync(full, 'utf8') : null;
   };
-  const before = recordProblems({ lines, readFile, files: [...staged].map(([path, text]) => ({ path, text })), canaries });
+  const ledger = home(root, { kind: 'ledger' });
+  const rel = posix.dirname(repoPath(root, ledger.path, ledger.shared));
+  const before = recordProblems({ lines, home: rel, readFile, files: [...staged].map(([path, text]) => ({ path, text })), canaries });
   if (before.length) return { records: [{ t: 'records', base: null, staged: steps.length, problems: before }], exit: 2 };
   const records = [];
   let exit = 0;
@@ -432,10 +450,11 @@ function apply({ root, from }) {
     records.push(...done.records);
     exit = Math.max(exit, done.exit);
   }
-  const after = checkRecords({ root, canaries });
+  // An uncommitted home holds the records with no PR to check (LEDGER.md "Staged, then applied").
+  const after = checkRecords({ root, base: 'HEAD', canaries });
   if (after) {
     records.push(after);
-    if (after.problems.length) exit = 1;
+    if (after.committable && after.problems.length) exit = 1;
   }
   return { records, exit };
 }
