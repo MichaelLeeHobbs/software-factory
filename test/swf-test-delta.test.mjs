@@ -186,6 +186,24 @@ test('a testify suite counts its methods and s.Run subtests: added, removed and 
   );
 });
 
+test("with no --base, the profile's `base branch` on origin is the base, and origin's default when origin lacks it", () => {
+  const profile = (extra) => `## Factory profile\n\n\`\`\`\ntracker: github-issues\nhost: github${extra}\n\`\`\`\n`;
+  commitFiles({ 'CLAUDE.md': profile('\nbase branch: next'), 'test/a.test.mjs': "test('on main', () => {});\n" }, 'profile');
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', '-c', 'next');
+  commitFiles({ 'test/a.test.mjs': "test('on main', () => {});\ntest('on next', () => {});\n" }, 'next work');
+  git(wt, 'push', '--quiet', 'origin', 'next');
+  git(wt, 'switch', '--quiet', '-c', 'work');
+  commitFiles({ 'test/a.test.mjs': "test('on main', () => {});\ntest('on next', () => {});\ntest('on the branch', () => {});\n" }, 'work');
+
+  const d = testDelta(wt);
+  assert.equal(d.base, 'origin/next');
+  assert.deepEqual(d.cases, { added: 1, removed: 0, edited: 0 });
+
+  git(wt, 'push', '--quiet', 'origin', '--delete', 'next');
+  assert.equal(testDelta(wt).base, 'origin/main');
+});
+
 test('the CLI exits 1 with the reason outside a repo, for an unknown base and for an unknown option', () => {
   const outside = mkdtempSync(join(tmpdir(), 'swf-test-delta-norepo-'));
   try {

@@ -7,13 +7,15 @@
 //   node ~/.claude/swf/bin/swf-unpushed.mjs <dir> --all-branches [--base <branch or ref>] [--fetch]
 //
 // --fetch runs `git fetch --prune origin` first. Prints JSON. Exit 0: nothing local-only. Exit 2: local-only commits, listed. Exit 1: it couldn't check
-// (not a repo, no base branch found); the message says why.
+// (not a repo, no base branch found); the message says why. The base defaults to the profile's `base branch`, else
+// origin's default branch.
 import { execFileSync } from 'node:child_process';
 import { branchWork, gitRunner, loadCache, NO_PROMPT, patchIdCacheFile, saveCache } from './swf-branch-work.mjs';
 import { isMain } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
 import { join } from 'node:path';
 import { repoKey } from './swf-load.mjs';
+import { profiledBase } from './swf-profile.mjs';
 
 export const EXIT_LOCAL_ONLY = 2;
 
@@ -90,7 +92,7 @@ const open = ({ dir, base, fetch, timeout = 60000 }) => {
   const git = runner(dir, Date.now() + timeout);
   if (tryGit(git, 'rev-parse', '--git-dir') === null) throw new CheckError(`${dir} is not a git checkout.`);
   if (fetch && tryGit(git, 'remote', 'get-url', 'origin') !== null) tryGit(git, 'fetch', '--quiet', '--prune', 'origin');
-  const baseRef = resolveBase(git, base);
+  const baseRef = resolveBase(git, base ?? profiledBase(dir));
   if (!baseRef) throw new CheckError(`no base branch found in ${dir}: pass --base <branch>.`);
   return { git, baseRef };
 };

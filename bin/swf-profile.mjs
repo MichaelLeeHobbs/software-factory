@@ -12,6 +12,7 @@ const HEADING = /^##\s+Factory profile\s*$/i;
 const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const JIRA_KEY = /^[A-Z][A-Z0-9_]+$/;
+const BRANCH = /^[A-Za-z0-9_][A-Za-z0-9._\/-]*$/;
 
 const KEYS = {
   tracker: 'tracker',
@@ -32,6 +33,7 @@ const KEYS = {
   'max builders': 'maxBuilders',
   generated: 'generated',
   'batch notes': 'batchNotes',
+  'base branch': 'baseBranch',
   'ready status': 'readyStatus',
   size: 'size',
   sizes: 'sizes',
@@ -416,6 +418,16 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
   profile.generated = values.generated ?? [];
   profile.batchNotes = values['batch notes']?.value ?? null;
 
+  profile.baseBranch = null;
+  if (values['base branch']) {
+    const v = values['base branch'].value;
+    if (BRANCH.test(v) && !/\.\.|\/\/|@\{|\.lock$|\/$|^\/|\.$/.test(v)) profile.baseBranch = v;
+    else {
+      errors.push({ line: values['base branch'].line, key: 'base branch', message: '`base branch` must be one branch name, such as `next`' });
+      fixes.set('base branch', null);
+    }
+  }
+
   profile.readyStatus = null;
   if (values['ready status']) {
     if (trackerKind === 'github-issues') {
@@ -564,6 +576,20 @@ export function readProfile(repoDir = process.cwd()) {
   return { root, source: result.source, file: join(root, result.source), ok: false, errors: [{ message }], proposal: proposeProfile(remoteUrl) };
 }
 
+const originDefault = (root) => (git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || null;
+
+// The profile's `base branch`, or null when the profile doesn't set one or can't be read.
+export function profiledBase(repoDir = process.cwd()) {
+  const read = readProfile(repoDir);
+  return (read.ok && read.profile.baseBranch) || null;
+}
+
+// The branch work starts from and merges into: the profile's `base branch`, else origin's default branch; null
+// when neither is known.
+export function baseBranch(repoDir = process.cwd()) {
+  return profiledBase(repoDir) ?? originDefault(repoRoot(repoDir));
+}
+
 export const GATE_KEYS = { merge: 'merge', pace: 'pace', riskGate: 'risk gate', mainDeploys: 'main deploys', ciWait: 'ci wait', review: 'review' };
 // Least to most strict; a change's own profile may move these toward strict, never away.
 const STRICTNESS = { merge: ['open', 'gated'], pace: ['fast', 'careful'], riskGate: ['note', 'ask'], mainDeploys: ['none', 'staging', 'prod'] };
@@ -629,7 +655,7 @@ export function readGate(repoDir = process.cwd(), { base, head: headRev = 'HEAD'
     ciWait: { github: GITHUB_CI_WAIT_DEFAULT, bitbucket: BITBUCKET_CI_WAIT_DEFAULT }[parseRemote(remoteUrl)?.kind] ?? null,
     review: 'default',
   };
-  const branch = (base ?? git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || null;
+  const branch = base ? base.replace(/^origin\//, '') || null : originDefault(root);
   const result = { root, base: branch, commit: null, source: null, from: 'closed', head };
 
   const closed = (message, extra = {}) => ({
@@ -674,16 +700,18 @@ export function readGate(repoDir = process.cwd(), { base, head: headRev = 'HEAD'
   return { ...result, ok: true, from: baseRead.found ? 'base' : 'defaults', source: baseRead.found ? baseRead.source : null, gate, changed };
 }
 
-const USAGE = 'usage: swf-profile.mjs [--repo <dir>] [--gate [--base <branch>] [--head <ref>]]\n';
+const USAGE = 'usage: swf-profile.mjs [--repo <dir>] [--gate [--base <branch>] [--head <ref>] | --base-branch]\n';
 
 function main(argv) {
   let repo;
   let gate = false;
+  let branchOnly = false;
   let base;
   let head;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--repo' && argv[i + 1]) repo = argv[++i];
     else if (argv[i] === '--gate') gate = true;
+    else if (argv[i] === '--base-branch') branchOnly = true;
     else if (argv[i] === '--base' && argv[i + 1]) base = argv[++i];
     else if (argv[i] === '--head' && argv[i + 1]) head = argv[++i];
     else if (argv[i] === '--help' || argv[i] === '-h') {
@@ -694,6 +722,10 @@ function main(argv) {
       return 2;
     }
   }
+  if (branchOnly && (gate || base !== undefined || head !== undefined)) {
+    process.stderr.write(`swf-profile: --base-branch goes alone\n${USAGE}`);
+    return 2;
+  }
   if ((base !== undefined || head !== undefined) && !gate) {
     process.stderr.write(`swf-profile: --base and --head go with --gate\n${USAGE}`);
     return 2;
@@ -701,6 +733,12 @@ function main(argv) {
   if (repo && !existsSync(repo)) {
     process.stderr.write(`swf-profile: no such directory: ${repo}\n`);
     return 2;
+  }
+  if (branchOnly) {
+    const branch = baseBranch(repo);
+    if (!branch) process.stderr.write('swf-profile: no `base branch` in the profile and origin has no default branch\n');
+    else process.stdout.write(`${branch}\n`);
+    return branch ? 0 : 1;
   }
   const result = gate ? readGate(repo, { base, head }) : readProfile(repo);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

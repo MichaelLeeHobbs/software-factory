@@ -4,7 +4,7 @@
 //
 //   node ~/.claude/swf/bin/swf-test-delta.mjs [<dir>] [--base <branch or ref>] [--json]
 //
-// The base defaults to origin's default branch; the whole repo is counted from any folder in it. Cases are
+// The base defaults to the profile's `base branch`, else origin's default branch; the whole repo is counted from any folder in it. Cases are
 // counted by their declaration line, so the count is an estimate for suites that generate cases in a loop,
 // and a test-named fixture counts as a test file. Exit 1: it couldn't count (not a repo, no base).
 //
@@ -13,6 +13,7 @@
 // A table-driven `t.Run(tc.name, ...)` has no literal and is not counted: Go's common loop-generated case.
 import { execFileSync } from 'node:child_process';
 import { isMain } from './swf-cli.mjs';
+import { profiledBase } from './swf-profile.mjs';
 import { isTestPath } from './swf-rule-triggers.mjs';
 
 export class DeltaError extends Error {}
@@ -50,8 +51,8 @@ const tryRun = (git, ...args) => {
   }
 };
 
-function resolveBase(git, base) {
-  const candidates = base ? [base, `origin/${base}`] : [tryRun(git, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'), 'origin/main', 'origin/master', 'main', 'master'];
+function resolveBase(git, base, profiled) {
+  const candidates = base ? [base, `origin/${base}`] : [profiled && `origin/${profiled}`, tryRun(git, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'), 'origin/main', 'origin/master', 'main', 'master'];
   for (const ref of candidates.filter(Boolean)) {
     const sha = tryRun(git, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
     if (sha) return { ref, sha };
@@ -135,7 +136,7 @@ export function testDelta(dir = process.cwd(), { base } = {}) {
   const top = tryRun(run(dir), 'rev-parse', '--show-toplevel');
   if (!top) throw new DeltaError(`${dir} is not a git repo.`);
   const git = run(top);
-  const { ref, sha } = resolveBase(git, base);
+  const { ref, sha } = resolveBase(git, base, base ? null : profiledBase(top));
   const from = tryRun(git, 'merge-base', sha, 'HEAD');
   if (!from) throw new DeltaError(`HEAD shares no history with ${ref}.`);
   const diff = git('diff', '--no-color', '--no-ext-diff', '--unified=0', '-M', from, 'HEAD');

@@ -54,7 +54,7 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 
 ## Opening and pushing
 
-- Before pushing to a pull request's branch, `read-change` it. Not OPEN (merged or declined): do not push there. Branch from `origin/main` (the repo's default branch), cherry-pick or redo the work, and open a new pull request.
+- Before pushing to a pull request's branch, `read-change` it. Not OPEN (merged or declined): do not push there. Branch from `origin/<base branch>` (swf:verbs, Step 0), cherry-pick or redo the work, and open a new pull request.
 - Put the card key at the start of the title. **A merge commit carries only the pull request title**, so smart-commit tags in commit messages (`APP-123 #done`) never act after a merge: move the card with the tracker verbs instead.
 
 ## Merging
@@ -64,10 +64,10 @@ Merging is never implied. Run `merge-change` only with the go-ahead swf:verbs "M
 1. `read-change` right before merging and note `source.commit.hash`. If it moved since you checked the gate, check the gate again; if the go-ahead was a yes for this pull request, ask again.
 2. Refuse a draft, and one that `conflicts` lists files for.
 3. **Green head:** `_statuses` can belong to older commits, so don't merge on them. Run the waiter for the head commit immediately before merging: `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs <r> --pr <n>` (it waits on `source.commit.hash`), or `--commit <source.commit.hash>`. Anything but exit 0 with `FINAL SUCCESSFUL`: refuse, and say why. A repo whose profile says `ci wait: none` skips this step.
-4. **Stacked base:** if `destination.branch.name` is not the default branch, check whether that branch's own pull request merged: `twg bb pull-requests query <r> --source <destination branch> --state MERGED`. If it did, do not merge; offer to retarget with `update-change --dest <default branch>` on the human's yes, then start again.
+4. **Stacked base:** if `destination.branch.name` is neither the base branch (swf:verbs, Step 0) nor the default branch, check whether that branch's own pull request merged: `twg bb pull-requests query <r> --source <destination branch> --state MERGED`. If it did, do not merge; offer to retarget with `update-change --dest <base branch>` on the human's yes, then start again.
 5. Bitbucket Cloud's merge API takes no head commit (its body is only strategy, message and close-source-branch), so no twg version can pin one. `read-change` once more immediately before the merge and confirm `source.commit.hash` still matches step 1 and the commit step 3 saw green. Never say the merge was pinned to a commit.
 6. `twg bb pull-requests merge <r> --pull-request <n> --wait`, adding `--merge-strategy <merge_commit|squash|fast_forward>` only when the project's rules name one; without it the repo's default strategy applies.
-7. Read back: `read-change` shows `state` MERGED and a `merge_commit`. **Head audit:** its `source.commit.hash` is the head that merged. If it differs from the hash step 5 confirmed, an unchecked commit is on the default branch: say so first in the report, as a failure, and (unless the profile says `ci wait: none`) run the waiter on the merge commit as one background command, `--commit <merge_commit.hash> --branch <default branch>`; its exit 6 here means the default branch runs no pipeline, so the commit stays unverified.
+7. Read back: `read-change` shows `state` MERGED and a `merge_commit`. **Head audit:** its `source.commit.hash` is the head that merged. If it differs from the hash step 5 confirmed, an unchecked commit is on the target branch: say so first in the report, as a failure, and (unless the profile says `ci wait: none`) run the waiter on the merge commit as one background command, `--commit <merge_commit.hash> --branch <destination.branch.name>`; its exit 6 here means that branch runs no pipeline, so the commit stays unverified.
 8. Move the card with the tracker verbs only if the audit matched or that wait ended `FINAL SUCCESSFUL`; otherwise leave the card in review and report the merge as a blocker.
 
 ## Check

@@ -18,6 +18,7 @@ import { branchWork, gitRunner, loadCache, OutOfTime, patchIdCacheFile, saveCach
 import { globToRegExp, isMain, localDate } from './swf-cli.mjs';
 import { configPath, expandHome, maintenanceHome, readConfig } from './swf-config.mjs';
 import { repoKey } from './swf-load.mjs';
+import { profiledBase } from './swf-profile.mjs';
 import { CheckError, resolveBase } from './swf-unpushed.mjs';
 
 export const PRUNED = 'refs/swf-pruned';
@@ -161,7 +162,7 @@ export function branchPrune({ dir, base, fetch = false, mergedHeads = [], keep =
   if (tryRun(['rev-parse', '--git-dir']) === null) throw new CheckError(`${dir} is not a git checkout.`);
   if (fetch && tryRun(['remote', 'get-url', 'origin']) !== null) tryRun(['fetch', '--quiet', '--prune', 'origin']);
   const legacy = (...args) => run(args).trim();
-  const baseRef = resolveBase(legacy, base);
+  const baseRef = resolveBase(legacy, base ?? profiledBase(dir));
   if (!baseRef) throw new CheckError(`no base branch found in ${dir}: pass --base <branch>.`);
   const commonDir = run(['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
   const refs = readRefs(run);
