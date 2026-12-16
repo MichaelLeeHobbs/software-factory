@@ -2,12 +2,11 @@
 
 ## Shell and scripts
 
-- The Bash tool is Git Bash. Edit files with Edit/Write.
-- Scripted parsing or edits go in a scratchpad file (Write) run as `node <file>`. Inline `node -e`/`python -c` only for a one-liner with no backtick, backslash or `${`; never a heredoc. Change a script with Edit, never `sed`.
+- The Bash tool is Git Bash. Edit files with Edit/Write, never `sed`.
+- Scripted parsing or edits go in a scratchpad file (Write) run as `node <file>`. Inline `node -e`/`python -c` only for a one-liner with no backtick, backslash or `${`; never a heredoc.
 - Checkouts are usually CRLF: make multi-line source edits with Edit; a scripted multi-line replace silently misses.
-- Commit messages and PR bodies with backticks: write a scratchpad file and pass it as `git commit -F - < "<file>"` (git can't open a long scratchpad path itself).
+- Commit messages and PR bodies with backticks: write a scratchpad file and pass it as `git commit -F - < "<file>"`.
 - In a scratch `.mjs`, get the script's folder with `dirname(fileURLToPath(import.meta.url))`, never `new URL(import.meta.url).pathname` (an 8.3 name like `USERNA~1` becomes `%7E`).
-- `tail` with more than one file needs `-n 5`, never `-5`.
 - From a `.mjs`, run a CLI with `execFileSync` without `shell: true`: cmd.exe cuts a multi-line argument and still exits 0.
 
 ## Paths

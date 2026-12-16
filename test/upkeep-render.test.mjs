@@ -232,6 +232,30 @@ test('takeLock takes over from a live pid that is no longer the process that too
   }
 });
 
+test('takeLock waits its full budget after seeing a live holder, however slow the process-start query is (#281)', async () => {
+  const state = temp('upkeep-render-slow-');
+  const saved = process.env.SWF_HOOK_STATE_DIR;
+  process.env.SWF_HOOK_STATE_DIR = state;
+  try {
+    const startedAt = Date.now() - 3600000;
+    let offset = 0;
+    const now = () => Date.now() + offset;
+    const starts = (pids) => {
+      offset += 5000;
+      return new Map(pids.map((pid) => [pid, { ms: startedAt }]));
+    };
+    const path = join(state, 'render-locks', 'localhost_4001.json');
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify({ pid: process.pid, procStart: String(startedAt), expires: Date.now() + 3600000 })}\n`);
+    const waits = [];
+    const got = await takeLock({ host: 'localhost', port: 4001, waitSeconds: 1, now, starts, onWait: (held) => waits.push(held.pid) });
+    assert.deepEqual([waits, got.busy.pid], [[process.pid], process.pid]);
+  } finally {
+    if (saved === undefined) delete process.env.SWF_HOOK_STATE_DIR;
+    else process.env.SWF_HOOK_STATE_DIR = saved;
+  }
+});
+
 test('lock keeps one holder per instance, makes the next wait, and takes over from a dead or expired holder', async () => {
   const state = temp('upkeep-render-lock-');
   const env = { SWF_HOOK_STATE_DIR: state };

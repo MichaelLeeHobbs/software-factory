@@ -203,8 +203,8 @@ test('hooks.json runs it before shell calls and file writes, after shell calls, 
   const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   const ours = (event) => hooks[event].find((h) => h.hooks.some((x) => x.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs"'));
   const matches = (event, tools) => tools.filter((t) => new RegExp(ours(event).matcher).test(t));
-  assert.deepEqual(matches('PreToolUse', ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'TaskStop', 'mcp__x__Write', 'mcp__ccd_session__start_session', 'mcp__ccd_session__dismiss_task']), [
-    'Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__ccd_session__start_session',
+  assert.deepEqual(matches('PreToolUse', ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'TaskStop', 'mcp__x__Write', 'mcp__ccd_session__start_session', 'start_session', 'restart_session', 'mcp__ccd_session__dismiss_task']), [
+    'Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__ccd_session__start_session', 'start_session',
   ]);
   assert.deepEqual(matches('PostToolUse', ['Bash', 'PowerShell', 'Write', 'Read']), ['Bash', 'PowerShell']);
   assert.equal(ours('SessionStart').matcher, 'compact');
