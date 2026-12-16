@@ -60,6 +60,18 @@ Never write payloads or adapters holding anything copied from real data (STATES.
 configuration, the export, logs, environment values, and URLs with query strings. They live in the work
 folder outside the repo. Rebuild the tool from the spec and prove it against the fixtures on every run.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `components.jsonl` | state |
+| `adapters.jsonl` | state |
+| `verdicts.jsonl` | state |
+| `states.jsonl` | state |
+| `history.jsonl` | state |
+
 ## Re-running
 
 1. Build and prove the tool (step 0). Enumerate and check coverage as on a first run (step 1).

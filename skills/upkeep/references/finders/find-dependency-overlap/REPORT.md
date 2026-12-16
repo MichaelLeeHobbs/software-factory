@@ -60,7 +60,7 @@ Also drafted, for the user to apply:
 - **Context-file lines** for the repo's agent context file, one per job with a keeper:
   ``Dates: use luxon (DateTime); moment is being removed. Formatting helpers live in src/lib/date.ts.``
 
-## Appendix (catalog folder, not the report)
+## Appendix (work folder)
 
 Every family's verdict, coverage matrix and translation table (`verdicts.jsonl`), the full `sites`,
 `bytes` and `pins` outputs for this run, and the mapping changes made this run.

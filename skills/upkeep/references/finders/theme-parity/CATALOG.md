@@ -31,6 +31,17 @@ Write every JSONL file sorted and one object per line, so a re-run's changes sho
 anything else temporary. Those live in the work folder outside the repo. Rebuild the tool from the spec
 and prove it against the fixtures on every run.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `screens.jsonl` | state |
+| `clusters.jsonl` | state |
+| `history.jsonl` | state |
+| `allowlist.jsonl` | owner |
+
 ## Re-running
 
 1. Build and prove the tool (step 0).

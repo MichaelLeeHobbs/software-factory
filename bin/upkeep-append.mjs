@@ -3,17 +3,20 @@
 // report and catalog files) into the ledger home catalogHome finds, so a session in a linked worktree writes the
 // main checkout's ledger with a shell write, which the desktop app's Edit and Write refuse there (#178, #195).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { git } from './swf-profile.mjs';
-import { CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, runTool, scopeUnitProblem } from './upkeep-lib.mjs';
+import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, readLines, runTool, scopeUnitProblem } from './upkeep-lib.mjs';
+import { checkRecords, recordProblems } from './upkeep-records.mjs';
 
-export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo>
-       upkeep-append.mjs settled --root <repo> --entry <entry> [--package <repo path, default .>]
-       upkeep-append.mjs line --root <repo> --entry <entry> [--package <path>] --file <name>.jsonl
-       upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name> [--empty]
+export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo> [--stage <dir>]
+       upkeep-append.mjs settled --root <repo> --entry <entry> [--package <repo path, default .>] [--stage <dir>]
+       upkeep-append.mjs line --root <repo> --entry <entry> [--package <path>] --file <name>.jsonl [--stage <dir>]
+       upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name> [--empty] [--stage <dir>]
        upkeep-append.mjs check --root <repo> --entry <entry> [--package <path>] [--due <n>] [--not-due]
+       upkeep-append.mjs apply --root <batch worktree> --from <dir> [--from <dir>]...
+       upkeep-append.mjs check-records --root <repo> [--base <rev, default HEAD>] [--canaries <file>]...
 
 ledger, settled and line read one JSON object, on one line, from standard input and append it to
   ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill")
@@ -27,6 +30,18 @@ refuses while a decision's latest line in settled.jsonl is "open": true (unsettl
 an entry whose survey.md evidence is source or runtime, while the unit is not due by
 LEDGER.md "Due" (not_due; the facts on stderr). --due <n> replaces the survey's threshold;
 --not-due runs a unit that is not due, on the owner's yes, and the record says "forced": true.
+--stage <dir> (a folder outside the repo, such as <work folder>/records) checks the input the
+same way but writes nothing in the home: it appends the step to <dir>/manifest.jsonl (a write's
+file goes to <dir>/files/). apply replays every staged step of each --from folder, in order,
+into the ledger home of --root, after checking the staged records with check-records' record
+checks (canary IDs from each <dir>/canaries.txt, one per line); then it checks the result with
+check-records against HEAD. check-records writes nothing: it checks that every change since
+--base (commits, the work tree and untracked files) is a record or state file in the ledger
+home (by the entry's CATALOG.md "Kept and committed" table), that each new ledger line's
+report exists and its header agrees with the line (commit, value, date, Check:, Method:),
+that each report holds R8's Approval line (not a carried or no-candidates report), and that
+no canary ID appears in a changed catalog file. A home git ignores is not committable: it
+prints "committable": false and checks nothing in git.
 A .jsonl file must hold one JSON object per non-empty line. Empty input is refused unless --empty says
 the file is meant to be empty.
 The ledger home is the one LEDGER.md "Where" names: in a linked worktree whose
@@ -38,6 +53,8 @@ allowlist.jsonl, which only the owner writes.
   {"t":"appended","path":"<file>","line":12,"shared":true}
   {"t":"written","path":"<file>","bytes":5120,"shared":true}
   {"t":"scope","entry":"vocabulary-drift","scope":".","unit":"repo","due":"never measured"}
+  {"t":"staged","op":"write","path":"<dir>/manifest.jsonl","line":3}
+  {"t":"records","base":"HEAD","home":".claude/clean-code","committable":true,"lines":2,"files":5,"problems":[{"problem":"report_disagrees","path":"<report>","detail":"..."}]}
 
 Every command refuses an entry whose survey.md scope unit is "repo" at any scope but "."
 (--package, or a ledger record's "scope"), and check also refuses a scope folder or file
@@ -52,21 +69,27 @@ are trimmed of surrounding whitespace and a byte order mark; a written file lose
 a leading byte order mark.
 
 Exit codes: 0 done; 1 done, but the file is not what it should be (something else wrote
-it meanwhile; an appended record's line is null): check it; 2 nothing written: usage,
+it meanwhile; an appended record's line is null): check it, or check-records (or apply's
+check after writing) found problems, each named in "problems"; 2 nothing written: usage,
+a staged record apply's check refused (its "problems" name each), a bad manifest line,
 input that is empty, not UTF-8, not one JSON object on one line, lacking its key, or a
 .jsonl line that is not an object (line names it), two catalog homes (named on stderr), a
 scope the entry may not run at (wrong_scope or no_scope, named on stderr), or a check refused as
 unsettled or not_due (named on stderr); 3 internal error, such
 as a folder it may not write.`;
 
-const PLACE = { entry: { type: 'string' }, package: { type: 'string' }, file: { type: 'string' } };
+const STAGE = { stage: { type: 'string' } };
+const PLACE = { entry: { type: 'string' }, package: { type: 'string' }, file: { type: 'string' }, ...STAGE };
 const KINDS = {
-  ledger: { key: 'skill', options: {} },
+  ledger: { key: 'skill', options: STAGE },
   settled: { key: 'decision', entry: 'required', options: PLACE },
   line: { entry: 'required', file: 'jsonl', options: PLACE },
   write: { entry: 'optional', file: 'any', options: { ...PLACE, empty: { type: 'boolean' } } },
   check: { entry: 'required', options: { entry: PLACE.entry, package: PLACE.package, 'not-due': { type: 'boolean' }, due: { type: 'string' } } },
+  apply: { options: { from: { type: 'string', multiple: true } } },
+  'check-records': { options: { base: { type: 'string' }, canaries: { type: 'string', multiple: true } } },
 };
+const OPS = new Set(['ledger', 'settled', 'line', 'write']);
 
 const ENTRY = /^[a-z0-9][a-z0-9-]*$/;
 // No trailing dot: Windows keeps it on a `\\?\` path, making a file most tools can't open.
@@ -75,6 +98,8 @@ const FILE = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9_-])?$/;
 // only the owner writes.
 const NOT_HERE = new Set(['ledger.jsonl', 'settled.jsonl', 'accepted.jsonl', 'keep.jsonl', 'allowlist.jsonl']);
 const NOT_HERE_ENTRIES = new Set(['guard']);
+const notHere = (entry, file) =>
+  NOT_HERE.has(file.toLowerCase()) || NOT_HERE_ENTRIES.has(entry) || ['output', 'owner'].some((kind) => CATALOG_KINDS[entry]?.[kind].includes(file));
 
 const usage = () => new ToolError(0, 'usage');
 
@@ -103,17 +128,29 @@ export function parse(argv) {
   // A package folder given as the root would grow a second ledger there.
   const top = git(given, ['rev-parse', '--show-toplevel'], { timeout: 5000 });
   const root = top ? resolve(top) : given;
-  if (kind === 'ledger') return { kind, root };
+  if (kind === 'apply') {
+    if (!values.from?.length) throw usage();
+    return { kind, root, from: values.from.map((dir) => resolve(dir)), input: false };
+  }
+  if (kind === 'check-records') {
+    if (values.base === '' || values.base?.startsWith('-')) throw usage();
+    return { kind, root, base: values.base ?? 'HEAD', canaries: (values.canaries ?? []).map((f) => resolve(f)), input: false };
+  }
+  const stage = values.stage === undefined ? undefined : resolve(values.stage);
+  if (stage !== undefined) {
+    const inRepo = relative(root, stage);
+    if (!values.stage || !(inRepo === '..' || inRepo.startsWith(`..${sep}`) || isAbsolute(inRepo))) throw usage();
+  }
+  if (kind === 'ledger') return { kind, root, stage };
   if (spec.file) {
     const file = values.file ?? '';
-    if (!FILE.test(file) || NOT_HERE.has(file.toLowerCase())) throw usage();
+    if (!FILE.test(file) || notHere(values.entry, file)) throw usage();
     if (spec.file === 'jsonl' && !file.endsWith('.jsonl')) throw usage();
-    if (NOT_HERE_ENTRIES.has(values.entry)) throw usage();
   } else if (values.file !== undefined || values.empty !== undefined) throw usage();
   const empty = values.empty === true;
   if (values.entry === undefined && spec.entry === 'optional') {
     if (values.package !== undefined) throw usage();
-    return { kind, root, file: values.file, empty };
+    return { kind, root, file: values.file, empty, stage };
   }
   if (!ENTRY.test(values.entry ?? '')) throw usage();
   const raw = (values.package ?? '.').replace(/\\/g, '/');
@@ -128,7 +165,7 @@ export function parse(argv) {
     if (values.due !== undefined && !/^[1-9]\d{0,5}$/.test(values.due)) throw usage();
     return { kind, root, entry: values.entry, pkg, input: false, notDue: values['not-due'] === true, dueOverride: values.due === undefined ? undefined : Number(values.due) };
   }
-  return { kind, root, entry: values.entry, pkg, file: values.file, empty };
+  return { kind, root, entry: values.entry, pkg, file: values.file, empty, stage };
 }
 
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -188,7 +225,8 @@ function home(root, run) {
 
 const newlines = (bytes) => bytes.reduce((n, b) => n + (b === 0x0a ? 1 : 0), 0);
 
-function append(parsed, stdin) {
+// The checked line an append writes, from its input.
+function lineFor(parsed, stdin) {
   const text = lineOf(stdin, KINDS[parsed.kind].key);
   if (parsed.kind === 'settled') {
     const rec = JSON.parse(text);
@@ -201,6 +239,11 @@ function append(parsed, stdin) {
     const { skill, scope } = JSON.parse(text);
     if (typeof scope === 'string') refuseScope(skill, scopePath(scope.replace(/\\/g, '/')), 1);
   }
+  return text;
+}
+
+function append(parsed, stdin) {
+  const text = lineFor(parsed, stdin);
   const { path, shared } = home(parsed.root, parsed);
   mkdirSync(dirname(path), { recursive: true });
   const before = existsSync(path) ? readFileSync(path) : Buffer.alloc(0);
@@ -297,7 +340,130 @@ function check({ root, entry, pkg, notDue, dueOverride }) {
   return { records: [rec], exit: 0 };
 }
 
-export const run = (parsed, stdin) => (parsed.kind === 'check' ? check(parsed) : parsed.kind === 'write' ? write(parsed, stdin) : append(parsed, stdin));
+const placeOf = (parsed) => (parsed.entry === undefined ? {} : { entry: parsed.entry, package: parsed.pkg });
+
+// A step recorded for apply instead of written: checked like the write it stands for.
+function stage(parsed, stdin) {
+  const op = { op: parsed.kind, ...placeOf(parsed), ...(parsed.file === undefined ? {} : { file: parsed.file }) };
+  const manifest = join(parsed.stage, 'manifest.jsonl');
+  const seq = (existsSync(manifest) ? readLines(manifest).filter((l) => l.trim()).length : 0) + 1;
+  if (parsed.kind === 'write') {
+    const body = fileOf(stdin, parsed.file, parsed.empty);
+    op.body = `${seq}-${parsed.file}`;
+    if (parsed.empty) op.empty = true;
+    mkdirSync(join(parsed.stage, 'files'), { recursive: true });
+    writeFileSync(join(parsed.stage, 'files', op.body), body);
+  } else {
+    op.line = lineFor(parsed, stdin);
+    mkdirSync(parsed.stage, { recursive: true });
+  }
+  appendFileSync(manifest, `${JSON.stringify(op)}\n`);
+  return { records: [{ t: 'staged', op: parsed.kind, path: manifest, line: seq }], exit: 0 };
+}
+
+function badManifest(dir, n, why) {
+  process.stderr.write(`${join(dir, 'manifest.jsonl')} line ${n}: ${why}\n`);
+  return new ToolError(n, 'bad_manifest');
+}
+
+// Every staged step of the folders, as the parsed command and input that would write it; nothing is written.
+function readStaged(root, dirs) {
+  const steps = [];
+  const canaries = [];
+  for (const dir of dirs) {
+    const manifest = join(dir, 'manifest.jsonl');
+    if (!existsSync(manifest)) throw badManifest(dir, 0, 'no manifest.jsonl: nothing was staged there');
+    readLines(manifest).forEach((text, i) => {
+      if (!text.trim()) return;
+      let op;
+      try {
+        op = JSON.parse(text);
+      } catch {
+        throw badManifest(dir, i + 1, 'not JSON');
+      }
+      if (!op || !OPS.has(op.op)) throw badManifest(dir, i + 1, 'no known op');
+      const parsed = { kind: op.op, root, ...(op.entry === undefined ? {} : { entry: op.entry, pkg: op.package }), ...(op.file === undefined ? {} : { file: op.file }), empty: op.empty === true };
+      const spec = KINDS[op.op];
+      if ((spec.entry === 'required' || op.entry !== undefined) && (!ENTRY.test(op.entry ?? '') || typeof op.package !== 'string' || op.package.split('/').includes('..') || posix.isAbsolute(op.package))) throw badManifest(dir, i + 1, 'a bad entry or package');
+      if (spec.file && (!FILE.test(op.file ?? '') || notHere(op.entry, op.file))) throw badManifest(dir, i + 1, 'a bad file name');
+      if (op.entry !== undefined && scopeUnitProblem(op.entry, op.package)) throw badManifest(dir, i + 1, scopeUnitProblem(op.entry, op.package));
+      let input;
+      if (op.op === 'write') {
+        const body = typeof op.body === 'string' && FILE.test(op.body) ? join(dir, 'files', op.body) : null;
+        if (!body || !existsSync(body)) throw badManifest(dir, i + 1, 'its staged file is missing');
+        input = readFileSync(body);
+      } else {
+        if (typeof op.line !== 'string') throw badManifest(dir, i + 1, 'no line');
+        input = Buffer.from(op.line);
+      }
+      steps.push({ parsed, input });
+    });
+    const list = join(dir, 'canaries.txt');
+    if (existsSync(list)) canaries.push(...readLines(list));
+  }
+  return { steps, canaries };
+}
+
+const repoPath = (root, path, shared) => relative(shared ? (mainCheckout(root) ?? root) : root, path).split(sep).join('/');
+
+function apply({ root, from }) {
+  const { steps, canaries } = readStaged(root, from);
+  const staged = new Map();
+  const lines = [];
+  for (const { parsed, input } of steps) {
+    const { path, shared } = home(root, parsed);
+    const at = repoPath(root, path, shared);
+    if (parsed.kind === 'ledger') lines.push(lineFor(parsed, input));
+    else if (parsed.kind === 'write') staged.set(at, fileOf(input, parsed.file, parsed.empty).toString('utf8'));
+    else staged.set(at, `${staged.get(at) ?? ''}${lineFor(parsed, input)}\n`);
+  }
+  const readFile = (path) => {
+    if (staged.has(path)) return staged.get(path);
+    const { shared } = catalogHome(root);
+    const full = resolve(shared ? (mainCheckout(root) ?? root) : root, path);
+    return existsSync(full) ? readFileSync(full, 'utf8') : null;
+  };
+  const before = recordProblems({ lines, readFile, files: [...staged].map(([path, text]) => ({ path, text })), canaries });
+  if (before.length) return { records: [{ t: 'records', base: null, staged: steps.length, problems: before }], exit: 2 };
+  const records = [];
+  let exit = 0;
+  for (const { parsed, input } of steps) {
+    const done = parsed.kind === 'write' ? write(parsed, input) : append(parsed, input);
+    records.push(...done.records);
+    exit = Math.max(exit, done.exit);
+  }
+  const after = checkRecords({ root, canaries });
+  if (after) {
+    records.push(after);
+    if (after.problems.length) exit = 1;
+  }
+  return { records, exit };
+}
+
+function checkRecordsCommand({ root, base, canaries }) {
+  const ids = [];
+  for (const file of canaries) {
+    if (!existsSync(file)) {
+      process.stderr.write(`no canary list ${file}\n`);
+      throw usage();
+    }
+    ids.push(...readLines(file));
+  }
+  const result = checkRecords({ root, base, canaries: ids });
+  if (!result) {
+    process.stderr.write(`${base} is not a commit in ${root}\n`);
+    throw new ToolError(0, 'no_base');
+  }
+  return { records: [result], exit: result.problems.length ? 1 : 0 };
+}
+
+const COMMANDS = { check, apply, 'check-records': checkRecordsCommand };
+
+export const run = (parsed, stdin) => {
+  if (Object.hasOwn(COMMANDS, parsed.kind)) return COMMANDS[parsed.kind](parsed);
+  if (parsed.stage !== undefined) return stage(parsed, stdin);
+  return parsed.kind === 'write' ? write(parsed, stdin) : append(parsed, stdin);
+};
 
 const parseOrShowUsage = (argv) => {
   try {

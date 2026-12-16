@@ -58,6 +58,17 @@ stays small (one line per distinct value, a few hundred lines on a large app).
 canary files and anything else temporary. Those live in the work folder. Rebuild the tool from the spec
 and prove it against the fixtures on every run.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `config.jsonl` | state |
+| `decisions.jsonl` | state |
+| `values.jsonl` | state |
+| `history.jsonl` | state |
+
 ## Re-running
 
 1. Build and prove the tool. Start setup from `config.jsonl` and say what changed in the header.

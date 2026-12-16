@@ -234,6 +234,25 @@ owner's yes it may also add guard rules and lint entries (R12): rule lines go in
 run never writes it. Everything temporary goes in a work folder outside the repo; at the end, delete it
 or give its path and what it holds.
 
+**Records reach the repo in one PR per batch.** A run stages its records instead of writing them into
+the ledger home: every `upkeep-append.mjs` write R10 names takes `--stage <work folder>/records`. The
+entry's "Kept and committed" table (its CATALOG.md, or the file that lists its catalog files) says what
+to stage: `record` files, the ledger line, and the `state` files a later run reads, staged from where
+the entry's tool wrote them. `output` files (rows, sheets, appendices) stay in the work folder, and the
+report gives its path and what they hold; `owner` files are the user's own PR. After the batch (a single
+run is a batch of one), the coordinator makes one worktree in its work folder from the base branch
+(`git -C <repo> worktree add <work folder>/batch -b <branch> origin/<base branch>`, swf:verbs Step 0),
+runs `node ~/.claude/swf/bin/upkeep-append.mjs apply --root <work folder>/batch --from <a run's
+records folder>` with one `--from` per run, commits there and opens one PR for the batch with the
+verbs. `apply` checks the staged records first and writes nothing on exit 2 (its `problems` name each);
+exit 1 means what it wrote is not record-only. Before opening the PR, `upkeep-append.mjs check-records
+--root <work folder>/batch --base origin/<base branch> --canaries <records folder>/canaries.txt` (one
+`--canaries` per run) must exit 0: on a record-only batch that check replaces the pre-PR review
+(`rules.md`), and the PR body says so. A run that edits code, deletes tests or files cards keeps the
+review. Remove the worktree with `swf-worktree-remove.mjs --builder` once the PR is merged or dropped.
+When git ignores the ledger home, `apply` writes the records into it, prints `"committable": false`,
+and there is no PR.
+
 **Where an entry edits.** In a session that runs in a git worktree (the desktop app's default), Edit and
 Write refuse files in the main checkout and in every other worktree of the repo, a `git worktree add`
 path in the work folder included ([builder worktrees](../run-plan/references/isolated-agent-rules.md#builder-worktrees));
@@ -319,7 +338,8 @@ the last run settled.
 
 **R7. Canaries.** Each entry plants known cases (its Check lists them) in the work folder, never in the
 repo, copied from real code so they look native. Write the expected results before the first tool pass.
-Keep canary IDs on a separate list: canaries go through every step but stay out of coverage, the
+Keep canary IDs on a separate list, `<work folder>/records/canaries.txt`, one per line, which R1's
+record check searches the staged catalog files for: canaries go through every step but stay out of coverage, the
 catalog, the decision list and every count except the report's Canaries line. A judge never sees the
 canaries during calibration. After the run, confirm no canary is left in the real tree.
 
@@ -410,7 +430,7 @@ and add `empty=1` to `comparable`; the scorecard shows "nothing to compare", nev
 A condition that could not be checked counts as holding. There is no skipped state.
 
 **R10. Report, catalog and run record.** Write the report as the entry's `REPORT.md` lays out, every
-number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists, each in the work folder and then into the ledger home with `upkeep-append.mjs write` (a `history.jsonl` line with `line`), never Edit or Write ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"). The header's first
+number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists, each in the work folder and then staged with `upkeep-append.mjs write --stage <work folder>/records` (a `history.jsonl` line with `line`), never Edit or Write ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"; R1 says which files and how they reach the repo). Every `upkeep-append.mjs` write below takes the same `--stage`. A run that spent copies R8's Approval line into the report above the `## ` headings: from a launch block, unchanged; a run started here writes it in the same form, with this session's id, the time of the user's yes and their words. R0's carried and no-candidates reports spent nothing and need none; R1's record check refuses any other report without it. The header's first
 line is the share of each usage window the run took (find-reinvention's `finish` prints it as
 `plan_line`), when the owner gave the end reading. Its Spend line starts with the `line` that R8's
 `upkeep-spend.mjs` prints when the work is done (weighted tokens, with dollars only under `--usd`); this

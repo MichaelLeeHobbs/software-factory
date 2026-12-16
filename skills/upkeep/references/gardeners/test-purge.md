@@ -58,3 +58,9 @@ after deletion, or a test added with a bug fix was deleted.
 After step 8, append one line to the ledger as optimize-comments'
 [RUN-RECORD.md](optimize-comments/RUN-RECORD.md#run-record) shows, with `skill` `test-purge`, `metric`
 and `value` null, `comparable` `mode=full`, and `report` null.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `settled.jsonl` | record |
