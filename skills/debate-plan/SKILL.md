@@ -17,7 +17,7 @@ A vague card becomes a design, slices and a short list of decisions, argued by p
 
 **Read-only.** No edits, no branches, no cards moved until the human approves the report. If the request already says to build it ("plan it and build it"), the approval is in the request. The exception is the plan's [overview page](../plan-overview/SKILL.md), which you publish as the debate runs (section 4).
 
-**Called from `swf:shape-plan`:** the report goes back to it, with the overview page's link (update the page it handed you rather than starting another); it reviews the human's answers and files the cards.
+**Called from `swf:shape-plan`:** the report goes back to it, with the overview page's link when there is one (update the page it handed you rather than starting another); it reviews the human's answers and files the cards.
 
 ## 0. Load the project's conventions
 
@@ -62,7 +62,7 @@ Openings and rebuttals need one agent per builder: their independence is the poi
 
 Keep a round log (who spoke, who rebutted whom, what changed). The check reads it.
 
-**Overview page:** when the plan needs more than one card, run [swf:plan-overview](../plan-overview/SKILL.md) yourself, never a panel member, after the chair's merge and after each later round that changed the draft.
+**Overview page:** when the plan needs more than one card, run [swf:plan-overview](../plan-overview/SKILL.md) yourself, never a panel member, after the chair's merge and after each later round that changed the draft. Keep its link in the round log until it goes back to shape-plan or onto the epic; a session that [can't publish](../plan-overview/SKILL.md#when-the-session-cant-publish) has none.
 
 ## 5. Report
 

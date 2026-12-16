@@ -20,6 +20,13 @@ Judging whether a design is right is the human's slowest step. One page shows th
 
 The session that runs the plan publishes, never a subagent or a panel member.
 
+## When the session can't publish
+
+Record no new link, say so in one line and carry on. It is not a failure.
+
+- **It may not:** its brief forbids publishing, or it runs in a channel or a project ([why](../publish-pages/SKILL.md#rules)). Make no page, and leave one the plan already has as it is.
+- **It has no Artifact tool** (not listed, and ToolSearch finds none). While planning, write the filled page to the [first publish](#first-publish)'s scratchpad path and give the human its absolute path. During a build, write nothing.
+
 ## Rounds
 
 A round is a `shape-plan` reply or a `debate-plan` round that changed the plan. One that changed nothing republishes nothing. The page counts its own rounds: 1 at the first publish, one more at each round after.
@@ -31,7 +38,7 @@ A round is a `shape-plan` reply or a `debate-plan` round that changed the plan. 
 
 1. Load the `artifact-design` skill; the Artifact tool requires it.
 2. Copy [assets/template.html](assets/template.html) from this skill's folder to `<scratchpad>/plan-overview/<slug>/index.html`, and fill it as [What each section holds](#what-each-section-holds) says.
-3. Publish it with `icon: "map"` and no `url`.
+3. Publish it with `icon: "map"`, a one-sentence `description` and no `url`.
 4. Keep the link with the plan: in `shape-plan`'s draft until the cards are filed, then on the **Overview:** line of the [run brief](../shape-plan/references/run-brief.md#template). An epic with no run brief gets that line in its description.
 5. Give the human the link once. After that, mention it only when there is something on it to look at.
 
@@ -40,16 +47,12 @@ A round is a `shape-plan` reply or a `debate-plan` round that changed the plan. 
 Change only the sections the round touched, plus the round, the status and the timestamp.
 
 - **In the session that published it:** edit the same file and publish it again.
-- **In a later session:** `read` the artifact at its link. The result holds the page inside the wrapper publishing adds, so save only the page itself, from its `<title>` through `</main>`, to the same scratchpad path as a first publish. Edit that and publish it with `url` and no `icon`. The published page is the only source; no copy goes in the repo.
+- **In a later session:** `read` the artifact at its link. The result holds the page inside the wrapper publishing adds, so save only the page itself, from its `<title>` through `</main>`, to the same scratchpad path as a first publish. A page you don't own reads as a summary: when the read's header says "writer", you may edit it, and the same cut comes from the saved file the header names. Edit your copy and publish it with `url` and no `icon`. The published page is the only source; no copy goes in the repo.
 - **Refused because the page changed since you read it:** read it again, merge your change and publish.
 
 ### When this account can't update it
 
-Another account owns it (the publish is refused, or the read returns a summary instead of the page), or the page is gone. Rebuild it from the epic, or from the plan's draft before there is an epic. Publish that without `url` and replace the link in the brief with `edit`. Say the link changed; the old page stays as it was.
-
-### No Artifact tool
-
-With none in the session (not listed, and ToolSearch finds none), write the filled page to the same scratchpad path and give the human its absolute path. Record no link.
+That is when the read of a page you don't own doesn't say "writer", a publish is refused for lack of access, or the page is gone. Rebuild it from the epic, or from the plan's draft before there is an epic, at round 1. Publish that without `url` and replace the link in the brief with `edit`. Say the link changed; the old page stays as it was.
 
 ## What each section holds
 
@@ -69,32 +72,33 @@ With none in the session (not listed, and ToolSearch finds none), write the fill
 | `where-it-lives` | Repo, branch, paths, epic. Before filing, say the cards aren't filed yet |
 
 - **Nothing is invented, and every number names its source:** a file, a query, a card, or the human.
-- **No section is dropped.** One with nothing to say says so in a few words ("No new tables"); one the plan hasn't reached says "Not settled yet".
+- **No section is dropped.** One with nothing to say says so in a few words ("No new tables"); one the plan hasn't reached says "Not settled yet"; on a page built from an epic, one the epic doesn't cover (often the assumptions, user stories or failure modes) says "Not recorded on the epic".
 - **Slices:** before filing, each holds its own detail, collapsed (goal, files it owns, acceptance, needs). At filing, a link to its card replaces that detail, so the page and the card can't disagree. A plan kept in pushed files links to those files from the start.
 
 ## During the build
 
-`run-plan` calls this with the brief's **Overview:** link when wave 1 starts, at each wave's end and at close-out.
+`run-plan` calls this with the brief's **Overview:** link when wave 1 starts, at each wave's end, when a stopped build goes on, and at close-out.
 
 - **Chips:** `planned`, `building`, or `merged` (into the integration branch). Change the chip's class and its word together.
-- **Status:** the wave under way; at close-out, that the plan is built, with a link to each PR.
+- **When wave 1 starts,** set it to `building` and the status to it.
+- **At a wave's end,** set it to `merged`, the next wave to `building` and the status to that next wave. When the build stops there, the next wave stays `planned` until it goes on, and the status says what it waits on.
+- **At close-out,** the status says the plan is built, with a link to each PR.
 - **A plan change made during the run** updates the sections it touches in the next update.
 - **It never stops a build.** One honest try, [the fallback](#when-this-account-cant-update-it) included; if the page still can't be updated, say so in one line and carry on.
 
 ## Rules
 
 - The page is private; sharing it is the human's choice. The link sits on the card, so on a public tracker tell a human who wants to share the page that its link is already public.
-- Never publish it in a channel or a project ([publish-pages' rule](../publish-pages/SKILL.md#rules)).
 - No secrets, credentials, customer data or real records on it, and no path on someone's machine. Describe the data; never sample it.
 - Escape text taken from cards and code (`&`, `<`, `>`, and quotes inside an attribute).
 
 ## Check
 
-`read` the published page after each publish and confirm from it, not from memory:
+After each publish, `read` the page (without the Artifact tool, the file you wrote) and confirm from it, not from memory:
 
 - every section in the table above is there, in that order, with something in it;
 - no `{{` is left, and no slice shows both its forms;
 - the timestamp moved, and the round too when this was one;
-- the link in the draft or the brief is the link you published.
+- the link in the draft or the brief is the link you published, if you published one.
 
 A failed item is fixed and republished, or reported as not done.

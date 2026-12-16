@@ -56,6 +56,8 @@ function templateProblems(html) {
 
   if (!/body \{[^}]*font: 13px\//.test(css)) problems.push('body type is not 13px');
   if (!/\.scroll \{[^}]*overflow-x: auto/.test(css)) problems.push('.scroll does not scroll');
+  if (!/\.wave \{[^}]*grid-template-columns: minmax\(0, 1fr\)/.test(css) || !/h3, summary, tbody th \{ overflow-wrap: anywhere; \}/.test(css)) problems.push('a long path in a title widens the page');
+  if (!/tbody th \{[^}]*max-width: [^}]*position: sticky/.test(css)) problems.push('the sticky column can cover a phone screen');
   for (const [, before] of html.matchAll(/([^\n]*\n[^\n]*\n)[ \t]*<(?:table|svg class="diagram")/g)) if (!/<div class="scroll"/.test(before)) problems.push('a table or the diagram is outside a .scroll box');
 
   for (const [tag] of html.matchAll(/<!doctype|<\/?(?:html|head|body|script)\b/gi)) problems.push(`not page content: ${tag}`);
@@ -85,6 +87,9 @@ const BREAKS = [
   ['the key for new parts dropped', (h) => h.replace('<div class="key">', '<div>'), /^how-it-works: no .*key/],
   ['a table outside its scroll box', (h) => h.replace(/<div class="scroll"[^>]*aria-label="Changes table">/, '<div>'), /^a table or the diagram/],
   ['larger body type', (h) => h.replace('font: 13px/1.55', 'font: 15px/1.55'), /^body type/],
+  ['a wave as wide as its longest word', (h) => h.replace('.wave { display: grid; grid-template-columns: minmax(0, 1fr);', '.wave { display: grid;'), /^a long path/],
+  ['titles that never break a long word', (h) => h.replace('h3, summary, tbody th { overflow-wrap: anywhere; }', ''), /^a long path/],
+  ['a sticky column with no limit', (h) => h.replace('max-width: min(200px, 40vw); ', ''), /^the sticky column/],
   ['a document wrapper', (h) => `<!doctype html>${h}`, /^not page content/],
   ['a script', (h) => `${h}<script></script>`, /^not page content/],
   ['content before the title', (h) => `<p>Draft</p>\n${h}`, /^content outside/],
@@ -115,7 +120,38 @@ test('a later session saves only the page out of what read returns, so a republi
   assert.match(step, /save only the page itself, from its `<title>` through `<\/main>`/);
 });
 
-const LINK =/\]\([^)\s]*plan-overview\/SKILL\.md(#[\w-]+)?\)/;
+test('a page someone else owns is edited when its read says "writer" and rebuilt only when it does not, since such a page always reads as a summary', () => {
+  const skill = doc('skills/plan-overview/SKILL.md');
+  const step = markdownSection(skill, 'Republish to the same link').split('\n').find((l) => l.startsWith('- **In a later session:**')) ?? '';
+  assert.match(step, /reads as a summary: when the read's header says "writer", you may edit it, and the same cut comes from the saved file/);
+  const fallback = markdownSection(skill, "When this account can't update it");
+  assert.match(fallback, /doesn't say "writer", a publish is refused for lack of access, or the page is gone/);
+  assert.doesNotMatch(fallback, /summary/);
+});
+
+test('a session told not to publish plans and builds without a page, and that is not a failure', () => {
+  const rule = markdownSection(doc('skills/plan-overview/SKILL.md'), "When the session can't publish");
+  assert.match(rule, /It is not a failure\./);
+  assert.match(rule, /its brief forbids publishing, or it runs in a channel or a project/);
+  const callers = [
+    ['skills/shape-plan/SKILL.md', '2. Work in short loops'],
+    ['skills/shape-plan/SKILL.md', 'Check'],
+    ['skills/debate-plan/SKILL.md', '4. Rounds'],
+    ['skills/run-plan/references/check.md', 'The overview page'],
+  ];
+  const missing = callers.filter(([file, heading]) => !markdownSection(doc(file), heading).includes('plan-overview/SKILL.md#when-the-session-cant-publish'));
+  assert.deepEqual(missing, [], 'link #when-the-session-cant-publish there');
+});
+
+test('a wave\'s end marks the next wave building, before run-plan stops for the sign-off', () => {
+  const build = markdownSection(doc('skills/plan-overview/SKILL.md'), 'During the build');
+  assert.match(build, /\*\*At a wave's end,\*\* set it to `merged`, the next wave to `building` and the status to that next wave\. When the build stops there, the next wave stays `planned`/);
+  const waves = markdownSection(doc('skills/run-plan/SKILL.md'), '4. Run the waves');
+  const update = waves.indexOf('plan-overview/SKILL.md#during-the-build');
+  assert.ok(update >= 0 && update < waves.indexOf('**Sign-off**'), 'the page update comes before the sign-off stop');
+});
+
+const LINK = /\]\([^)\s]*plan-overview\/SKILL\.md(#[\w-]+)?\)/;
 const line = (start) => (text) => text.split('\n').find((l) => l.startsWith(start)) ?? '';
 const under = (heading) => (text) => markdownSection(text, heading);
 const CALLS = [

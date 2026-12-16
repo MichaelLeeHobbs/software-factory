@@ -17,4 +17,4 @@ A batch runs these as checks 1 to 6, then its own: [swf:batch's check](../../bat
 
 ## The overview page
 
-Only when the brief has an **Overview:** line; report it as "overview". The page, read back at the brief's link, shows each wave's chip and the status as they are now ([swf:plan-overview](../../plan-overview/SKILL.md#check)), or the report says in one line why it couldn't be updated. Its failure is reported and never holds up the run.
+Only when the brief has an **Overview:** line; report it as "overview". The page, read back at the brief's link, shows each wave's chip and the status as they are now ([swf:plan-overview](../../plan-overview/SKILL.md#check)), or the report says in one line why it couldn't be updated. A session that [can't publish](../../plan-overview/SKILL.md#when-the-session-cant-publish) passes with that line. Its failure is reported and never holds up the run.
