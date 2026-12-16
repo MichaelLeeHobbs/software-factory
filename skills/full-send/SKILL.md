@@ -27,7 +27,7 @@ In a repo whose base branch's profile says `merge: gated`, the words don't grant
 
 ## Steps
 
-1. **Take it in hand.** On the default branch, branch first. A card: `claim` and `start` it.
+1. **Take it in hand.** On the default or base branch (swf:verbs, Step 0), branch first, from `origin/<base branch>`. A card: `claim` and `start` it.
 2. **Finish the change:** the smallest change that meets the goal. Fix the case that happened, not every case that could.
 3. **Prove it** ([proof](references/merge-gate.md#proof)).
 4. **Review it:** the pre-PR review (rules.md, briefed in its shape, or the base profile's `review:` path). Fix must-change findings and prove each fix; list each in one line in the change description's Review section (rules.md), and put its couldn't-check line there verbatim.

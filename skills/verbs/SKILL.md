@@ -35,6 +35,10 @@ node ~/.claude/swf/bin/swf-profile.mjs [--repo <dir>]
   missing or broken").
 - **Exit 2:** a bad argument or directory; fix the call.
 
+**The base branch** is where work starts and changes merge: the profile's `base branch` line, else
+origin's default branch. `swf-profile.mjs --base-branch` prints it. Branch from `origin/<base branch>`,
+open changes into it, and read a merge back against the branch the change targeted.
+
 A skill that only needs an optional line (`verify`, `seed data`, `benches`) and gets `null` asks for it
 and offers to add the line the same way; it never guesses a command.
 
