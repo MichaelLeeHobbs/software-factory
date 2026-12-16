@@ -261,7 +261,8 @@ an edit to HTML, CSS or a component file, tests aside (ui), a repo config change
 (repo-config: settings, .gitignore, .mcp.json, plugin installs), a card moved to its finish
 state or a follow-up filed (leftovers: a Jira transition twg reports as Done, Review, Closed
 or Resolved, a GitHub issue closed, a GitHub PR merged, a card created), a write to a test
-file (tests), or another session started (sessions). The swf hook's
+file (tests), another session started (sessions), or a subagent started to review a change
+whose brief lacks the repeated-finding checks (review). The swf hook's
 delivery of a rule counts as reading it. Main and subagent
 transcripts are checked separately; Bash and PowerShell calls both count.
 A session normally keeps the hooks it started with, so "Since the update" counts only the sessions

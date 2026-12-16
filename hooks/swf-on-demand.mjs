@@ -3,7 +3,7 @@
 // shows the harness dropped the delivery (#203). PreToolUse delivers, a
 // `refuse` rule as the reason for refusing that call once (#180);
 // PostToolUse delivers a rule that waits on the call's result (a Jira transition to a finish status).
-// Any error lets the call through with nothing added: this hook runs on every shell call and file write.
+// Any error lets the call through with nothing added: this hook runs on every shell call, file write, and session or subagent start.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
