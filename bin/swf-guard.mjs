@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { globToRegExp, isMain } from './swf-cli.mjs';
+import { globToRegExp, isMain, repoRoot } from './swf-cli.mjs';
 import { CatalogHomeError, catalogCandidates, catalogHome } from './upkeep-lib.mjs';
 
 const BOM = String.fromCharCode(0xfeff);
@@ -170,16 +170,6 @@ export function applyEdit(content, { old_string, new_string, replace_all } = {})
   if (at < 0) return null;
   if (replace_all) return content.split(old_string).join(new_string);
   return content.slice(0, at) + new_string + content.slice(at + old_string.length);
-}
-
-function repoRoot(start) {
-  let dir = start;
-  for (;;) {
-    if (existsSync(join(dir, '.git'))) return dir;
-    const up = dirname(dir);
-    if (up === dir) return null;
-    dir = up;
-  }
 }
 
 const toRel = (root, file) => relative(root, file).split(sep).join('/');

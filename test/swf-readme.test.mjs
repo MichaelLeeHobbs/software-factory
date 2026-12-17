@@ -29,6 +29,7 @@ function repo(readme) {
 const problems = (readme) => checkReadme(repo(readme)).map((p) => `${p.line}: ${p.text}`);
 const clean = () => readFileSync(join(FIXTURE, 'README.md'), 'utf8');
 
+const BOM = String.fromCharCode(0xfeff);
 const INTRO = '# acme\n\nacme finds the routes nobody calls.\n\n';
 const INSTALL = '## Install\n\nRun `npm i acme`.\n\n';
 const fold = (summary, body = 'Text.') => `<details>\n<summary>${summary}</summary>\n\n${body}\n\n</details>\n\n`;
@@ -41,6 +42,7 @@ test('a README whose code, comments, badges, nested folds and reference links on
 
 const BROKEN = [
   ['what it is, in a fold named for it', `# acme\n\nHello and welcome, dear reader.\n\n${fold('What is acme?')}`, 6, /"what it is" section is folded/],
+  ['what it is, in a fold of a file that starts with a BOM', `${BOM}# acme\n\nHello and welcome, dear reader.\n\n${fold('What is acme?')}`, 6, /"what it is" section is folded/],
   ['a fold before any word on what it is', `# acme\n\n${fold('Every flag and its default')}`, 3, /"what it is" section is folded/],
   ['why, in a fold', INTRO + fold('Why?') + INSTALL, 6, /"why" section is folded/],
   ['install, in a fold', INTRO + fold('Install'), 6, /"install" section is folded/],
@@ -50,6 +52,7 @@ const BROKEN = [
   ['a fold with no summary', `${INTRO}<details>\n\nText.\n\n</details>\n`, 5, /has no <summary>/],
   ['proof after install', `${INTRO}${INSTALL}## Benchmarks\n\n14 of 210.\n`, 9, /comes after install/],
   ['a link into a fold', `${INTRO}See [flags](#the-flags).\n\n${fold('Every flag', '### The flags')}`, 5, /#the-flags points inside a closed/],
+  ['a link to the second of two like-named headings, in a fold', `${INTRO}See [flags](#flags-1).\n\n## Flags\n\nText.\n\n${fold('Every flag', '## Flags')}`, 5, /#flags-1 points inside a closed/],
   ['a reference link into a fold', `${INTRO}See [flags][f].\n\n${fold('Every flag', '### The flags')}[f]: #the-flags\n`, 5, /#the-flags points inside a closed/],
   ['an HTML link to an id in a fold', `${INTRO}<a href="#x">flags</a>\n\n${fold('Every flag', '<a id="x"></a>')}`, 5, /#x points inside a closed/],
   ['a link from a fold into a fold nested in it', INTRO + fold('Every flag', `[codes](#codes)\n\n${fold('Exit codes', '### Codes')}`), 8, /#codes points inside a closed/],
@@ -74,6 +77,7 @@ for (const [name, readme, line, says] of BROKEN) {
 const FINE = [
   ['extra install notes in a fold when install is in view', INTRO + INSTALL + fold('Setting up by hand', '### Setting up by hand')],
   ['a folded install when the command is in view', `${INTRO}\`\`\`sh\nnpm install acme\n\`\`\`\n\n${fold('Install with yarn or pnpm')}`],
+  ['a fold on setting up CI when there is no install section', INTRO + fold('Set up CI for your fork')],
   ['a link into an open fold', `${INTRO}[flags](#flags)\n\n<details open><summary>Every flag</summary>\n\n### Flags\n\n</details>\n`],
   ['a link to a heading in view whose anchor a fold repeats', `${INTRO}[use](#use)\n\n## Use\n\nText.\n\n${fold('Use from Deno', '<a id="use"></a>')}`],
   ['a link to no heading at all, under a fold on the first line', `${fold('Every flag and its default')}${INTRO}[a](#nowhere)\n`],
@@ -112,6 +116,11 @@ test('githubSlug drops markup, punctuation and emoji as GitHub does', () => {
   assert.equal(githubSlug('Does it work? Real numbers'), 'does-it-work-real-numbers');
   assert.equal(githubSlug('The `--json` flag & [its docs](x.md)'), 'the---json-flag--its-docs');
   assert.equal(githubSlug('Über_uns 🎉'), 'über_uns-');
+  assert.equal(githubSlug('Step 0: read the profile'), 'step-0-read-the-profile');
+  assert.equal(githubSlug("Decided, don't reopen"), 'decided-dont-reopen');
+  assert.equal(githubSlug('R5. Build and `prove` the tool'), 'r5-build-and-prove-the-tool');
+  assert.equal(githubSlug('The **flags** of _acme_, __not__ _snake_case_'), 'the-flags-of-acme-not-snake_case');
+  assert.equal(githubSlug('Why `__init__` takes `<name>`, \\_not\\_ a_b or _c'), 'why-__init__-takes-name-_not_-a_b-or-_c');
 });
 
 // Each shape makes some scan start over at every character unless the scan remembers it already failed. The sizes
@@ -200,6 +209,30 @@ test('shots adds every slice of the README with its folds open, leaves the judge
   assert.deepEqual(await shoot('folds'), { opened: [22, undefined], files: { ...closed, ...open } });
   assert.deepEqual(await shoot('plain'), { opened: [undefined, undefined], files: closed });
 });
+
+for (const [name, browser, says] of [
+  ['a browser that never answers', () => join(FIXTURE, 'silent-browser.mjs'), /gave no answer to Target\.createTarget in 300 ms/],
+  ['a browser that cannot be started', (dir) => join(dir, 'chrome.cmd'), /chrome\.cmd didn't start: .* never a \.cmd/],
+]) {
+  test(`shots says what went wrong and leaves no browser profile behind with ${name}`, { timeout: 30_000 }, async () => {
+    const dir = dirname(repo());
+    writeFileSync(join(dir, 'chrome.cmd'), '@exit 0\r\n');
+    const temp = join(dir, 'temp');
+    mkdirSync(temp);
+    const saved = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR };
+    Object.assign(process.env, { TEMP: temp, TMP: temp, TMPDIR: temp });
+    try {
+      const env = { ...process.env, SWF_BROWSER: browser(dir) };
+      await assert.rejects(takeShots('https://example.com', join(dir, 'shots'), { env, commandMs: 300, closeMs: 300 }), says);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    assert.deepEqual(readdirSync(temp), []);
+  });
+}
 
 test('shots exits 1, says how to fix it and writes nothing when there is no browser to run', () => {
   const out = join(dirname(repo()), 'shots');
