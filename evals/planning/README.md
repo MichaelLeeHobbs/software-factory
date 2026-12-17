@@ -72,4 +72,4 @@ What this can't show:
 - **The wording's effect without the planner prompt's help.** `planner.md` tells every text's planner to name each new thing, what it is for, and whether it is built now or later. That is close to what `simplest` asks, and may have narrowed the gap between the texts.
 - **Much about under-building.** Every counted miss was on one of four key lines, in `roles` and `model-caller`.
 
-`none` drops more than two words: the line that a "we could" with no plan is deferred or dropped goes too. `skills/debate-plan/SKILL.md` has used this wording since.
+`none` drops more than two words: the line that a "we could" with no plan is deferred or dropped goes too. `skills/debate-plan/SKILL.md` has used `none`'s wording since.
