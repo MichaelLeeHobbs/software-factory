@@ -16,7 +16,7 @@ node <work>/node_modules/dependency-cruiser/bin/dependency-cruiser.mjs --info
 
 ## 2. Map the names to source
 
-Copy [assets/import-map.cjs](../assets/import-map.cjs) to `<work>/import-map.cjs` and set `INTERNAL` to the repo's own package names and aliases, such as `'^(\\.|@acme/|@/)'`. Then write `<work>/tsconfig.map.json`, with absolute paths:
+Copy [assets/import-map.cjs](../assets/import-map.cjs) to `<work>/import-map.cjs` and set `INTERNAL` to the repo's own package names and aliases, such as `'^(\\.|@acme/|@/)'`, `PACKAGE` to the folders that hold its packages, and `BUILD` to its build folders. Then write `<work>/tsconfig.map.json`, with absolute paths:
 
 ```json
 {
@@ -33,7 +33,7 @@ Copy [assets/import-map.cjs](../assets/import-map.cjs) to `<work>/import-map.cjs
 }
 ```
 
-- **Every workspace package gets an entry**, from the `name` in its `package.json` to its source entry file. Without one, the import resolves to the package's `main`, which is build output: missing in a fresh checkout, and excluded from the map when it is there. The repo's own tsconfig doesn't fix that unless it maps them too.
+- **Every workspace package gets an entry**, from the `name` in its `package.json` to its source entry file. Without one, the import resolves to the package's build output, not its source: `unresolved-internal` reports it when nothing is built, `resolved-to-build` when it is. The repo's own tsconfig doesn't fix that unless it maps them too.
 - Add each alias the repo's tsconfigs define.
 - `files` needs one file that exists, or the run stops with TS18003.
 - **Two packages that define the same alias** (`@/*` in two apps) can't share a map: the second one's imports resolve into the first one's files with no error. Run once per such package, each with its own `tsconfig.map.json` and only its folder.
@@ -52,8 +52,8 @@ The exit code is the number of errors.
 
 All three, or the map proves nothing:
 
-1. **No `unresolved-internal` line.** Each one is an import the rules can't see. Add the missing package or alias and run again. Unresolved external packages are fine: a rule can still match them by name.
-2. **The file count matches.** Add `-I "^(packages|apps)/"` (your folders) and the last line counts only the repo's own modules. Compare it with the source files `git ls-files -- <folders>` lists (`.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.mjs`, `.cjs`), less build output. Stylesheets that code imports add a few. Explain any other difference.
+1. **No `unresolved-internal` and no `resolved-to-build` line.** Each one is an import the rules can't follow to its source. Add the missing package or alias and run again. A relative import of a generated or built file that isn't in the checkout can't be cleared that way: add its path to `unresolved-internal`'s `pathNot` (`[ASSET, '/generated/']`) and list it in the report as a limit. Unresolved external packages are fine: a rule can still match them by name.
+2. **The file count matches.** Add `-I "^(packages|apps)/"` (your folders) and the last line counts only the repo's own modules. Compare it with the source files `git ls-files -- <folders>` lists (`.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.mjs`, `.cjs`). Files in a `BUILD` folder are left out: when git tracks source in one, such as `src/build/`, narrow the pattern to the package roots by starting it with `^(packages|apps)/[^/]+/` in place of `(^|/)`. Stylesheets and a package's own build files that code imports add a few. Explain any other difference.
 3. **A known import is there.** Pick an import between two packages from the source yourself, and find it in the `-T text` output. Pick a type-only one for a second check.
 
 ## 5. Read it

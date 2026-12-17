@@ -22,7 +22,7 @@ Not this skill: how many ways one job is done, duplicate helpers, dead code, sta
 
 ## 1. Scope
 
-- Move to the repo if the session isn't in it. Read the profile: Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile). Record the commit you review (`git rev-parse HEAD`) and whether the tree is clean.
+- Move to the repo if the session isn't in it. Read the profile: Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile). With none, carry on: only step 8's writes need it. Record the commit you review (`git rev-parse HEAD`) and whether the tree is clean.
 - The scope is the packages the human named, else the whole repo. Count the source files per package.
 - Say in one message what you will do, then go on: the packages mapped by the tool, the packages read and the ones that won't be, how many reader agents (at most six a run), the rough cost (100 to 270 thousand tokens an agent; a 160-file monorepo used five readers and one re-checker), and that dependency-cruiser and TypeScript get installed in the scratch folder, not in the repo.
 - Too big for six readers: read the packages with the most importers, the most rules about them and the most entry points, and name the rest as not read. Ask first only when the human's goal would change that pick.
@@ -85,7 +85,7 @@ Every strength and risk carries evidence: a `path:line`, or a count from the map
 
 ## 7. Checks
 
-For each rule that found breaks, or whose **Held by** is `nothing` or `unknown`, decide whether a tool can hold it, and propose the check with [references/checks.md](references/checks.md): where it goes, a failing and a passing example, and the run that showed each. Propose at least one when any agreed rule is about imports. A rule no tool can hold says `review` in the doc. Never propose a second cycle check.
+For each rule that found breaks, or whose **Held by** is `nothing` or `unknown`, decide whether a tool can hold it, and propose the check with [references/checks.md](references/checks.md): where it goes, a failing and a passing example, and the run that showed each. Propose at least one when an agreed rule about imports isn't held yet. A rule no tool can hold says `review` in the doc. Never propose a second cycle check.
 
 ## 8. Doc and report
 
@@ -113,7 +113,7 @@ Before reporting, from the files and not from memory:
 - every finding names an agreed rule and has a fix, every `path:line` opens on the code it describes, and its re-check verdict is in `<work>`;
 - every strength and risk has its evidence, and every count comes from a tool's output;
 - every proposed check has a failing run and a passing run you can show;
-- every rule's name and wording is the same in the doc, the findings and the checks, and no `open` rule is in the doc;
+- every agreed rule has one name in the doc, the findings and the checks, the doc names it in a Rules row of its own or in its table's, and no `open` rule is in the doc;
 - the packages read plus the packages named as not read make up the whole scope.
 
 A failed item is fixed, or reported as not done.

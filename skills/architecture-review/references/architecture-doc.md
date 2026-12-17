@@ -53,15 +53,15 @@ The host passes in the storage, the clock and the tax rates. The package never o
 | Rule | In one sentence | Held by |
 | --- | --- | --- |
 | `packages-by-table` | A package imports only what its row allows | review |
-| `layers-by-table` | A layer imports only downwards, and does nothing its row forbids | `.dependency-cruiser.cjs`: `controllers-not-database`; the rest by review |
-| `package-entry-only` | A package is imported through its entry file only | `.dependency-cruiser.cjs`: `package-entry-only` |
+| `layers-by-table` | A layer imports only downwards, and does nothing its row forbids | `controllers-not-database`: `.dependency-cruiser.cjs`; the rest: review |
+| `package-entry-only` | A package is imported through its entry file only | `.dependency-cruiser.cjs` |
 
 ## Decisions
 
 - [0007 Modular monolith](decisions/0007-modular-monolith.md)
 ```
 
-**The tables' cells are rules too.** One Rules row covers each table; don't give every cell a row. A check that holds one cell is named in that row's **Held by**.
+**The tables' cells are rules too.** One Rules row covers each table; don't give every cell a row. A rule a table covers keeps its own name in the findings and the checks, and the table's row names it under **Held by**, whether or not a check holds it yet ("`controllers-not-database`: review").
 
 **Held by** names the check only once it is in the repo's gate. Until then it says `review`, or `unknown` when the gate can't be seen. The change that lands a check updates this cell, so put that on the check's card.
 
