@@ -858,13 +858,19 @@ const README_ALONE = `(() => {
   return Math.ceil(box.getBoundingClientRect().height);
 })()`;
 
+const OPEN_FOLDS = `(() => {
+  const folds = document.querySelectorAll('${ARTICLE} details');
+  for (const fold of folds) fold.open = true;
+  return folds.length;
+})()`;
+
 const PAGE_STATE = `({
   ready: document.readyState === 'complete' && !!document.querySelector('${ARTICLE}'),
   title: document.title,
   status: performance.getEntriesByType('navigation')[0]?.responseStatus,
 })`;
 
-/** Writes `<theme>-00-first-screen.png` and `<theme>-01.png`, ... for both themes; returns what it saw in each. */
+/** Writes `<theme>-00-first-screen.png` and `<theme>-01.png`, ... for both themes, and `folds-open-01.png`, ... in light when there are folds; returns what it saw in each. */
 export async function takeShots(url, outDir, { env = process.env, commandMs = 30_000, pageMs = 20_000, settleMs = 1500, closeMs = 5000 } = {}) {
   const browser = openBrowser(findBrowser({ env }), { commandMs, closeMs });
   try {
@@ -898,24 +904,32 @@ export async function takeShots(url, outDir, { env = process.env, commandMs = 30
       await sleep(settleMs);
       if (theme === 'light') {
         mkdirSync(outDir, { recursive: true });
-        for (const old of readdirSync(outDir)) if (/^(?:light|dark)-\d\d(?:-first-screen)?\.png$/.test(old)) rmSync(join(outDir, old));
+        for (const old of readdirSync(outDir)) if (/^(?:light|dark|folds-open)-\d{2,}(?:-first-screen)?\.png$/.test(old)) rmSync(join(outDir, old));
       }
       const shoot = async (name, params) => {
         const { data } = await send('Page.captureScreenshot', { format: 'png', ...params });
-        writeFileSync(join(outDir, `${theme}-${name}.png`), Buffer.from(data, 'base64'));
+        writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, 'base64'));
       };
-      await shoot('00-first-screen');
+      const shootSlices = async (name, max) => {
+        const height = await evaluate('Math.ceil(document.body.firstElementChild.getBoundingClientRect().height)');
+        const total = Math.ceil(height / SLICE);
+        const slices = Math.min(total, max);
+        for (let n = 0; n < slices; n++) {
+          const clip = { x: 0, y: n * SLICE, width: WIDTH, height: Math.min(SLICE, height - n * SLICE), scale: 1 };
+          await shoot(`${name}-${String(n + 1).padStart(2, '0')}`, { clip, captureBeyondViewport: true });
+        }
+        return { height, slices, total };
+      };
+      await shoot(`${theme}-00-first-screen`);
       await evaluate(README_ALONE);
       await size(WIDTH, SLICE);
       await sleep(settleMs / 2);
-      const height = await evaluate('Math.ceil(document.body.firstElementChild.getBoundingClientRect().height)');
-      const total = Math.ceil(height / SLICE);
-      const slices = Math.min(total, MAX_SLICES);
-      for (let n = 0; n < slices; n++) {
-        const clip = { x: 0, y: n * SLICE, width: WIDTH, height: Math.min(SLICE, height - n * SLICE), scale: 1 };
-        await shoot(String(n + 1).padStart(2, '0'), { clip, captureBeyondViewport: true });
+      const shot = { theme, ...(await shootSlices(theme, MAX_SLICES)), broken };
+      if (theme === 'light' && (await evaluate(OPEN_FOLDS))) {
+        await sleep(settleMs / 2);
+        shot.foldsOpen = (await shootSlices('folds-open', Infinity)).slices;
       }
-      themes.push({ theme, height, slices, total, broken });
+      themes.push(shot);
     }
     return themes;
   } finally {
@@ -950,6 +964,7 @@ async function main([command, ...args]) {
     try {
       for (const t of await takeShots(url, outDir)) {
         process.stdout.write(`${t.theme}: first screen and ${t.slices} slices of a ${t.height}px README${t.slices < t.total ? ` (the last ${t.total - t.slices} not shot)` : ''}\n`);
+        if (t.foldsOpen) process.stdout.write(`${t.theme}: ${t.foldsOpen} slices with every fold open, for you and not the judge: folds-open-*.png\n`);
         for (const alt of t.broken) process.stdout.write(`${t.theme}: broken image: ${alt}\n`);
       }
       return 0;

@@ -30,7 +30,8 @@
 <text class="muted" x="40" y="248" font-size="17.5">Reads your access logs and lists every route</text>
 <text class="muted" x="40" y="273" font-size="17.5">with no traffic, so you can delete it.</text>
 
-<!-- Best number, with whose it is and when. Drop this block when there is no sourced number. Number: max 10; lines: max 28. -->
+<!-- Best number, with whose it is and when. Drop this block when there is no sourced number. Number: max 10; lines: max 28.
+     In words ("Tens of millions of parts"): one accent line across the strip, x="56" y="323" font-size="22", max 28, and two lines of 14 under it at y 343 and 361, max 48. -->
 <rect class="strip" x="40" y="296" width="420" height="76" rx="10"/>
 <text class="accent" x="56" y="343" font-size="27" font-weight="800" letter-spacing="-0.5">00 of 00</text>
 <text class="ink" x="222" y="318" font-size="14">routes had no callers</text>
@@ -40,7 +41,8 @@
 <!-- Kind, licence, runtime, systems: max 62 characters. -->
 <text class="muted" x="40" y="408" font-size="14">Command-line tool  ·  MIT  ·  Node 00+</text>
 
-<!-- Real output only: run it and copy the lines. A library shows a call and what it returns. Caption: max 50; commands: max 44; output: max 48. -->
+<!-- Real output only: run it and copy the lines. Caption: max 50; commands: max 44; output: max 48.
+     A library shows code above what it returns: up to 7 lines of each at font-size 13, 20 apart, max 50. -->
 <rect class="panel" x="500" y="34" width="460" height="372" rx="12"/>
 <path class="bar" d="M500.5 46 a11.5 11.5 0 0 1 11.5 -11.5 h436 a11.5 11.5 0 0 1 11.5 11.5 v22 h-459 z"/>
 <circle class="dot" cx="520" cy="52" r="5"/><circle class="dot" cx="538" cy="52" r="5"/><circle class="dot" cx="556" cy="52" r="5"/>

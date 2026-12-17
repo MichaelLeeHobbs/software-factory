@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkReadme, findBrowser, githubSlug, svgProblems } from '../bin/swf-readme.mjs';
+import { checkReadme, findBrowser, githubSlug, svgProblems, takeShots } from '../bin/swf-readme.mjs';
 import { LINEAR_BOUND, growth } from './fixtures/growth.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -183,6 +183,22 @@ test('findBrowser looks where each system installs one, and takes SWF_BROWSER fi
   assert.deepEqual(findBrowser({ platform: 'darwin', env: {}, ...at(chrome) }), [chrome, []]);
   assert.deepEqual(findBrowser({ platform: 'linux', env: { PATH: '/bin:/opt/b' }, ...at('/opt/b/chromium') }), ['/opt/b/chromium', []]);
   assert.deepEqual(findBrowser({ platform: 'linux', env: { PATH: '/bin', SWF_BROWSER: '/my/brave' }, ...at('/my/brave') }), ['/my/brave', []]);
+});
+
+test('shots adds every slice of the README with its folds open, leaves the judge\'s shots closed, and clears the last run\'s', async () => {
+  const out = join(dirname(repo()), 'shots');
+  const env = { ...process.env, SWF_BROWSER: join(FIXTURE, 'fake-browser.mjs') };
+  const shoot = async (page) => {
+    const [light, dark] = await takeShots(`https://example.com/${page}`, out, { env, settleMs: 0, commandMs: 10_000 });
+    return { opened: [light.foldsOpen, dark.foldsOpen], files: Object.fromEntries(readdirSync(out).map((f) => [f, readFileSync(join(out, f), 'utf8')])) };
+  };
+  const closed = {
+    'light-00-first-screen.png': 'light 0 open', 'light-01.png': 'light 0 open', 'light-02.png': 'light 0 open',
+    'dark-00-first-screen.png': 'dark 0 open', 'dark-01.png': 'dark 0 open', 'dark-02.png': 'dark 0 open',
+  };
+  const open = Object.fromEntries(Array.from({ length: 22 }, (_, n) => [`folds-open-${String(n + 1).padStart(2, '0')}.png`, 'light 2 open']));
+  assert.deepEqual(await shoot('folds'), { opened: [22, undefined], files: { ...closed, ...open } });
+  assert.deepEqual(await shoot('plain'), { opened: [undefined, undefined], files: closed });
 });
 
 test('shots exits 1, says how to fix it and writes nothing when there is no browser to run', () => {

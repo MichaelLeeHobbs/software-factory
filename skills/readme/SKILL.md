@@ -17,7 +17,7 @@ Two rules hold throughout. **Never invent a number**: every number has a source 
 
 ## 1. Read the repo
 
-Read the package metadata, the command's own help, the docs, the tests and the current README. Run the tool where it is safe to, and keep the real output: the banner may show nothing else.
+Read the package metadata, the command's own help, the docs, the tests and the current README. Look in CLAUDE.md, the specs and the tests for rules about the README too, such as a fixed set of headings. Run the tool where it is safe to, and keep the real output: the banner may show nothing else.
 
 Write a fact sheet, `facts.md`, in your scratch folder, not the repo. One line per fact with its source (`path:line`, or the command and its output):
 
@@ -41,21 +41,21 @@ Then offer three hooks written for this repo, from plain to funny, each two to f
 
 ## 3. Write it
 
-Scale it to the project. A tool with a story and numbers gets every part below; a small library may need only the banner, pitch, one code example, install and licence. In this order:
+Scale it to the project. A tool with a story and numbers gets every part below; a small library may need only the banner, pitch, install with one code example, and licence. In this order:
 
-1. **Banner**, with the facts: the name, what it is, what you get, and the best sourced number if there is one. It stands in for the title: put no heading above it.
+1. **Banner**, with the facts: the short name, what it is, what you get, and the best sourced number if there is one. It stands in for the title: put no heading above it.
 2. **One line on what it is**, directly under the title, when there is no banner. Facts come before the hook, or a visitor meets a joke about something they don't know yet.
 3. **Hook**, the one the Dev picked.
-4. **Pitch**: what it does in two or three sentences, with one concrete example.
+4. **Pitch**: what it does in two or three sentences, with one concrete example, and the full package name if it differs from the banner's (`@acme/app`).
 5. **Link row** to the sections in view, in a README long enough to scroll.
 6. **Proof**, before install: each number with its source, whose use and which dates, and at least one thing that didn't work if there is one. With no sourced numbers, leave the section out and tell the Dev you did.
-7. **How it works**, as one table.
-8. **Install**: the fewest steps that work, then what a first success looks like. A feature the Dev wants near the top goes right after it, as its own visible section.
+7. **How it works**, as one table. If readers could mistake it for something else, add one line under it on what it isn't for.
+8. **Install**: the fewest steps that work, then what a first success looks like. For a library that is the code example: one file that runs as printed, with a stand-in server if it needs one, and its real output. A feature the Dev wants near the top goes right after it, as its own visible section.
 9. **Reference**, under a visible heading, in `<details>` folds. Each `<summary>` says what is inside, such as "Every flag, with its default". Skip it if there is little to look up. If there is a lot, give each topic a visible `###` heading, which also keeps old links working, with one or more folds under it.
 
-Don't add a quick-start block or a loop diagram by default: neither raised a judge's score.
+Don't add a quick-start block on top of the install steps, or a loop diagram, by default: neither raised a judge's score.
 
-In a rework, every fact in the old README stays, reworded or folded. List for the Dev each claim the code contradicts and what you changed it to. Ask about one whose right wording the code doesn't settle. Before you rename or remove a heading, search the repo for links to it, the tool's own help text included.
+In a rework, every fact in the old README stays, reworded or folded. Hype may go, and so may requirement or ticket numbers a reader can't look up. List for the Dev each claim the code contradicts and what you changed it to. Ask about one whose right wording the code doesn't settle. Before you rename or remove a heading, search the repo for links to it, the tool's own help text included.
 
 GitHub doesn't open a fold when a link points inside it. Link to the visible heading above it, and name the fold in the text.
 
@@ -74,13 +74,13 @@ Read [references/images.md](references/images.md) first: how to fill them in, se
 node ~/.claude/swf/bin/swf-readme.mjs check README.md
 ```
 
-It prints one line per problem, with how to fix it, and exits 1 until none is left. It can't tell whether a sentence is true, so read the README against the fact sheet line by line yourself, and follow the install steps in an empty folder where that is safe.
+It prints one line per problem, with how to fix it, and exits 1 until none is left. It can't tell whether a sentence is true, so read the README against the fact sheet line by line yourself. Where it is safe, follow the install steps in an empty folder, and run the code samples copied out of the finished README. Mark every cut in code or output with `…`, in the text and the banner.
 
 Show the Dev the result, with the list of contradicted claims. On a public repo the next step makes it public, so wait for their yes.
 
 ## 6. Judge it once
 
-1. Commit on a branch and push it.
+1. Commit on a branch and push it by name, `git push -u origin <branch>`: one made from `origin/main` tracks main.
 2. Take the screenshots into your scratch folder. Use the file's page at the full SHA you just pushed, since a branch page can still show the old commit right after a push:
 
    ```
@@ -88,7 +88,7 @@ Show the Dev the result, with the list of contradicted claims. On a public repo 
    ```
 
    It needs Chrome, Edge or Chromium; `SWF_BROWSER` names another one. It can't open a private repo: there, take the same light and dark screenshots with the session's browser tools. With neither, tell the Dev the images weren't seen as GitHub shows them, and have the judge score the rest.
-3. Look at the screenshots yourself, and fix anything broken before spending a judge on it.
+3. Look at the screenshots yourself, and fix anything broken before spending a judge on it. The `folds-open` ones show inside the folds, for you only: keep them from the judge.
 4. Start one fresh agent that had no part in the writing, with the brief in [references/judge.md](references/judge.md).
 5. Make one fix pass on what it found. A finding the fact sheet contradicts is refuted, not followed. Run the check again and push.
 
