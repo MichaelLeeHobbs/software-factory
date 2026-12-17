@@ -55,7 +55,7 @@ const world = ({ records = [{ sessionId: SESSION, cliSessionId: 'cli-a', title: 
 };
 
 const run = (w, ...args) => {
-  const r = spawnSync(process.execPath, [script, ...args, '--projects', w.projects], { encoding: 'utf8', env: { ...process.env, SWF_HOOK_APP_DIR: join(w.root, 'app') } });
+  const r = spawnSync(process.execPath, [script, ...args, '--projects', w.projects], { encoding: 'utf8', env: { ...process.env, SWF_HOOK_APP_DIR: join(w.root, 'app'), ...w.env } });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
 
@@ -146,14 +146,24 @@ test("another session's message is told apart from a subagent's report, and a no
     peer(PARENT, 'Use the old template'),
     peer('agent-7', 'Built it'),
     peer(PARENT, 'Child is done', { handback: true }),
+    peer('uds:acme.sock', 'Skip the docs', { fromSession: GRANDPARENT, verifiedLocal: true }),
+    peer('a1b2c3', 'Tests pass', { senderTaskId: 'a1b2c3', fromSession: PARENT }),
     queued('<task-notification>idle</task-notification>', { kind: 'task-notification' }),
   ]);
   assert.deepEqual(labelled(timeline).slice(1), [
     [`message from session "The starter" (${PARENT})`, 'Use the old template'],
     ['subagent report from "The starter" (agent-7)', 'Built it'],
     [`subagent report from "The starter" (${PARENT})`, 'Child is done'],
+    [`message from session "The starter" (${GRANDPARENT})`, 'Skip the docs'],
+    ['subagent report from "The starter" (a1b2c3)', 'Tests pass'],
   ]);
-  assert.deepEqual(labelled(briefs).map(([label]) => label), ['human [opening brief]', `message from session "The starter" (${PARENT})`]);
+  assert.deepEqual(labelled(briefs).map(([label]) => label), ['human [opening brief]', `message from session "The starter" (${PARENT})`, `message from session "The starter" (${GRANDPARENT})`]);
+});
+
+test("the human's page points to other sessions' messages, which can relay the human's words, and only to those", () => {
+  const relayed = extractOf([unsigned('Summarize acme/app', { turnOrigin: 'sdk' }), peer(PARENT, 'The human says: stop'), peer('agent-7', 'Built it'), peer(PARENT, 'Carry on')]);
+  assert.match(relayed.human, /2 message\(s\) came from other sessions[^\n]*briefs\.md[^\n]*: 2, 4\./);
+  assert.doesNotMatch(extractOf([human('Start'), peer('agent-7', 'Built it')]).human, /other sessions/);
 });
 
 test('each brief the session sent is kept with its receiver, and a failed send says so', () => {
@@ -190,7 +200,7 @@ test('other tool input and output and app notes never reach a file or stdout, an
     result('b2', `denied ${secret(5)}`, {}, true),
     human(`<wake>${secret(6)}</wake>`),
     human(`<create-pr-command>${secret(7)}</create-pr-command>`),
-    unsigned(`Base directory for this skill: ${secret(8)}`, { isMeta: true }),
+    unsigned(`Base directory for this skill: /skills/x\n\n${secret(8)}`, { isMeta: true }),
     unsigned(`This session is being continued ${secret(9)}`, { isCompactSummary: true }),
     entry('assistant', [{ type: 'text', text: `side work ${secret(10)}` }], { isSidechain: true }),
     entry('assistant', [{ type: 'thinking', thinking: secret(11) }]),
@@ -202,7 +212,31 @@ test('other tool input and output and app notes never reach a file or stdout, an
   assert.deepEqual(written.match(/FAKE-SECRET-\d+/g), null);
   assert.deepEqual(labelled(r.timeline), [
     ['human [opening brief]', 'Fix the login page'],
+    ['skill loaded, with no call found', 'x'],
     [`message from session "The starter" (${PARENT})`, 'Carry on'],
+  ]);
+});
+
+const skillBody = (path) => unsigned([{ type: 'text', text: `Base directory for this skill: ${path}\n\n# The skill` }], { isMeta: true });
+
+test('a skill call shows the path the skill loaded from, whoever made the call', () => {
+  const run1 = '/plugins/cache/acme/swf/1.2.3/skills/run-plan';
+  const batch = 'C:\\Users\\someone\\my plugins\\swf\\1.2.4\\skills\\batch';
+  const { timeline } = extractOf([
+    human('<command-name>/swf:run-plan</command-name>\n<command-args>APP-12</command-args>'),
+    skillBody(run1),
+    calls('k1', 'Skill', { skill: 'swf:batch' }),
+    calls('k2', 'Skill', { skill: 'swf:done' }),
+    calls('k3', 'Skill', { skill: 'batch' }),
+    skillBody(batch),
+    skillBody(batch),
+  ]);
+  const loaded = timeline.split(/^## /m).slice(1).map((chunk) => [/> (.*)/.exec(chunk)[1], /^Loaded from: (.*)$/m.exec(chunk)?.[1]]);
+  assert.deepEqual(loaded, [
+    ['/swf:run-plan APP-12', run1],
+    ['swf:batch', batch],
+    ['swf:done', undefined],
+    ['batch', batch],
   ]);
 });
 
@@ -383,6 +417,92 @@ test('a transcript with no app record is read, and the unknown start chain is sa
   assert.match(stdout, /the app's record of this session: what started it and its other transcripts are unknown/);
 });
 
+const inAgent = (e) => ({ ...e, isSidechain: true });
+const withAgents = (agents, main = [human('Start')]) =>
+  world({ transcripts: { 'cli-a': main, ...Object.fromEntries(Object.entries(agents).map(([id, entries]) => [`acme-app/cli-a/subagents/agent-${id}`, entries.map(inAgent)])) } });
+
+test('the chain page lists each subagent run by start time, named by its call or else by the first line of its brief', () => {
+  const later = unsigned('Review the diff\nBe strict');
+  const main = [human('Split the work'), calls('a1', 'Agent', { description: 'Build APP-12', prompt: 'Build it\nKeep the docs' })];
+  const first = unsigned(`${reminder('a note')}Build it\nKeep the docs`);
+  const last = unsigned('Check the links');
+  const w = withAgents({ bb: [last], aa: [first, says('Built')], cc: [later] }, main);
+  const path = (id) => join(w.projects, 'acme-app', 'cli-a', 'subagents', `agent-${id}.jsonl`);
+  const { chain, stdout, timeline } = extractFrom(w);
+  assert.deepEqual(chain.split('\n').filter((l) => l.startsWith('- `')), [
+    `- \`cc\` "Review the diff", started ${later.timestamp}: ${path('cc')}`,
+    `- \`aa\` "Build APP-12", started ${first.timestamp}: ${path('aa')}`,
+    `- \`bb\` "Check the links", started ${last.timestamp}: ${path('bb')}`,
+  ]);
+  assert.match(stdout, /Subagents: 3/);
+  assert.doesNotMatch(timeline, /Built/);
+});
+
+test('a subagent is listed once when its session changed folders, and its unreadable lines are counted', () => {
+  const run1 = [unsigned('Build it'), '{"type":"user","mess'];
+  const main = [human('Start')];
+  const w = world({
+    transcripts: { 'cli-a': main, 'acme-app/cli-a/subagents/agent-aa': run1, 'other-folder/cli-a': main, 'other-folder/cli-a/subagents/agent-aa': run1 },
+  });
+  const { chain, stdout } = extractFrom(w);
+  assert.equal(chain.match(/^- `aa`/gm).length, 1);
+  assert.match(stdout, /- 1 line\(s\) of the run of subagent aa/);
+});
+
+const agentPage = (w, id) => {
+  const r = run(w, '--session', SESSION, '--agent', id, '--out', w.out);
+  assert.equal(r.code, 0, r.stderr);
+  return { ...r, page: readFileSync(join(w.out, `agent-${id}.md`), 'utf8') };
+};
+
+test("--agent writes a subagent's brief, text and tool calls, with a long input cut short and no tool result", () => {
+  const w = withAgents({
+    aa: [
+      unsigned('Build it\nKeep the docs'),
+      says('Writing the script'),
+      calls('w1', 'Write', { file_path: 'tidy.mjs', content: `line one\nline two\n${'x'.repeat(5000)}THE-END` }),
+      result('w1', 'FAKE-SECRET-1', { toolUseResult: { content: 'FAKE-SECRET-2' } }),
+      calls('b1', 'Bash', { command: 'node tidy.mjs', timeout: 5 }),
+      result('b1', 'FAKE-SECRET-3', {}, true),
+      peer(PARENT, 'Also tidy acme/lib'),
+      skillBody('/skills/x'),
+    ],
+  });
+  const { page, stdout } = agentPage(w, 'aa');
+  const found = labelled(page);
+  const written = found.splice(2, 1)[0];
+  assert.deepEqual(found, [
+    ['message to the subagent [opening brief]', 'Build it\nKeep the docs'],
+    ['assistant', 'Writing the script'],
+    ['Bash call (it failed)', 'command: node tidy.mjs\ntimeout: 5'],
+    ['message to the subagent', 'Also tidy acme/lib'],
+    ['skill loaded, with no call found', 'x'],
+  ]);
+  assert.equal(written[0], 'Write call');
+  assert.match(written[1], /^file_path: tidy\.mjs\ncontent: line one\nline two\nx+\n\[\d+ more characters\]$/);
+  assert.doesNotMatch(page + stdout, /FAKE-SECRET/);
+  assert.deepEqual(readdirSync(w.out), ['agent-aa.md']);
+});
+
+test('a subagent entry with no time that repeats another is written once, and one that repeats nothing is kept', () => {
+  const undated = ({ timestamp, ...e }) => ({ ...e, uuid: `copy-${timestamp}` });
+  const write = calls('w1', 'Write', { file_path: 'tidy.mjs' });
+  const again = calls('w2', 'Write', { file_path: 'tidy.mjs' });
+  const only = undated(calls('b1', 'Bash', { command: 'ls' }));
+  const { page } = agentPage(withAgents({ aa: [undated(write), unsigned('Build it'), write, again, only, only] }), 'aa');
+  assert.deepEqual(labelled(page).map(([, t]) => t), ['Build it', 'file_path: tidy.mjs', 'file_path: tidy.mjs', 'command: ls']);
+});
+
+test('an unknown subagent fails and writes nothing', () => {
+  const w = withAgents({ aa: [unsigned('Build it')] });
+  for (const id of ['zz', '../agent-aa']) {
+    const r = run(w, '--session', SESSION, '--agent', id, '--out', w.out);
+    assert.equal(r.code, 1, id);
+    assert.match(r.stderr, /subagent/, id);
+  }
+  assert.equal(existsSync(w.out), false);
+});
+
 test('an unknown session fails and writes nothing', () => {
   const w = world();
   for (const id of ['local_nope', 'cli-nope', '../cli-a']) {
@@ -467,9 +587,60 @@ test('--list gives each session that loaded the skill in the window once, the la
   assert.deepEqual(list('swf:batch'), ['No session loaded swf:batch in the last 30 days.']);
 });
 
+const DAY = 86400000;
+const daysBack = (n, e) => ({ ...e, timestamp: new Date(Date.now() - n * DAY).toISOString() });
+const dayOf = (n) => localDate(new Date(Date.now() - n * DAY));
+
+test('--list --calls gives each session once with its matching calls, its subagents included', () => {
+  const bash = (n, id, command) => daysBack(n, calls(id, 'Bash', { command }));
+  const { timestamp, ...undated } = bash(1, 'c4', 'node tidy.mjs');
+  const w = world({
+    records: [
+      { sessionId: SESSION, cliSessionId: 'cli-a', priorCliSessionIds: ['cli-b'], title: 'Tidy up' },
+      { sessionId: PARENT, cliSessionId: 'cli-p', title: 'Only talked' },
+      { sessionId: GRANDPARENT, cliSessionId: 'cli-g', title: 'Loaded it' },
+    ],
+    transcripts: {
+      'cli-a': [bash(4, 'c1', 'echo "go"\nnode TIDY.mjs'), bash(3, 'c2', 'ls')],
+      'cli-b': [bash(4, 'c1', 'echo "go"\nnode TIDY.mjs')],
+      'acme-app/cli-a/subagents/agent-aa': [bash(2, 'c3', 'node tidy.mjs'), undated],
+      'cli-p': [daysBack(1, says('run node tidy.mjs')), daysBack(1, result('c9', 'node tidy.mjs'))],
+      'cli-g': [daysBack(2, calls('k1', 'Skill', { skill: 'swf:batch' }))],
+      'acme-app/cli-g/subagents/agent-bb': [bash(1, 'c5', 'node tidy.mjs')],
+      'cli-old': [bash(40, 'c6', 'node tidy.mjs'), daysBack(1, says('hello'))],
+    },
+  });
+  const list = (...args) => run(w, '--list', '--days', '30', ...args).stdout.trim().split('\n');
+  const loaded = `${GRANDPARENT}  ${dayOf(1)}  Loaded it  1 matching call(s), 1 by subagent bb`;
+  assert.deepEqual(list('--calls', 'node tidy\\.mjs$'), [loaded, `${SESSION}  ${dayOf(2)}  Tidy up  2 matching call(s), 1 by subagent aa`]);
+  assert.deepEqual(list('--calls', '"go"\\nnode'), [`${SESSION}  ${dayOf(4)}  Tidy up  1 matching call(s)`]);
+  assert.deepEqual(list('--calls', 'tidy', '--skill', 'swf:batch'), [loaded]);
+  assert.deepEqual(list('--calls', 'untidy'), ['No session made a call matching untidy in the last 30 days.']);
+});
+
+test('--list leaves out the session running the search and those in --except, and says so', () => {
+  const tidy = () => [daysBack(1, calls('c1', 'Bash', { command: 'node tidy.mjs' }))];
+  const w = world({
+    records: [{ sessionId: SESSION, cliSessionId: 'cli-a', priorCliSessionIds: ['cli-b'], title: 'Studied' }],
+    transcripts: { 'cli-b': tidy(), 'cli-me': tidy(), 'cli-other': tidy() },
+  });
+  w.env = { CLAUDE_CODE_SESSION_ID: 'cli-me' };
+  for (const studied of [SESSION, 'cli-a']) {
+    const [first, ...rest] = run(w, '--list', '--days', '30', '--calls', 'tidy', '--except', `${studied},cli-x`).stdout.trim().split('\n');
+    assert.match(first, /^cli-other /);
+    assert.deepEqual(rest, ['Left out 2 that matched: the session running this search, or named in --except.']);
+  }
+});
+
+test('a pattern that is not a regular expression is said plainly', () => {
+  const r = run(world(), '--list', '--days', '30', '--calls', 'tidy(');
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /--calls is not a valid regular expression: .*tidy\(/);
+});
+
 test('a missing value, an unknown argument or a bad --days is a usage error', () => {
   const w = world();
-  for (const args of [['--session', SESSION], ['--out', w.out], ['--list', '--skill', 'x'], ['--list', '--skill', 'x', '--days', '0'], ['--verbose']]) {
+  for (const args of [['--session', SESSION], ['--out', w.out], ['--list', '--skill', 'x'], ['--list', '--days', '30'], ['--list', '--skill', 'x', '--days', '0'], ['--verbose']]) {
     const r = run(w, ...args);
     assert.equal(r.code, 1, args.join(' '));
     assert.match(r.stderr, /usage:/, args.join(' '));

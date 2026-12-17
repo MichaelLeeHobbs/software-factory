@@ -15,13 +15,13 @@ One file per postmortem, `<date>-<slug>.md`, bottom line first. It holds private
 
 ## Skills and rules involved
 
-| Skill, reference or rule | At commit | The line that drove it | What it led to | Now |
+| Skill, reference or rule | At commit or version | The line that drove it | What it led to | Now |
 |---|---|---|---|---|
-| <file and section> | <short sha> | "<quote>" | <behaviour> | <unchanged, or fixed in sha> |
+| <file and section> | <short sha or version> | "<quote>" | <behaviour> | <unchanged, or fixed in sha> |
 
 ## The goal, hop by hop
 
-| Hop | Goal going in | Goal coming out | Dropped or narrowed |
+| Hop | Goal going in | Goal coming out | Dropped, narrowed or never passed on |
 |---|---|---|---|
 
 **Test:** had <hop> been right, <would the later failures still have happened, and why>.
@@ -35,6 +35,7 @@ One file per postmortem, `<date>-<slug>.md`, bottom line first. It holds private
 ## Other instances
 
 - <session or findings file, date>: same cause | different cause | can't tell. <one line why>
+- Earlier correction, <date>: saved in <memory folder or file>, read by <who>. <or "none found">
 
 ## Proposed fixes
 
