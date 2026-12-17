@@ -1,5 +1,5 @@
-// Whether many branches' work is already on a base branch, in a fixed number of git calls however many branches
-// there are (issue #154: a per-branch check timed out on a repo with 1,188 branches). "Already on" allows for
+// Whether many branches' work is already on a base branch, in git calls that each cover many branches or commits,
+// never one per branch (issue #154: that timed out on a repo with 1,188 branches). "Already on" allows for
 // squash and rebase merges: a branch is clear when its tip is reachable from base, is the head of a change merged
 // into base, has every commit's patch id on base, or merges into base without changing base's tree.
 import { createHash } from 'node:crypto';
@@ -18,6 +18,8 @@ const MAX_BUFFER = 1024 * 1024 * 1024;
 // Before 2.39 patch-id ignores a binary diff's index line, so any two binary changes to one path get the same id.
 export const PATCH_ID_MIN = [2, 39];
 const CHUNK = 100;
+// merge-base reads no stdin and a Windows command line holds about 32,000 characters.
+const MERGE_BASE_CHUNK = 400;
 
 // One deadline for a whole run. With `partial`, a call that fails or runs out of time returns what it printed so
 // far, for batch calls read up to where they stopped.
@@ -97,19 +99,19 @@ function fillPatchIds(run, shas, cache) {
   return true;
 }
 
-// Commit times are whole seconds, so forks made in one second tie: their common ancestor is older than each of them.
-// Null when they have none.
-function oldest(run, shas) {
-  const stamped = lines(run(['rev-list', '--no-walk', '--timestamp', '--stdin'], { input: shas.join('\n') + '\n' })).map((l) => l.split(' '));
-  const first = Math.min(...stamped.map(([time]) => Number(time)));
-  const tied = stamped.filter(([time]) => Number(time) === first).map(([, sha]) => sha);
-  if (tied.length === 1) return tied[0];
-  try {
-    return run(['merge-base', '--octopus', ...tied]).trim();
-  } catch (e) {
-    if (e.status === 1) return null;
-    throw e;
+// By ancestry, never by commit time: a wrong clock can stamp a commit earlier than its own ancestor (#298). Each call
+// takes `chunk` commits and the answer so far. Null when the commits have no common ancestor.
+export function commonAncestor(run, shas, chunk = MERGE_BASE_CHUNK) {
+  let found = shas[0];
+  for (let i = 1; i < shas.length; i += chunk) {
+    try {
+      found = run(['merge-base', '--octopus', found, ...shas.slice(i, i + chunk)]).trim();
+    } catch (e) {
+      if (e.status === 1) return null;
+      throw e;
+    }
   }
+  return found;
 }
 
 // `git merge-tree --stdin -z` prints, per line: a status (1 clean, 0 conflict), the result tree, for a conflict the
@@ -185,7 +187,7 @@ export function branchWork({ run, baseRef, tips, exclude = [], mergedHeads = new
       idsDone = fillPatchIds(run, [...new Set(open.flatMap((o) => o.unique.filter((s) => !isMerge(s))))], cache);
       const forks = [...new Set(open.flatMap((o) => [...o.fork]))];
       if (idsDone && forks.length) {
-        const from = oldest(run, forks);
+        const from = commonAncestor(run, forks);
         const onBase = lines(run(['rev-list', '--no-merges', baseSha, ...(from ? [`^${from}`] : [])]));
         idsDone = fillPatchIds(run, onBase, cache);
         basePids = new Set(onBase.map((s) => cache.get(s)).filter(Boolean));

@@ -98,6 +98,102 @@ test('a staged run writes nothing in the home; apply writes it all into the repo
   assert.deepEqual(checked.out, [{ t: 'records', base: commit, home: HOME, committable: true, lines: 1, files: 5, problems: [] }]);
 });
 
+const applyTo = (root) => cli(['apply', '--root', root, '--from', join(work, 'records')]);
+const kinds = (applied) => applied.out.map((r) => r.t);
+const linesOf = (path) => readFileSync(path, 'utf8').trimEnd().split('\n');
+const runsLogged = () => linesOf(join(dir, 'swf', 'upkeep', 'runs.jsonl')).length;
+const inEntry = (root, file) => join(root, HOME, 'find-reinvention', file);
+const BASE_LINE = '{"skill":"debt-ledger","scope":".","check":"pass"}';
+const HISTORY = '{"date":"2026-12-16","value":3}';
+const OPEN = '{"decision":"Keep formatDate in src/dates.ts.","date":"2026-12-16","open":true}';
+
+test('applying the same records twice leaves every file as one apply left it and logs the run once (#286)', () => {
+  stageRun();
+  const files = ['ledger.jsonl', ...['report.md', 'judgments.jsonl', 'history.jsonl', 'settled.jsonl'].map((f) => `find-reinvention/${f}`)].map((f) => join(repo, HOME, f));
+  const contents = () => files.map((f) => readFileSync(f, 'utf8'));
+  assert.deepEqual(kinds(applyTo(repo)), ['written', 'written', 'appended', 'appended', 'appended', 'run_logged', 'records']);
+  const once = contents();
+  assert.deepEqual(linesOf(files[0]), [BASE_LINE, ledgerLine(commit)]);
+  assert.deepEqual([linesOf(files[3]), linesOf(files[4])], [[HISTORY], [OPEN]]);
+
+  const again = applyTo(repo);
+  assert.equal(again.exit, 0, again.stderr);
+  assert.deepEqual(kinds(again), ['written', 'written', 'already_there', 'already_there', 'already_there', 'records']);
+  assert.deepEqual(again.out[4], { t: 'already_there', path: files[0], line: 2, shared: false });
+  assert.deepEqual(contents(), once);
+  assert.equal(runsLogged(), 1);
+});
+
+test('applying the same records in a fresh worktree writes its ledger line and does not log the run again (#286)', () => {
+  stageRun();
+  for (const name of ['first', 'second']) {
+    const wt = join(dir, name);
+    git(repo, 'worktree', 'add', '--quiet', wt, '-b', name);
+    const applied = applyTo(wt);
+    assert.equal(applied.exit, 0, applied.stderr);
+    assert.deepEqual(linesOf(join(wt, HOME, 'ledger.jsonl')), [BASE_LINE, ledgerLine(commit)], name);
+    assert.deepEqual(linesOf(inEntry(wt, 'history.jsonl')), [HISTORY], name);
+    assert.equal(kinds(applied).includes('run_logged'), name === 'first', name);
+    assert.equal(runsLogged(), 1, name);
+  }
+});
+
+test('a retry finishes a try that died before logging the run, though another run has appended to the ledger since (#286)', () => {
+  stageRun();
+  const second = '{"decision":"Keep parseDate in src/dates.ts.","date":"2026-12-16","open":true}';
+  assert.equal(stage(['settled', ...at], second).exit, 0);
+  const manifest = join(work, 'records', 'manifest.jsonl');
+  const steps = linesOf(manifest);
+  writeFileSync(manifest, `${steps.slice(0, 5).join('\n')}\n`);
+  assert.equal(applyTo(repo).exit, 0);
+  rmSync(join(dir, 'swf', 'upkeep', 'runs.jsonl'));
+  const ledger = join(repo, HOME, 'ledger.jsonl');
+  const other = '{"skill":"test-purge","scope":".","check":"fail"}';
+  writeFileSync(ledger, `${readFileSync(ledger, 'utf8')}${other}\n`);
+  writeFileSync(manifest, `${steps.join('\n')}\n`);
+
+  const retried = applyTo(repo);
+  assert.equal(retried.exit, 0, retried.stderr);
+  assert.deepEqual(kinds(retried), ['written', 'written', 'already_there', 'already_there', 'already_there', 'run_logged', 'appended', 'records']);
+  assert.deepEqual(linesOf(ledger), [BASE_LINE, ledgerLine(commit), other]);
+  assert.deepEqual(linesOf(inEntry(repo, 'history.jsonl')), [HISTORY]);
+  assert.deepEqual(linesOf(inEntry(repo, 'settled.jsonl')), [OPEN, second]);
+  assert.equal(runsLogged(), 1);
+});
+
+test('a decision staged open, settled and open again lands whole, and a second apply adds none of it (#286)', () => {
+  const sequence = [OPEN, '{"decision":"Keep formatDate in src/dates.ts.","date":"2026-12-16","rule":"formatDate"}', OPEN];
+  for (const line of sequence) assert.equal(stage(['settled', ...at], line).exit, 0);
+  assert.deepEqual(kinds(applyTo(repo)), ['appended', 'appended', 'appended', 'records']);
+  assert.deepEqual(linesOf(inEntry(repo, 'settled.jsonl')), sequence);
+  assert.deepEqual(kinds(applyTo(repo)), ['already_there', 'already_there', 'already_there', 'records']);
+  assert.deepEqual(linesOf(inEntry(repo, 'settled.jsonl')), sequence);
+});
+
+test('a line staged after a write of the same file lands on every apply, since the write replaced the earlier one (#286)', () => {
+  assert.equal(stage(['write', ...at, '--file', 'history.jsonl'], `${HISTORY}\n`).exit, 0);
+  assert.equal(stage(['line', ...at, '--file', 'history.jsonl'], HISTORY).exit, 0);
+  for (const time of ['first', 'second']) {
+    assert.deepEqual(kinds(applyTo(repo)), ['written', 'appended', 'records'], time);
+    assert.deepEqual(linesOf(inEntry(repo, 'history.jsonl')), [HISTORY, HISTORY], time);
+  }
+});
+
+test('a line staged after a merge into the same file lands once however often it is applied, since the merge keeps it (#286)', () => {
+  // Sorts after HISTORY, so from the second apply on the staged line is no longer the file's last.
+  const merged = '{"z":1}';
+  assert.equal(stage(['write', ...at, '--file', 'history.jsonl', '--merge'], `${merged}\n`).exit, 0);
+  assert.equal(stage(['line', ...at, '--file', 'history.jsonl'], HISTORY).exit, 0);
+  assert.deepEqual(kinds(applyTo(repo)), ['written', 'appended', 'records']);
+  assert.deepEqual(linesOf(inEntry(repo, 'history.jsonl')), [merged, HISTORY]);
+  for (const time of ['second', 'third']) {
+    const applied = applyTo(repo);
+    assert.deepEqual(kinds(applied), ['written', 'already_there', 'records'], time);
+    assert.equal(applied.out[1].line, 1, time);
+    assert.deepEqual(linesOf(inEntry(repo, 'history.jsonl')), [HISTORY, merged], time);
+  }
+});
+
 test('apply writes nothing when a staged report disagrees with its line or a canary ID is in a staged catalog file', () => {
   stageRun({ reportText: report({ commit, approval: false }), judgments: '{"check":"describe","path":"CANARY-7f3a"}\n' });
   const applied = cli(['apply', '--root', repo, '--from', join(work, 'records')]);

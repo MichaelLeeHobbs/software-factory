@@ -183,4 +183,13 @@ test('a ledger line says its tokens and files, or why the spend is unknown; a me
   assert.deepEqual(logged.out.map((r) => r.t), ['appended', 'run_logged']);
   const [line] = readFileSync(runs, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual({ ...line, repo: typeof line.repo }, { at: '2026-12-16T10:00:00Z', entry: 'debt-ledger', scope: '.', repo: 'string', files: 40, tokens: 120000 });
+
+  writeFileSync(runs, `{"at":\nnull\n${JSON.stringify(line)}\n`);
+  assert.deepEqual(ledger({ tokens: 120000, files: 40 }).out.map((r) => r.t), ['appended'], 'the same run is appended as asked and not logged again (#286)');
+  for (const other of [{ at: '2026-12-16T12:00:00Z' }, { skill: 'triage-todos' }, { skill: 'triage-todos', scope: 'apps/web' }]) {
+    assert.deepEqual(ledger({ tokens: 120000, files: 40, ...other }).out.map((r) => r.t), ['appended', 'run_logged'], `${JSON.stringify(other)} is another run`);
+  }
+  for (const time of ['first', 'second']) assert.deepEqual(ledger({ tokens: 120000, files: 40, at: undefined }).out.map((r) => r.t), ['appended', 'run_logged'], `a run with no at is always logged (${time})`);
+  writeFileSync(runs, `${JSON.stringify({ ...line, repo: 'another repo' })}\n`);
+  assert.deepEqual(ledger({ tokens: 120000, files: 40 }).out.map((r) => r.t), ['appended', 'run_logged'], "another repo's run is another run");
 });

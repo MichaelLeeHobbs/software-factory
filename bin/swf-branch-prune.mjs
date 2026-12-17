@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Delete local branches whose work is already on the base branch (issue #154), in a fixed number of git calls
-// however many branches there are.
+// Delete local branches whose work is already on the base branch (issue #154), checked in batches, never
+// with one git call per branch.
 //
 //   node swf-branch-prune.mjs <repo> [--base <branch>] [--fetch] [--merged-heads <file>] [--keep <glob>]...
 //                             [--delete --date <YYYY-MM-DD>] [--state <dir>] [--timeout <ms>]

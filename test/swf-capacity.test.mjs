@@ -250,6 +250,24 @@ test('the asking session never counts against its own class cap, and the summary
   assert.equal(assess(machine()).summary, '');
 });
 
+test('only a refusal on CPU points at the performance docs, and never inside the summary people are shown', () => {
+  const pointer = 'high CPU with no busy process to blame: https://github.com/MichaelLeeHobbs/software-factory/tree/main/docs/performance';
+  const classCap = { candidate: repo('x', 'heavy'), working: [at('a', 'heavy'), at('b', 'heavy')] };
+  const cases = [
+    [{ cpuPercent: 90 }, pointer, 'the machine is busy (CPU 90%)'],
+    [{ cpuPercent: 90, freeBytes: 2 * GB }, pointer, 'the machine is busy (CPU 90%) and memory is low (2 GB free)'],
+    [{ freeBytes: 2 * GB }, undefined, 'memory is low (2 GB free)'],
+    [{ load: classCap }, undefined, '2 sessions are already working in heavy repos (a, b)'],
+    [{}, undefined, ''],
+  ];
+  for (const [over, see, summary] of cases) {
+    const out = assess(machine(over));
+    assert.equal(out.summary, summary);
+    assert.equal(out.see, see, summary || 'room');
+    assert.equal('see' in out, see !== undefined, summary || 'room');
+  }
+});
+
 const profiledRepo = (root, name, lines) => {
   const dir = join(root, name);
   mkdirSync(dir);
