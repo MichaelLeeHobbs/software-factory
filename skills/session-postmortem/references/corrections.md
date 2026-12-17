@@ -4,18 +4,20 @@ Judge the human's typed message beside the assistant text it answers. Count it o
 
 **A correction:** the human
 
-- undoes or rejects something the session did ("revert that, I said leave the config alone")
-- restates a requirement it missed ("again: no new dependencies")
-- points out that something it claimed is false ("the tests aren't green, I just ran them")
+- undoes, stops or rejects something the session did or chose ("revert that, I said leave the config alone")
+- says it missed, overstepped or misread what they asked, or its own role ("again: no new dependencies")
+- points out that something it claimed is false, when it could have checked ("the tests aren't green, I just ran them")
+- asks a leading question: its words show they already hold the thing to be wrong ("did you stop to think who else uses that port?")
 
 **Not a correction:**
 
+- feedback on a result they were given to look at, listen to or try, most of all creative or exploratory work: what works, what doesn't, what to change, even "start over" or a fault still there after another try. The test: could the session have known better, from what it was told or by checking? If nobody could know until it was tried, it is feedback
 - an answer to its question, however blunt, including "no" and a choice that isn't its pick
 - back and forth on an issue, a design or a proposal not yet carried out: questions, doubts, objections, preferences
 - a new request, added scope or a change of mind
 - an approval, a go-ahead, or a choice among options it offered
-- a report of something broken that the human doesn't put down to the session
-- a question about what it did ("why is this here?") that doesn't say it was wrong
+- a report of something broken that the human doesn't put down to the session, or puts down to an earlier one
+- a question that may simply want the reason ("why is this here?", "why so many?"), however impatient
 
 **Unclear: not counted.** One message is at most one correction, however many faults it lists.
 
