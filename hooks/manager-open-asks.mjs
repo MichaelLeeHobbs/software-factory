@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { appRecord, blocks, clip, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, readTail, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
 import { childAskId, closedAsks, ledgerHome } from '../bin/swf-manager-ledger.mjs';
+import { localDate } from '../bin/swf-cli.mjs';
 import { OPEN_ASKS } from './lib/report-shape.mjs';
 
 const HOOK = 'open-asks';
@@ -39,6 +40,16 @@ const MIN_TITLE = 8;
 const namesChild = (line, child) => {
   if (child.title && child.title.length >= MIN_TITLE && new RegExp(`(?<![\\w-])${escapeRe(child.title)}(?![\\w-])`, 'i').test(line)) return true;
   return !!child.key && new RegExp(`(?<![\\w#/-])${escapeRe(child.key)}(?!\\d)`, 'i').test(line);
+};
+
+// A row's `snoozed <MM-DD>` note (ledger.md, Put off and acked) covers the asks made up to that day, not a later one.
+// It has no year, so "up to" is the nearer half of the calendar.
+const DAY = 86_400_000;
+const snoozedSince = (notes, askedAt) => {
+  const day = /\bsnoozed (\d{2}-\d{2})\b/i.exec(notes ?? '')?.[1];
+  if (!day) return false;
+  const ahead = (Date.parse(`2000-${day}`) - Date.parse(`2000-${localDate(new Date(askedAt)).slice(5)}`)) / DAY;
+  return (ahead + 366) % 366 < 183;
 };
 
 const FINISHED = /^finished\b/i;
@@ -192,7 +203,7 @@ const decide = (input) => {
   const open = [];
   const answered = [];
   const known = [];
-  for (const [localId, { label, key, state: rowState }] of ledgerChildren(myId)) {
+  for (const [localId, { label, key, state: rowState, notes }] of ledgerChildren(myId)) {
     if (localId === myId) continue;
     const record = appRecord(localId);
     if (!record) {
@@ -230,7 +241,7 @@ const decide = (input) => {
         closedInLedgers ??= closedAsks({ home: ledgerHome() });
         if (closedInLedgers.has(askId)) ask.closed = { by: 'answered', how: closedInLedgers.get(askId) };
       }
-      const child = { localId, askId, title: record.title || label || localId, ...ask };
+      const child = { localId, askId, title: record.title || label || localId, snoozed: snoozedSince(notes, ask.at), ...ask };
       if (!ask.closed) open.push(child);
       // A settled question to the manager was never the human's, so a 🟠 line about that child asks something else.
       else if (ask.closed.by === 'answered' && ask.via !== TO_PARENT) answered.push(child);
@@ -257,9 +268,10 @@ const decide = (input) => {
   const { state, save } = hookState(HOOK, input.session_id ?? 'unknown');
   const shown = new Set(state.shown ?? []);
   const fullList = human && !linksAsks;
-  // The human can only put off an ask they have seen, so a Parked link stands in for one already shown, never a new one.
+  // The human can only put off an ask they have seen, so a Parked link stands in for one already shown, here or to the
+  // manager whose ledger row was handed over, never a new one.
   const parkedLines = prose.filter((l) => /^\s*(?:[-*+]\s+)?\*\*Parked\b/i.test(l)).join('\n');
-  const parked = (c) => shown.has(askKey(c)) && parkedLines.includes(`(#${c.localId})`);
+  const parked = (c) => (shown.has(askKey(c)) || c.snoozed) && parkedLines.includes(`(#${c.localId})`);
   const missing = open.filter((c) => !listed(c) && !parked(c) && (fullList || !shown.has(askKey(c))));
   const orangeLines = message.split('\n').filter((l) => l.includes('🟠'));
   const stale = answered.filter((c) => orangeLines.some((l) => l.includes(`(#${c.localId})`)));

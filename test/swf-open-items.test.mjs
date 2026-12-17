@@ -131,13 +131,17 @@ test('a snooze with no date parks the item on one line until it is answered agai
   assert.doesNotMatch(out, /Parked/);
 });
 
-test('do stays listed with its instruction until the item is gone', () => {
+test('do stays listed with its instruction until the item is gone, and survives a night its step missed it', () => {
   night('2026-12-08', A + B);
   answered('2026-12-09', 'worktrees: kept app/a', 'do', '--instruction', 'delete the worktree');
   assert.match(night('2026-12-09', A + B), /1\. worktrees: kept app\/a \(since 12-08\): you said do 12-09 \("delete the worktree"\), not actionable unattended/);
   assert.match(night('2026-12-10', B), /\(1 item from earlier nights cleared\.\)/);
+  assert.match(night('2026-12-11', A + B), /worktrees: kept app\/a \(since 12-08\): you said do 12-09 \("delete the worktree"\)/);
+  assert.ok(!Object.values(readFeedback(home))[0].goneSince, 'the 30 nights start over');
+  night('2026-12-12', B);
+  night('2027-01-11', B);
   assert.deepEqual(readFeedback(home), {});
-  assert.match(night('2026-12-11', A + B), /1\. \[worktrees: kept app\/a\] A holds ignored files\.\n/, 'a return is an ordinary new item');
+  assert.match(night('2027-01-12', A + B), /1\. \[worktrees: kept app\/a\] A holds ignored files\.\n/, 'a return after that is an ordinary new item');
 });
 
 test('an answer is pruned once its item has been gone 30 nights, and the count starts over when it returns', () => {
@@ -155,13 +159,16 @@ test('an answer is pruned once its item has been gone 30 nights, and the count s
 test("a failed step's answered items keep their answers, and a snooze due that night is open", () => {
   const C = '- [worktrees: kept app/c] C.\n';
   const D = '- [worktrees: kept app/d] D.\n';
-  night('2026-12-08', A + B + C + D);
+  const E = '- [worktrees: kept app/e] E.\n';
+  night('2026-12-08', A + B + C + D + E);
+  answered('2026-12-08', 'worktrees: kept app/e', 'done');
   answered('2026-12-08', 'worktrees: kept app/a', 'wontfix');
   answered('2026-12-08', 'worktrees: kept app/b', 'snooze', '--until', '2026-12-09');
   answered('2026-12-08', 'worktrees: kept app/c', 'snooze');
   answered('2026-12-08', 'worktrees: kept app/d', 'do');
   const out = night('2026-12-09', '', '--carry', 'worktrees:');
-  assert.match(out, /1\. worktrees: kept app\/b \(since 12-08\)\n2\. worktrees: kept app\/d \(since 12-08\): you said do/);
+  assert.match(out, /1\. worktrees: kept app\/b \(since 12-08\)\n2\. worktrees: kept app\/d \(since 12-08\): you said do 12-08, its step failed tonight\n/);
+  assert.doesNotMatch(out, /app\/e/, 'done stays closed');
   assert.match(out, /- \*\*Parked:\*\* worktrees: kept app\/c/);
   assert.match(out, /- 1 ask answered won't do\./);
   assert.ok(Object.values(readFeedback(home)).every((a) => !a.goneSince), 'a step that failed says nothing about what is gone');
@@ -217,5 +224,15 @@ test('the CLI answers with no items on stdin, and a feedback file it cannot read
   assert.equal(main(['--date', '2026-12-09', '--home', home], B, () => {}, (s) => err.push(s)), 1);
   assert.match(err[0], /feedback\.json is not valid JSON/);
   assert.equal(readFileSync(feedbackPath(home), 'utf8'), '{ not json');
+  for (const [text, message] of [
+    ['null', /feedback\.json is not a JSON object/],
+    ['{"rules: ui":{"verdict":"wontfix","date":"2026-12-08"}}', /feedback\.json: the answer "rules: ui" needs a label/],
+    ['{"rules: ui":{"label":"rules: ui","verdict":"later","date":"2026-12-08","since":"2026-12-08"}}', /the answer "rules: ui" needs a label, a verdict/],
+  ]) {
+    writeFileSync(feedbackPath(home), text);
+    assert.equal(main(['--date', '2026-12-09', '--home', home], B, () => {}, (s) => err.push(s)), 1);
+    assert.match(err.at(-1), message);
+    assert.equal(readFileSync(feedbackPath(home), 'utf8'), text);
+  }
   assert.deepEqual(readState(home), {});
 });

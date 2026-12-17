@@ -57,12 +57,12 @@ node ~/.claude/swf/bin/swf-open-items.mjs --answer "<label>" [--answer "<label>"
 | `done` | The item closes now. Check it live first when a read can. If a step raises it again it is a new item that says when it was marked done. |
 | `wontfix` (won't do) | Not listed, only counted on one line. It comes back when its step finds it clearly worse than when it was answered. |
 | `snooze` | With `--until`, hidden until that date, then raised in full. Without one, parked: its label stays on one **Parked** line. |
-| `do` | Listed with the instruction until it is gone. |
+| `do` | Listed with the instruction until it is gone, and again if it returns within the 30 nights below. |
 
 - **"do" is work for this session.** The human is here, so do it now under "On demand" above, or file the card it needs, then record `done`. Record `do` with the instruction only when they leave it for later.
 - An unknown label fails and records nothing; the error lists the nearest ones. "ack" is not a verdict here: the report has no `(ACK)` lines.
 - Only the human's own words make an answer. Never record one for them, in an unattended run least of all.
-- Answers are in `<home>/feedback.json`, keyed by label. The tool drops one when its item is raised again, and 30 nights after the item was last seen.
+- Answers are in `<home>/feedback.json`, keyed by label. The tool drops one when it brings the item back to the human (a return after `done`, a worse `won't do`, a snooze that came due), and 30 nights after the item was last seen.
 
 ## Nightly run
 

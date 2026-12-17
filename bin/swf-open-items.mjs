@@ -41,15 +41,26 @@ export const feedbackPath = (home) => join(home, 'feedback.json');
 
 function readStore(path) {
   if (!existsSync(path)) return {};
+  let value;
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    value = JSON.parse(readFileSync(path, 'utf8'));
   } catch (e) {
     throw new ItemsError(`${path} is not valid JSON (${e.message}); fix or remove it, then rerun.`);
   }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ItemsError(`${path} is not a JSON object; fix or remove it, then rerun.`);
+  return value;
 }
 
 export const readState = (home) => readStore(statePath(home));
-export const readFeedback = (home) => readStore(feedbackPath(home));
+export function readFeedback(home) {
+  const path = feedbackPath(home);
+  const feedback = readStore(path);
+  for (const [key, a] of Object.entries(feedback)) {
+    const ok = a && typeof a.label === 'string' && Object.hasOwn(VERDICT_WORDS, a.verdict) && isDate(a.date) && isDate(a.since) && (a.until === undefined || isDate(a.until));
+    if (!ok) throw new ItemsError(`${path}: the answer "${key}" needs a label, a verdict, and YYYY-MM-DD dates in date and since; fix or remove it, then answer with --answer.`);
+  }
+  return feedback;
+}
 
 function writeStore(path, value) {
   mkdirSync(dirname(path), { recursive: true });
@@ -104,10 +115,13 @@ export function update(state, items, date, carry = [], feedback = {}) {
       continue;
     }
     if (answer && hide(key, label, answer)) continue;
-    const was = state[key];
+    const was = state[key] ?? answer;
     if (was && was.since <= date) {
-      next[key] = { ...was, label, text };
-      if (answer) answers[key] = answer;
+      next[key] = { label, since: was.since, text };
+      if (answer) {
+        const { goneSince, ...kept } = answer;
+        answers[key] = kept;
+      }
       still.push({ label, since: was.since, answer });
     } else {
       next[key] = { label, since: date, text };
@@ -116,7 +130,7 @@ export function update(state, items, date, carry = [], feedback = {}) {
   }
 
   for (const [key, answer] of Object.entries(feedback)) {
-    if (items.has(key) || (answer.verdict === 'do' && !isCarried(key))) continue;
+    if (items.has(key)) continue;
     if (isCarried(key) && answer.verdict !== 'done') {
       if (raisedAgain(answer, date, false)) {
         next[key] = { label: answer.label, since: answer.since, text: answer.was };
@@ -134,7 +148,7 @@ export function update(state, items, date, carry = [], feedback = {}) {
     if (next[key] || (feedback[key] && feedback[key].verdict !== 'do')) continue;
     if (isCarried(key)) {
       next[key] = was;
-      still.push({ label: was.label, since: was.since, answer: answers[key] });
+      still.push({ label: was.label, since: was.since, answer: answers[key], untried: true });
     } else cleared++;
   }
   const oldestFirst = (a, b) => a.since.localeCompare(b.since) || a.label.localeCompare(b.label);
@@ -143,7 +157,8 @@ export function update(state, items, date, carry = [], feedback = {}) {
   return { state: next, feedback: answers, fresh, still, parked, hidden, cleared };
 }
 
-const doNote = (answer) => (answer ? `: you said do ${short(answer.date)}${answer.instruction ? ` ("${answer.instruction}")` : ''}, not actionable unattended` : '');
+const doNote = ({ answer, untried }) =>
+  answer ? `: you said do ${short(answer.date)}${answer.instruction ? ` ("${answer.instruction}")` : ''}, ${untried ? 'its step failed tonight' : 'not actionable unattended'}` : '';
 
 // One number runs through both lists, so the human can answer "2 snooze, 5 won't do".
 export function render({ fresh, still, parked, hidden, cleared }) {
@@ -151,7 +166,7 @@ export function render({ fresh, still, parked, hidden, cleared }) {
   const out = ['## For the human'];
   out.push(...(fresh.length ? fresh.map((i) => `${++n}. [${i.label}] ${i.text}`) : ['Nothing new.']));
   out.push('', '## Still open');
-  out.push(...(still.length ? still.map((i) => `${++n}. ${i.label} (since ${short(i.since)})${doNote(i.answer)}`) : ['Nothing.']));
+  out.push(...(still.length ? still.map((i) => `${++n}. ${i.label} (since ${short(i.since)})${doNote(i)}`) : ['Nothing.']));
   const tail = [];
   if (parked.length) tail.push(`**Parked:** ${parked.map((i) => `${i.label} (since ${short(i.since)})`).join('; ')}`);
   if (hidden.wontfix) tail.push(`${hidden.wontfix} ask${hidden.wontfix === 1 ? '' : 's'} answered won't do.`);

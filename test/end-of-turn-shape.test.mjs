@@ -170,7 +170,17 @@ test('undated: an ask needs a date, in any common form, and each entry of a list
     `**Waiting on you:**\n1. Merge PR 12? (asked 12-08)\n\n**Done:**\n1. Filed APP-9.`,
     '**Waiting on you:** nothing.\n\n**Done:** PR 12 is open.',
     '**Nothing is waiting on you.** PR 12 is open.\n\n**Questions**\n1. x',
+    '**Waiting on you:**\n\n**1. Which amber?** (asked 12-08)\n- Darken it (my pick).\n- Swap to orange.\n\n**2. Merge PR 12?** CI is green (asked 12-08).',
+    '**Waiting on you:**\n1. Which amber? (asked 12-08)\n- Darken it.\n- Swap to orange.',
+    '**Waiting on you:**\n\nSet the webhook (asked 12-08):\n- URL: the one on the card\n- Secret: from the vault',
+    '**Waiting on you:** two choices, each with my pick.\n\n**Amber:** darken (asked 12-08).\n\n**Empty state:** reuse (asked 12-08).',
+    '**Waiting on you:** keep the lint message or write one?\n\n**My recommendation:** keep it (asked 12-08).',
+    '**Waiting on you:** two asks.\n\n**New**\n1. Merge PR 12? (asked 12-08)\n\n**From earlier**\n2. Amber (asked 12-06)',
+    '## Waiting on you\nOne merge.\n\n### Merge PR 12?\nCI is green (asked 12-08).',
+    '**Waiting on you:** no new asks.',
+    '**Done:**\n- The APP-9 session is waiting on you: it asks in its own chat.',
   ]) assert.deepEqual(asking(dated), [], dated);
+  assert.deepEqual(checks(report({ top: '**No longer waiting on you:** PR 12, merged on your yes.' })), []);
   for (const dateless of [
     '**Waiting on you:** merge PR 12?',
     '**Waiting on you:** issue #12-14 triage?',
@@ -179,6 +189,9 @@ test('undated: an ask needs a date, in any common form, and each entry of a list
     '**Waiting on you:** two choices, each with my pick.\n1. Amber: darken (asked 12-08).\n2. Empty state: reuse.',
     '**Waiting on you:**\n- merge PR 12?\n\n**Done:** PR 12 opened 12-08.',
     '- **Waiting on you:**\n  - merge PR 12?\n- **Done:** PR 12 opened 12-08.',
+    '**Waiting on you:**\n**1. Which amber?**\n- Darken it.\n- Swap to orange.\n\n**2. Merge PR 12?** (asked 12-08)',
+    '**Waiting on you:** merge PR 12?\n\n**Parked:** the empty state (since 12-10).',
+    '**Waiting on you:** merge PR 12?\n\n**Checks:** all green.\n\n**Done:** PR 12 opened 12-08.',
     '**Waiting on you:**\n- **APP-130 amber:** darken?\n- **APP-131 empty state:** reuse (asked 12-08)?',
   ]) assert.deepEqual(asking(dateless), ['undated'], dateless);
   const [problem] = shapeProblems(report({ top: '**Waiting on you:**\n1. Merge PR 12? (asked 12-08)\n2. Keep the lint message?' }), { today: '12-09' });
@@ -224,6 +237,14 @@ test('Parked and (ACK) lines pass every turn they are carried, a deferral in the
   assert.deepEqual(checks(acked), []);
   assert.deepEqual(deferralProblems(acked), []);
   assert.equal(deferralProblems(acked.replace('(ACK) ', '')).length, 1, "the same line unmarked is this session's step");
+  const step = 'the flag stays off until the review is done.';
+  for (const leftOpen of [`(ACK) Jordan: ${step}`, `\n  - **(ACK)** Jordan: ${step}`, `\n  - \`(ACK)\` Jordan: ${step}`, `\n  1. (ACK) Jordan: ${step}`]) {
+    assert.deepEqual(deferralProblems(report({ leftOpen })), [], leftOpen);
+  }
+  for (const line of [`- **Parked (1):** ${step}`, `- **Parked:**\n  - ${step}\n  - ${step}`, `\n**Parked:**\n- ${step}`]) {
+    assert.deepEqual(deferralProblems(carried(line)), [], line);
+  }
+  assert.equal(deferralProblems(carried(`- **Parked:** the amber (since 12-10).\n- **Left open:** ${step}`)).length, 1, 'the field after Parked is read');
 });
 
 test('no-ask-label: something waiting on the human needs an ask label above the block', () => {

@@ -122,8 +122,8 @@ Every ask (a who `human` row, an open child question, a decision) is said **once
 
 **Answers in this chat** use `end-of-turn.md`'s words (do, done, won't do, snooze, ack; "The human's answers" there). Two of them change what you carry, in the ledger too ([ledger.md](ledger.md#put-off-and-acked)):
 
-- **Snooze** on an ask: it leaves the open-asks count for one `**Parked:**` line under the open-asks line in each turn the human started, until its date comes, it blocks a run, or they bring it up. A child's question they put off stays open in the child, so link the child on that line; the open-asks hook accepts it there once the ask has been shown.
-- **Ack** on a Left open line: it leaves every later block, and its row stays as it is.
+- **Snooze** on an ask: it leaves the open-asks count for one `**Parked:**` line under the open-asks line in each turn the human started, until its date comes, it blocks a run, or they bring it up. A child's question they put off stays open in the child, so link the child on that line; the open-asks hook accepts it there once the ask has been shown, or when its row holds the `snoozed` note.
+- **Ack** on a Left open line: it leaves every later block. Its row gains the `acked` note and is still checked.
 
 **A turn the human started** (their message, not a child, a schedule or another session): one answer line, the groups below with only new asks under Waiting on you, then the open-asks line. Its Where we stand block, when it has one, keeps State, and its Left open is the open-asks line plus anything open that isn't an ask.
 

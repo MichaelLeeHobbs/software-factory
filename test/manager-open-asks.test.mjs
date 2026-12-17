@@ -41,7 +41,7 @@ const MANAGER_SCHEDULED_TURN = { type: 'user', uuid: 'u-sched', timestamp: '2026
 const MANAGER_HUMAN_TURN = { type: 'user', uuid: 'u-human', timestamp: '2026-12-04T15:40:00.000Z', origin: { kind: 'human' }, message: { role: 'user', content: 'check-in' } };
 const MANAGER_WAKE_TURN = { type: 'user', uuid: 'u-wake', timestamp: '2026-12-04T15:50:00.000Z', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>child idle</task-notification>' } };
 
-// children: [{ transcript: string | null, archived?, state?, ledger?: 'own' | 'own-yesterday' | 'other-manager', startedBy? }]
+// children: [{ transcript: string | null, archived?, state?, notes?, ledger?: 'own' | 'own-yesterday' | 'other-manager', startedBy? }]
 const setup = (children) => {
   const root = mkdtempSync(join(tmpdir(), 'moa-'));
   const orgDir = join(root, 'app', 'account', 'org');
@@ -66,7 +66,7 @@ const setup = (children) => {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${cli}.jsonl`), c.transcript);
     }
-    rows[c.ledger ?? 'own'].push(`| APP-${i + 1} Card | app | [child-${i + 1}](#${id}) | | claude | pr | ${c.state ?? 'running'} | | | |`);
+    rows[c.ledger ?? 'own'].push(`| APP-${i + 1} Card | app | [child-${i + 1}](#${id}) | | claude | pr | ${c.state ?? 'running'} | | | ${c.notes ?? ''} |`);
   });
   const ledger = (date, slug, owner, lines) => {
     mkdirSync(join(home, date), { recursive: true });
@@ -143,6 +143,16 @@ test('a Parked line carries a child ask the human has already been shown, and ne
   assert.equal(run(env, { ...human, lastMessage: needsYou(localId(1)) }), null);
   assert.equal(run(env, { ...human, lastMessage: parked }), null);
   assert.equal(run(env, { ...human, lastMessage: 'All quiet.' })?.decision, 'block', 'neither listed nor parked');
+});
+
+test("a Parked line carries an ask a handed-over row says is snoozed, but not one asked after the snooze", () => {
+  const human = { transcript: [MANAGER_START, MANAGER_HUMAN_TURN] };
+  const lastMessage = `All quiet.\n\n**Parked:** the PR 12 merge, in [child](#${localId(1)}) (since 12-04, back 12-20).`;
+  const fresh = (notes) => run(setup([{ transcript: fixture('wrapup-not-blocked'), notes }]), { ...human, lastMessage });
+  assert.equal(fresh('from 2026-12-04/general, snoozed 12-05, back 12-20'), null);
+  assert.equal(fresh('snoozed 01-02'), null, 'a snooze after the new year');
+  assert.equal(fresh('snoozed 12-01, back 12-20')?.decision, 'block', 'asked since the snooze');
+  assert.equal(fresh('acked 12-05')?.decision, 'block');
 });
 
 test('a session link under Done is not listed under Waiting on you or Decide', () => {

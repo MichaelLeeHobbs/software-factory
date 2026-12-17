@@ -66,7 +66,7 @@ const fieldText = (lines, name) => {
 
 // `You:` opens an entry. In quotes or brackets it is the human's own words being cited.
 const YOU = new RegExp(`(?<![\\p{L}\\p{N}"'“‘(\\[])You(?:${BOLD})?:`, 'gu');
-const NOTHING = /^[^\p{L}\p{N}]*(?:(?:nothing|none|n\/a)\b.*)?$/isu;
+const NOTHING = /^[^\p{L}\p{N}]*(?:(?:nothing|none|n\/a|no (?:new |open )?asks?)\b.*)?$/isu;
 const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
 const DASH = '[-/\\u2010-\\u2015]';
 // Any date counts, whatever the wording around it: "(asked 12-06)", "since Dec 6th", "2026-12-06", "12/06/2026".
@@ -110,7 +110,7 @@ const bareLabel = (label) => (label ?? '').replace(/[\s:.!?]+$/, '').replace(/\s
 // is not one: real reports head the calls they made with it.
 const ASK_WORDS = /(?:^|[^\p{L}])(?:waiting on you|needs? you(?:r \p{L}+)?|decide|questions?(?: for you)?|options?|choices?|your (?:call|picks?)|ready to merge|(?:decision|question) \d+ of \d+)$/iu;
 const SHAPE_WORDS = new RegExp(`${ASK_WORDS.source}|(?:^|[^\\p{L}])(?:done|heads up)$`, 'iu');
-const NOTHING_WAITS = /\b(?:nothing|no one|not)\b.{0,20}\b(?:needs? you|waiting on you)$/i;
+const NOTHING_WAITS = /\b(?:nothing|no one|not|no longer)\b.{0,20}\b(?:needs? you|waiting on you)$/i;
 const hasLabel = (lines, words) =>
   lines.some((l) => {
     const label = bareLabel(labelOf(l));
@@ -118,9 +118,11 @@ const hasLabel = (lines, words) =>
   });
 
 // The entries under **Waiting on you:** that carry no date. A list under the label holds one entry per top-level
-// item, and the label's own line is then an intro; with no list the section is one entry.
-const WAITING_LABEL = /(?:^|[^\p{L}])waiting on you$/iu;
-const ENTRY = new RegExp(`^(\\s*)(?:[-*+]|(?:${BOLD})?\\d{1,2}[.)](?:${BOLD})?)\\s`);
+// item (per number, when any is numbered), and the label's own line is then an intro; with no list the section is one
+// entry. "The APP-9 session is waiting on you:" is a sentence, not the label.
+const WAITING_LABEL = /(?:^|[^\p{L}])(?<!\b(?:is|are) )waiting on you$/iu;
+const SECTION_WORDS = new RegExp(`${SHAPE_WORDS.source}|(?:^|[^\\p{L}])parked$`, 'iu');
+const ENTRY = new RegExp(`^(\\s*)(?:[-*+]|((?:${BOLD})?\\d{1,2}[.)](?:${BOLD})?))\\s`);
 // A label inside an entry, not the next section: "**Pick:** keep".
 const INNER_LABEL = /^(?:\d|(?:my |the )?(?:pick|why|default|choices?|options?|asked|context)\b)/i;
 const undatedAsks = (lines) => {
@@ -135,7 +137,7 @@ const undatedAsks = (lines) => {
   const endsSection = (l) => {
     const name = bareLabel(labelOf(l));
     if (!name || INNER_LABEL.test(name)) return false;
-    if (SHAPE_WORDS.test(name)) return true;
+    if (SECTION_WORDS.test(name)) return true;
     return titleOf(l) !== null && isListItem(l) === isListItem(head) && l.search(/\S/) <= head.search(/\S/);
   };
   const rest = lines.slice(at + 1);
@@ -143,10 +145,23 @@ const undatedAsks = (lines) => {
   const body = end < 0 ? rest : rest.slice(0, end);
   const section = [intro, ...body].join('\n');
   if (SHARED_DATE.test(section) || DATE.test(head)) return [];
-  const starts = body.flatMap((l, i) => (ENTRY.test(l) ? [{ i, indent: ENTRY.exec(l)[1].length }] : []));
+  // An unknown bold label may be the next section or the ask's own part ("**My recommendation:** keep it (asked 12-08)").
+  if (end >= 0 && !SECTION_WORDS.test(bareLabel(labelOf(rest[end])))) {
+    const after = rest.slice(end);
+    const next = after.findIndex((l) => SECTION_WORDS.test(bareLabel(labelOf(l))));
+    if (DATE.test((next < 0 ? after : after.slice(0, next)).join('\n'))) return [];
+  }
+  const marks = body.flatMap((l, i) => {
+    const m = ENTRY.exec(l);
+    return m ? [{ i, indent: m[1].length, numbered: !!m[2] }] : [];
+  });
+  const numbered = marks.filter((m) => m.numbered);
+  const starts = numbered.length ? numbered : marks;
   const top = Math.min(...starts.map((s) => s.indent));
   // A question on the label's own line is the ask, and a list under it its details.
   const tops = intro.includes('?') ? [] : starts.filter((s) => s.indent === top).map((s) => s.i);
+  // A dated ask above the list has its details in the list.
+  if (tops.length && DATE.test(body.slice(0, tops[0]).join('\n'))) return [];
   const entries = tops.length ? tops.map((from, n) => body.slice(from, tops[n + 1]).join('\n')) : [section];
   return entries.map((text) => text.replace(ENTRY, '').trim()).filter((text) => !NOTHING.test(text) && !DATE.test(text));
 };
@@ -212,12 +227,27 @@ const items = (message) => {
 };
 
 // An ask the human parked and a line they can drop with "ack" repeat every turn, and neither is this session's step.
-const isCarried = (text) => field(text.split('\n')[0])?.name === 'parked' || /^\s*(?:[-*+]\s+)?\(ACK\)/.test(text);
+const ACKED = new RegExp(`^\\s*(?:(?:[-*+]|\\d{1,2}[.)])\\s+)?(?:${BOLD}Left open:?${BOLD}:?\\s*)?[*_\`]*\\(ACK\\)`, 'i');
+const uncarried = (all) => {
+  let parked = null;
+  return all.filter((text) => {
+    const [first] = text.split('\n');
+    const indent = first.search(/\S/);
+    const f = field(first);
+    if (bareLabel(f?.name) === 'parked') {
+      parked = { indent, list: isListItem(first) };
+      return false;
+    }
+    // The items listed under a Parked label are parked too.
+    if (parked && isListItem(first) && (indent > parked.indent || (!parked.list && !f))) return false;
+    parked = null;
+    return !ACKED.test(text);
+  });
+};
 
 // The deferrals in a message whose item names no card outside their conditions: [{ check: 'deferral', hits, fix }] or [].
 export const deferralProblems = (message) => {
-  const hits = items(message).flatMap((text) => {
-    if (isCarried(text)) return [];
+  const hits = uncarried(items(message)).flatMap((text) => {
     const spans = DEFERRALS.flatMap((re) => {
       const m = re.exec(text);
       if (!m) return [];
