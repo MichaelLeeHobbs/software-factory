@@ -1,8 +1,8 @@
 ---
 name: jira
 description: >-
-  The Jira tracker adapter: maps the factory's card verbs onto twg, with read-back, transition
-  discovery and claims; the only home of twg commands. Use when a skill does a card step "with the
+  The Jira tracker adapter: maps the factory's card verbs onto twg, with read-back, checked
+  status changes and claims; the only home of twg commands. Use when a skill does a card step "with the
   verbs" and the profile says `tracker: jira`. NOT for PRs or CI.
 metadata:
   group: "Adapters"
@@ -11,14 +11,14 @@ metadata:
 
 # Jira tracker adapter
 
-The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this file says how to do them on Jira. Before the first twg call of a session, read [references/twg.md](references/twg.md): exact command forms, output shapes and traps. `TJ` below is `node ~/.claude/swf/bin/twg-json.mjs`.
+The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this file says how to do them on Jira. Before the first twg call of a session, read [references/twg.md](references/twg.md): exact command forms, output shapes and traps. `TJ` below is `node ~/.claude/swf/bin/twg-json.mjs`, and `CARD` is `node ~/.claude/swf/bin/swf-card.mjs`.
 
 ## Before the first write
 
-1. **Profile:** run `node ~/.claude/swf/bin/swf-profile.mjs`. `tracker: jira <BOARD>` names the board; `finish:` (`done` or `review`) names where a finished card goes. A missing or bad line: follow [the profile spec](https://github.com/MichaelLeeHobbs/software-factory/blob/main/docs/profile.md) "When the block is missing or broken". With `finish: review`, run `TJ jira space status query --id-or-key <BOARD> -o json` once: if no `data.statuses[].name` is "Review", stop and tell the human the board has no Review status, offering `finish: done` or adding the status. Don't pick another status.
+1. **Profile:** run `node ~/.claude/swf/bin/swf-profile.mjs`. `tracker: jira <BOARD>` names the board; `finish:` (`done` or `review`) names where a finished card goes. A missing or bad line: follow [the profile spec](https://github.com/MichaelLeeHobbs/software-factory/blob/main/docs/profile.md) "When the block is missing or broken".
 2. **Visibility:** treat the Jira site as private unless the project allows anonymous browsing (the project's permission scheme grants Browse Projects to "Anyone", or the board opens in a signed-out browser). Unsure: ask the human. A public project gets the public tracker rule in `swf:verbs`.
 3. **Field ids:** read `~/.claude/swf/config.json`. If `jira.sessionsField` is absent, run `node ~/.claude/swf/bin/jira-claude-session.mjs discover <KEY>` on any editable card from the board. It finds the "Claude Sessions" and "Start date" fields by name and caches their ids (or `null` when the site has none).
-4. **Archived check:** before the first comment, link or edit on a card this session hasn't written to, run `TJ jira workitem field update-metadata --id <KEY> -o json`. Empty `data.fields` means archived or no permission: don't attempt the write. Put the note on the card you're working, naming the refused key, and tell the human.
+4. **Archived check:** before the first comment, link or edit on a card this session hasn't written to, run `TJ jira workitem field update-metadata --id <KEY> --include-system-fields -o json` (`CARD` does this itself). Empty `data.fields` means archived or no permission: don't attempt the write. Put the note on the card you're working, naming the refused key, and tell the human.
 
 ## Verb → command
 
@@ -36,27 +36,29 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 | `claim` / `release` | [Claims](#claims) | the field and assignee |
 | `link relates` / `blocks` | `link workitem --id <A> --target-id <B> [--link-type-id Blocks]` ("A blocks B") | the link phrase on both cards (`--full`) |
 | `nest` | `update --id <CHILD> --parent <PARENT>` | the child's parent |
-| `ready` | No `ready status` in the profile: nothing. Otherwise [Transitions](#transitions) to it, unless the card is already there, in progress, in review or done | status |
-| `start` | [Transitions](#transitions) to "In Progress", then the Start date | status, Start date |
-| `review` | Transition to "Review"; a board with no Review status: say so, don't pick another | status |
-| `close done` | Transition to the `finish:` status: `done` → "Done", `review` → "Review" | status; then `TJ jira workitem get <KEY> --full`: each open card it "blocks" is now unblocked |
-| `close not-planned` / `duplicate-of <B>` | Duplicate: first `link workitem --id <KEY> --target-id <B> --link-type-id Duplicate`. Then a comment with the reason and the transition to "Done" (ask for a Resolution if the transition requires one) | status, link; the cards it "blocks", as above |
-| `reopen` | Comment the reason, then transition to the board's open status (the one in category "To Do" the human or the card's history names) | status |
-| `tie` | The key in the branch name and PR title; then `link artifact --type pr --id <KEY> --target <pr-url> --title "..."`. The merge won't move the card: transition it | `--remote-links` |
+| `ready` | `CARD ready <KEY>` | [The verdict](#status-verbs) |
+| `start` | `CARD start <KEY>`: In Progress, and today as an empty Start date. Never on a card that is only triaged | The verdict |
+| `review` | `CARD review <KEY> --reason "<what waits there>"` | The verdict |
+| `close` | `CARD close <KEY> done --reason "<why>"`, or `not-planned`, or `duplicate-of <B>`; `done` goes to the `finish:` status, the others to "Done" | The verdict; it names the cards now unblocked |
+| `reopen` | `CARD reopen <KEY> --reason "<why>"` | The verdict |
+| `tie` | The key in the branch name and PR title; then `link artifact --type pr --id <KEY> --target <pr-url> --title "..."`. The merge won't move the card: `close` it | `--remote-links` |
 
 `in-progress` is the In Progress status, not a label. `triaged` and `plan-ready` are plain Jira labels (they need no creating).
 
-## Transitions
+## Status verbs
 
-Ids differ per board and per state, so discover them on the card every time:
+`swf-card.mjs` checks everything that can refuse before it writes, and reads back what it wrote. Its first line is the verdict, `OK …` or `FAIL … step=<step> …`; the JSON under it has every write twg accepted (`writes`), what the card now holds (`readBack`), `unblocks`, `notes` and twg's full error. Run it from the repo, or pass `--repo <dir>`; a reason with quotes or several lines goes in a file, with `--reason-file <f>`. By exit code:
 
-1. `TJ jira workitem transition --id <KEY> -o json` lists `data.transitions[]` with `id`, `name`, `toName`, and any screen fields with their requirements. It changes nothing.
-2. Keep the transitions whose `toName` matches the target status (case-insensitive). The transition `name` can differ ("Backlog to in progress").
-3. Drop any that requires a field the human didn't give. Never guess a Resolution or any other required value: ask.
-4. None left: report the statuses the card can move to and stop. Several left: they reach the same status, so take the first.
-5. `twg jira workitem transition --id <KEY> --transition-id <id>` (numeric, never a name), then `read` the status.
-
-`start` then sets the Start date to today, in its own call, if it's empty and `jira.startDateField` isn't null: `twg jira workitem update --id <KEY> --field <startDateField>=YYYY-MM-DD`. A card that is only triaged gets no Start date.
+- **0:** done. Pass on what the verdict says it skipped, and the cards it unblocked.
+- **1:** refused. Never work around it with twg or another status.
+  - A required field: ask the human for its value and pass it with `--field "<name>=<value>"`. Never choose one, a Resolution above all. A name no screen lists: correct it from the list in the verdict.
+  - A status the board lacks: tell the human. For Review with `finish: review`, offer `finish: done` or adding the status.
+  - Several statuses to reopen to: ask which, and pass `--to "<status>"`.
+  - Archived: put the note on the card you're working, naming the refused key.
+  - A refused write or a read-back that doesn't match: quote the error and say what was already sent (`writes`) and what the card holds. Once the cause is fixed, run the same command again; it skips what is there.
+- **2:** fix the arguments, the profile or the config it names.
+- **4:** a twg read failed, or twg changed (a missing flag, output it can't read). Quote it, and don't make the move by hand. At `step=read-back` the writes were sent, but a field's value couldn't be compared: tell the human which field to check on the card.
+- **77:** as in [Refusals and check](#refusals-and-check).
 
 ## Sizes
 
@@ -84,7 +86,7 @@ The Claude Sessions field is a multi-value labels field listing the agent sessio
 
 - Exit 77 or `AUTH_INVALID`: run `twg doctor` once, then ask the human to run `twg setup <product> --force`. Never run `twg setup`, `login` or `upgrade` yourself.
 - Any other non-zero exit from a write is a failure even if a later read looks right. Don't retry the same call; quote the error.
-- After each write, run its read-back and compare with what you meant. Then the `swf:verbs` check.
+- After each write by hand, run its read-back and compare with what you meant. Then the `swf:verbs` check.
 
 ## Config keys
 

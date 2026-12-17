@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { normalize, parseTwgOutput, twgCommand, TwgError, unwrapData, withJsonOutput } from '../bin/twg-json.mjs';
+import { normalize, parseTwgOutput, runTwgAsync, twgCommand, TwgError, unwrapData, withJsonOutput } from '../bin/twg-json.mjs';
 import { FAKE_TWG, fakeTwgEnv } from './fixtures/twg-env.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
@@ -79,6 +79,15 @@ describe('arguments', () => {
     assert.deepEqual(twgCommand({ SWF_TWG: FAKE_TWG }), [process.execPath, [FAKE_TWG]]);
     assert.deepEqual(twgCommand({}), ['twg', []]);
   });
+});
+
+it('runTwgAsync resolves with the error when twg cannot be started', async () => {
+  ctx = fakeTwgEnv({});
+  const script = join(ctx.dir, 'twg.cmd');
+  writeFileSync(script, '@exit 0\r\n');
+  const r = await runTwgAsync(['--version'], { env: { ...ctx.env, SWF_TWG: script } });
+  assert.ok(r.error instanceof Error);
+  assert.equal(r.status, null);
 });
 
 describe('CLI', () => {

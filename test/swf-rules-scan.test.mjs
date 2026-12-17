@@ -111,6 +111,8 @@ test('leftovers: closing, merging or filing a card counts; reading a card or a P
     'gh pr merge 12 --merge',
     'gh issue create --title x --body-file b.md',
     'twg jira workitem create --space APP --type Task --summary x',
+    'node ~/.claude/swf/bin/swf-card.mjs close APP-1 done --reason x',
+    'node ~/.claude/swf/bin/swf-card.mjs start APP-1',
     'twg jira workitem view --id APP-1',
     'twg jira workitem transition --id APP-1',
     'gh issue view 12',
@@ -118,8 +120,8 @@ test('leftovers: closing, merging or filing a card counts; reading a card or a P
     'git commit -m "then gh issue close 3"',
   ].entries()) transcript(`p/lo${i}.jsonl`, [bash(c)]);
   const r = await scanRules({ projectsDir: projects, home: HOME });
-  assert.equal(r.rules.leftovers.triggered, 3);
-  assert.deepEqual(r.misses.map((m) => m.trigger).sort(), ['gh issue create', 'gh pr merge', 'twg jira workitem create']);
+  assert.equal(r.rules.leftovers.triggered, 4);
+  assert.deepEqual(r.misses.map((m) => m.trigger).sort(), ['gh issue create', 'gh pr merge', 'swf-card close', 'twg jira workitem create']);
 });
 
 test('dependency commands: changes count, plain installs and other verbs do not', () => {
