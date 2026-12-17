@@ -1,4 +1,5 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Compares real paths: Node realpaths the main module but leaves argv[1] as typed (symlinks, junctions, 8.3 names). */
@@ -16,6 +17,17 @@ export function isMain(moduleUrl) {
 export function toolCommand(name, envVar, env = process.env) {
   const tool = env[envVar] || name;
   return /\.(mjs|cjs|js)$/i.test(tool) ? [process.execPath, [tool]] : [tool, []];
+}
+
+/** The nearest folder at or above `start` that holds a `.git` (a file in a linked worktree), or null. */
+export function repoRoot(start) {
+  let dir = start;
+  for (;;) {
+    if (existsSync(join(dir, '.git'))) return dir;
+    const up = dirname(dir);
+    if (up === dir) return null;
+    dir = up;
+  }
 }
 
 /** YYYY-MM-DD in local time: nightly runs start late, when the UTC date is often already tomorrow. */

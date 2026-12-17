@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative, resolve, sep, win32 } from 'node:path';
-import { isMain, toolCommand } from './swf-cli.mjs';
+import { isMain, repoRoot, toolCommand } from './swf-cli.mjs';
 
 const USAGE = `usage:
   swf-readme.mjs check <README path>
@@ -330,12 +330,15 @@ const entities = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" 
 const plainText = (md) => md
   .replace(/!\[[^[\]]*\]\([^()]*\)/g, '')
   .replace(/\[([^[\]]*)\](?:\([^()]*\)|\[[^[\]]*\])/g, '$1')
-  .replace(/<[^<>]*>/g, '')
+  .replace(/`+[^`]*`+|<[^<>]*>/g, (m) => (m[0] === '`' ? m : ''))
   .replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, e) => entities[e])
   .trim();
 
+// An underscore inside a word is text, and so is one in code or after a backslash.
+const UNDERSCORE_EMPHASIS = /`+[^`]*`+|(?<![\p{L}\p{N}_\\])(_{1,3})(?=[^\s_])((?:[^_]|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))+)(?<!\s)\1(?![\p{L}\p{N}_])/gu;
+
 /** The anchor GitHub gives a heading, before its `-1`, `-2` for a repeat. */
-export const githubSlug = (heading) => plainText(heading).toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
+export const githubSlug = (heading) => plainText(heading).replace(UNDERSCORE_EMPHASIS, (m, _, text) => text ?? m).toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
 
 const normal = (text) => plainText(text).toLowerCase()
   .replace(/^(?::[a-z0-9_+-]{1,40}:\s?)+/, '')
@@ -446,7 +449,7 @@ const VAGUE = new Set(`a all and below click collapse content contents detail de
   here hide info information it learn less me more on open or please press read reveal section see show spoiler
   summary tap the this to toggle unfold view`.split(/\s+/));
 
-const INSTALL = /^(?:how to )?(?:install(?:ation|ing)?|get(?:ting)? started|quick[ -]?start|set[ -]?up)(?![\p{L}\p{N}])/u;
+const INSTALL = /^(?:how to )?(?:install(?:ation|ing)?|get(?:ting)? started|quick[ -]?start|set[ -]?up(?! (?:a |the |your )?ci\b))(?![\p{L}\p{N}])/u;
 const INSTALL_COMMAND = /(?:^|[\s`$>"'(])(?:(?:npm|pnpm|yarn|bun|uv|cargo|pip3?|pipx|brew|gem|go|apt|apt-get|dnf|pacman|scoop|choco|winget|dotnet|composer|helm)\s+(?:-\S+\s+)?(?:i|install|add|create|get|require|tool|global|dlx|-S)(?!\S)|npx\s|uvx\s|docker\s+(?:run|pull)\s|curl\s|\S{0,40}plugin\s+install\s)/;
 const WHY = /^(?:why(?: this(?: project| exists)?| it exists| use (?:it|this))?|motivation|rationale|the problem|the pain)$/;
 const WHAT = /^what(?: it is| is it| is this|'s this| it does| does it do)$/;
@@ -567,13 +570,6 @@ const anchorId = (dest) => decoded(dest.slice(1)).toLowerCase().replace(/^user-c
 
 const isExternal = (ref) => /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(ref);
 const isSvg = (ref) => /\.svg(?:[?#]|$)/i.test(ref);
-
-function repoRoot(dir) {
-  for (let d = dir; ; d = dirname(d)) {
-    if (existsSync(join(d, '.git'))) return d;
-    if (dirname(d) === d) return null;
-  }
-}
 
 // Compares each name with the folder's listing, since GitHub is case-sensitive where Windows and macOS are not.
 function fileResolver(dir) {
@@ -750,11 +746,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // browser exits by itself if this process dies.
 function openBrowser([command, args], { commandMs, closeMs }) {
   const profile = mkdtempSync(join(tmpdir(), 'swf-readme-'));
-  const proc = spawn(
-    command,
-    [...args, '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--window-size=1280,900'],
-    { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: true },
-  );
+  const removeProfile = () => {
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (e) {
+      process.stderr.write(`swf-readme: couldn't remove the browser profile ${profile}: ${e.message}\n`);
+    }
+  };
+  const notStarted = (e) => new Error(`The browser ${command} didn't start: ${e.message}. Set SWF_BROWSER to the browser's own executable, never a .cmd.`);
+  let proc;
+  try {
+    proc = spawn(
+      command,
+      [...args, '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--window-size=1280,900'],
+      { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: true },
+    );
+  } catch (e) {
+    removeProfile();
+    throw notStarted(e);
+  }
   const pending = new Map();
   let gone = null;
   let stderr = '';
@@ -770,7 +780,7 @@ function openBrowser([command, args], { commandMs, closeMs }) {
       done();
     });
     proc.once('error', (e) => {
-      fail(new Error(`The browser ${command} didn't start: ${e.message}`));
+      fail(notStarted(e));
       done();
     });
   });
@@ -812,13 +822,6 @@ function openBrowser([command, args], { commandMs, closeMs }) {
     if (gone || !proc.pid) return;
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
     else proc.kill('SIGKILL');
-  };
-  const removeProfile = () => {
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    } catch (e) {
-      process.stderr.write(`swf-readme: couldn't remove the browser profile ${profile}: ${e.message}\n`);
-    }
   };
   const onSignal = () => {
     kill();
