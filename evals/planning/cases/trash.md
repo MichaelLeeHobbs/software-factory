@@ -23,11 +23,12 @@ What was found:
 - photos-kept: A deleted photo's file stays on the server for a stated time, so a recipe restored within that time comes back with its photos.
 - end-date: The plan says how long deleted things can be restored and what removes the photo files after that.
 - every-device: A restored recipe comes back on all the household's devices through the normal sync.
+- see-deleted: A person can see their household's deleted recipes with the date each was deleted.
+- restore: A person can bring one back.
 
 ## Needs
 
-- see-deleted: a person can see their household's deleted recipes with the date each was deleted.
-- restore: a person can bring one back.
+none
 
 ## Not needed now
 

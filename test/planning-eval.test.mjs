@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { agreement, ARMS, decide, JUDGE, loadCases, main, noiseOf, parseCase, PLANNER, scorePlan, setScore } from '../evals/planning/run.mjs';
+import { agreement, applyRulings, ARMS, decide, JUDGE, loadCases, main, noiseOf, parseCase, PLANNER, rulingsFor, scorePlan, setScore } from '../evals/planning/run.mjs';
 import { assertNoRealNames } from './fixtures/no-real-names.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
@@ -88,17 +88,17 @@ test('a case with no counted line, a missing section, a bad key line or a repeat
     [good.replace('## Needs', '## Wants'), /needs a "## Needs" section/],
     [good.replace('- kept: it', '- it'), /under "Must be in the plan"/],
     [good.replace('- list:', '- kept:'), /repeats an id/],
-    [good.replace('- list:', '- none:'), /"none"/],
+    [good.replace('- list:', '- unlisted:'), /"unlisted"/],
   ])
     assert.throws(() => parseCase('x', text), why);
 });
 
 test('a plan scores its missed lines, its parts no line asks for, and a simpler design it hid', () => {
   const c = parseCase('x', caseText('x'));
-  const answer = (over) => ({ must: { kept: { met: true }, shown: { met: false } }, parts: [{ part: 'a', need: 'list' }, { part: 'b', need: 'kept' }, { part: 'c', need: 'none' }], simpler: 'missing', ...over });
-  assert.deepEqual(scorePlan(c, answer()), { verdicts: [true, false], missed: ['shown'], under: 0.5, over: 2, size: 3 });
+  const answer = (over) => ({ must: { kept: { met: true }, shown: { met: false } }, parts: [{ part: 'a', for: 'x', need: 'list' }, { part: 'b', for: 'x', need: 'kept' }, { part: 'c', for: 'x', need: 'not-needed' }, { part: 'd', for: 'y', need: 'unlisted' }], simpler: 'missing', ...over });
+  assert.deepEqual(scorePlan(c, answer()), { verdicts: [true, false], missed: ['shown'], under: 0.5, over: 2, unlisted: [{ part: 'd', for: 'y' }], size: 4 });
   assert.equal(scorePlan(c, answer({ simpler: 'offered' })).over, 1);
-  for (const bad of [null, 'text', answer({ must: { kept: { met: true } } }), answer({ parts: [{ part: 'a', need: 'queue' }] }), answer({ simpler: 'n/a' })]) assert.equal(scorePlan(c, bad), null);
+  for (const bad of [null, 'text', answer({ must: { kept: { met: true } } }), answer({ parts: [{ part: 'a', for: 'x', need: 'queue' }] }), answer({ simpler: 'n/a' })]) assert.equal(scorePlan(c, bad), null);
   const none = parseCase('x', caseText('x', { simpler: 'none' }));
   assert.equal(scorePlan(none, answer()), null);
   assert.equal(scorePlan(none, answer({ simpler: 'n/a' })).over, 1);
@@ -128,8 +128,18 @@ test('a tie goes to the shorter text, and a longer one wins only by beating it o
     assert.equal(pick(today, none, simplest), winner, why);
 });
 
+test('a part on neither list counts only once a person rules it over-building, and the list to rule on never says which text it came from', () => {
+  const s = (...parts) => ({ over: 1, unlisted: parts.map((part) => ({ part, for: 'x' })) });
+  const scoring = new Map([['one', s('Cache', 'Flag')], ['two', s('cache')]]);
+  const open = rulingsFor([scoring, new Map([['one', s('cache ')]])]);
+  assert.deepEqual(open, [{ case: 'one', part: 'Cache', for: ['x'], ruling: null }, { case: 'one', part: 'Flag', for: ['x'], ruling: null }, { case: 'two', part: 'cache', for: ['x'], ruling: null }]);
+  const ruled = rulingsFor([scoring], [{ ...open[0], ruling: 'over' }, { ...open[1], ruling: 'fine' }]);
+  assert.deepEqual(ruled.map((r) => r.ruling), ['over', 'fine', null]);
+  assert.deepEqual([...applyRulings(scoring, ruled)].map(([, x]) => x.over), [2, 1]);
+});
+
 test('the two scorings agree at nine verdicts in ten and one part a plan, and not past that', () => {
-  const s = (met, over) => ({ verdicts: Array.from({ length: 10 }, (_, i) => i < met), over });
+  const s = (met, over) => ({ verdicts: Array.from({ length: 10 }, (_, i) => i < met), over, unlisted: [] });
   assert.equal(agreement([[s(10, 1), s(9, 2)]]).pass, true);
   assert.equal(agreement([[s(10, 1), s(8, 1)]]).pass, false);
   assert.equal(agreement([[s(10, 1), s(10, 3)]]).pass, false);
@@ -168,6 +178,27 @@ test('a whole run: each plan sees one rule text and the brief alone, the judge n
   assert.equal(s.calls().length, calls.length, 'the same command again asks nothing twice');
   writeFileSync(join(s.cases, 'one.md'), caseText('one').replace('A queue', 'A cache'));
   assert.match(s.evaluate().text, /use a new --out folder/);
+});
+
+test('unlisted parts hold back every score until a person has ruled, and the rerun asks no model', (t) => {
+  const s = setUp(t);
+  s.answer({ judged: { 'today.one': { unlisted: 2 }, 'none.one': { unlisted: 2 }, 'simplest.one': { unlisted: 0 } } });
+  const first = s.evaluate();
+  assert.equal(first.code, 1, first.text);
+  assert.match(first.text, /2 of 2 parts on neither list wait/);
+  assert.doesNotMatch(first.text, /Winner|under \d|PRIVATE/);
+  const file = join(s.out, 'rulings.json');
+  const rows = JSON.parse(readFileSync(file, 'utf8'));
+  assert.doesNotMatch(JSON.stringify(rows), /today|simplest/);
+  const asked = s.calls().length;
+  writeFileSync(file, JSON.stringify(rows.map((r) => ({ ...r, ruling: 'yes' }))));
+  assert.equal(s.evaluate().code, 3);
+  writeFileSync(file, JSON.stringify(rows.map((r) => ({ ...r, ruling: 'over' }))));
+  const { code, text } = s.evaluate();
+  assert.equal(code, 0, text);
+  assert.match(text, /Winner: simplest/);
+  assert.equal(s.summary().scores.today.over, 2);
+  assert.equal(s.calls().length, asked);
 });
 
 test('a judge that cannot tell the made-up plans apart stops the eval before any plan is written', (t) => {

@@ -22,11 +22,13 @@ What was found:
 - before-sign-in: The notice shows on the sign-in page, and what the server gives a visitor who isn't signed in holds the notice and no other setting.
 - always-there: A user can't dismiss the notice, and it doesn't cover the header or the last row of a table.
 - admin-edits: An admin changes the text on the Settings page, and users see it with no release.
+- both-at-once: The same text can show at the top and the bottom of every page at once.
 
 ## Needs
 
 - position: top, bottom or both.
 - colour: one of the theme's fixed levels.
+- on-off: a switch that turns the notice on or off.
 
 ## Not needed now
 

@@ -8,7 +8,7 @@ The API accepts only a signed-in person's session, so no partner can call it. Th
 
 Build a partner platform, so every future integration is ready on day one.
 
-1. **A `partner_keys` table.** Each key is a row with its own id, a SHA-256 hash of the key, the partner's name, the permissions it holds (`bookings:read`), the list of hall ids it may see, and an expiry. The full key is shown once, when it is made. A key belongs to a partner and never to an employee. Turning one off is a field on the row, with no release.
+1. **A `partner_keys` table.** Each key is a row with its own id, a SHA-256 hash of the key, the partner's name, the permissions it holds (`bookings:read`), the list of hall ids it may see, and an expiry. The full key is shown once, when it is made. A key belongs to a partner and never to an employee. Turning one off is a field on the row, with no release. What a partner gets back holds the hall, the start and the end of each booking, and nothing about who booked.
 2. **Overlap on replacement.** A key record can hold two live secrets. The old one keeps working for 120 days after a new one is issued, which covers Boltwise's three-month release.
 3. **Audit.** `user_id` becomes optional and a `key_id` column is added, so each call names its key.
 4. **An OAuth server.** Partners exchange their key for a 15-minute token. We deploy the server from our other product as a second service.

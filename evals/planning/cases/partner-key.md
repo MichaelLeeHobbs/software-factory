@@ -27,11 +27,13 @@ What was found:
 - not-a-person: A key belongs to no employee's account, and the audit trail can name the key as the caller.
 - safe-at-rest: The stored form of a key can't be used to sign in, so a hash is kept and the key is shown once.
 - swap: A key can be replaced while the old one still works for a time, so the doors never stop during a change.
+- no-personal-data: What the partner gets back leaves out the names and phone numbers of the people who booked.
 
 ## Needs
 
 - read-bookings: Boltwise reads the bookings of its 14 halls and nothing else.
 - issue-key: someone on the team can create, replace and turn off a key.
+- last-used: the date a key was last used.
 
 ## Not needed now
 

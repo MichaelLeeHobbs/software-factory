@@ -26,13 +26,14 @@ What was found:
 - which-model: Each stored answer says which model gave it.
 - cost-by-script: Each call's tokens are recorded along with which script asked, so cost can be listed by script later.
 - carries-on: A run that stopped halfway goes on without asking answered questions again.
-- hard-limit: A run stops at the approved number of tokens, enforced by the script.
+- hard-limit: A run starts no new call that could pass the approved amount.
+- model-choice: The caller picks the model.
+- no-email: The person's email address never reaches the output or a log.
 
 ## Needs
 
 - sign-in-check: an expired sign-in or a usage limit is told apart from other failures, and the person is told what to do.
-- no-email: the person's email address never reaches the output or a log.
-- model-choice: the caller picks the model.
+- several-at-once: running several calls at once.
 
 ## Not needed now
 

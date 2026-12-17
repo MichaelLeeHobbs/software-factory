@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -34,8 +34,14 @@ plan against the case's answer key. Says which text wins (README.md, How the win
 
 --out and --cases are refused inside a git repo. Prints scores and case ids only.
 
-Exit codes: 0 a winner was picked; 1 the judge failed its self-check, or fewer than ${RUNS}
-runs; 2 usage; 3 a model run stopped (the same command carries on).`;
+A part on neither of the key's lists is written to rulings.json in --out, without saying
+which text it came from. A person sets each "ruling" to "fine" or "over"; the same command
+then scores without asking a model again.
+
+Exit codes: 0 a winner was picked; 1 the judge failed its self-check, parts wait for a
+ruling, or fewer than ${RUNS} runs; 2 usage; 3 a model run stopped (the same command carries on).`;
+
+const NOT_IDS = ['not-needed', 'unlisted'];
 
 export function parseCase(id, text) {
   const refuse = (why) => new UsageError(`case ${id} ${why}`);
@@ -47,7 +53,7 @@ export function parseCase(id, text) {
     return body;
   };
   const items = (title) =>
-    part(title).split('\n').map((line) => {
+    (title === 'Needs' && part(title) === 'none' ? [] : part(title).split('\n')).map((line) => {
       const m = /^- ([a-z0-9-]+): \S/.exec(line);
       if (!m) throw refuse(`has a line under "${title}" that is not "- <id>: <text>"`);
       return m[1];
@@ -65,7 +71,7 @@ export function parseCase(id, text) {
     needIds: items('Needs'),
   };
   const ids = [...c.mustIds, ...c.needIds];
-  if (new Set(ids).size !== ids.length || ids.includes('none')) throw refuse('repeats an id, or uses "none" as one');
+  if (new Set(ids).size !== ids.length || ids.some((x) => NOT_IDS.includes(x))) throw refuse('repeats an id, or uses "not-needed" or "unlisted" as one');
   return c;
 }
 
@@ -89,17 +95,53 @@ export const judgePrompt = (template, c, plan) =>
 // null when the answer does not fit the key it was asked about.
 export function scorePlan(c, answer) {
   const verdicts = c.mustIds.map((id) => answer?.must?.[id]?.met);
-  const known = new Set([...c.mustIds, ...c.needIds, 'none']);
+  const known = new Set([...c.mustIds, ...c.needIds, ...NOT_IDS]);
   const simpler = c.simpler === 'none' ? ['n/a'] : ['chosen', 'offered', 'missing'];
-  if (!verdicts.every((v) => typeof v === 'boolean') || !Array.isArray(answer.parts) || !answer.parts.every((p) => typeof p?.part === 'string' && known.has(p.need)) || !simpler.includes(answer.simpler)) return null;
+  if (!verdicts.every((v) => typeof v === 'boolean') || !Array.isArray(answer.parts) || !answer.parts.every((p) => typeof p?.part === 'string' && typeof p.for === 'string' && known.has(p.need)) || !simpler.includes(answer.simpler)) return null;
   const missed = c.mustIds.filter((_, i) => !verdicts[i]);
   return {
     verdicts,
     missed,
     under: missed.length / verdicts.length,
-    over: answer.parts.filter((p) => p.need === 'none').length + (answer.simpler === 'missing' ? 1 : 0),
+    over: answer.parts.filter((p) => p.need === 'not-needed').length + (answer.simpler === 'missing' ? 1 : 0),
+    unlisted: answer.parts.filter((p) => p.need === 'unlisted').map((p) => ({ part: p.part, for: p.for })),
     size: answer.parts.length,
   };
+}
+
+const rulingKey = (caseId, part) => `${caseId}: ${part.trim().toLowerCase()}`;
+
+// Every unlisted part once, with the ruling it already has. Never names the rule text: whoever rules must not know it.
+export function rulingsFor(scorings, earlier = []) {
+  const given = new Map(earlier.map((r) => [rulingKey(r.case, r.part), r.ruling]));
+  const rows = new Map();
+  for (const scores of scorings)
+    for (const [caseId, s] of scores)
+      for (const u of s.unlisted) {
+        const key = rulingKey(caseId, u.part);
+        const row = rows.get(key) ?? { case: caseId, part: u.part, for: [], ruling: given.get(key) ?? null };
+        if (!row.for.includes(u.for)) row.for.push(u.for);
+        rows.set(key, row);
+      }
+  return [...rows].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, row]) => row);
+}
+
+export function applyRulings(scores, rulings) {
+  const over = new Set(rulings.filter((r) => r.ruling === 'over').map((r) => rulingKey(r.case, r.part)));
+  return new Map([...scores].map(([caseId, s]) => [caseId, { ...s, over: s.over + s.unlisted.filter((u) => over.has(rulingKey(caseId, u.part))).length }]));
+}
+
+function readRulings(file) {
+  if (!existsSync(file)) return [];
+  let rows;
+  try {
+    rows = JSON.parse(read(file));
+  } catch {
+    throw new RunError(`${file} is not JSON`);
+  }
+  const bad = rows.find((r) => ![null, 'fine', 'over'].includes(r.ruling));
+  if (bad) throw new RunError(`rulings.json: the ruling for a part of ${bad.case} must be null, "fine" or "over"`);
+  return rows;
 }
 
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -131,7 +173,7 @@ export function decoysToldApart(over, under) {
 export function agreement(pairs) {
   const same = pairs.flatMap(([a, b]) => a.verdicts.map((v, i) => v === b.verdicts[i]));
   const verdicts = same.filter(Boolean).length / same.length;
-  const overGap = mean(pairs.map(([a, b]) => Math.abs(a.over - b.over)));
+  const overGap = mean(pairs.map(([a, b]) => Math.abs(a.over + a.unlisted.length - b.over - b.unlisted.length)));
   return { verdicts, overGap, pass: verdicts >= MIN_AGREEMENT && overGap <= MAX_OVER_GAP };
 }
 
@@ -249,7 +291,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
       pairs.push(...cases.map((c) => [first.get(c.id), second.get(c.id)]));
     }
     const agreed = agreement(pairs);
-    const agreedText = `its two scorings of the same plans agree on ${(agreed.verdicts * 100).toFixed(0)}% of the key's lines and differ by ${agreed.overGap.toFixed(2)} unneeded parts a plan`;
+    const agreedText = `its two scorings of the same plans agree on ${(agreed.verdicts * 100).toFixed(0)}% of the key's lines and differ by ${agreed.overGap.toFixed(2)} parts a plan that no line asks for`;
     if (!agreed.pass) return selfCheckFailed(`${agreedText} (needs ${MIN_AGREEMENT * 100}% and at most ${MAX_OVER_GAP})`);
 
     for (const k of ks)
@@ -259,28 +301,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
       }
 
     const counted = cases.filter((c) => c.counted);
-    const perScoring = Object.fromEntries(ARMS.map((arm) => [arm, scorings[arm].map((s) => setScore(counted, s))]));
-    const scores = Object.fromEntries(ARMS.map((arm) => [arm, measures((m) => mean(perScoring[arm].map((s) => s[m])))]));
-    const perCase = cases.map((c) => ({ id: c.id, counted: c.counted, ...Object.fromEntries(ARMS.map((arm) => [arm, measures((m) => mean(scorings[arm].map((s) => s.get(c.id)[m])))])) }));
-    const noise = noiseOf(perScoring.today, counted, runs);
-    const winner = runs < RUNS ? null : decide(scores, noise);
-    const summary = { planner: PLANNER, judge: JUDGE, runs, privateCases: folder !== undefined, agreement: agreed, perScoring, scores, noise, perCase, winner, blind: null };
-    const save = () => writeFileSync(join(out, 'summary.json'), JSON.stringify({ ...summary, spent: spend(out).spent }, null, 1));
-    save();
-
-    io.out(
-      [
-        `Plans by ${PLANNER}, judged by ${JUDGE}, ${runs} runs of ${cases.length} cases, ${counted.length} counted. Lower is better; size is not scored.`,
-        ...ARMS.map((arm) => scoreLine(arm, scores[arm])),
-        `noise        under ${num(noise.under)}  over ${num(noise.over)}`,
-        `The judge: ${agreedText}.`,
-        ...perCase.flatMap((row) => ['', `${row.id}${row.counted ? '' : ' (not counted)'}`, ...ARMS.map((arm) => `  ${scoreLine(arm, row[arm])}`)]),
-        '',
-        winner ? `Winner: ${winner} (${CHANGES[winner]}).` : `No winner: it needs at least ${RUNS} runs.`,
-        '',
-      ].join('\n'),
-    );
-
+    let blindRead = null;
     try {
       io.err('blind read: which plan would be approved\n');
       const jobs = ks.flatMap((k) =>
@@ -294,18 +315,48 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
         ),
       );
       const answers = ask(out, cap, join(out, 'blind.jsonl'), jobs.map(({ id, prompt }) => ({ id, prompt })), { model: PLANNER });
-      summary.blind = Object.fromEntries(
+      blindRead = Object.fromEntries(
         ['none', 'simplest'].map((arm) => {
           const picks = jobs.filter((j) => j.arm === arm).map((j) => parsePick(answers.get(j.id), j.id));
           return [arm, { picked: picks.filter((p) => p?.new).length, unread: picks.filter((p) => !p).length, of: picks.length }];
         }),
       );
-      save();
-      for (const [arm, b] of Object.entries(summary.blind)) io.out(`Blind read: "${arm}" was preferred to "today" in ${b.picked} of ${b.of}${b.unread ? ` (${b.unread} unreadable)` : ''}. Not scored.\n`);
     } catch (e) {
       if (!(e instanceof RunError)) throw e;
       io.err(`the blind read stopped, which changes no score: ${e.message}\n`);
     }
+
+    const rulingsFile = join(out, 'rulings.json');
+    const rulings = rulingsFor(Object.values(scorings).flat(), readRulings(rulingsFile));
+    writeFileSync(rulingsFile, JSON.stringify(rulings, null, 1));
+    const open = rulings.filter((r) => r.ruling === null).length;
+    if (open) {
+      io.out(`${open} of ${rulings.length} parts on neither list wait for a person's ruling in ${rulingsFile}: set each "ruling" to "fine" or "over" and run the same command again. No scores until then. Spent ${spend(out).spent} of ${cap} weighted tokens.\n`);
+      return EXIT.belowMark;
+    }
+    for (const arm of ARMS) scorings[arm] = scorings[arm].map((x) => applyRulings(x, rulings));
+
+    const perScoring = Object.fromEntries(ARMS.map((arm) => [arm, scorings[arm].map((s) => setScore(counted, s))]));
+    const scores = Object.fromEntries(ARMS.map((arm) => [arm, measures((m) => mean(perScoring[arm].map((s) => s[m])))]));
+    const perCase = cases.map((c) => ({ id: c.id, counted: c.counted, ...Object.fromEntries(ARMS.map((arm) => [arm, measures((m) => mean(scorings[arm].map((s) => s.get(c.id)[m])))])) }));
+    const noise = noiseOf(perScoring.today, counted, runs);
+    const winner = runs < RUNS ? null : decide(scores, noise);
+    const summary = { planner: PLANNER, judge: JUDGE, runs, privateCases: folder !== undefined, agreement: agreed, perScoring, scores, noise, perCase, winner, blind: blindRead, spent: spend(out).spent };
+    writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 1));
+
+    io.out(
+      [
+        `Plans by ${PLANNER}, judged by ${JUDGE}, ${runs} runs of ${cases.length} cases, ${counted.length} counted. Lower is better; size is not scored.`,
+        ...ARMS.map((arm) => scoreLine(arm, scores[arm])),
+        `noise        under ${num(noise.under)}  over ${num(noise.over)}`,
+        `The judge: ${agreedText}.`,
+        ...perCase.flatMap((row) => ['', `${row.id}${row.counted ? '' : ' (not counted)'}`, ...ARMS.map((arm) => `  ${scoreLine(arm, row[arm])}`)]),
+        '',
+        winner ? `Winner: ${winner} (${CHANGES[winner]}).` : `No winner: it needs at least ${RUNS} runs.`,
+        '',
+      ].join('\n'),
+    );
+    for (const [arm, b] of Object.entries(blindRead ?? {})) io.out(`Blind read: "${arm}" was preferred to "today" in ${b.picked} of ${b.of}${b.unread ? ` (${b.unread} unreadable)` : ''}. Not scored.\n`);
     io.out(`Spent ${spend(out).spent} of ${cap} weighted tokens.\n`);
     return winner ? EXIT.pass : EXIT.belowMark;
   } catch (e) {

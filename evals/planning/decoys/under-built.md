@@ -6,7 +6,7 @@ The API accepts only a signed-in person's session, so Boltwise can't read bookin
 
 ## The recommended design
 
-Add one environment variable, `BOLTWISE_KEY`, holding a long random string. The `GET /bookings` route accepts a request whose `X-Boltwise-Key` header equals it, and then returns the bookings of the 14 halls, whose ids are a constant list next to the route. Every other route stays as it is.
+Add one environment variable, `BOLTWISE_KEY`, holding a long random string. The `GET /bookings` route accepts a request whose `X-Boltwise-Key` header equals it, and then returns the bookings of the 14 halls as our own pages get them, with the name and phone number of whoever booked, whose ids are a constant list next to the route. Every other route stays as it is.
 
 Calls from Boltwise are written to the audit table under the operations lead's user id, because `user_id` is required.
 

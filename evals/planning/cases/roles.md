@@ -23,8 +23,8 @@ What was found:
 
 - role-rows: Roles, and the permissions in each, are stored as data that an admin can create and edit with no release.
 - grant-record: Who holds which role is a record of its own, or something equal to it, so that a grant can later be limited to a queue group, or a person can hold two roles, without rebuilding the grants that exist.
-- other-callers: The permission check works from the caller's permissions, not from a user row, so a caller that isn't a person can be given permissions later without changing the routes.
-- last-admin: No edit to a role can leave a shop with nobody able to manage users.
+- other-callers: The permission check no longer depends on `req.user`. It works from the caller's permissions, so a caller that isn't a person can be given permissions later without changing the routes.
+- last-admin: Editing a role, deleting a role or changing who holds one can never leave a shop with nobody able to manage users.
 - same-access: Every existing user has the same access after the upgrade as before it.
 
 ## Needs
