@@ -49,12 +49,11 @@ write one, coverage cannot be checked: a `coverage` shortfall (R9).
 
 ## Cross-check against find-reinvention's catalog
 
-Look for find-reinvention's `rows.jsonl` in `clean-code/find-reinvention/` beside this skill's folder
-(for a package scope, `clean-code/find-reinvention/<repo path of the package>/`). That file is
-git-ignored and exists only where find-reinvention has run in this checkout; to cross-check anyway, run
-find-reinvention's `init` and `describe` first and read `rows.jsonl` from their work folder. Otherwise,
-with no `rows.jsonl`, treat the catalog as absent, say so in the report header, and skip this cross-check; never read a legacy
-`reinvention/` folder. If it is there, run `reuse` with its `component` rows as `old` and this inventory
+Look for find-reinvention's catalog in `clean-code/find-reinvention/` beside this skill's folder
+(for a package scope, `clean-code/find-reinvention/<repo path of the package>/`). Without one, say so in
+the report header and skip this cross-check; never read a legacy `reinvention/` folder. With one, read
+`rows.jsonl` from a find-reinvention work folder for this commit, never from the catalog: run its `init`,
+then `describe` without `--cap`, which asks the model nothing and writes the file. Run `reuse` with its `component` rows as `old` and this inventory
 as `new`. Every `removed` record whose file still exists at this commit is a component one of the two
 inventories missed: name it and fail the coverage check. Its hashes may come from another definition,
 so expect `changed` records and ignore them.
