@@ -12,10 +12,11 @@ import { configPath, readConfig } from './swf-config.mjs';
 import { readJson } from './swf-sessions.mjs';
 import { ModelError, check, maxCap, run } from './swf-model.mjs';
 import { PlanError, costLogPath, finishLine, parseReadings, planLines, planView, recordMeasurement, upkeepPath } from './upkeep-plan.mjs';
+import { parse as parseAppend, run as runAppend } from './upkeep-append.mjs';
 import { PRICES, WEIGHTS } from './swf-usage-scan.mjs';
 import { modelName } from './upkeep-spend.mjs';
 import { inventory, loadTypescript, scopeFiles } from './upkeep-inventory.mjs';
-import { CatalogHomeError, byteCompare, byteSort, catalogHome, entryFolder, isIgnored, readJsonl, readLines } from './upkeep-lib.mjs';
+import { CatalogHomeError, byteCompare, byteSort, catalogHome, entryFolder, isIgnored, mergeLines, readJsonl, readLines } from './upkeep-lib.mjs';
 
 export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [options]
 
@@ -39,7 +40,9 @@ export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [option
   runs [--record <file>]                plan the side-by-side runs (runs.plan.jsonl), leaving out stored results;
                       --record stores the session's results for planned pairs
   finish --run-cap N [--weekly <pct>[@<ISO reset>]] [--session <pct>@<ISO reset>]
-                                        accepted and tally, the catalog files, canaries.result.jsonl, and the
+                                        accepted and tally, the catalog's state files staged in
+                                        <work folder>/records (upkeep-append.mjs apply writes them into
+                                        the ledger home), canaries.result.jsonl, and the
                                         stages' tokens (not the ledger line's tokens: R10 takes upkeep-spend's
                                         weighted for the whole run); tally's spend is spend.jsonl per stage against
                                         --run-cap, the run cap the owner approved (plus any later approval),
@@ -59,7 +62,8 @@ With --cap N it calls swf-model.mjs in chunks of at most model.maxCap and stops 
 it cannot afford (the largest call it has seen, or an estimate from the prompt's size), so it
 ends under N unless a call is larger than any before it. --cap is refused (exit 2) when init's
 preflight did not pass.
-Every stage prints one JSON summary line; detail goes to files in the work folder.
+Every stage prints one JSON summary line; detail goes to files in the work folder. No stage writes
+in the repo or its ledger home.
 
 Exit codes: 0 ok; 1 a check failed or ids are still failing; 2 usage or bad input; 3 internal
 error; 4 the run cap is reached with work left (a rerun resumes), or init found no parser; 10 to
@@ -77,7 +81,6 @@ const DERIVE_SAMPLE = 1500;
 const GROUP_MEMBERS = 25;
 const GROUP_BYTES = 150000;
 const FAILING_SHOWN = 5;
-const GITIGNORE_LINE = 'find-reinvention/**/rows.jsonl';
 const STOPPED_BY_EXIT = { 1: 'bad_reply', 2: 'usage', 10: 'missing', 11: 'auth', 12: 'auth', 13: 'auth', 14: 'auth', 15: 'limit', 16: 'unrecognised' };
 const TOOL = join(dirname(fileURLToPath(import.meta.url)), 'upkeep-find-reinvention.mjs');
 const BOM = String.fromCharCode(0xfeff);
@@ -179,8 +182,7 @@ export const storeLine = ({ check, inputs, method, tier, answer, path, tokens })
 
 export function writeStore(path, lines) {
   if (!lines.length) return;
-  const all = byteSort(new Set([...readLines(path), ...lines]));
-  writeText(path, all.map((l) => `${l}\n`).join(''));
+  writeText(path, mergeLines(path, lines).map((l) => `${l}\n`).join(''));
 }
 
 // One call's weighted tokens split evenly over the answers parsed from it, the remainder to the first id.
@@ -215,6 +217,7 @@ function loadRun(work) {
 }
 
 const canaryRepo = (work) => join(work, 'canary-repo');
+const recordsFolder = (run) => join(run.work, 'records');
 const workOrEntry = (run, name) => (existsSync(join(run.work, name)) ? join(run.work, name) : join(run.entry, name));
 
 function loadRows(work, describedOnly) {
@@ -455,7 +458,7 @@ function git(cwd, args) {
   return spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 1 << 28 });
 }
 
-// The catalog home holds what runs write (the .gitignore line, the catalog files), so changes there are not dirt;
+// The catalog home holds records, not the code a run measures, so changes there are not dirt;
 // accepted.jsonl is the user's and changes what a run counts, so it is. A shared home is outside this worktree,
 // where a pathspec can't reach it, and ignored, so status never shows it.
 function pinCommit(root, home, sharedHome) {
@@ -534,13 +537,6 @@ function canaryInventory(work, canaries, { ts, name }) {
   return inventory({ root: dir, pkg: '.', ts, parser: name }) ?? [];
 }
 
-function ensureGitignore(home) {
-  const path = join(home, '.gitignore');
-  const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
-  if (text.split('\n').some((l) => l.trim() === GITIGNORE_LINE)) return;
-  writeText(path, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${GITIGNORE_LINE}\n`);
-}
-
 // Both files are read union-safe: the store drops duplicate lines, and coverage takes any current line. A catalog
 // git ignores is never merged, so it needs none (null).
 function unionLines(root, home, sharedHome) {
@@ -574,6 +570,9 @@ async function init(opts, env) {
   const work = resolve(opts.work);
   const inRepo = relative(root, work);
   if (!inRepo || !(inRepo === '..' || inRepo.startsWith(`..${sep}`) || isAbsolute(inRepo))) throw usage(`--work ${work} is inside the repo: use a folder outside it`);
+  // upkeep-append stages for the repo's top level, so a run from a subfolder would read one ledger home and fill another.
+  const below = git(root, ['rev-parse', '--show-prefix']).stdout?.trim();
+  if (below) throw usage(`--root ${root} is a folder inside the repo: give the repo's top folder, and --package ${below.replace(/\/$/, '')} for that folder alone`);
   rmSync(join(work, 'run.json'), { force: true });
   const base = { stage: 'init', weighted: 0, cap: null };
   let home;
@@ -625,8 +624,7 @@ async function init(opts, env) {
   const canaryRecords = canaryInventory(work, canaries, loaded);
   writeJsonl(join(work, 'canary-inventory.jsonl'), canaryRecords);
 
-  // The work folder is complete before the sign-in check, so a plan and `estimate` still work when it fails; nothing
-  // is written into the repo until it passes.
+  // The work folder is complete before the sign-in check, so a plan and `estimate` still work when it fails.
   let preflight = 'ready';
   let failed = null;
   try {
@@ -648,7 +646,6 @@ async function init(opts, env) {
     canary_rows: canaryRecords.filter((r) => r.t === 'row').length,
   };
   if (failed) return { summary: { ...base, ...counts, preflight, out: join(work, 'run.json'), stopped: preflight, failing: [] }, exit: failed.exit, line: failed.message };
-  ensureGitignore(home);
   return {
     summary: {
       ...base,
@@ -2344,8 +2341,20 @@ function coverageLines(run, ctx) {
   return lines.sort((a, b) => byteCompare(a.path, b.path) || byteCompare(a.check, b.check));
 }
 
-function copyIfThere(from, to) {
-  if (existsSync(from)) writeText(to, readFileSync(from, 'utf8'));
+function stageState(run, file, text, { pkg = run.package, merge = false } = {}) {
+  const parsed = parseAppend(['write', '--root', run.root, '--entry', ENTRY, `--package=${pkg}`, '--file', file, '--empty', ...(merge ? ['--merge'] : []), '--stage', recordsFolder(run)]);
+  runAppend(parsed, Buffer.from(text));
+}
+
+function stageIfThere(run, file, place) {
+  const path = join(run.work, file);
+  if (existsSync(path)) stageState(run, file, readFileSync(path, 'utf8'), place);
+}
+
+// Only this run's answers, merged when applied: by then the catalog may hold answers this run never saw.
+function stageJudgments(run) {
+  const { entries } = readStore(join(run.work, 'judgments.jsonl'));
+  if (entries.length) stageState(run, 'judgments.jsonl', entries.map((e) => `${e.raw}\n`).join(''), { merge: true });
 }
 
 const JOB_SCOPES = ['cross-package', 'cross-file', 'same-file'];
@@ -2420,12 +2429,10 @@ async function finish(opts, env) {
   writeJsonl(join(run.work, 'tally.out.jsonl'), tally.records);
   const of = (t) => tally.records.find((r) => r.t === t);
 
-  mkdirSync(run.entry, { recursive: true });
-  copyIfThere(join(run.work, 'rows.jsonl'), join(run.entry, 'rows.jsonl'));
-  writeStore(join(run.entry, 'judgments.jsonl'), readLines(join(run.work, 'judgments.jsonl')));
-  for (const f of ['domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'calibration.jsonl']) copyIfThere(join(run.work, f), join(run.entry, f));
-  copyIfThere(join(run.work, 'judge-tier.jsonl'), join(run.home, ENTRY, 'judge-tier.jsonl'));
-  writeJsonl(join(run.entry, 'files.jsonl'), files);
+  stageJudgments(run);
+  for (const f of ['domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'calibration.jsonl']) stageIfThere(run, f);
+  stageIfThere(run, 'judge-tier.jsonl', { pkg: '.' });
+  stageState(run, 'files.jsonl', files.map((f) => `${JSON.stringify(f)}\n`).join(''));
 
   const canaries = canaryResults(run, ctx);
   writeJsonl(join(run.work, 'canaries.result.jsonl'), canaries);
@@ -2491,7 +2498,7 @@ async function finish(opts, env) {
       ...(planLine ? { plan_line: planLine } : {}),
       weighted: 0,
       cap: null,
-      out: run.entry,
+      out: recordsFolder(run),
       stopped: null,
       failing,
       empty: run.empty === true,

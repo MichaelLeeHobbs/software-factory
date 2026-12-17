@@ -1,13 +1,13 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, crossPartLinks, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
-import { cli, FIXTURE, ROWS_MD, JUDGE_MD, TYPESCRIPT, DERIVE, MAP, REVIEW, ctx, temp, freshTemp, freshCtx, jsonl, text, git, setup, stage, eligibleRows, describeReplies, DERIVED, mapReplies, REAL_STRINGS, answer, initAndAnswer, callsSince, expected, sameAs } from './fixtures/upkeep-run/harness.mjs';
+import { cli, ROWS_MD, JUDGE_MD, TYPESCRIPT, DERIVE, MAP, REVIEW, ctx, temp, freshTemp, freshCtx, jsonl, text, git, setup, setupLinked, stage, eligibleRows, describeReplies, DERIVED, mapReplies, REAL_STRINGS, answer, initAndAnswer, callsSince, expected, sameAs } from './fixtures/upkeep-run/harness.mjs';
 
 describe('upkeep-run init', () => {
-  it('pins the commit, checks coverage, writes run.json, the .gitignore line, and reports the missing union lines', () => {
+  it('pins the commit, checks coverage, writes run.json and nothing in the repo, and reports the missing union lines', () => {
     const { root, work, catalog, init } = initAndAnswer();
     assert.deepEqual(
       [init.summary.rows, init.summary.files, init.summary.coverage, init.summary.canaries, init.summary.commit, init.summary.union],
@@ -15,7 +15,7 @@ describe('upkeep-run init', () => {
     );
     const [judgmentsLine, filesLine] = ['judgments', 'files'].map((f) => `.claude/clean-code/find-reinvention/**/${f}.jsonl merge=union`);
     assert.deepEqual(init.summary.union_lines, [judgmentsLine, filesLine]);
-    assert.equal(text(join(catalog, '.gitignore')), 'find-reinvention/**/rows.jsonl\n');
+    assert.equal(existsSync(catalog), false, 'init wrote into the ledger home');
     const run = JSON.parse(text(join(work, 'run.json')));
     assert.equal(run.entry, join(catalog, 'find-reinvention'));
     assert.equal(ctx.calls().length, 1, 'init sends only the preflight probe');
@@ -23,33 +23,15 @@ describe('upkeep-run init', () => {
     writeFileSync(join(root, '.gitattributes'), `${judgmentsLine}\n`);
     const half = stage(['init', '--root', root, '--work', work]);
     assert.deepEqual([half.summary.union, half.summary.union_lines], ['missing', [filesLine]], 'files.jsonl is read union-safe and needs its line too');
-    writeFileSync(join(catalog, '.gitignore'), 'keep-me');
     writeFileSync(join(root, '.gitattributes'), `*.ts text\n${init.summary.union_lines.join('\n')}\n`);
     const again = stage(['init', '--root', root, '--work', work]);
     assert.equal(again.status, 0, again.stderr);
     assert.equal(again.summary.union, 'present');
     assert.equal(again.summary.union_lines, undefined);
-    assert.equal(text(join(catalog, '.gitignore')), 'keep-me\nfind-reinvention/**/rows.jsonl\n');
-    stage(['init', '--root', root, '--work', work]);
-    assert.equal(text(join(catalog, '.gitignore')), 'keep-me\nfind-reinvention/**/rows.jsonl\n', 'the line is added once');
   });
 
   it('keeps a git-ignored catalog in the main checkout, shared by its worktrees, and drafts no union lines for it', () => {
-    freshTemp();
-    const main = join(temp, 'main');
-    const wt = join(temp, 'wt');
-    cpSync(join(FIXTURE, 'pkg'), main, { recursive: true });
-    writeFileSync(join(main, '.gitignore'), 'node_modules/\n.claude/clean-code/\n');
-    git(main, 'init', '-q');
-    git(main, 'add', '-A');
-    git(main, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'base');
-    git(main, 'worktree', 'add', '-q', wt, '-b', 'wt');
-    for (const root of [main, wt]) {
-      mkdirSync(join(root, 'node_modules'));
-      symlinkSync(TYPESCRIPT, join(root, 'node_modules', 'typescript'), 'junction');
-    }
-    freshCtx();
-    const catalog = join(main, '.claude', 'clean-code');
+    const { main, root: wt, catalog } = setupLinked();
 
     const fromWorktree = stage(['init', '--root', wt, '--work', join(temp, 'work-wt')]);
     assert.equal(fromWorktree.status, 0, fromWorktree.stderr);
@@ -57,8 +39,7 @@ describe('upkeep-run init', () => {
     assert.match(fromWorktree.summary.commit, /^[0-9a-f]{40}$/, 'a clean worktree pins a clean commit');
     const run = JSON.parse(text(join(temp, 'work-wt', 'run.json')));
     assert.deepEqual([run.home, run.shared, run.entry], [catalog, true, join(catalog, 'find-reinvention')]);
-    assert.equal(text(join(catalog, '.gitignore')), 'find-reinvention/**/rows.jsonl\n');
-    assert.equal(existsSync(join(wt, '.claude', 'clean-code')), false, 'nothing is written in the worktree');
+    for (const root of [main, wt]) assert.equal(existsSync(join(root, '.claude', 'clean-code')), false, `init wrote into ${root}`);
 
     const fromMain = stage(['init', '--root', main, '--work', join(temp, 'work-main')]);
     assert.equal(fromMain.status, 0, fromMain.stderr);
@@ -122,15 +103,14 @@ describe('upkeep-run init', () => {
     assert.equal(existsSync(join(work, 'run.json')), false);
   });
 
-  it('pins +dirty for a change outside the catalog home, never for what runs write inside it', () => {
+  it('pins +dirty for a change outside the catalog home, never for records inside it', () => {
     const { root, work, catalog } = setup();
     git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'fixture');
     const head = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
     assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, head);
-    assert.ok(existsSync(join(catalog, '.gitignore')), 'the first init wrote nothing into the catalog home');
     mkdirSync(join(catalog, 'find-reinvention'), { recursive: true });
     writeFileSync(join(catalog, 'find-reinvention', 'judgments.jsonl'), '');
-    assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, head, 'the run\'s own output pinned +dirty');
+    assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, head, 'an uncommitted record pinned +dirty');
     const accepted = join(catalog, 'find-reinvention', 'accepted.jsonl');
     writeFileSync(accepted, '');
     assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, `${head}+dirty`, 'an uncommitted accepted.jsonl is the user\'s change');
@@ -139,8 +119,11 @@ describe('upkeep-run init', () => {
     assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, `${head}+dirty`);
   });
 
-  it('refuses a work folder inside the repo and a package path outside it, and drops a trailing slash', () => {
+  it('refuses a root below the repo\'s top folder, a work folder inside the repo and a package path outside it, and drops a trailing slash', () => {
     const { root, work } = setup();
+    const below = cli(['init', '--root', join(root, 'src'), '--work', work]);
+    assert.equal(below.status, 2);
+    assert.match(below.stderr, /give the repo's top folder, and --package src for that folder alone\n$/);
     for (const inside of [root, join(root, 'work')]) {
       const r = cli(['init', '--root', root, '--work', inside]);
       assert.equal(r.status, 2, inside);

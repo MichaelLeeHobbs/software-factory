@@ -7,8 +7,8 @@ import { CATALOG_KINDS, catalogHome, isIgnored, mainCheckout } from './upkeep-li
 
 const slash = (p) => p.split(sep).join('/');
 const BOM = String.fromCharCode(0xfeff);
-// Files at the ledger home's root a run writes: the ledger, a saved scorecard, and the ignore lines an entry's init adds.
-const HOME_FILES = new Set(['ledger.jsonl', 'scorecard.md', '.gitignore']);
+// Files at the ledger home's root a run writes: the ledger and a saved scorecard.
+const HOME_FILES = new Set(['ledger.jsonl', 'scorecard.md']);
 const APPROVAL = /^Approval \(R8\): from the user in session \S+ at \S+: "[^"]+"/m;
 const HEADER_LINES = 60;
 
