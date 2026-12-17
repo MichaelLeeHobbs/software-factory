@@ -14,12 +14,12 @@ It states the target the human agreed to, in the present tense. It is short enou
 
 ## Template
 
-Drop a section that has nothing to say.
+Drop a section that has nothing to say. **Layers** is for a package that has them, one section each. **What the host supplies** is for a library or a plug-in.
 
 ```markdown
 # Architecture
 
-<What the app does, in one sentence. The style, and why it fits, in one or two. Link the decision record.>
+<What it does, in one sentence. The style, and why it fits, in one or two. Link the decision record.>
 
 ## Packages
 
@@ -28,17 +28,19 @@ Drop a section that has nothing to say.
 | `packages/domain` | Business rules and their types | nothing in this repo |
 | `apps/api` | The HTTP API | `packages/domain`, `packages/billing` |
 
-Import a package through its entry file, `src/index.ts`, only.
+## Layers in `apps/api`
 
-## Layers
-
-In `apps/api`, imports go down this table, never up:
+Imports go down this table, never up:
 
 | Layer | Folder | Owns | Must not |
 | --- | --- | --- | --- |
 | Controller | `src/controllers` | Reading the request, calling one service, shaping the response | hold business rules, or import the database |
 | Service | `src/services` | Business rules, transactions | know about HTTP, or build queries |
 | Repository | `src/repositories` | Queries | hold business rules |
+
+## What the host supplies to `packages/billing`
+
+The host passes in the storage, the clock and the tax rates. The package never opens a connection, reads the environment or writes a log itself.
 
 ## Roles
 
@@ -50,15 +52,20 @@ In `apps/api`, imports go down this table, never up:
 
 | Rule | In one sentence | Held by |
 | --- | --- | --- |
-| `controllers-not-database` | A controller reaches data through a service | `.dependency-cruiser.cjs` |
-| `one-service-per-route` | A controller calls one service and decides nothing itself | review |
+| `packages-by-table` | A package imports only what its row allows | review |
+| `layers-by-table` | A layer imports only downwards, and does nothing its row forbids | `.dependency-cruiser.cjs`: `controllers-not-database`; the rest by review |
+| `package-entry-only` | A package is imported through its entry file only | `.dependency-cruiser.cjs`: `package-entry-only` |
 
 ## Decisions
 
 - [0007 Modular monolith](decisions/0007-modular-monolith.md)
 ```
 
-**Held by** names the check only once it is in the repo's gate. Until then it says `review`. The change that lands a check updates this cell, so put that on the check's card.
+**The tables' cells are rules too.** One Rules row covers each table; don't give every cell a row. A check that holds one cell is named in that row's **Held by**.
+
+**Held by** names the check only once it is in the repo's gate. Until then it says `review`, or `unknown` when the gate can't be seen. The change that lands a check updates this cell, so put that on the check's card.
+
+**A new doc is a draft until the human says yes to it.** Until then it has a line under the title, "Draft, not agreed yet", and a fourth column in Rules, `Drafted from`, with the count behind the rule or where it is stated. Both go on that yes.
 
 ## Reviewing a doc that exists
 
@@ -66,9 +73,9 @@ Keep its structure and its words where they are still right. Check every claim a
 
 | Doc says (`path:line`) | Code does (`path:line` or a count) | Which is right |
 | --- | --- | --- |
-| a rule the code breaks almost everywhere | | the human decides in step 4: change the doc, or keep the rule and file cards |
+| a rule most of the code breaks | | the human decides in step 4: change the doc, or keep the rule and file cards |
 | a package, layer or role that is gone or renamed | | the code, usually |
-| nothing | a package, layer or role most of the code follows | the code: add it |
+| nothing | a package, layer or role most of the code follows | the code: add it, once step 4 agrees it |
 
 Draft the change as a copy of the doc in `<work>`, and show the human the diff (`git diff --no-index <doc> <copy>`), not the whole file. Change only what the drift table covers.
 

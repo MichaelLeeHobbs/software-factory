@@ -1,6 +1,6 @@
 # Import map with dependency-cruiser
 
-For JavaScript and TypeScript. The tool runs from the scratch folder against the repo: nothing is installed or written there, and the repo needs no install and no build. Proven with dependency-cruiser 18.9.1 and TypeScript 5.9.3 on a pnpm TypeScript monorepo (2026-12-16).
+For JavaScript and TypeScript. The tool runs from the scratch folder against the repo: nothing is installed or written there, and the repo needs no install and no build. Proven with dependency-cruiser 18.9.1 and TypeScript 5.9.3 and 6.0.3, on two TypeScript monorepos (2026-12-16).
 
 `<work>` is the scratch folder, as an absolute path (`C:/...` on Windows). `<folders>` are the scope's source folders from the repo root, such as `packages apps`.
 
@@ -61,7 +61,7 @@ All three, or the map proves nothing:
 Run it again with one of these in place of `-T err`:
 
 - **The package graph,** one line per pair: `-T text -I "^(packages|apps)/" -S "^(packages|apps)/[^/]+"`
-- **Every import,** one `from → to` per line: `-T text`
+- **Every import,** one `from → to` line per import statement: `-T text`. A type and a value import of one file give two equal lines, so de-duplicate before counting.
 - **How many modules import a folder (`Ca`), and how many it imports (`Ce`):** `-T metrics -I "^(packages|apps)/"`
 - **Violations as data:** `-T json`, under `summary.violations`, each with `from`, `to`, `rule.name`, `dependencyTypes` and `unresolvedTo`
 
@@ -69,7 +69,7 @@ Run it again with one of these in place of `-T err`:
 
 - **The package graph shows cycles between packages** that the `cycle` rule misses, since no file need be in a loop: look for a pair listed both ways.
 - **No line numbers.** Get each from the source: `unresolvedTo` is the import as written, so search for it in the `from` file.
-- **Type-only imports** carry `type-only` in `dependencyTypes`: `import type { X }` and `import { type X }`. `import { X }` used only as a type doesn't, and neither does an import that mixes types and values. They are in the map only because the config sets `tsPreCompilationDeps`. Without it, one package pair fell from 67 imports to 26.
+- **Type-only imports** are marked only in `-T json`, as `type-only` in `dependencyTypes`: `import type { X }` and `import { type X }`. `import { X }` used only as a type doesn't, and neither does an import that mixes types and values. They are in the map only because the config sets `tsPreCompilationDeps`. Without it, one package pair fell from 67 imports to 26.
 
 ## 6. Add the agreed rules
 
@@ -78,4 +78,4 @@ Write each import rule into `forbidden` in `<work>/import-map.cjs`. [assets/chec
 - A `to` path for an external package matches it resolved or not: `(^|/)drizzle-orm(/|$)`.
 - `$1` in `to` is the first group in `from`'s path: "any package but its own".
 - If the rule allows type-only imports, add `dependencyTypesNot: ['type-only']` to its `to`.
-- A rule that finds nothing may be wrong: point it once at an import you know exists, and see it reported.
+- **See every rule fail once.** Copy the scope to `<work>/planted/`, with the config and a `tsconfig.map.json` whose paths point at the copy, not the repo: left on the repo, a break of a package boundary goes unreported. Plant one break per rule and run it once from there. Every rule's name must appear.

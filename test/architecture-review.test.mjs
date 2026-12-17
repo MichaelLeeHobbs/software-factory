@@ -65,6 +65,35 @@ test('the review\'s map reads the tsconfig beside it, so the repo under review n
   assert.equal(dirname(fileName), join(skill, 'assets'));
 });
 
+const text = (...path) => readFileSync(join(skill, ...path), 'utf8').replace(/\r\n/g, '\n');
+const step = (heading) => text('SKILL.md').split(/^## /m).find((s) => s.startsWith(heading)) ?? '';
+
+test('only drafted rules, questions and conflicts wait for the human, and a rule is drafted at nine in ten places', () => {
+  const agree = step('4. Agree the rules');
+  const parts = [...agree.matchAll(/^- \*\*([\w ]+):\*\*/gm)].map(([, part]) => part);
+  assert.deepEqual(parts, ['Taken as stated', 'Drafted', 'Questions', 'Conflicts']);
+  assert.match(agree, /\*\*With only rules taken as stated, go straight on\.\*\* Otherwise stop until the other three parts are settled/);
+  const drafted = agree.split('\n').find((l) => l.startsWith('- **Drafted:**'));
+  assert.match(drafted, /at least nine in ten places follow, or every place when there are fewer than ten/);
+  const [, follow, places] = drafted.match(/\("(\d+) of (\d+) /);
+  assert.ok(follow / places >= 0.9, `the example, ${follow} of ${places}, is below the bar it illustrates`);
+});
+
+test('a new doc\'s draft marks are in neither the template nor the doc a yes opens', () => {
+  const doc = text('references', 'architecture-doc.md');
+  const template = doc.match(/^```markdown\n# Architecture\n([\s\S]*?)^```$/m)[1];
+  assert.match(template, /^\| Rule \| In one sentence \| Held by \|$/m);
+  assert.doesNotMatch(template, /draft/i);
+  assert.match(doc, /^\*\*A new doc is a draft until the human says yes to it\.\*\* .*"Draft, not agreed yet".*`Drafted from`.* Both go on that yes\.$/m);
+  assert.match(step('8. Doc and report'), /the doc without its draft marks/);
+});
+
+test('each check the doc template names is a rule in the config to adopt', () => {
+  const named = [...text('references', 'architecture-doc.md').matchAll(/`\.dependency-cruiser\.cjs`: `([\w-]+)`/g)].map(([, name]) => name);
+  assert.ok(named.length > 0, 'the template names a check');
+  assert.deepEqual(named.filter((name) => !checks.forbidden.some((r) => r.name === name)), []);
+});
+
 test('guardrails counts dependency-cruiser as a cycle check, so it never adds a second one beside this skill\'s', () => {
   const row = readFileSync(join(root, 'skills/upkeep/references/gardeners/guardrails.md'), 'utf8').split('\n').find((l) => l.startsWith('| import cycles |'));
   assert.match(row.split(' | ')[2], /dependency-cruiser with a rule on `circular: true`/);

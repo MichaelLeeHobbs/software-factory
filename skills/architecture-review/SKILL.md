@@ -12,7 +12,7 @@ metadata:
 
 # Review an architecture
 
-Three results: a verdict on the architecture as built, a list of the places that break the repo's own rules, and an architecture doc that states those rules. The doc is the rulebook the breaks are checked against, so the rules are agreed with the human before anything is called a break.
+Three results: a verdict on the architecture as built, a list of the places that break the repo's own rules, and an architecture doc that states those rules. Only an agreed rule can be broken.
 
 **Change nothing in the repo under review, and file nothing without a yes.** Everything you make goes in `<scratchpad>/architecture-review/` (`<work>` below) until the human says yes in step 8.
 
@@ -24,22 +24,29 @@ Not this skill: how many ways one job is done, duplicate helpers, dead code, sta
 
 - Move to the repo if the session isn't in it. Read the profile: Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile). Record the commit you review (`git rev-parse HEAD`) and whether the tree is clean.
 - The scope is the packages the human named, else the whole repo. Count the source files per package.
-- Say in one message what you will do, then go on: the packages mapped by the tool, the packages read and the ones that won't be, how many reader agents (at most six a run), and that dependency-cruiser and TypeScript get installed in the scratch folder, not in the repo.
+- Say in one message what you will do, then go on: the packages mapped by the tool, the packages read and the ones that won't be, how many reader agents (at most six a run), the rough cost (100 to 270 thousand tokens an agent; a 160-file monorepo used five readers and one re-checker), and that dependency-cruiser and TypeScript get installed in the scratch folder, not in the repo.
 - Too big for six readers: read the packages with the most importers, the most rules about them and the most entry points, and name the rest as not read. Ask first only when the human's goal would change that pick.
 
 ## 2. Stated rules
 
-Read the repo's own rules as the [conventions pass](../debate-plan/references/conventions-pass.md) sections 1 and 2 say, plus the architecture doc, the decision records, and the lint, dead-code and dependency-check config. Collect each rule about structure:
+Read what the [conventions pass](../debate-plan/references/conventions-pass.md) sections 1 and 2 list, plus:
+
+- the architecture doc and the decision records;
+- the lint, dead-code and dependency-check config, and the scripts the gate really runs;
+- settings that hold a boundary: `exports` in each `package.json`, and `references`, `rootDir`, `lib` and `types` in each tsconfig;
+- code comments that state a rule ("must not", "invariant", "never import") or cite a doc that isn't there.
+
+Collect each rule about structure:
 
 | Rule | Stated in | Held by |
 | --- | --- | --- |
-| a short name, `controllers-not-database`, and the rule in one sentence | `path:line` | the check that fails when it breaks (config file and rule), or `nothing` |
+| a short name, `controllers-not-database`, and the rule in its source's own words: a wider paraphrase makes false breaks | `path:line` | the check that fails when it breaks (config file and rule); `nothing`; or `unknown`, with the part of the gate you couldn't see |
 
 Note the style they claim, and any cycle check that exists (knip `--cycles`, `import/no-cycle`, madge, dpdm, dependency-cruiser).
 
 ## 3. Import map
 
-JavaScript and TypeScript: follow [references/import-map.md](references/import-map.md) for the whole scope. It costs no model tokens. Don't go on until its completeness check passes: a map with missing imports looks exactly like a clean repo.
+JavaScript and TypeScript: follow [references/import-map.md](references/import-map.md) for the whole scope. Don't go on until its completeness check passes: a map with missing imports looks exactly like a clean repo.
 
 Another language, or a map that can't be completed: work by reading imports, and say so in the report as a limit.
 
@@ -47,13 +54,14 @@ An import map can't see dependency injection, HTTP calls, queues, or two package
 
 ## 4. Agree the rules
 
-Compare the stated rules with the package graph and the main folders. Then show the human, in one message:
+Compare the stated rules with the package graph and the main folders. Then show the human the rules as a list in one message, in four parts. There is no doc to show yet: step 8 drafts it.
 
-- **The rules**, from step 2's table. With no doc, draft them from what most of the code does, and mark each as drafted with the count behind it ("41 of 44 controllers").
-- **The gaps:** an area with no rule, or a cycle the map shows and no rule forbids, with the rule you would add.
-- **The conflicts:** the doc says one thing and the code does another. Give both sides with `path:line` and your pick of which is right.
+- **Taken as stated:** each rule the repo's docs, config or comments state and nothing contradicts. It is already agreed and waits for nothing.
+- **Drafted:** a rule no source states that at least nine in ten places follow, or every place when there are fewer than ten. Give the count and name the exceptions ("41 of 44 controllers; not `a`, `b`, `c`"). For a rule that something is absent, give "0 in N modules" and the search, after seeing that search match a line you planted in `<work>`: a bad pattern finds zero too.
+- **Questions:** a pattern fewer places follow, an area with no rule, a cycle the map shows and no rule forbids. Give your pick.
+- **Conflicts:** two sources disagree, or most of the code does otherwise. Give both sides with `path:line` and your pick. A few breaks of a stated rule are findings for step 5, not a conflict.
 
-Settle them and stop until they are: more than three open choices go through [swf:one-by-one](../one-by-one/SKILL.md). The rules state the target the human agrees to, not what the code happens to do. A rule the human hasn't settled stays `open`: it finds no breaks, and the report lists it. When the human says to go on with your draft, the rules are agreed as drafted, and the report says so.
+**With only rules taken as stated, go straight on.** Otherwise stop until the other three parts are settled; more than three choices go through [swf:one-by-one](../one-by-one/SKILL.md). The rules state the target the human agrees to, not what the code happens to do. One the human leaves unsettled stays `open`: it finds no breaks, and it goes in the report, never in the doc. When the human says to go on with your draft, the drafted rules and your picks are agreed, and the report says so.
 
 ## 5. Violations
 
@@ -77,13 +85,13 @@ Every strength and risk carries evidence: a `path:line`, or a count from the map
 
 ## 7. Checks
 
-For each rule that found breaks, or that `nothing` holds, decide whether a tool can hold it, and propose the check with [references/checks.md](references/checks.md): where it goes, a failing and a passing example, and the run that showed each. Propose at least one when any agreed rule is about imports. A rule no tool can hold says `review` in the doc. Never propose a second cycle check.
+For each rule that found breaks, or whose **Held by** is `nothing` or `unknown`, decide whether a tool can hold it, and propose the check with [references/checks.md](references/checks.md): where it goes, a failing and a passing example, and the run that showed each. Propose at least one when any agreed rule is about imports. A rule no tool can hold says `review` in the doc. Never propose a second cycle check.
 
 ## 8. Doc and report
 
-Draft the doc in `<work>` with [references/architecture-doc.md](references/architecture-doc.md): a new one, or a diff of the existing one. Today's breaks never go in it as if they were the design.
+Draft the doc in `<work>` from the agreed rules only, with [references/architecture-doc.md](references/architecture-doc.md): a new one, or a diff of the existing one. Today's breaks never go in it as if they were the design.
 
-Save the full report as `<work>/report.md`: commit and scope, verdict, agreed rules, findings, checks with their proof, doc drift, what was not read, limits. Then close in the order `swf:where-we-stand`'s [references/end-of-turn.md](../where-we-stand/references/end-of-turn.md) gives:
+Save the full report as `<work>/report.md`: commit and scope, verdict, agreed rules and where each came from, `open` rules, findings, risks, checks with their proof, doc drift, what was not read, limits. Then close in the order `swf:where-we-stand`'s [references/end-of-turn.md](../where-we-stand/references/end-of-turn.md) gives:
 
 - **The verdict** first, with its reason, then how many findings there are and the ones that matter most, each with its `path:line` and fix.
 - **Needs you:** open the doc as a docs-only PR? File the cards? One line each, with what they would hold.
@@ -93,7 +101,7 @@ Save the full report as `<work>/report.md`: commit and scope, verdict, agreed ru
 
 On a yes, and only for what the yes covers:
 
-- **The doc:** a branch from the base branch in a worktree, the doc and its one pointer line in the context file, then `open-change` with the verbs.
+- **The doc:** a branch from the base branch in a worktree, the doc without its draft marks and its one pointer line in the context file, then `open-change` with the verbs.
 - **The cards:** with the verbs, `search` first. One card per fix, small ones together on one card as a checklist, and one per check. Each holds the finding as written, so a fresh session can do it alone. Never one PR for everything.
 
 ## Check
@@ -105,7 +113,7 @@ Before reporting, from the files and not from memory:
 - every finding names an agreed rule and has a fix, every `path:line` opens on the code it describes, and its re-check verdict is in `<work>`;
 - every strength and risk has its evidence, and every count comes from a tool's output;
 - every proposed check has a failing run and a passing run you can show;
-- every rule's name and wording is the same in the doc, the findings and the checks;
+- every rule's name and wording is the same in the doc, the findings and the checks, and no `open` rule is in the doc;
 - the packages read plus the packages named as not read make up the whole scope.
 
 A failed item is fixed, or reported as not done.
