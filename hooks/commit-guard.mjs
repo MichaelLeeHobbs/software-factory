@@ -2,12 +2,13 @@
 // live session also works in, where one session commits the other's half-done files (#161, #183). The reason
 // carries the branch and `git status`, so the check costs no extra call; the retry passes.
 // Any error lets the call through: this hook runs on every shell call.
-import { readFileSync } from 'node:fs';
+import { isMain } from '../bin/swf-cli.mjs';
 import { git } from '../bin/swf-profile.mjs';
 import { commandsWithDir, gitCall } from '../bin/swf-rule-triggers.mjs';
 import { runningSessions } from '../bin/swf-sessions.mjs';
 import { isInside, norm } from '../bin/swf-worktree-owners.mjs';
-import { hookState, log } from './lib/manager-session.mjs';
+import { hookState } from './lib/manager-session.mjs';
+import { deny, runGuard } from './lib/run-guards.mjs';
 
 const HOOK = 'commit-guard';
 const SHELLS = new Set(['Bash', 'PowerShell']);
@@ -50,23 +51,17 @@ function reason(call, top, others) {
   ].join('\n');
 }
 
-try {
-  const input = JSON.parse(readFileSync(0, 'utf8'));
+export function check(input) {
   const command = input.tool_input?.command;
-  if (input.hook_event_name === 'PreToolUse' && SHELLS.has(input.tool_name) && typeof command === 'string' && /\bcommit\b/.test(command)) {
-    const call = commitCall(command, input.cwd || process.cwd());
-    const topOut = call && git(call.dir, ['rev-parse', '--path-format=absolute', '--show-toplevel'], { timeout: 2000 });
-    if (topOut) {
-      const top = norm(topOut);
-      const { state, save } = hookState(HOOK, input.session_id ?? 'none');
-      const refused = new Set(state.refused ?? []);
-      const others = refused.has(top) ? [] : sharers(top, call.dir, input.session_id);
-      if (others.length && save({ ...state, refused: [...refused, top] })) {
-        const text = reason(call, topOut, others);
-        process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: text } }));
-      }
-    }
-  }
-} catch (err) {
-  log(HOOK, `failed open: ${err?.stack ?? err}`);
+  if (input.hook_event_name !== 'PreToolUse' || !SHELLS.has(input.tool_name) || typeof command !== 'string' || !/\bcommit\b/.test(command)) return null;
+  const call = commitCall(command, input.cwd || process.cwd());
+  const topOut = call && git(call.dir, ['rev-parse', '--path-format=absolute', '--show-toplevel'], { timeout: 2000 });
+  if (!topOut) return null;
+  const top = norm(topOut);
+  const { state, save } = hookState(HOOK, input.session_id ?? 'none');
+  const refused = new Set(state.refused ?? []);
+  const others = refused.has(top) ? [] : sharers(top, call.dir, input.session_id);
+  return others.length && save({ ...state, refused: [...refused, top] }) ? deny(reason(call, topOut, others)) : null;
 }
+
+if (isMain(import.meta.url)) await runGuard(HOOK, check);

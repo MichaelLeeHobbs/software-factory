@@ -7,8 +7,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../bin/swf-cli.mjs';
 import { deliveredRules, deliveryHeader, REFUSED, refusalHeader, RULES, rulesToDeliver } from '../bin/swf-rule-triggers.mjs';
 import { blocks, hookState, log, parseLines, readTail, resultText } from './lib/manager-session.mjs';
+import { deny, runGuard } from './lib/run-guards.mjs';
 
 const HOOK = 'swf-on-demand';
 const RULES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'rules', 'on-demand');
@@ -95,34 +97,28 @@ function settle(state, input) {
   return { sent: (state.sent ?? []).filter((rule) => !again.includes(rule)), pending: [...current, ...open], resent };
 }
 
-try {
-  const input = JSON.parse(readFileSync(0, 'utf8'));
+export function check(input) {
   const event = input.hook_event_name;
   const key = `${input.session_id ?? 'none'}-${input.agent_id ?? 'main'}`;
   const call = { name: input.tool_name, input: input.tool_input };
   // Compaction can summarise a delivered rule away, so the session gets each rule again.
   if (event === 'SessionStart') hookState(HOOK, key).save({ sent: [] });
-  if (event === 'PreToolUse' || event === 'PostToolUse') {
-    const { state: before, save } = hookState(HOOK, key);
-    const state = settle(before, input);
-    const hits = event === 'PreToolUse' ? rulesToDeliver(call) : rulesToDeliver(call, { after: true, result: responseText(input.tool_response) });
-    const sent = new Set(state.sent ?? []);
-    const fresh = hits.filter(([rule]) => !sent.has(rule));
-    const track = typeof input.tool_use_id === 'string' && transcriptOf(input) !== null;
-    const added = track ? fresh.map(([rule]) => ({ rule, id: input.tool_use_id, at: Date.now() })) : [];
-    const next = { sent: [...sent, ...fresh.map(([rule]) => rule)], pending: [...(state.pending ?? []), ...added], resent: state.resent ?? {} };
-    const saved = fresh.length || state !== before ? save(next) : true;
-    if (fresh.length) {
-      // Refusing without a saved state would refuse every retry, so then the rule only arrives as context.
-      const refuse = saved && event === 'PreToolUse' && fresh.some(([rule]) => RULES[rule].refuse);
-      const header = refuse ? refusalHeader : deliveryHeader;
-      const text = fresh.map(([rule, label]) => `${header(rule, label)}\n\n${ruleBody(rule)}`).join('\n\n');
-      const out = refuse
-        ? { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: text }
-        : { hookEventName: event, additionalContext: text };
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
-    }
-  }
-} catch (err) {
-  log(HOOK, `failed open: ${err?.stack ?? err}`);
+  if (event !== 'PreToolUse' && event !== 'PostToolUse') return null;
+  const { state: before, save } = hookState(HOOK, key);
+  const state = settle(before, input);
+  const hits = event === 'PreToolUse' ? rulesToDeliver(call) : rulesToDeliver(call, { after: true, result: responseText(input.tool_response) });
+  const sent = new Set(state.sent ?? []);
+  const fresh = hits.filter(([rule]) => !sent.has(rule));
+  const track = typeof input.tool_use_id === 'string' && transcriptOf(input) !== null;
+  const added = track ? fresh.map(([rule]) => ({ rule, id: input.tool_use_id, at: Date.now() })) : [];
+  const next = { sent: [...sent, ...fresh.map(([rule]) => rule)], pending: [...(state.pending ?? []), ...added], resent: state.resent ?? {} };
+  const saved = fresh.length || state !== before ? save(next) : true;
+  if (!fresh.length) return null;
+  // Refusing without a saved state would refuse every retry, so then the rule only arrives as context.
+  const refuse = saved && event === 'PreToolUse' && fresh.some(([rule]) => RULES[rule].refuse);
+  const header = refuse ? refusalHeader : deliveryHeader;
+  const text = fresh.map(([rule, label]) => `${header(rule, label)}\n\n${ruleBody(rule)}`).join('\n\n');
+  return refuse ? deny(text) : { hookEventName: event, additionalContext: text };
 }
+
+if (isMain(import.meta.url)) await runGuard(HOOK, check);

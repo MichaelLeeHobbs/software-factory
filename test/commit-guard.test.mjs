@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { GUARDS } from '../hooks/pre-tool-use.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(ROOT, 'hooks', 'commit-guard.mjs');
@@ -103,11 +104,10 @@ test('the hook fails open on bad input', () => {
   assert.match(readFileSync(join(stateDir, 'commit-guard.log'), 'utf8'), /failed open/);
 });
 
-test('hooks.json runs the commit and poll guards before every shell call, through the plugin root', () => {
-  const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
+test('the dispatcher runs the commit and poll guards before every shell call', () => {
   for (const name of ['commit-guard', 'poll-guard']) {
-    const entries = hooks.PreToolUse.filter((m) => m.hooks.some((h) => h.command === `node "\${CLAUDE_PLUGIN_ROOT}/hooks/${name}.mjs"`));
+    const entries = GUARDS.filter((g) => g.hook === name);
     assert.equal(entries.length, 1, name);
-    assert.deepEqual(['Bash', 'PowerShell', 'Write', 'mcp__x__Bash'].filter((t) => new RegExp(entries[0].matcher).test(t)), ['Bash', 'PowerShell'], name);
+    assert.deepEqual(['Bash', 'PowerShell', 'Write', 'mcp__x__Bash'].filter((t) => entries[0].tools.test(t)), ['Bash', 'PowerShell'], name);
   }
 });

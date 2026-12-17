@@ -4,10 +4,10 @@
 // command is refused once per session, so a misread one goes through on the retry.
 // Any error lets the call through: this hook runs on every shell call.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { isMain } from '../bin/swf-cli.mjs';
 import { simpleCommands, withoutHeredocs } from '../bin/swf-rule-triggers.mjs';
-import { hookState, log } from './lib/manager-session.mjs';
+import { hookState } from './lib/manager-session.mjs';
+import { deny, runGuard } from './lib/run-guards.mjs';
 
 const HOOK = 'poll-guard';
 const SLEEP = new Set(['sleep', 'start-sleep']);
@@ -127,21 +127,15 @@ const reason = (kind) =>
     'If this command is not a wait, send it again unchanged: this check refuses each command once per session.',
   ].join(' ');
 
-if (isMain(import.meta.url)) {
-  try {
-    const input = JSON.parse(readFileSync(0, 'utf8'));
-    const command = input.tool_input?.command;
-    const background = input.tool_input?.run_in_background === true;
-    const kind = input.hook_event_name === 'PreToolUse' && typeof command === 'string' && !background && /sleep/i.test(command) ? pollKind(input.tool_name, command) : null;
-    if (kind) {
-      const { state, save } = hookState(HOOK, input.session_id ?? 'none');
-      const key = createHash('sha256').update(command).digest('hex').slice(0, 16);
-      const refused = state.refused ?? [];
-      if (!refused.includes(key) && save({ ...state, refused: [...refused, key] })) {
-        process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason(kind) } }));
-      }
-    }
-  } catch (err) {
-    log(HOOK, `failed open: ${err?.stack ?? err}`);
-  }
+export function check(input) {
+  const command = input.tool_input?.command;
+  const background = input.tool_input?.run_in_background === true;
+  const kind = input.hook_event_name === 'PreToolUse' && typeof command === 'string' && !background && /sleep/i.test(command) ? pollKind(input.tool_name, command) : null;
+  if (!kind) return null;
+  const { state, save } = hookState(HOOK, input.session_id ?? 'none');
+  const key = createHash('sha256').update(command).digest('hex').slice(0, 16);
+  const refused = state.refused ?? [];
+  return !refused.includes(key) && save({ ...state, refused: [...refused, key] }) ? deny(reason(kind)) : null;
 }
+
+if (isMain(import.meta.url)) await runGuard(HOOK, check);
