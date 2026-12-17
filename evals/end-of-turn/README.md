@@ -18,7 +18,7 @@ It costs model calls on your sign-in, so nothing runs it for you: `npm test` onl
 
 1. **Cases** ([cases/](cases/)): eight closing messages real sessions wrote, with names changed, from run-plan (three), open-card, shape-plan, full-send, upkeep and a manager digest. Two carry the previous turn's block, so carried asks can be checked.
 2. **Writer** ([writer.md](writer.md)): a fresh model call per case gets the rules and the case's report as its notes, and writes the closing message again. It may take a step the rules call for (link two cards, post a question on an issue) and says so on an `ACTION:` line.
-3. **Judge** ([judge.md](judge.md)): a fresh call per rewrite scores eight criteria from 0 to 10 against the notes, with [reference.md](reference.md) as the gold example: ordered by what the human must do; every line passes "so what"; a decision carries its reason; resolve, don't relay; questions go to whoever can answer; Left open accumulates; the human can act within 10 seconds; nothing the human needs was lost. The last one is the guard against a rewrite that scores well by dropping things.
+3. **Judge** ([judge.md](judge.md)): a fresh call per rewrite scores eight criteria from 0 to 10 against the notes, with [reference.md](reference.md) as the gold example: ordered by what the human must do; every line passes "so what"; a decision carries its reason; resolve, don't relay; questions go to whoever can answer; open items accumulate; the human can act within 10 seconds; nothing the human needs was lost. The last one is the guard against a rewrite that scores well by dropping things.
 4. **Runs** (since #192): every run rewrites and scores each case three times (`--runs`, `RUNS` in `run.mjs`), each time with fresh rewrites in its own `run-<k>` folder, and a case's mean is the mean of its three runs. A criterion a judge left n/a in one run averages over the runs that scored it, so a row's printed criteria can average to more or less than its mean. One case's mean moves by up to 1.5 between fresh rewrites, so a single run per side fails main against itself; three cut that noise by about the square root of three. `--base` needs at least three runs, the same number on both sides.
 5. **Pass** (since 2026-12-11): a case passes when its mean under the rules being tested is no more than 0.4 below the same case's mean under the base rules (`--ref origin/main`), and the run passes when every case passes. A case missing from either run fails. Deltas are decided on the two decimals the table prints. `run.mjs` takes the base as a saved run, `--base <its --out folder>`, and refuses it before any model call (exit 2) unless it is another folder, was scored the same way (mode, models, eval files, number of runs) and its judging began within 24 hours. Once this run is judged, it gives no pass mark (exit 3) if the two runs' judge answers span more than 24 hours, so a base near the limit can cost a run for nothing. It prints each case's criteria, mean, base mean and delta, then the worst delta, and warns when the base scored the same rules. `--margin` changes the 0.4 (`MARGIN` in `run.mjs`). A run without `--base` prints scores and no mark, and exits 0.
 
@@ -50,6 +50,24 @@ What a score does not show:
 - **The judge scores what issue #123 asked for**, which is one reader's stated taste. A second reader with no rubric disagrees in places: see the blind check below.
 
 ## Scores
+
+### One Waiting on you section (#255, 2026-12-16)
+
+#255 moved every ask to one dated **Waiting on you** section and took the `You:` entries out of Left open. Three judge criteria named the old shape, so they were reworded first to score either one: the order of the asks (1), where an open item is listed (6, "Left open accumulates" until then), and an owner's unfinished item (8). Both sides were scored with the reworded judge, so these numbers don't compare with the history below. Three runs a side on `sonnet`; every case passes.
+
+| Case | Base (next at 66fb8fc) | #255 | Delta |
+|---|---|---|---|
+| full-send-two-prs | 6.58 | 6.56 | -0.02 |
+| manager-digest | 6.58 | 6.71 | 0.13 |
+| open-card-lint-rule | 6.43 | 7.30 | 0.87 |
+| run-plan-dropped-asks | 6.81 | 7.62 | 0.81 |
+| run-plan-finished | 6.79 | 6.84 | 0.05 |
+| run-plan-merge-ask | 6.66 | 6.91 | 0.25 |
+| shape-plan-filed | 7.57 | 7.40 | -0.17 |
+| upkeep-marathon | 6.21 | 6.42 | 0.21 |
+| **Mean** | **6.70** | **6.97** | **0.27** |
+
+The mean's rise is inside the noise; what the run shows is that no case got worse. open-card-lint-rule is the rules' own example, so its rise shows only that the example is followed.
 
 ### History: main on 2026-12-10
 
@@ -133,7 +151,7 @@ Issue #123 asked for five passing reports from different skills. Three pass in e
 
 **The blind check for 0.37.0** (`blind.mjs`, the third run's rewrites, chosen before it was scored) came out the same: the new rewrite was picked in 7 of 8 pairs against the reports as written, and in 4 of 8 against the old-rules rewrites. An earlier set of rewrites, read before the prompt said what a `NEW-1` key stands for, got 5 of 8 and 3 of 8, which is how far eight picks move. The two points from the first check are not fixed:
 
-- **An ask said more than once.** The rules now say how far an ask repeats (in full once at the top, a short dated name in Left open, one as the closing question), and the reader still counts that as the same question in three places, most of all with six or fifteen asks. The short names in Left open are what #123 asked for and what the judge's "Left open" criterion scores, so the two readers want opposite things here.
+- **An ask said more than once.** The rules now say how far an ask repeats (in full once at the top, a short dated name in Left open, one as the closing question), and the reader still counts that as the same question in three places, most of all with six or fifteen asks. (Since #255 an ask is listed once, at the top.) The short names in Left open are what #123 asked for and what the judge's open-items criterion scores, so the two readers want opposite things here.
 - **A call the session made, left out.** run-plan-merge-ask's report says which file its tool now reads its record shapes from, under "Decision I made". No rewrite under these rules kept it, and the reader missed it both times. The rule covers a call that changes what the brief asked for, and nothing in that report says this one did. Round 12 widened the rule to any call the human might reverse: the call was kept, and the judge marked it and three more like it as lines the human can't act on.
 
 Where the reader picked the new rewrite it gave the reasons #123 gave: the asks first, each with a pick and a date, and one reply that settles many choices. Where it picked the old one it wanted proof (test counts, what backs "safe to archive") and what the turn produced.

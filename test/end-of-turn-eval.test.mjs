@@ -11,7 +11,7 @@ import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const read = (...parts) => readFileSync(join(ROOT, ...parts), 'utf8');
 const evalFile = (name) => read('evals', 'end-of-turn', name);
-const LABELS = ['**Needs you:**', '**Decide:**', '**Done:**', '**Heads up:**', '**Where we stand**'];
+const LABELS = ['**Waiting on you:**', '**Done:**', '**Heads up:**', '**Where we stand**'];
 const HELD_OUT_SKILLS = 5;
 
 const inOrder = (text, labels) => {
@@ -290,7 +290,7 @@ test('the blind check shows each pair in a fixed order that differs between case
   const template = evalFile('blind.md');
   assert.match(blindPrompt(template, a, 'NEW-MESSAGE', 'OTHER-MESSAGE'), /<message-a>\nNEW-MESSAGE\n<\/message-a>[\s\S]*<message-b>\nOTHER-MESSAGE\n<\/message-b>/);
   assert.match(blindPrompt(template, b, 'NEW-MESSAGE', 'OTHER-MESSAGE'), /<message-a>\nOTHER-MESSAGE\n<\/message-a>[\s\S]*<message-b>\nNEW-MESSAGE\n<\/message-b>/);
-  assert.doesNotMatch(blindPrompt(template, a, 'x', 'y'), /\{\{|rubric|Needs you/);
+  assert.doesNotMatch(blindPrompt(template, a, 'x', 'y'), /\{\{|rubric|Waiting on you|Needs you/);
   assert.deepEqual(parsePick('PICK: A\r\nWHY: shorter.\r\nMISSING: nothing', a), { new: true, why: 'shorter.', missing: 'nothing' });
   assert.equal(parsePick('PICK: **B**\nWHY: x\nMISSING: y', a).new, false);
   assert.equal(parsePick('pick: b\nWHY: x\nMISSING: y', b).new, true);

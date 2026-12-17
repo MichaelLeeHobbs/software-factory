@@ -17,7 +17,7 @@ const ORDER = [
   'form-idea', 'thinking', 'shape-plan', 'debate-plan', 'plan-overview', 'explore',
   'run-plan', 'batch', 'write-tests', 'full-send', 'full-stop',
   'find-work', 'triage-card', 'open-card', 'sweep-backlog', 'land-pr',
-  'where-we-stand', 'one-by-one', 'sweep-sessions', 'upkeep', 'architecture-review', 'maintenance',
+  'where-we-stand', 'one-by-one', 'sweep-sessions', 'session-postmortem', 'upkeep', 'architecture-review', 'maintenance',
   'verbs', 'jira', 'github-issues', 'bitbucket', 'github',
 ];
 
