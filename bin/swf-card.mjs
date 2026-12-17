@@ -7,7 +7,7 @@ import { findField, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readProfile } from './swf-profile.mjs';
-import { EXIT, oneLine, parseVerbArgs, runVerb, VerbError } from './swf-verb.mjs';
+import { EXIT, oneLine, parseVerbArgs, part, runVerb, VerbError } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput } from './twg-json.mjs';
 
@@ -175,12 +175,6 @@ export function fieldHolds(actual, given) {
     }
   }
   return agrees(actual, wanted);
-}
-
-// twg's JSON, or exit 4 when the part a verb needs isn't there.
-function part(run, value, what, ok) {
-  if (!ok(value)) run.twgFailed(`twg's output has changed: ${what}`, value ?? null);
-  return value;
 }
 
 const listFields = (names) => names.map((n) => `"${n}"`).join(', ');

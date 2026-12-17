@@ -305,14 +305,18 @@ describe('open-change', () => {
     ['title', { title: 'PROJ-4' }, 1, /title reads "PROJ-4", not/],
     ['draft flag', { draft: true }, 1, /draft reads true, not false/],
     ['destination', { destination: { branch: { name: 'next' } } }, 1, /dest reads "next", not "main"/],
-    ['description', { description: '' }, 1, /the description is not the one given/],
-    ['description, punctuation only', { description: TEXT.replaceAll('*', '\\*') }, 4, /can't tell .*the description/],
+    ['description', { description: 'Shipped this.' }, 1, /the description doesn't read as written: ""that"\. Second paragraph\." is missing or changed$/],
+    ['description, punctuation only', { description: TEXT.replaceAll('"', '') }, 4, /can't tell .*check it on the pull request: the description doesn't read as written: .*"that"/],
   ]) {
     it(`a ${what} that differs on the read-back is a failure`, () => {
       host({ bb: { after: [{ call: 'bb pull-requests create', pr: 8, set }] } });
       refuses(open('--dest', 'main'), exit, 'read-back', why);
     });
   }
+  it('a description Bitbucket keeps with its markdown escaped reads back as written', () => {
+    host({ bb: { after: [{ call: 'bb pull-requests create', pr: 8, set: { description: TEXT.replaceAll('*', '\\*') } }] } });
+    holds(open('--dest', 'main'), /^OK open-change #8 is open/);
+  });
 });
 
 describe('update-change', () => {
@@ -339,16 +343,21 @@ describe('update-change', () => {
     [['--dest', 'next'], { destination: { branch: { name: 'main' } } }, 1, /dest reads "main", not "next"/],
     [['--draft'], { draft: false }, 1, /draft reads false, not true/],
     [['--add-reviewer', 'cy'], { reviewers: [] }, 1, /reviewer "cy" is not listed/],
-    [['--add-reviewer', 'cy'], { reviewers: [user('Cyrus Example')] }, 4, /can't tell .*reviewer "cy"/],
+    [['--add-reviewer', 'cy'], { reviewers: [user('Sam Example')] }, 4, /can't tell .*reviewer "cy"/],
+    [['--add-reviewer', 'alex', '--add-reviewer', 'al'], { reviewers: [user('alex'), user('Sam Example')] }, 4, /can't tell .*reviewer "al" is not listed/],
   ]) {
     it(`${args.join(' ')} that reads back as ${JSON.stringify(set)} exits ${exit}`, () => {
       host({ bb: { after: [{ call: 'bb pull-requests update', pr: 7, set }] } });
       refuses(run('update-change', '7', ...args), exit, 'read-back', why);
     });
   }
+  it('a new reviewer shown by a name that starts with the one given is that reviewer', () => {
+    host({ bb: { after: [{ call: 'bb pull-requests update', pr: 7, set: { reviewers: [user('Cyrus Example')] } }] } });
+    holds(run('update-change', '7', '--add-reviewer', 'cy'), /has the new reviewers$/);
+  });
   it('a lost description edit that changed only punctuation is a failure', () => {
     host({ bb: { prs: { 7: change({ description: 'Needs +1.' }) } }, drop: [{ call: 'bb pull-requests update' }] });
-    refuses(run('update-change', '7', '--body-file', textFile('Needs -1.')), 1, 'read-back', /the description is not the one given/);
+    refuses(run('update-change', '7', '--body-file', textFile('Needs -1.')), 1, 'read-back', /the description doesn't read as written: "-1\." is missing or changed/);
   });
 });
 
@@ -418,7 +427,23 @@ describe('comment-change', () => {
   });
   it('a comment that is not there afterwards is a failure', () => {
     host({ bb: { comments: { 7: [comment(TEXT, '01'), comment('Later', '02')] } }, drop: [{ call: 'bb pull-requests comment create' }] });
-    refuses(post(), 1, 'read-back', /already sent: the comment; then the comment is not there/);
+    refuses(post(), 1, 'read-back', /already sent: the comment; then the comment is not there$/);
+  });
+  it('a comment Bitbucket keeps in another form is said to be posted, where it differs and not to post it again', () => {
+    host({ bb: { alterComment: ['Second', 'Other'] } });
+    refuses(post(), 1, 'read-back', /then the comment was posted, but reads differently: "Second paragraph\." is missing or changed\. Don't post it again$/);
+    assert.equal(writes().length, 1);
+  });
+  it('a comment that loses only punctuation exits 0 and says not to post it again', () => {
+    host({ bb: { alterComment: ['&', ''] } });
+    const r = post();
+    holds(r, /has the comment$/);
+    assert.match(r.json.notes.join(), /differ: "& "that"\. Second paragraph\." is missing or changed\. Don't post it again$/);
+  });
+  it('a rerun posts nothing when the newest comment differs only in escaped markdown', () => {
+    host({ bb: { comments: { 7: [comment(TEXT.replaceAll('*', '\\*'), '01')] } } });
+    holds(post(), /nothing written/);
+    assert.deepEqual(writes(), []);
   });
   it("comments it can't read stop it before it posts", () => {
     host({ bb: { comments: { 7: [{ created_on: '2026-03-01' }] } } });

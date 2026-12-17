@@ -6,8 +6,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './swf-cli.mjs';
 import { baseBranch, git, NO_PROMPT, originDefault, readGate, readProfile } from './swf-profile.mjs';
-import { EXIT, parseVerbArgs, runVerb, VerbError } from './swf-verb.mjs';
-import { bodyIs, bodyRepeats, evenSpaces, isObject } from './swf-verb-text.mjs';
+import { EXIT, parseVerbArgs, part, runVerb, VerbError } from './swf-verb.mjs';
+import { evenSpaces, isNamed, isObject, markdownGap, strictGap } from './swf-verb-text.mjs';
 import { DEFAULTS, failedSteps, logTails, selectPipeline, stateLabel, EXIT as WAIT } from './swf-wait-bitbucket-logic.mjs';
 import { parseTwgOutput, unwrapData } from './twg-json.mjs';
 
@@ -51,7 +51,8 @@ every write twg accepted, the read-back, and twg's full error.
 Exit codes:
   0   done, or nothing to do
   1   refused: a check failed, Bitbucket or twg rejected a write, or the read-back doesn't match. \`writes\` lists what
-      was already sent. At step=audit, the pull request has merged and needs a follow-up
+      was already sent. A comment the verdict says was posted is there: don't post it again. At step=audit, the pull
+      request has merged and needs a follow-up
   2   usage error, or a missing or broken profile, or one whose host isn't Bitbucket
   4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag.
       At step=read-back, the write was sent but what came back can't be compared
@@ -112,12 +113,6 @@ const isAuthFailure = (e) => e instanceof VerbError && e.exit === EXIT.auth;
 const quoted = (names) => names.map((n) => `"${n}"`).join(', ');
 const short = (sha) => sha.slice(0, 12);
 const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-
-// twg's JSON, or exit 4 when the part a verb needs isn't there.
-function part(run, value, what, ok) {
-  if (!ok(value)) run.twgFailed(`twg's output has changed: ${what}`, value ?? null);
-  return value;
-}
 
 // Pull requests show 12 characters of a commit and pipelines all 40.
 export const sameCommit = (a, b) => COMMIT.test(a ?? '') && COMMIT.test(b ?? '') && (a.startsWith(b) || b.startsWith(a));
@@ -196,11 +191,11 @@ function saveTo(run, file, text) {
   }
 }
 
-// Whether a description reads back as written: true, false, or null when only punctuation differs, which Bitbucket's
-// own formatting and a text that was never saved can both explain.
-function textHolds(actual, wanted, before) {
-  if (bodyRepeats(actual ?? '', wanted)) return true;
-  return bodyIs(actual ?? '', wanted) && actual !== before ? null : false;
+// Where a text Bitbucket shows differs from this markdown: `any`, punctuation counted, and `words`, without it. Each
+// quotes the first difference, or is null.
+function gapsIn(shown, markdown) {
+  const any = strictGap(shown, markdown);
+  return { any, words: any && markdownGap(shown, markdown) };
 }
 
 // The pull request read back against `want`, whose keys are changeOf's, plus description and reviewers.
@@ -219,20 +214,24 @@ function confirm(c, { description, reviewers = [], ...want }, before) {
   const unsure = [];
   if (description !== undefined) {
     detail.readBack.description = pr.description ?? null;
-    const holds = textHolds(pr.description, description, before?.description);
-    if (holds === false) wrong.push('the description is not the one given');
-    if (holds === null) unsure.push('the description');
+    const { any, words } = gapsIn(pr.description, description);
+    // Bitbucket's own formatting and a text that was never saved can both differ only in punctuation.
+    const lost = words !== null || pr.description === before?.description;
+    if (any !== null) (lost ? wrong : unsure).push(`the description doesn't read as written: ${words ?? any}`);
   }
   if (reviewers.length) {
     const now = reviewersOf(run, pr);
     detail.readBack.reviewers = now.map(userName);
-    const absent = reviewers.filter((name) => !now.some((u) => isUser(u, name)));
+    const had = reviewersOf(run, before).map(userKey);
+    const added = now.filter((u) => !had.includes(userKey(u)));
+    const others = added.filter((u) => !reviewers.some((name) => isUser(u, name)));
+    const absent = reviewers.filter((name) => !added.some((u) => isUser(u, name)) && !others.some((u) => goesBy(u, name)));
     // Bitbucket can show a name other than the one it was found by.
-    const unnamed = now.length - reviewersOf(run, before).length - (reviewers.length - absent.length);
-    if (absent.length) (unnamed >= absent.length ? unsure : wrong).push(`reviewer ${quoted(absent)} is not listed`);
+    const unnamed = others.filter((u) => !reviewers.some((name) => goesBy(u, name)));
+    if (absent.length) (unnamed.length >= absent.length ? unsure : wrong).push(`reviewer ${quoted(absent)} is not listed`);
   }
   if (wrong.length) run.refuse(`it doesn't read back as written: ${wrong.join('; ')}`);
-  if (unsure.length) run.twgFailed(`can't tell whether all of it was saved: check ${unsure.join(' and ')} on the pull request`, detail.readBack);
+  if (unsure.length) run.twgFailed(`can't tell whether all of it was saved, so check it on the pull request: ${unsure.join('; ')}`, detail.readBack);
   return change;
 }
 
@@ -369,6 +368,9 @@ async function openChange(c) {
 }
 
 const isUser = (user, name) => [user?.nickname, user?.display_name, user?.username, user?.account_id, user?.uuid].some((v) => typeof v === 'string' && v.toLowerCase() === name.toLowerCase());
+const goesBy = (user, name) => [user?.nickname, user?.display_name].some((v) => typeof v === 'string' && isNamed(v, name));
+const userId = (user) => user?.account_id ?? user?.uuid ?? null;
+const userKey = (user) => userId(user) ?? userName(user);
 const reviewersOf = (run, pr) => part(run, pr.reviewers, `#${pr.id}'s reviewers are not a list`, Array.isArray);
 
 async function updateChange(c) {
@@ -413,17 +415,23 @@ async function commentChange(c) {
   await checkFlags(c);
   run.step = 'comment';
   const before = readComments(c);
-  if (before.length && bodyRepeats(before.at(-1), body)) return 'already has this as its newest comment: nothing written';
+  if (before.length && gapsIn(before.at(-1), body).any === null) return 'already has this as its newest comment: nothing written';
   run.write('comment', { '--pull-request': n, '--text': body, '--repo': repo }, { sent: 'the comment' });
   run.step = 'read-back';
-  const held = (texts) => texts.filter((t) => bodyIs(t, body)).length;
-  const after = held(readComments(c));
-  run.detail.readBack.commentsWithThisText = after;
-  if (after <= held(before)) run.refuse('the comment is not there');
+  const after = readComments(c);
+  const says = (text) => gapsIn(text, body).words === null;
+  const matching = after.filter(says);
+  run.detail.readBack.commentsWithThisText = matching.length;
+  if (matching.length <= before.filter(says).length) {
+    const arrived = after.length > before.length || after.at(-1) !== before.at(-1);
+    const gap = arrived ? gapsIn(after.at(-1), body).words : null;
+    if (gap) run.refuse(`the comment was posted, but reads differently: ${gap}. Don't post it again`);
+    run.refuse(arrived ? 'the newest comment has this text, but no more comments have it than before: look at the pull request before you post it again' : 'the comment is not there');
+  }
+  const { any } = gapsIn(matching.at(-1), body);
+  if (any !== null) run.note(`the comment has every word, but its punctuation, symbols, tick boxes or links differ: ${any}. Don't post it again`);
   return 'has the comment';
 }
-
-const userId = (user) => user?.account_id ?? user?.uuid ?? null;
 
 // The user an approval's answer names, or null: twg 1.4.5's help doesn't say what it prints.
 function approverIn(stdout) {

@@ -39,7 +39,7 @@ The verbs and their "done when" checks are in `swf:verbs`; this file says how to
 The script's first line is the verdict, `OK …` or `FAIL … step=<step> …`; the JSON under it has what it read, every write twg accepted (`writes`), what the pull request now holds (`readBack`), `notes` and twg's full error. By exit code:
 
 - **0:** done. Pass on what the verdict says it skipped or couldn't tell.
-- **1:** refused. Never work around it with twg. Quote the reason, and say what was already sent (`writes`). A merge: [its refusals](#merging).
+- **1:** refused. Never work around it with twg. Quote the reason, and say what was already sent (`writes`). A merge: [its refusals](#merging). A comment the verdict says was posted: never post it again; tell the human what reads differently.
 - **2:** fix the arguments or the profile it names.
 - **4:** a twg read failed, or twg changed (a missing flag, output it can't read). Quote it, and don't do the step by hand. At `step=read-back` the write was sent but couldn't be compared: tell the human what to check on the pull request.
 - **77:** as in [Before the first call](#before-the-first-call).

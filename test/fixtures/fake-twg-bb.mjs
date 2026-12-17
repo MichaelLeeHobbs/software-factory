@@ -2,6 +2,7 @@
 //   prs: { <n>: <Bitbucket pull request> }   conflicts: { <n>: <what the command answers> }   comments: { <n>: [comment] }
 //   pipelines: [pipeline]   logs, diff: '<text>'   me: <user>   mergeCommit: <sha>
 //   prints: { '<command words>': '<text>' }   a write's answer, instead of the usual one
+//   alterComment: ['<from>', '<to>']   a posted comment is kept with each <from> replaced
 //   before / after: [{ call: '<command words>', nth, pr, set }]   pull request fields set just before that command runs,
 //     or just after, to stand for another person's push or for a value Bitbucket changed; each nth call, or every one
 // `refuse`, `drop` and `hideFlags` work as in fake-twg.mjs, and `failAfter`, shaped like `refuse`, fails a call whose
@@ -101,7 +102,8 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
     said(JSON.stringify({ user: bb.me, approved: true }));
   } else if (call === 'pull-requests comment create') {
     const list = (bb.comments ??= {})[id] ?? [];
-    if (!dropped) bb.comments[id] = [...list, { id: 900 + list.length, content: { raw: opt('--text') }, created_on: new Date(Date.UTC(2026, 5, 1) + list.length * 1000).toISOString(), user: bb.me }];
+    const [from, to] = bb.alterComment ?? ['', ''];
+    if (!dropped) bb.comments[id] = [...list, { id: 900 + list.length, content: { raw: opt('--text').replaceAll(from, to) },created_on: new Date(Date.UTC(2026, 5, 1) + list.length * 1000).toISOString(), user: bb.me }];
     wrote();
     said('commented');
   } else if (call === 'pull-requests comment query') json([...(bb.comments?.[id] ?? [])].reverse());

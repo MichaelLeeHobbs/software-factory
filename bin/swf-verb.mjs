@@ -185,6 +185,12 @@ export class VerbRun {
   }
 }
 
+// twg's JSON, or exit 4 when the part a verb needs isn't there.
+export function part(run, value, what, ok) {
+  if (!ok(value)) run.twgFailed(`twg's output has changed: ${what}`, value ?? null);
+  return value;
+}
+
 // Runs `act(run, argv)`, which returns what is now true, and prints the verdict line and the JSON detail.
 export async function runVerb({ argv, usage, act, ...options }) {
   if (argv.some((a) => a === '--help' || a === '-h')) {
