@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-Part of #124; fixes #251, #252, #253, #254, #256, #257, #258, #261, #262 and #281.
+Part of #124; fixes #251, #252, #253, #254, #256, #257, #258, #260, #261, #262 and #281.
 
 - **Candidates first** (SKILL.md R0). Before a run builds a tool or spends model time, it counts what it would examine. `upkeep-probe.mjs candidates --root <repo> --entry <entry> [--package <scope>]` does it for debt-ledger, triage-todos, asset-garden, find-dependency-overlap, css-override-census and find-token-drift; survey.md's new "Candidates" table names the check for every other entry.
   - **A zero proves itself.** `--work <folder>` writes a known candidate there and runs the same full check on it, which must find it. Without `--work`, nothing reads as zero or carries. No candidates in the scope with the canary found records `check: pass`, `method: ok`, value 0: a real 0, shown as clean, not "nothing to compare". A missed canary is a `canary` shortfall and the full run goes on.
@@ -39,8 +39,9 @@ Part of #124; fixes #251, #252, #253, #254, #256, #257, #258, #261, #262 and #28
   - **New on-demand rule, `search`.** After a session's first read, search, listing or shell call that returns 10,000 characters or more, the hook adds it: read a section rather than the file, narrow before printing matches, send a wide sweep to an Explore agent, fetch one record rather than the list. It goes by the result's size because whole-file reads and shell `cat` cost far more than wide Greps do. `rules.md` is unchanged. The hook now also runs after Read, Grep, Glob and `list_*` calls.
   - **The usage scan prices big outputs by call pattern** (`bigOutputs` in the JSON): whole-file reads, shell `cat`, wide Greps and so on, each counted as written to the cache once and read back by every later call until a compaction. The nightly report shows the top 3 and can compare their share before and after a change. The per-session "big tool results" signal now starts at 10,000 characters, from 15,000.
   - The on-demand triggers no longer read a quoted variable (`A="x" pnpm add y`) as the command.
+- **New skill: `swf:architecture-review`** (#260). Say "review the architecture" for three results: a verdict on the architecture as built, with evidence; the places that break the repo's own rules, each with its line and smallest fix; and an architecture doc, new or a reviewed diff of the one there. It maps imports with dependency-cruiser from a scratch folder, so nothing is added to the repo, agrees the rules with you before it calls anything a break, and has a fresh agent re-check each one. Rules a tool can hold come back as a lint or dependency-cruiser check proven on a failing and a passing example. It writes nothing without your yes. `upkeep` guardrails now counts a dependency-cruiser rule as a cycle check.
 
-By hand: optional: say "publish my swf pages" to update the asks page's wording about when a manager reads it and add the new skill to your Quick Reference.
+By hand: optional: say "publish my swf pages" to update the asks page's wording about when a manager reads it and add the new skills to your Quick Reference.
 
 ## 0.84.0 (2026-12-13)
 

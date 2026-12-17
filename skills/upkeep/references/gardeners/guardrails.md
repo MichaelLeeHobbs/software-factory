@@ -19,7 +19,7 @@ Follow the [run protocol](../../SKILL.md#run-protocol-every-entry) R2, R3, R6, R
 | Class | Tool and rules | Covered or decided when | Needs |
 |---|---|---|---|
 | dead code | knip (files, exports, dependencies), script `knip` | a knip config or script, or another dead-code tool (`ts-prune`, `unimported`, `depcheck`, `ts-unused-exports`) | dev dependency `knip` |
-| import cycles | knip's `cycles` type, script `knip --cycles` with `"rules": {"cycles": "error"}` in `knip.json` (cycles are off in a plain `knip` run, and `warn` by default); or `import-x/no-cycle` / `import/no-cycle` only when the resolved config already loads that plugin and its resolver | either rule present, or a cycle tool (`madge`, `dpdm`) | knip |
+| import cycles | knip's `cycles` type, script `knip --cycles` with `"rules": {"cycles": "error"}` in `knip.json` (cycles are off in a plain `knip` run, and `warn` by default); or `import-x/no-cycle` / `import/no-cycle` only when the resolved config already loads that plugin and its resolver | either rule present, or a cycle tool (`madge`, `dpdm`, or dependency-cruiser with a rule on `circular: true`) | knip |
 | swallowed errors | `no-empty` (flags empty catch blocks unless `allowEmptyCatch`), `preserve-caught-error` (ESLint 9.35 and later) | either rule present | ESLint |
 | floating promises | `@typescript-eslint/no-floating-promises`, `@typescript-eslint/no-misused-promises` | either rule present; untyped lint (below) | typed linting |
 | complexity | `complexity` (20, its default), `max-depth` (4, its default) | either rule present | ESLint |
