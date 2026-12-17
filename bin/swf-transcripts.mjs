@@ -127,10 +127,13 @@ export const asUserEntry = (entry) => {
   return { type: 'user', timestamp: entry.timestamp, origin: a.origin, isMeta: a.isMeta, message: { role: 'user', content: a.prompt } };
 };
 
-// The session that sent a peer message; null for a subagent's hand-back, which can carry its session's id.
-// A running session's `from` can be its socket, with its id in `fromSession`.
+// A subagent's hand-back is a peer message too, and can carry its session's id. A subagent's own id is bare hex.
+export const isHandback = (origin) => origin?.handback === true || !!origin?.senderTaskId || /^[0-9a-f]+$/i.test(origin?.from ?? '');
+
+// The `local_` id of the session that sent a peer message, or null. A running session's `from` can be its socket, with
+// its id in `fromSession`.
 export const peerSession = (origin) => {
-  if (origin?.handback === true || origin?.senderTaskId) return null;
+  if (isHandback(origin)) return null;
   return [origin?.fromSession, origin?.from].find((id) => String(id ?? '').startsWith('local_')) ?? null;
 };
 

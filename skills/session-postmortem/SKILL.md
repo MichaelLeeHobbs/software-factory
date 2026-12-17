@@ -26,7 +26,7 @@ Match the title the human gave with the app's `list_sessions` and `search_sessio
 
 `node ~/.claude/swf/bin/swf-session-extract.mjs --session <id> --out <scratchpad>/postmortem/<id>`
 
-Read `chain.md` first, then `human.md` and `briefs.md`, and `timeline.md` around the moments that matter. Another session's message can relay the human's words: `human.md` names the items to read. Run it again, with its own folder, on each session in the chain that passed the work on. Whatever it lists as not found or left out limits what you can claim: carry it into the findings.
+Read `chain.md` first, then `human.md` and `briefs.md`, and `timeline.md` around the moments that matter. Another session's message can relay the human's words: `human.md` names the items to read. Run it again, with its own folder, on each session in the chain that passed the work on. Whatever it lists as not found, left out or a guess limits what you can claim: carry it into the findings.
 
 When a subagent did the thing that went wrong, read its own run: the same command with `--agent <id>`, from the list in `chain.md`, writes its brief, its text and its tool calls. A call's input can hold a secret: never quote one.
 
@@ -34,7 +34,7 @@ When a subagent did the thing that went wrong, read its own run: the same comman
 
 ## 3. Name what shaped the run
 
-List each skill the session loaded, plus the references and always-loaded rules that bear on what went wrong. The extract shows no file reads, so mark a reference "not proven read" unless the session says it read it.
+List each skill the session loaded, plus the references and always-loaded rules that bear on what went wrong. The session's own pages show no file reads, so mark a reference "not proven read" unless the session says it read it; a subagent's `--agent` page lists each Read with its path.
 
 Read each one **as it was when the session ran**. A skill call's "Loaded from" path names the version of a plugin the session had: read that version, in that folder or at its release in the source repo. With no path, use the source repo: `git log --before=<date> -- <file>` on the branch the human's install comes from (for a plugin, the last release before the session), then `git show <commit>:<file>`. Where neither is available, read today's text and say so.
 
@@ -61,7 +61,7 @@ The human's theory is one candidate. Name at least one rival, and the evidence t
 
 ## 6. Other instances
 
-- Up to three other sessions from the last 30 days. Search by behaviour first: `node ~/.claude/swf/bin/swf-session-extract.mjs --list --days 30 --except <id> --calls '<regex>'`, with the session you study as `<id>` and a pattern for the command, script or text that did the damage. It matches tool-call inputs, subagents' too, and leaves out your own session. Where a skill is nearest the cause, search again with `--skill <name>` in place of `--calls`; both together list only sessions that match both. Extract each and check for the same cause, not just the same symptom.
+- Up to three other sessions from the last 30 days. Search by behaviour first: `node ~/.claude/swf/bin/swf-session-extract.mjs --list --days 30 --except <id> --calls '<regex>'`, with the session you study as `<id>` and a pattern for the command, script or text that did the damage. It searches tool-call inputs, subagents' too, trying each field's value alone (`^git push`) and with its name (`command: git push`), and leaves out your own session. Where a skill is nearest the cause, search again with `--skill <name>` in place of `--calls`; both together list only sessions that match both. Extract each and check for the same cause, not just the same symptom.
 - Every earlier findings file in `~/.claude/swf/postmortems/`.
 - Earlier corrections: did the human correct this before, and where did the lesson go? Search the memory folders, `~/.claude/projects/*/memory/`, and the CLAUDE.md files.
 

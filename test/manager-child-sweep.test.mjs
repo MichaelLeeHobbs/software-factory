@@ -111,6 +111,12 @@ test("a peer message from the child counts as a look, through its socket too; a 
   assert.equal(run(env, [MANAGER_START, peer({ from: 'a1b2c3', senderTaskId: 'a1b2c3', fromSession: localId(1) }), CHECKIN])?.decision, 'block', 'hand-back');
 });
 
+test('a message from the child that reaches the manager while it works counts as a look', () => {
+  const env = setup([{ activity: '10:00' }]);
+  const midTurn = { type: 'attachment', timestamp: at('10:01'), attachment: { type: 'queued_command', isMeta: true, origin: { kind: 'peer', from: localId(1) }, prompt: 'PR open.' } };
+  assert.equal(run(env, [MANAGER_START, midTurn, CHECKIN]), null);
+});
+
 test('the linked-sessions reminder naming a child is not a look', () => {
   const env = setup([{ activity: '11:30' }]);
   const reminder = { type: 'user', timestamp: at('11:59'), isMeta: true, message: { role: 'user', content: `<system-reminder>\nLinked sessions now: child-1 = ${localId(1)} (idle)\n</system-reminder>` } };
