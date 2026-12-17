@@ -22,8 +22,8 @@ type: general
 | APP-990 Retire old upload page | app | [app-990](#local_…) | C:\src\app\.claude\worktrees\app-990 | human | pr | blocked | | 11:05 | answer in child: the old upload URL [ask 4c11f0 todo done v1] |
 | APP-1001 Archive old report jobs | app | [app-1001](#local_…) | | human | decision | blocked | | 11:15 | decision 2 |
 | - dashboard-timeout | reports | - | | claude | pr | held | | 11:25 | dashboard times out on 90 days; done: loads under 2 s; start in the human's next turn |
-| - flaky-login-test | app | [flaky-login-test](#local_…) | | claude | doc | running | | 11:10 | child, not a card; corrections 3 to 2026-12-06T17:02:41.118Z, offered; from 2026-12-05/acme-rebuild |
-| - postmortem: flaky-login-test | - | | | human | doc | blocked | | 11:12 | decision 3; about [flaky-login-test](#local_…); corrected 2026-12-05T21:40:03.551Z, 2026-12-06T16:48:09.007Z, 2026-12-06T17:02:41.118Z |
+| - flaky-login-test | app | [flaky-login-test](#local_…) | | claude | doc | running | | 11:10 | child, not a card; corrections 3 (2026-12-05T21:40:03.551Z, 2026-12-06T16:48:09Z in local_0a1b2c…, 2026-12-06T17:02:41.118Z) to 2026-12-06T17:02:41.118Z, offered; from 2026-12-05/acme-rebuild |
+| - postmortem: flaky-login-test | - | | | human | doc | blocked | | 11:12 | decision 3; about [flaky-login-test](#local_…); corrected 2026-12-05T21:40:03.551Z, 2026-12-06T16:48:09Z in local_0a1b2c…, 2026-12-06T17:02:41.118Z |
 | APP-1002 Vendor feed format | app | [app-1002](#local_…) | | outside | doc | waiting outside | | 11:20 | vendor support ticket; answer expected 2026-12-09 |
 | APP-1010 Add export button | app | [app-1010](#local_…) | | claude | pr | queued | | 11:30 | queue 1 |
 
@@ -45,7 +45,7 @@ told 11:30
 
 ## Corrections
 
-- this manager: 1
+- this manager: 1 (2026-12-06T15:20:31Z in local_0a1b2c…)
 
 ## Decided for you
 
@@ -110,8 +110,8 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 
 ### Corrections
 
-- **A child's** (runs.md, Corrections): its row's Notes hold `corrections <n> to <time>`, after the who reason and before `from <date>/<slug>`. The time is the last message judged in the child, exactly as the command printed it; a correction typed to you raises `<n>` and leaves the time alone.
-- **Yours:** the line `this manager: <n>` under **Corrections**. It ends with this ledger.
+- **A child's** (runs.md, Corrections): its row's Notes hold `corrections <n> (<each one's time>) to <time>`, after the who reason and before `from <date>/<slug>`. One typed to you is `<UTC time> in <your local_ id>` in the brackets. The `to` time is the last message judged in the child, exactly as the command printed it: a correction typed to you never sets or moves it, and until the first run there is none, so that run skips nothing.
+- **Yours:** the line `this manager: <n> (<each one's time>)` under **Corrections**, the times written the same way. It ends with this ledger.
 - Either gains `, offered` once the postmortem is offered, and a no makes that `, declined`. Never offer again on a count with either word.
 
 ## States

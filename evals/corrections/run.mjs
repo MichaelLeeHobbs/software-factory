@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { isMain } from '../../bin/swf-cli.mjs';
 import { expandHome } from '../../bin/swf-config.mjs';
 import { insideGitRepo, renderMessage, TYPED_KINDS } from '../../bin/swf-session-extract.mjs';
+import { readJsonl } from '../../bin/upkeep-lib.mjs';
 import { claimFolder, EXIT, fill, runDir } from '../end-of-turn/run.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -83,13 +84,11 @@ export function scoreRun(cases, counted) {
   return { found, corrections, others: cases.length - corrections, misses, falseCounts, pass: !falseCounts.length && found / corrections >= MIN_FOUND };
 }
 
-const parseJsonl = (text) => text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
-
 // Its stdout quotes the start of an answer it could not read, so only ids and the stop reason are passed on.
 function askModel(jobsFile, outFile, { cap, model }) {
   const r = spawnSync(process.execPath, [join(ROOT, 'bin', 'swf-model.mjs'), 'run', '--in', jobsFile, '--out', outFile, '--cap', cap, '--model', model, '--expect', 'json', '--label', 'eval-corrections'], { encoding: 'utf8' });
   if (r.status === 0) return;
-  const records = parseJsonl(r.stdout ?? '');
+  const records = (r.stdout ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const unread = records.filter((x) => x.t === 'bad_reply').map((x) => x.id);
   const stopped = records.find((x) => x.t === 'summary')?.stopped;
   throw new RunError(
@@ -163,7 +162,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
       writeFileSync(jobsFile, jobs);
       io.err(`run ${k} of ${runs}: judging ${cases.length} messages on ${model}\n`);
       askModel(jobsFile, answersFile, { cap, model });
-      const counted = new Map(parseJsonl(readFileSync(answersFile, 'utf8')).map((x) => [x.id, x.answer?.counted]));
+      const counted = new Map(readJsonl(answersFile).map((x) => [x.id, x.answer?.counted]));
       const bad = cases.filter((c) => typeof counted.get(c.id) !== 'boolean').map((c) => c.id);
       if (bad.length) throw new RunError(`run ${k}: no "counted": true or false for ${bad.join(', ')}; delete their lines from ${answersFile} and run again`);
       results.push(scoreRun(cases, counted));

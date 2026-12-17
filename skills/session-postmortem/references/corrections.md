@@ -24,6 +24,6 @@ Judge the human's typed message beside the assistant text it answers. Count it o
 
 **Unclear: not counted.** One message is at most one correction, however many faults it lists.
 
-**Whose:** the session whose work was wrong, never two. Typed in a child, that is normally the child. Said to a manager, it is the child the message is about, or the manager when it is about the manager's own work. Words another session passed on are never counted: they count where the human typed them.
+**Whose:** the session whose work the message is about, never two. A message counts even when that session later turns out to have been right. Typed in a child, that is normally the child. Said to a manager, it is the child the message is about, or the manager when it is about the manager's own work. Words another session passed on are never counted: they count where the human typed them.
 
 After changing this file, run `evals/corrections/run.mjs` in the swf repo: in each of three runs it must count no message that isn't a correction and find at least 80% of those that are.

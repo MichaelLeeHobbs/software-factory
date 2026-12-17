@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { humanMessages, renderMessage } from '../bin/swf-session-extract.mjs';
 import { main, parseCases, scoreRun } from '../evals/corrections/run.mjs';
+import { assertNoRealNames } from './fixtures/no-real-names.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -177,11 +178,5 @@ test('what --human collects is a usable message as it is', () => {
 
 test('the set in the repo is usable, and no file of the eval names a real account, machine path or session', () => {
   parseCases(readFileSync(join(EVAL, 'cases.jsonl'), 'utf8'));
-  for (const f of readdirSync(EVAL)) {
-    const text = readFileSync(join(EVAL, f), 'utf8');
-    assert.doesNotMatch(text, /[A-Za-z]:\\+Users\\|\/Users\/|\/home\/\w/, `${f} holds a user path`);
-    assert.doesNotMatch(text, /local_[0-9a-f]{8}-/, `${f} holds a session id`);
-    assert.doesNotMatch(text, /[\w.+-]+@[\w-]+\.[a-z]{2,}/i, `${f} holds an email address`);
-    for (const m of text.matchAll(/github\.com\/([\w.-]+)\//g)) assert.equal(m[1], 'acme', `${f} links a real GitHub account`);
-  }
+  for (const f of readdirSync(EVAL)) assertNoRealNames(readFileSync(join(EVAL, f), 'utf8'), f);
 });
