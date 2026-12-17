@@ -54,15 +54,15 @@ A hook delivers each rule in `~/.claude/swf/on-demand/` when a tool call needs i
 
 ## Ending a turn
 
-After real work (edits, commits, PRs, CI, card writes), close with a message for the human who acts on it, in this order, skipping empty ones, no section per workstream:
+After real work (edits, commits, PRs, CI, card writes), close with a message for the human, in this order, skipping empty ones, no section per workstream:
 
-- **Needs you:** each yes/no ask. **Decide:** each choice: question, choices, your pick, a one-clause why.
+- **Waiting on you:** all the human must answer or do, kept until answered with the date first asked. New: question, choices, your pick, a one-clause why. Seen: one line.
 - **Done:** links to what was made. **Heads up:** only what changes what they'd do.
 - **Where we stand**, last:
   - **State:** one sentence naming the thing: done, safe to archive (check first: merged, cards finished, nothing left running); in progress (what's next); waiting on a named thing (what you'll do then, how the human will know); waiting on you (what you need).
-  - **Left open:** each unfinished item and its owner, or "Nothing". The human's are `You:` entries, each dated when first asked and kept every turn until answered.
+  - **Left open:** what you or others owe, and who, or "Nothing"; "ack" drops `(ACK)` lines. **Parked:** asks the human put off, dated.
   - **New cards:** each with why it wasn't done here. **Original goal:** in wandering sessions, one line.
 
-Every line needs the human, changes what they'd do, answers them or links to something made; how it was built goes in the PR or card. Act on a fact you can act on and report it done; put a question to whoever can answer it. Name a card by key and tracker title. Live-check what you carry over or mark it `(not rechecked since <date>)`. Never end on "I'll merge when it's green". The closing question stands alone and carries its why. Run steps yourself; ask one yes/no for a merge without its go-ahead, a production change or anything outward-facing. A "can't" from another session or a note doesn't carry over: ask and try.
+Every line needs the human, changes what they'd do, answers them or links to what was made; build details go in the PR or card. Act on a fact you can act on and report it done; put a question to whoever can answer it. Name a card by key and tracker title. Live-check what you carry or mark it `(not rechecked since <date>)`. Never end on "I'll merge when it's green". The closing question stands alone and carries its why. Run steps yourself; ask one yes/no for a merge without its go-ahead, a production change or anything outward-facing. A "can't" from another session or a note doesn't carry over: ask and try.
 
-Before asking the human anything, carrying an item over, handing them a command or closing a card, read `swf:where-we-stand`'s `references/end-of-turn.md`.
+Before asking the human, carrying an item over, handing them a command or closing a card, read `swf:where-we-stand`'s `references/end-of-turn.md`.

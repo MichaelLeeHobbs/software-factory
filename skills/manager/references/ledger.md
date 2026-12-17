@@ -81,7 +81,7 @@ Every row carries both, set when the child starts and kept current in the same w
 | `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `answer in child: <topic>`, `merge`, `merge typed in child`, `click card`, `sign-in` or `prod approval`. |
 | `outside` | It waits on someone outside the factory (a vendor, another team, a customer) and can't move for hours or days. Notes start with who and when an answer is expected. It needs no check-in (runs.md section 4); one past its date goes in the next digest. |
 
-"Anything need me?" is the rows where Who is `human`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
+"Anything need me?" is the rows where Who is `human` and Notes hold no `snoozed`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
 
 - A question waits in the child or under Decisions pending, the run is green and waiting on a merge, or it needs a sign-in or approval: `human`.
 - The answer is relayed, the brief answers the question, or the merge is done: `claude`.
@@ -96,6 +96,11 @@ Every row carries both, set when the child starts and kept current in the same w
 | `decision` | The human's answer is relayed to the child (logged under Relayed), and the child has acted on it or has nothing left to do. |
 
 A card that ends in a decision and then a build (triage, then run-plan) gets a new row for the build: one row, one outcome. Read a row without Who as `claude`, and one without Produces from what it is (a run-plan row is `pr`); add both when you next touch it.
+
+### Put off and acked
+
+- **Put off** (the human said snooze, later or park): the row keeps who `human`, and its Notes, or the line under **Decisions pending**, gain `snoozed <today MM-DD>`, with `, back <MM-DD>` when they gave a date. It is out of the open-asks count and off "Anything need me?" until that date, until it blocks a run, or until the human brings it up; then remove the note and count it again. A page row stays open there, so an answer can still come in.
+- **Acked** (the human said ack to an `(ACK)` line under Left open): Notes gain `acked <MM-DD>`. The row stays open and is still checked, but no Where we stand block lists it. Remove the note when it blocks one of your runs. A handover carries both notes with the row.
 
 ## States
 

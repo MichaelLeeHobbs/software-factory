@@ -1,8 +1,8 @@
 // Stop hook: a session whose final message holds a Where we stand block is refused once per turn while the
-// message breaks a part of the report's shape a script can check (hooks/lib/report-shape.mjs): a `You:` entry
-// with no date, or something waiting on the human with no ask label above the block and no ask the app showed
-// this turn (and, then, numbered per-workstream sections in place of the labels), or a step left until a
-// condition with no card named beside it. A message with no block is not read further. In a manager session
+// message breaks a part of the report's shape a script can check (hooks/lib/report-shape.mjs): a Waiting on you
+// entry with no date, a `You:` entry under Left open, something waiting on the human with no ask label above the
+// block and no ask the app showed this turn (and, then, numbered per-workstream sections in place of the labels),
+// or a step left until a condition with no card named beside it. A message with no block is not read further. In a manager session
 // only a turn the human started is checked: a turn a child, a timer or another session woke ends in one change
 // line or nothing (swf:manager runs.md section 5).
 // Any error or missing data lets the turn end: this hook runs in every session.

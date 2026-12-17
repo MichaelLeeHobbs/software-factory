@@ -138,7 +138,7 @@ it: the app refuses a start in a turn the human didn't start.
 
 Short, in the order `swf:where-we-stand`'s `references/end-of-turn.md` gives:
 
-- **Needs you:** the start-the-build question from step 7, when it is still open.
+- **Waiting on you:** the start-the-build question from step 7, when it is still open.
 - **Done:** the card as a link with its key and title, its state and assignee, and the link to the
   originating card. Or why nothing was filed (a duplicate, the size gate).
 

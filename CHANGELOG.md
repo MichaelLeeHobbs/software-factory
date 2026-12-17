@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-Part of #124; fixes #251, #252, #253, #254, #256, #257, #258, #261, #262 and #281.
+Part of #124; fixes #251, #252, #253, #254, #255, #256, #257, #258, #259, #261, #262 and #281.
 
 - **Candidates first** (SKILL.md R0). Before a run builds a tool or spends model time, it counts what it would examine. `upkeep-probe.mjs candidates --root <repo> --entry <entry> [--package <scope>]` does it for debt-ledger, triage-todos, asset-garden, find-dependency-overlap, css-override-census and find-token-drift; survey.md's new "Candidates" table names the check for every other entry.
   - **A zero proves itself.** `--work <folder>` writes a known candidate there and runs the same full check on it, which must find it. Without `--work`, nothing reads as zero or carries. No candidates in the scope with the canary found records `check: pass`, `method: ok`, value 0: a real 0, shown as clean, not "nothing to compare". A missed canary is a `canary` shortfall and the full run goes on.
@@ -39,6 +39,11 @@ Part of #124; fixes #251, #252, #253, #254, #256, #257, #258, #261, #262 and #28
   - **New on-demand rule, `search`.** After a session's first read, search, listing or shell call that returns 10,000 characters or more, the hook adds it: read a section rather than the file, narrow before printing matches, send a wide sweep to an Explore agent, fetch one record rather than the list. It goes by the result's size because whole-file reads and shell `cat` cost far more than wide Greps do. `rules.md` is unchanged. The hook now also runs after Read, Grep, Glob and `list_*` calls.
   - **The usage scan prices big outputs by call pattern** (`bigOutputs` in the JSON): whole-file reads, shell `cat`, wide Greps and so on, each counted as written to the cache once and read back by every later call until a compaction. The nightly report shows the top 3 and can compare their share before and after a change. The per-session "big tool results" signal now starts at 10,000 characters, from 15,000.
   - The on-demand triggers no longer read a quoted variable (`A="x" pnpm add y`) as the command.
+- **One place for what waits on you** (#255). An end-of-turn message opens with **Waiting on you:**, which replaces **Needs you** and **Decide** and is the only place an ask is listed. Each entry carries the date it was first asked: new ones in full, then one line each for the ones you have seen, most blocking first. Left open keeps only what the session or others owe.
+  - **One set of answers.** "do", "done", "won't do" and "snooze" answer an ask by number, here and in the nightly report. A snoozed ask moves to a **Parked:** line and returns on its date, when it blocks work, or when you bring it up.
+  - **"ack" drops what isn't yours to do.** Long-running items someone else owns, which block nothing, are marked `(ACK)` under Left open. "ack" drops them all for the session, "ack APP-150" one; nothing changes on the tracker.
+  - **The end-of-turn check follows.** It refuses an undated entry under Waiting on you and a `You:` entry under Left open, and accepts Parked and `(ACK)` lines. Needs you and Decide still count as ask labels. A manager's digest, ledger and open-asks hook use the same label, and a child's question you put off can sit on the Parked line.
+- **Answer the nightly report's asks** (#259). Its items are numbered; tell any session "2 won't do, 3 snooze to 12-20" and it records that with `swf-open-items.mjs --answer "<label>" --verdict <done|wontfix|snooze|do>` in `feedback.json` in the maintenance home. Done closes an item, won't do leaves one count line unless the thing gets clearly worse, snooze hides it until its date, and do is carried out by the next run only where its standing approval allows, else it stays listed with your instruction. An answer is pruned 30 nights after its item is gone.
 
 By hand: optional: say "publish my swf pages" to update the asks page's wording about when a manager reads it and add the new skill to your Quick Reference.
 

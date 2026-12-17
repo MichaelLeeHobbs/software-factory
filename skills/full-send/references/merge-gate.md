@@ -69,4 +69,4 @@ Decide everything else yourself, settling a non-obvious one (a real either/or, o
 - **Waiting on approval only:** a required human approval is the one thing left, confirmed against the host.
 - **Blocked:** what stops it, what you tried, and what's needed.
 
-Report, under **Needs you** (`swf:where-we-stand`'s `references/end-of-turn.md`): the merge ask with the change link, its final head commit and the verdict, its `Risk:` lines if any, proof and review in one clause, and that it's still open and unmerged. The remaining risks go under **Heads up**; the full proof and the review outcome stay in the change description.
+Report, under **Waiting on you** (`swf:where-we-stand`'s `references/end-of-turn.md`): the merge ask with the change link, its final head commit and the verdict, its `Risk:` lines if any, proof and review in one clause, and that it's still open and unmerged. The remaining risks go under **Heads up**; the full proof and the review outcome stay in the change description.
