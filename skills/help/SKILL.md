@@ -43,6 +43,7 @@ A skill started by "you or Claude" also runs when you ask for it in plain words;
 | `swf:where-we-stand` | Sessions | you or Claude | Check a session's work against live state; the end-of-turn "Where we stand" block |
 | `swf:one-by-one` | Sessions | you or Claude | Walk through the session's open decisions one per message, each with options and a recommended pick |
 | `swf:sweep-sessions` | Sessions | you or Claude | Is a session finished; save what's worth keeping; archive it on your yes |
+| `swf:session-postmortem` | Sessions | you or Claude | Why a session went wrong, and the skill, rule or brief fix that would have changed it (costly) |
 | `swf:upkeep` | Upkeep | you or Claude | On-demand code health: finders, censuses and gardeners (never scheduled) (costly) |
 | `swf:maintenance` | Upkeep | you or Claude | Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, and which test suites are due a purge |
 | `swf:verbs` | Adapters | you or Claude | The verb contract every skill uses for cards and PRs |

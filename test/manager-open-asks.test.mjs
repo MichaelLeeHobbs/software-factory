@@ -374,6 +374,12 @@ test("the manager's nudge does not answer the ask; its relay of the human's answ
   assert.equal(run(relay, { lastMessage: 'All quiet.' }), null);
 });
 
+test("the manager's relay through its socket answers the ask; a subagent's hand-back in the same words does not", () => {
+  const relayed = (origin) => setup([{ transcript: withLines('wrapup-not-blocked', userLine(`Human's answer: "merge it"`, { kind: 'peer', fromSession: MANAGER_LOCAL, ...origin })) }]);
+  assert.equal(run(relayed({ from: 'uds:acme.sock' }), { lastMessage: 'All quiet.' }), null);
+  assert.equal(run(relayed({ from: 'a1b2c3', handback: true }), { lastMessage: 'All quiet.' })?.decision, 'block');
+});
+
 const APPROVER = localId(99);
 
 test("a run started elsewhere and adopted into the ledger has its ask answered by the manager's relay, not a stranger's (#190)", () => {
