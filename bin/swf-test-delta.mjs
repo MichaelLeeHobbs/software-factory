@@ -52,7 +52,7 @@ const tryRun = (git, ...args) => {
   }
 };
 
-// A HEAD already on the profiled base (the base branch itself, as in a release PR) would show an empty delta
+// A HEAD already on the profiled base (a release branch cut at its tip, or the base branch itself) would show an empty delta
 // against it, so origin's default branch is its base.
 const onBase = (git, ref) => tryRun(git, 'merge-base', '--is-ancestor', 'HEAD', ref) !== null;
 
