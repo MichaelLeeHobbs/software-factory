@@ -169,6 +169,9 @@ test('dependency commands: changes count, plain installs and other verbs do not'
 
 test('machine-load: text that starts several processes running a loop that only burns CPU matches; a near miss in any one of the three does not (#292)', () => {
   const call = (name, text) => RULES['machine-load'].call({ name, input: name === 'Write' ? { file_path: 'D:/t/burn.mjs', content: text } : { command: text } });
+  const forked = "for (let i = 0; i < 8; i++) fork('w.js');\n";
+  const served = "for (let i = 0; i < 3; i++) spawn('node', ['server.js', String(ports[i])]);\n";
+  const pyProcs = 'procs = [Process(target=f) for p in range(3)]\n';
   const matching = [
     ['workers sized by the core count', 'Write', ["import { cpus } from 'node:os';", "new Worker('let x = 0; while (true) { x += Math.sqrt(x + 1); }', { eval: true });", 'const n = cpus().length;'].join('\n')],
     ['spawns of an endless loop in a for', 'Write', "for (let i = 0; i < 8; i++) spawn('node', ['-e', 'while(true){}']);"],
@@ -181,16 +184,33 @@ test('machine-load: text that starts several processes running a loop that only 
     ['a bare timed while under a plain counted Array.from', 'Write', "Array.from({ length: 8 }, () => spawn(process.execPath, ['-e', 'const t=Date.now();while(Date.now()-t<60000);']));"],
     ['an unbraced endless statement', 'Write', "for (let i = 0; i < 4; i++) fork('-e', ['let x=0;for(;;) x++;']);"],
     ['a for head that reads a clock, with Array and fill in the body', 'Write', "Array.from({ length: 4 }, () => spawn(process.execPath, ['-e', 'for (const t = Date.now(); Date.now() - t < 5e3;) { const a = new Array(1e5).fill(t); }']));"],
+    ['a subshell burner backgrounded', 'Bash', 'for i in $(seq 8); do (while :; do :; done) & done'],
+    ['a braced burner backgrounded', 'Bash', 'for i in 1 2 3 4; do { while true; do :; done; } & done'],
+    ['a burner inside a quoted bash -c', 'Bash', 'for i in {1..8}; do timeout 30 bash -c "while true; do :; done" & done'],
+    ['a timed shell burner in a subshell', 'Bash', 'for i in 1 2 3 4; do (end=$((SECONDS+30)); while [ $SECONDS -lt $end ]; do :; done) & done'],
+    ['PowerShell foreach over a range', 'PowerShell', 'foreach ($i in 1..8) { Start-Job { while ($true) { $x = 1 } } }'],
+    ['PowerShell counted for', 'PowerShell', 'for ($i = 0; $i -lt 8; $i++) { Start-Job { while ($true) { $x = 1 } } }'],
+    ['a PowerShell clock in parentheses', 'PowerShell', '1..8 | % { Start-Job { $e = (Get-Date).AddSeconds(60); while ((Get-Date) -lt $e) { } } }'],
+    ['a JS clock in parentheses', 'Write', "for (let i = 0; i < 8; i++) spawn('node', ['-e', 'const t=Date.now(); while ((Date.now() - t) < 60000) {}']);"],
   ];
-  const unmatched = (rows, want) => rows.filter(([, name, text]) => Boolean(call(name, text)) !== want).map(([what]) => what);
+  const unmatched =(rows, want) => rows.filter(([, name, text]) => Boolean(call(name, text)) !== want).map(([what]) => what);
   assert.deepEqual(unmatched(matching, true), []);
   assert.equal(call('Write', matching[0][2]), 'Write burn.mjs');
   assert.equal(call('Bash', matching[4][2]), 'Bash load script');
 
   const nearMisses = [
-    ['several processes whose loop awaits', 'Write', "for (let i = 0; i < cpus().length; i++) fork('w.js');\nwhile (true) { await sleep(1000); }"],
     ['several processes whose loop is a do-while poll', 'Write', "for (let i = 0; i < cpus().length; i++) fork('w.js');\ndo { await sleep(5); } while (Date.now() < end);"],
-    ['several processes whose loop reads a file', 'Write', "for (let i = 0; i < cpus().length; i++) fork('w.js');\nwhile (true) { const s = readFileSync('flag'); if (s) break; }"],
+    ['a loop that calls a function', 'Write', forked + 'while (true) { poll(); }'],
+    ['a loop that awaits', 'Write', forked + 'while (true) { await tick; }'],
+    ['a loop that breaks on a flag', 'Write', forked + 'while (true) { if (done) break; i++; }'],
+    ['PowerShell jobs that sleep', 'PowerShell', '1..4 | % { Start-Job { while ($true) { Start-Sleep 1 } } }'],
+    ['a regex exec in a counted repeat', 'Write', 'Array.from({ length: 4 }, () => re.exec(s));\nwhile (true) { x++; }'],
+    ['a database pool in a counted repeat', 'Write', 'for (let i = 0; i < 4; i++) pools.push(new Pool({ max: 2 }));\nwhile (true) { x++; }'],
+    ['a timed loop that awaits in its condition', 'Write', served + 'while (Date.now() < deadline && !(await allUp(ports)));'],
+    ['a do-while whose condition awaits', 'Write', served + 'do { tries++; } while (Date.now() < deadline && !(await allUp()));'],
+    ['a do-while tail with a statement after it', 'Write', served + 'do {\n  await sleep(50)\n} while (Date.now() < deadline)\nconst ok = true'],
+    ['a python loop with a blank line before its sleep', 'Write', pyProcs + 'while True:\n    n += 1\n\n    time.sleep(1)'],
+    ['a python body whose only call is past the sixth line', 'Write', pyProcs + 'while True:\n' + '    n += 1\n'.repeat(6) + '    f(n)'],
     ['a shell loop that sleeps', 'Bash', 'for i in $(seq 8); do while true; do sleep 1; done & done'],
     ['one spawned endless loop with a timeout, a sandbox fixture', 'Write', "spawn('node', ['-e', 'while(true){}'], { timeout: 1000 });"],
     ['a core-sized worker pool doing real work', 'Write', ["const n = availableParallelism();", "for (let i = 0; i < n; i++) new Worker('./w.js');", 'while (true) { const item = queue.shift(); if (!item) break; handle(item); }'].join('\n')],
