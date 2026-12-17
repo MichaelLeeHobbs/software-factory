@@ -1,6 +1,6 @@
 # Turning a rule into a check
 
-A rule a tool can hold is proposed as a check, with the same name and the same wording as in the doc. It is a proposal: the human decides, and it lands in its own change.
+A rule a tool can hold is proposed as a check, under the name it has in the findings and in the [doc](architecture-doc.md#template), where a rule a table covers is named in that table's Rules row. It is a proposal: the human decides, and it lands in its own change.
 
 ## Where it goes
 
@@ -13,7 +13,7 @@ Take the first that can hold the rule:
 
 ## dependency-cruiser
 
-[assets/checks.cjs](../assets/checks.cjs) is a config to adapt: the repo's folders, package names and ORM. Keep only the rules that were agreed, and keep `unresolved-internal`, or a new package that isn't in the map is never checked and nothing says so. It reads `tsconfig.depcruise.json` beside it: the [map's](import-map.md#2-map-the-names-to-source) `paths`, with relative paths (`./packages/domain/src/index.ts`) and `"files": ["package.json"]`.
+[assets/checks.cjs](../assets/checks.cjs) is a config to adapt: the repo's folders, package names, aliases (in `INTERNAL`, or an unmapped `@/` import passes unseen), build folders and ORM. Keep only the rules that were agreed, plus `unresolved-internal` and `resolved-to-build`: without both, a new package that isn't in the map is never checked and nothing says so, the second when the gate runs after a build. It reads `tsconfig.depcruise.json` from the folder it runs in, the repo root: the [map's](import-map.md#2-map-the-names-to-source) `paths`, with relative paths (`./packages/domain/src/index.ts`) and `"files": ["package.json"]`.
 
 | Rule | Fails | Passes |
 | --- | --- | --- |
@@ -21,8 +21,9 @@ Take the first that can hold the rule:
 | `controllers-not-database` | `apps/api/src/controllers/orders.controller.ts` → `node_modules/.pnpm/drizzle-orm@0.45.0/node_modules/drizzle-orm/index.js` | `apps/api/src/repositories/orders.repository.ts` → `apps/api/src/db/schema.ts` |
 | `package-entry-only` | `packages/billing/src/invoice.ts` → `packages/domain/src/internal/pricing.ts` | `packages/billing/src/invoice.ts` → `packages/domain/src/index.ts` |
 | `package-entry-only` | `apps/api/src/services/orders.service.ts` → `packages/domain/src/internal/pricing.ts` | `packages/domain/src/index.ts` → `packages/domain/src/internal/pricing.ts` |
+| `resolved-to-build` | `packages/billing/src/invoice.ts` → `packages/domain/dist/index.js` | `packages/billing/src/cli.ts` → `packages/billing/dist/index.js` |
 
-It lands with today's breaks in a baseline, so the gate stays green and a new break fails:
+Once `unresolved-internal` and `resolved-to-build` are silent, it lands with today's breaks in a baseline, so the gate stays green and a new break fails:
 
 ```sh
 depcruise -c .dependency-cruiser.cjs --baseline .dependency-cruiser-known-violations.json <folders>
@@ -33,7 +34,7 @@ The first writes the baseline, the second is the gate. A fixed break leaves a st
 
 ## ESLint
 
-`no-restricted-imports` holds a rule that can be told from the import as written, with no new dependency:
+`no-restricted-imports` holds a rule that can be told from the import as written, with no new dependency. `regex` needs ESLint [9.7.0](https://eslint.org/blog/2024/07/eslint-v9.7.0-released/) or later:
 
 ```js
 {
@@ -41,7 +42,7 @@ The first writes the baseline, the second is the gate. A fixed break leaves a st
   rules: {
     'no-restricted-imports': ['error', {
       patterns: [{
-        regex: '(^|/)db/|^drizzle-orm(/|$)',
+        regex: '(^|/)db(/|\\.|$)|^drizzle-orm(/|$)',
         message: 'A controller reaches data through a service: move the query to one.',
       }],
     }],
@@ -58,10 +59,10 @@ Today's findings go in ESLint's suppressions file, as `swf:upkeep`'s [guardrails
 
 ## Prove it
 
-In `<work>`, never in the repo. Make a small copy of the folders the rule names, with one file that breaks the rule and one that follows it, and run the proposed config:
+Never in the repo. Copy the whole scope's tracked files and the root `package.json` to `<work>/proposal/`, put the proposed config and its tsconfig at the copy's root, and run it from there. Run against the real repo instead, dependency-cruiser can't find the tsconfig, or finds it and leaves every mapped import unresolved.
 
-1. With the breaking file, the rule's name is in the output and the exit code isn't 0.
-2. Without it, the run is clean.
-3. On the real repo, it reports the breaks the re-check kept, and each extra one is explained.
+1. As copied, it reports the breaks the re-check kept, and each extra one is explained.
+2. With a file that breaks the rule added, the output gains that file under the rule's name, and the exit code isn't 0.
+3. With a file that follows the rule in its place, the output is the same as in 1.
 
 Show all three in the proposal, with the two examples. A check you didn't see fail isn't proposed.

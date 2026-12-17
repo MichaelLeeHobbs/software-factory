@@ -52,6 +52,18 @@ test('both configs fail on an import between the repo\'s own packages that they 
   }
 });
 
+test('both configs fail on an import that lands in another package\'s build output, where an unmapped package resolves once it is built', () => {
+  const invoice = 'packages/billing/src/invoice.ts';
+  for (const [name, config] of configs) {
+    const rule = config.forbidden.find((r) => r.name === 'resolved-to-build');
+    assert.equal(rule?.severity, 'error', name);
+    const reported = ['packages/newpkg/dist/index.d.ts', 'apps/api/build/main.js', 'packages/billing/dist/index.js', 'packages/newpkg/src/index.ts', 'node_modules/zod/dist/index.js'].filter((to) => breaks(rule, invoice, to));
+    assert.deepEqual(reported, ['packages/newpkg/dist/index.d.ts', 'apps/api/build/main.js'], name);
+    assert.ok(!matches(config.options.exclude?.path, 'packages/newpkg/dist/index.d.ts'), `${name}: an excluded file takes the import out of the map, so the rule never sees it`);
+    assert.ok(matches(config.options.doNotFollow.path, 'packages/newpkg/dist/index.d.ts'), `${name}: build files are not cruised as source`);
+  }
+});
+
 test('both configs see type-only imports, and neither calls a type-only loop a cycle', () => {
   for (const [name, config] of configs) {
     assert.equal(config.options.tsPreCompilationDeps, true, name);
@@ -89,9 +101,10 @@ test('a new doc\'s draft marks are in neither the template nor the doc a yes ope
 });
 
 test('each check the doc template names is a rule in the config to adopt', () => {
-  const named = [...text('references', 'architecture-doc.md').matchAll(/`\.dependency-cruiser\.cjs`: `([\w-]+)`/g)].map(([, name]) => name);
-  assert.ok(named.length > 0, 'the template names a check');
-  assert.deepEqual(named.filter((name) => !checks.forbidden.some((r) => r.name === name)), []);
+  const doc = text('references', 'architecture-doc.md');
+  const named = [/^\| `([\w-]+)` \| [^|]+ \| `\.dependency-cruiser\.cjs` \|$/gm, /`([\w-]+)`: `\.dependency-cruiser\.cjs`/g].map((form) => [...doc.matchAll(form)].map(([, name]) => name));
+  assert.ok(named.every((names) => names.length > 0), 'the template names a check in a row of its own and one in its table\'s row');
+  assert.deepEqual(named.flat().filter((name) => !checks.forbidden.some((r) => r.name === name)), []);
 });
 
 test('guardrails counts dependency-cruiser as a cycle check, so it never adds a second one beside this skill\'s', () => {
