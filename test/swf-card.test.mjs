@@ -1398,10 +1398,11 @@ describe('doctor', () => {
     assert.equal(r.json.problems.length, 3);
   });
 
-  it('exits 4 for a missing flag or command, naming the script, and still checks the board', () => {
-    board({ hideFlags: ['jira workitem update --fields-json-input', 'jira workitem similar'], statuses: { PROJ: [] } });
+  it('exits 4 for a missing flag or command, naming the scripts that use each flag, and still checks the board', () => {
+    board({ hideFlags: ['jira workitem update --fields-json-input', 'jira workitem update --story-points', 'jira workitem similar', 'bb pull-requests merge --merge-strategy'], statuses: { PROJ: [] } });
     const r = run('doctor');
-    refuses(r, 4, 'flags', /twg jira workitem update: lacks --fields-json-input, used by swf-card\.mjs, jira-claude-session\.mjs;/);
+    refuses(r, 4, 'flags', /twg jira workitem update: lacks --story-points \(used by swf-card\.mjs\), --fields-json-input \(used by swf-card\.mjs, jira-claude-session\.mjs\);/);
+    assert.match(r.line, /twg bb pull-requests merge: lacks --merge-strategy \(used by swf-change\.mjs\)/);
     assert.match(r.line, /twg jira workitem similar: .*unknown command.*used by swf-card\.mjs/);
     assert.ok(r.json.problems.some((p) => p.exit === 1 && p.area === 'board'));
   });

@@ -272,10 +272,11 @@ test('bad input, a broken state file or a broken config says nothing beyond what
 
 const FAKE_TWG = join(REPO_ROOT, 'test', 'fixtures', 'fake-twg.mjs');
 const twgCheck = () => JSON.parse(readFileSync(join(dataDir, 'twg-check.json'), 'utf8'));
-// A twg that is its own build: a copy of the fake, with its state.
+// A twg that is its own build: its own file, which runs the fake, with its state. A copy of the fake would lose the
+// modules it imports.
 function twg(name, state = {}) {
   const file = join(work, `${name}.mjs`);
-  writeFileSync(file, readFileSync(FAKE_TWG));
+  writeFileSync(file, `import ${JSON.stringify(pathToFileURL(FAKE_TWG).href)};\n`);
   writeJson(join(work, `${name}.json`), state);
   return { SWF_TWG: file, FAKE_TWG_STATE: join(work, `${name}.json`) };
 }
@@ -297,7 +298,7 @@ test('a twg lacking a flag the Jira scripts send is checked once in the backgrou
   assert.equal(run(old), null);
   const { result } = await checked(t.signal);
   assert.equal(result.version, '1.4.5');
-  assert.match(result.problems[0].why, /lacks --fields-json-input, used by .*jira-claude-session\.mjs/);
+  assert.match(result.problems[0].why, /lacks --fields-json-input \(used by .*jira-claude-session\.mjs\)/);
   const started = twgCheck().startedAt;
   for (let i = 0; i < 3; i++) assert.match(run(old), /the installed twg \(1\.4\.5\) lacks .*--fields-json-input/);
   assert.equal(run(old), null);

@@ -6,7 +6,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './swf-cli.mjs';
 import { baseBranch, fetchBranch, git, originDefault, readGate, readProfile } from './swf-profile.mjs';
-import { EXIT, parseVerbArgs, part, readText, runVerb, usage, VerbError } from './swf-verb.mjs';
+import { confirmComment, count, EXIT, newestSays, parseVerbArgs, part, quoted, readText, runVerb, usage, VerbError } from './swf-verb.mjs';
 import { evenSpaces, isNamed, isObject, markdownGap, strictGap } from './swf-verb-text.mjs';
 import { DEFAULTS, failedSteps, logTails, selectPipeline, stateLabel, EXIT as WAIT } from './swf-wait-bitbucket-logic.mjs';
 import { parseTwgOutput, unwrapData } from './twg-json.mjs';
@@ -107,9 +107,7 @@ export const VERBS = {
 };
 
 const isAuthFailure = (e) => e instanceof VerbError && e.exit === EXIT.auth;
-const quoted = (names) => names.map((n) => `"${n}"`).join(', ');
 const short = (sha) => sha.slice(0, 12);
-const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 // Pull requests show 12 characters of a commit and pipelines all 40.
 export const sameCommit = (a, b) => COMMIT.test(a ?? '') && COMMIT.test(b ?? '') && (a.startsWith(b) || b.startsWith(a));
@@ -406,22 +404,14 @@ async function commentChange(c) {
   const { run, n, repo, body } = c;
   await checkFlags(c);
   run.step = 'comment';
+  const exact = (text) => gapsIn(text, body).any;
   const before = readComments(c);
-  if (before.length && gapsIn(before.at(-1), body).any === null) return 'already has this as its newest comment: nothing written';
+  if (newestSays(before, exact)) return 'already has this as its newest comment: nothing written';
   run.write('comment', { '--pull-request': n, '--text': body, '--repo': repo }, { sent: 'the comment' });
   run.step = 'read-back';
+  const gap = (text) => gapsIn(text, body).words;
   const after = readComments(c);
-  const says = (text) => gapsIn(text, body).words === null;
-  const matching = after.filter(says);
-  run.detail.readBack.commentsWithThisText = matching.length;
-  if (matching.length <= before.filter(says).length) {
-    const arrived = after.length > before.length || after.at(-1) !== before.at(-1);
-    const gap = arrived ? gapsIn(after.at(-1), body).words : null;
-    if (gap) run.refuse(`the comment was posted, but reads differently: ${gap}. Don't post it again`);
-    run.refuse(arrived ? 'the newest comment has this text, but no more comments have it than before: look at the pull request before you post it again' : 'the comment is not there');
-  }
-  const { any } = gapsIn(matching.at(-1), body);
-  if (any !== null) run.note(`the comment has every word, but its punctuation, symbols, tick boxes or links differ: ${any}. Don't post it again`);
+  confirmComment(run, { before, after, says: (text) => gap(text) === null, gap, exact, field: 'commentsWithThisText', where: 'the pull request' });
   return 'has the comment';
 }
 

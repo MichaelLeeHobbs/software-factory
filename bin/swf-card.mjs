@@ -4,10 +4,11 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { changeSession, findField, CALLS as SESSION_CALLS, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
+import { CALLS as CHANGE_CALLS } from './swf-change.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readProfile } from './swf-profile.mjs';
-import { EXIT, oneLine, parseVerbArgs, part, readText, runVerb, usage, VerbError, VerbRun } from './swf-verb.mjs';
+import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, ROOT_FLAGS, runVerb, usage, VerbError, VerbRun } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput, runTwg } from './twg-json.mjs';
 
@@ -54,7 +55,8 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
   close <KEY> duplicate-of <OTHER> --reason <text>   the same, after linking it as a duplicate
   reopen <KEY> --reason <text> [--to <status>]       comment the reason, then move it to the To Do status
   doctor [--flags-only]                              check the installed twg: its version, every command and flag
-                                                     this script and jira-claude-session.mjs send, the sign-in, and,
+                                                     this script, jira-claude-session.mjs and swf-change.mjs send,
+                                                     each gap with the scripts that use it, the sign-in, and,
                                                      in a repo whose profile says \`tracker: jira\`, that the board has
                                                      the cached field ids, the size field and the statuses the profile
                                                      needs; --flags-only stops after the flags
@@ -230,7 +232,6 @@ export function fieldHolds(actual, given) {
   return agrees(actual, wanted);
 }
 
-const listFields = (names) => names.map((n) => `"${n}"`).join(', ');
 
 async function checkFlags({ run }) {
   run.step = 'flags';
@@ -321,7 +322,7 @@ function listTransitions({ run, key }) {
   return part(run, value?.data?.transitions, `${key}'s transitions are not a list with an id and a toName`, (v) => Array.isArray(v) && v.every((t) => typeof t?.toName === 'string' && /^\d+$/.test(t.id)));
 }
 
-const destinations = (transitions) => listFields(unique(transitions.map((t) => t.toName))) || 'nowhere';
+const destinations = (transitions) => quoted(unique(transitions.map((t) => t.toName))) || 'nowhere';
 
 // The transition to `target` as { id, toName, fields }, `fields` being the given ones with their ids.
 function pickTransition(c, transitions, from, target) {
@@ -329,7 +330,7 @@ function pickTransition(c, transitions, from, target) {
   const reaching = transitions.filter((t) => same(t.toName, target));
   if (!reaching.length) {
     const board = unique(boardStatuses(c).map((s) => s.name));
-    if (!board.some((s) => same(s, target))) run.refuse(`the board ${c.project} has no "${target}" status; it has ${listFields(board)}`, { boardStatuses: board });
+    if (!board.some((s) => same(s, target))) run.refuse(`the board ${c.project} has no "${target}" status; it has ${quoted(board)}`, { boardStatuses: board });
     run.refuse(`no transition takes the card from "${from}" to "${target}"; it can move to ${destinations(transitions)}`);
   }
   const options = reaching.map((t) => {
@@ -343,15 +344,15 @@ function pickTransition(c, transitions, from, target) {
   });
   const usable = options.filter((o) => !o.missing.length);
   if (!usable.length) {
-    const needs = unique(options.map((o) => listFields(o.missing))).join(', or ');
+    const needs = unique(options.map((o) => quoted(o.missing))).join(', or ');
     run.refuse(`moving to "${target}" requires ${needs}: ask the human for the value and pass it with --field "<name>=<value>"`, { requiredFields: options.map((o) => ({ transition: o.transition.id, fields: o.missing })) });
   }
   const takes = (o, g) => o.fields.some((f) => isField(f, g.name));
   const chosen = usable.find((o) => !o.unlisted && given.every((g) => takes(o, g))) ?? usable.find((o) => o.unlisted);
   if (!chosen) {
     const stray = given.filter((g) => !usable.some((o) => takes(o, g)));
-    const screens = listFields(unique(usable.flatMap((o) => o.fields.map((f) => f.name)))) || 'no field';
-    run.refuse(`no transition to "${target}" takes ${listFields((stray.length ? stray : given).map((g) => g.name))}${stray.length ? '' : ' together'}: the screen lists ${screens}`);
+    const screens = quoted(unique(usable.flatMap((o) => o.fields.map((f) => f.name)))) || 'no field';
+    run.refuse(`no transition to "${target}" takes ${quoted((stray.length ? stray : given).map((g) => g.name))}${stray.length ? '' : ' together'}: the screen lists ${screens}`);
   }
   if (chosen.unlisted) run.note(`the screen of transition ${chosen.transition.id} has fields twg's output didn't list, so a required one could not be checked`);
   const { id, toName } = chosen.transition;
@@ -370,7 +371,7 @@ function move(c, transition) {
   }
   run.step = 'transition';
   const { id, toName, fields } = transition;
-  const record = { sent: `the move to ${toName}${fields.length ? ` with ${listFields(fields.map((f) => f.name))}` : ''}`, transition: id, ...(fields.length ? { fields } : {}) };
+  const record = { sent: `the move to ${toName}${fields.length ? ` with ${quoted(fields.map((f) => f.name))}` : ''}`, transition: id, ...(fields.length ? { fields } : {}) };
   run.write('move', { '--id': key, '--transition-id': id, '--field': fields.map((f) => `${f.name}=${f.value}`) }, record);
   run.detail.to = toName;
   c.sentFields = fields;
@@ -419,7 +420,7 @@ function confirm(c, { comment, other, date } = {}) {
   if (comment?.post && detail.readBack.reasonComments <= comment.before) wrong.push('the comment is not there');
   if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
   const unsure = checked.filter((f) => f.holds === null);
-  if (unsure.length) run.twgFailed(`can't tell whether ${listFields(unsure.map((f) => f.name))} was set: check it on the card`, unsure.map((f) => ({ id: f.id, value: card[f.id] ?? null })));
+  if (unsure.length) run.twgFailed(`can't tell whether ${quoted(unsure.map((f) => f.name))} was set: check it on the card`, unsure.map((f) => ({ id: f.id, value: card[f.id] ?? null })));
 }
 
 async function ready(c) {
@@ -548,7 +549,7 @@ function reopenTarget(c, transitions, finish) {
   }
   const open = unique(transitions.filter((t) => needCategory(c, t, t.toName) === 'todo').map((t) => t.toName));
   if (open.length === 1) return open[0];
-  return run.refuse(open.length ? `the card can reopen to ${listFields(open)}: ask which, and pass it with --to` : `the card can't move to any To Do status, only to ${destinations(transitions)}: ask which to use, and pass it with --to`);
+  return run.refuse(open.length ? `the card can reopen to ${quoted(open)}: ask which, and pass it with --to` : `the card can't move to any To Do status, only to ${destinations(transitions)}: ask which to use, and pass it with --to`);
 }
 
 async function reopen(c) {
@@ -620,7 +621,7 @@ function confirmCard(c, { title, type, body, labels, assignee, parent, priority 
     readBack.labels = card.labels;
     const held = Array.isArray(card.labels) ? card.labels.map((l) => l?.name ?? l) : null;
     const lost = labels.filter((l) => !held?.includes(l));
-    check(held && !lost.length, 'the labels', `lack ${listFields(lost)}`);
+    check(held && !lost.length, 'the labels', `lack ${quoted(lost)}`);
   }
   if (assignee) {
     readBack.assignee = card.assignee;
@@ -751,22 +752,18 @@ async function comment(c) {
   );
   const readings = [text, withNames(text, people)];
   const says = (body) => readings.some((t) => markdownGap(body, t) === null);
+  const exact = (body) => (readings.some((t) => markdownRepeats(body, t)) ? null : strictGap(body, text));
 
   run.step = 'comment';
   const before = readComments(c);
-  const repeats = before.length > 0 && readings.some((t) => markdownRepeats(before.at(-1), t));
+  const repeats = newestSays(before, exact);
   if (repeats) run.note('the newest comment already says this, so it was not posted again');
   else run.write('comment', { '--issue-id': key, '--body': text, '--body-format': 'markdown' }, { sent: 'the comment' });
 
   run.step = 'read-back';
-  const after = repeats ? before : readComments(c);
-  const matching = after.filter(says);
-  const arrived = after.length > before.length || JSON.stringify(after.at(-1)) !== JSON.stringify(before.at(-1));
-  const gap = arrived ? markdownGap(after.at(-1), text) : null;
-  run.detail.readBack.comments = matching.length;
-  if (!repeats && matching.length <= before.filter(says).length) run.refuse(gap ? `the comment was posted, but reads differently: ${gap}. Don't post it again` : 'the comment is not there');
-  const shown = repeats ? after.at(-1) : matching.at(-1);
-  if (!repeats && !readings.some((t) => markdownRepeats(shown, t))) run.note(`the comment has every word, but its punctuation, symbols, tick boxes or links differ: ${strictGap(shown, text)}. Don't post it again`);
+  let shown = before.at(-1);
+  if (repeats) run.detail.readBack.comments = before.filter(says).length;
+  else shown = confirmComment(run, { before, after: readComments(c), says, gap: (body) => markdownGap(body, text), exact, field: 'comments', where: 'the card' });
   const mentions = [...new Map(people.map((p) => [p.id, p])).values()].map(({ id, name }) => ({ id, name, bound: mentionBound(shown, id) }));
   if (mentions.length) run.detail.readBack.mentions = mentions;
   const names = (bound) => mentions.filter((m) => m.bound === bound).map((m) => m.name).join(', ');
@@ -872,7 +869,7 @@ async function search(c) {
   run.detail.jql = `${clauses.join(' AND ')} ORDER BY updated DESC`;
   const { issues, cut } = query(c, run.detail.jql, 'summary,status,labels,assignee', limit);
   run.detail.cards = issues.map(row);
-  return `found ${issues.length} card${issues.length === 1 ? '' : 's'}${cut ? `; the list is cut at ${limit}: narrow the search, or raise --limit` : ''}`;
+  return `found ${count(issues.length, 'card')}${cut ? `; the list is cut at ${limit}: narrow the search, or raise --limit` : ''}`;
 }
 
 function remoteLinksOf({ run }, key) {
@@ -1050,7 +1047,7 @@ function setComponent(c, id, before) {
   const wrong = [];
   if (has(after) === removing) wrong.push(`${name} is ${removing ? 'still there' : 'not there'}`);
   const lost = names.filter((n) => !same(n, name) && !after.some((a) => same(a, n)));
-  if (lost.length) wrong.push(`${listFields(lost)} went missing`);
+  if (lost.length) wrong.push(`${quoted(lost)} went missing`);
   if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
   return `component ${names.join(', ') || 'none'} → ${run.detail.to}`;
 }
@@ -1071,7 +1068,7 @@ async function setSize(c) {
   if (type === 'option') {
     const allowed = part(run, meta.allowedValues, `the size field ${field} lists no allowed values`, Array.isArray);
     const hit = allowed.find((a) => same(a?.value ?? a?.name ?? '', size));
-    if (!hit) run.refuse(`the size field ${field} allows ${listFields(allowed.map((a) => a?.value ?? a?.name))}, none of them ${size}: ask the human which to use`);
+    if (!hit) run.refuse(`the size field ${field} allows ${quoted(allowed.map((a) => a?.value ?? a?.name))}, none of them ${size}: ask the human which to use`);
     sent = JSON.stringify({ value: hit.value ?? hit.name });
   } else if (type === 'string') sent = JSON.stringify(size);
   else run.refuse(`the size field ${field} is of type ${type ?? 'unknown'}, which can't hold a size name: tell the human`);
@@ -1122,7 +1119,7 @@ function sizeLabel(c, prefix, size) {
   const wrong = [];
   if (!after.includes(label)) wrong.push(`${label} is not there`);
   if (sizes(after).length > 1) wrong.push(`it has ${sizes(after).length} size labels, ${run.detail.to}: remove all but ${label}`);
-  if (lost.length) wrong.push(`${listFields(lost)} went missing`);
+  if (lost.length) wrong.push(`${quoted(lost)} went missing`);
   if (failed) {
     run.step = 'set';
     failed.message = `${failed.message}. ${wrong.length ? `${key} reads: ${wrong.join('; ')}` : `${key} reads as written`}`;
@@ -1148,9 +1145,9 @@ async function label(c) {
   run.detail.readBack.labels = after;
   const wrong = [];
   const stuck = todo.filter((l) => after.includes(l) !== adding);
-  if (stuck.length) wrong.push(`${listFields(stuck)} ${adding ? 'is not there' : 'is still there'}`);
+  if (stuck.length) wrong.push(`${quoted(stuck)} ${adding ? 'is not there' : 'is still there'}`);
   const lost = before.filter((l) => !after.includes(l) && (adding || !todo.includes(l)));
-  if (lost.length) wrong.push(`${listFields(lost)} went missing`);
+  if (lost.length) wrong.push(`${quoted(lost)} went missing`);
   if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
   return `has the labels ${after.join(', ') || 'none'}`;
 }
@@ -1346,7 +1343,7 @@ async function tie(c) {
 }
 
 // The scripts whose twg calls doctor checks, each with its CALLS.
-const CHECKED = { 'swf-card.mjs': CALLS, 'jira-claude-session.mjs': SESSION_CALLS };
+const CHECKED = { 'swf-card.mjs': CALLS, 'jira-claude-session.mjs': SESSION_CALLS, 'swf-change.mjs': CHANGE_CALLS };
 const PROBLEM_ORDER = [EXIT.twg, EXIT.auth, EXIT.refused];
 
 // Every command and flag the scripts send, each command's --help on its own so one failure hides none of the others.
@@ -1355,7 +1352,7 @@ async function flagProblems(env) {
   for (const [script, calls] of Object.entries(CHECKED)) {
     for (const { command, flags } of Object.values(calls)) {
       for (const flag of flags) {
-        const owner = flag === '-o' ? '' : command;
+        const owner = ROOT_FLAGS.includes(flag) ? '' : command;
         const flags = wanted.get(owner) ?? new Map();
         flags.set(flag, (flags.get(flag) ?? new Set()).add(script));
         wanted.set(owner, flags);
@@ -1364,15 +1361,16 @@ async function flagProblems(env) {
   }
   const results = await Promise.all(
     [...wanted].map(async ([command, flags]) => {
-      const check = new VerbRun({ calls: { it: { command, flags: [...flags.keys()] } }, product: 'jira', env });
-      const usedBy = (names) => `used by ${[...new Set(names.flatMap((f) => [...flags.get(f)]))].join(', ')}`;
+      const check = new VerbRun({ calls: { it: { command, flags: [...flags.keys()] } }, product: command.startsWith('bb ') ? 'bitbucket' : 'jira', env });
+      const users = (flag) => [...flags.get(flag)].join(', ');
       try {
         await check.checkFlags(['it']);
         return null;
       } catch (e) {
         if (!(e instanceof VerbError)) throw e;
         const missing = e.detail?.missingFlags?.[0]?.flags;
-        return { exit: e.exit, check: `twg ${command}`.trim(), why: missing ? `lacks ${missing.join(', ')}, ${usedBy(missing)}` : `${e.message}, ${usedBy([...flags.keys()])}` };
+        const all = [...new Set([...flags.values()].flatMap((s) => [...s]))].join(', ');
+        return { exit: e.exit, check: `twg ${command}`.trim(), why: missing ? `lacks ${missing.map((f) => `${f} (used by ${users(f)})`).join(', ')}` : `${e.message}, used by ${all}` };
       }
     }),
   );
@@ -1398,13 +1396,13 @@ function boardProblems(c, profile) {
     else if (type === 'option') {
       const allowed = (meta.allowedValues ?? []).map((a) => String(a?.value ?? a?.name));
       const absent = profile.sizes.filter((s) => !allowed.some((a) => same(a, s)));
-      if (absent.length) lack('size', `the size field ${profile.size.field} has no option for ${absent.join(', ')}; it allows ${listFields(allowed) || 'none'}`);
+      if (absent.length) lack('size', `the size field ${profile.size.field} has no option for ${absent.join(', ')}; it allows ${quoted(allowed) || 'none'}`);
     } else if (type !== 'string') lack('size', `the size field ${profile.size.field} is of type ${type ?? 'unknown'}, which can't hold a size name`);
   }
   const statuses = boardStatuses(c);
   const need = [...(profile.finish === 'review' ? ['Review'] : []), ...(profile.readyStatus ? [profile.readyStatus] : [])];
   for (const name of need)
-    if (!statuses.some((s) => same(s.name, name))) lack('statuses', `${c.project} has no "${name}" status, which the profile's ${name === 'Review' && profile.finish === 'review' ? '`finish: review`' : '`ready status`'} needs; it has ${listFields(statuses.map((s) => s.name))}`);
+    if (!statuses.some((s) => same(s.name, name))) lack('statuses', `${c.project} has no "${name}" status, which the profile's ${name === 'Review' && profile.finish === 'review' ? '`finish: review`' : '`ready status`'} needs; it has ${quoted(statuses.map((s) => s.name))}`);
   return problems;
 }
 

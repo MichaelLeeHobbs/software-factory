@@ -1,6 +1,6 @@
 # twg doctor
 
-The Jira verbs (`swf-card.mjs`, `jira-claude-session.mjs`) refuse with exit 4 when the installed twg lacks a command or flag they send, and Jira ones need the board's fields and statuses the profile names. This step runs their check each night so a gap shows before a session trips on it. It reads; it fixes nothing, files nothing and writes nothing in any repo.
+The verb scripts (`swf-card.mjs`, `jira-claude-session.mjs`, `swf-change.mjs`) refuse with exit 4 when the installed twg lacks a command or flag they send, and the Jira ones need the board's fields and statuses the profile names. This step runs their check each night so a gap shows before a session trips on it. It reads; it fixes nothing, files nothing and writes nothing in any repo.
 
 ## Unattended run
 
