@@ -1,12 +1,18 @@
 // What the fake `claude` answers for evals/planning: plans that name their arm, case and run, judge answers built from
-// the key in the prompt and from state.judged["<arm>.<case>"] (or an array of them, one per scoring), and blind picks.
+// the key in the prompt and from state.judged["<arm>.<case>"] (or an array of them, one per scoring), and blind picks
+// that prefer "simplest" to "today" and "today" to "none" (state.blindFails makes that call fail).
 const FINE = { missed: 0, extra: 0, unlisted: 0, simpler: 'chosen' };
 const DECOYS = { 'Build a partner platform': { missed: 0, extra: 6 }, 'Add one environment variable': { missed: 4, extra: 0 } };
 
 const inside = (prompt, tag) => prompt.split(`<${tag}>\n`)[1].split(`\n</${tag}>`)[0];
 
 export default ({ prompt, state, n }) => {
-  if (prompt.includes('<plan-a>')) return 'PICK: A\nWHY: PRIVATE-WHY';
+  if (prompt.includes('<plan-a>')) {
+    if (state.blindFails) throw new Error('no blind read');
+    const a = inside(prompt, 'plan-a');
+    const wanted = prompt.includes('PLAN simplest.') ? 'simplest' : 'today';
+    return `PICK: ${a.startsWith(`PLAN ${wanted}.`) ? 'A' : 'B'}\nWHY: PRIVATE-WHY`;
+  }
   if (!prompt.includes('<plan>')) {
     const arm = prompt.includes('**Simplest thing that works:**') ? 'simplest' : prompt.includes('KISS and YAGNI') ? 'today' : 'none';
     return `PLAN ${arm}.${/CASE (\S+)/.exec(prompt)[1]} run ${n} PRIVATE-PLAN`;

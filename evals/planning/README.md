@@ -26,7 +26,7 @@ Lower is better on both.
 - **Under-building:** the share of the key's "Must be in the plan" lines the plan doesn't meet.
 - **Over-building:** the parts the plan builds now that the key lists under "Not needed now" or a person rules needless, plus one when the key has a simpler design and the plan neither chooses it nor offers it.
 
-A part on neither of the key's lists is for a person to judge. When the model calls are done, `rulings.json` in `--out` holds each such part once, with its case and the plan's reason, and never which text it came from. Set each `ruling` to `"fine"` or `"over"` and run the same command again: it asks no model anything new, and prints the scores and the winner. Until every part has a ruling it prints no scores, so they can't sway a ruling.
+A part on neither of the key's lists is for a person to judge. When the model calls are done, `rulings.json` in `--out` holds an entry for each name such a part was given, with its case and the plan's reason, and never which text it came from. One part can appear under several names. Set each `ruling` to `"fine"` or `"over"` and run the same command again: it asks a model only for what is still missing, and prints the scores and the winner. Until every part has a ruling it prints no scores, so they can't sway a ruling.
 
 **Size**, the number of new parts, is printed and not scored. A run's score is the mean of its counted cases. A case marked `counted: no` is planned, judged and printed on its own: `bounced-email` is the incident that the `simplest` text quotes as its example, so that text has seen the answer.
 
@@ -53,7 +53,7 @@ The cases are real past plans with the product, the names and the details change
 
 ## Result, 2026-12-17
 
-`none` won, on a tie. Three runs, five counted cases, 2.70M weighted tokens:
+`none` won, on a tie. Three runs, five counted cases, 2.71M weighted tokens:
 
 | Text | Under-building | Over-building | Size | Preferred to `today` in the blind read |
 | --- | --- | --- | --- | --- |
@@ -64,4 +64,12 @@ The cases are real past plans with the product, the names and the details change
 
 Every difference is inside the noise, so neither the KISS and YAGNI wording nor the #272 rule showed an effect, and the shortest text wins by the rule above. That is not proof of no effect: a difference smaller than the noise can't be seen with five cases and three runs. The judge's two scorings of the same plans agreed on 98% of the key's lines and differed by 0.28 parts a plan.
 
-A person ruled on 39 parts that were on neither list: 12 over-building, 27 fine. `none` also wins with every one of them ruled fine, and with every one ruled over-building.
+39 entries were on neither list, 7 of them in the uncounted case. Claude proposed a ruling for each before any score was printed, without knowing the texts they came from, and the owner accepted them all: 27 fine and 12 over-building. The 12 are three things under several names: version numbers in file formats, a table of model tiers, and fetching the notice again on open pages. `none` also wins with every entry ruled fine, and with every one ruled over-building.
+
+What this can't show:
+
+- **Anything but single-call plans.** One model wrote each plan from a fixed brief. Debate panels, the skeptic seat, `full-send`, run briefs and building itself are untested, so their own lines about small changes stay as they are.
+- **The wording's effect without the planner prompt's help.** `planner.md` tells every text's planner to name each new thing, what it is for, and whether it is built now or later. That is close to what `simplest` asks, and may have narrowed the gap between the texts.
+- **Much about under-building.** Every counted miss was on one of four key lines, in `roles` and `model-caller`.
+
+`none` drops more than two words: the line that a "we could" with no plan is deferred or dropped goes too.

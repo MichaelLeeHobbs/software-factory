@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { agreement, applyRulings, ARMS, decide, JUDGE, loadCases, main, noiseOf, parseCase, PLANNER, rulingsFor, scorePlan, setScore } from '../evals/planning/run.mjs';
+import { agreement, applyRulings, ARMS, decide, JUDGE, judgePrompt, loadCases, main, noiseOf, parseCase, PLANNER, rulingsFor, scorePlan, setScore, spend } from '../evals/planning/run.mjs';
 import { assertNoRealNames } from './fixtures/no-real-names.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
@@ -146,11 +146,12 @@ test('the two scorings agree at nine verdicts in ten and one part a plan, and no
 
 test('a whole run: each plan sees one rule text and the brief alone, the judge never sees which, and the added rule wins by building less', (t) => {
   const s = setUp(t);
-  s.answer({ judged: { 'today.one': { extra: 3 }, 'none.one': { extra: 3 }, 'simplest.one': { extra: 1 }, 'simplest.extra': { missed: 2, extra: 9 } } });
+  s.answer({ judged: { 'today.one': [{ extra: 3 }, { extra: 2 }], 'none.one': { extra: 3 }, 'simplest.one': { extra: 1 }, 'simplest.extra': { missed: 2, extra: 9 } } });
   const { code, text } = s.evaluate();
   assert.equal(code, 0, text);
   assert.match(text, /Winner: simplest/);
-  assert.match(text, /"simplest" was preferred to "today" in \d of 3/);
+  assert.match(text, /"none" was preferred to "today" in 0 of 3\./);
+  assert.match(text, /"simplest" was preferred to "today" in 3 of 3\./);
   assert.doesNotMatch(text, /PRIVATE/);
 
   const calls = s.calls();
@@ -164,11 +165,13 @@ test('a whole run: each plan sees one rule text and the brief alone, the judge n
   }
   for (const c of judged) {
     assert.equal(modelOf(c), JUDGE);
-    assert.doesNotMatch(c.prompt.split('<plan>')[0], /KISS|YAGNI|Simplest thing/);
+    const plan = /<plan>\n(PLAN \w+\.(\w+)[^\n]*)\n/.exec(c.prompt);
+    if (plan) assert.equal(c.prompt, judgePrompt(lf(join(EVAL, 'judge.md')), parseCase(plan[2], lf(join(s.cases, `${plan[2]}.md`))), plan[1]), 'nothing but the key and the plan');
   }
 
   const summary = s.summary();
-  assert.deepEqual([summary.winner, summary.scores.today.over, summary.scores.simplest.over, summary.scores.simplest.under], ['simplest', 3, 1, 0]);
+  assert.deepEqual([summary.winner, summary.scores.today.over, summary.scores.simplest.over, summary.scores.simplest.under], ['simplest', 2.5, 1, 0]);
+  assert.equal(summary.noise.over, 1);
   assert.deepEqual(summary.perCase.find((r) => r.id === 'extra').simplest, { under: 1, over: 9, size: 10 });
   assert.equal(summary.spent, calls.length * 250);
   assert.deepEqual(ARMS.map((a) => summary.perScoring[a].length), [6, 3, 3]);
@@ -202,11 +205,13 @@ test('unlisted parts hold back every score until a person has ruled, and the rer
 
 test('a judge that cannot tell the made-up plans apart stops the eval before any plan is written', (t) => {
   const s = setUp(t);
-  s.answer({ decoys: { 'Build a partner platform': { extra: 2 }, 'Add one environment variable': { missed: 4 } } });
-  const { code, text } = s.evaluate();
-  assert.equal(code, 1, text);
-  assert.match(text, /failed its self-check: it did not tell/);
-  assert.equal(s.calls().length, 2);
+  for (const [i, [extra, missed]] of [[2, 4], [6, 2]].entries()) {
+    s.answer({ decoys: { 'Build a partner platform': { extra }, 'Add one environment variable': { missed } } });
+    const { code, text } = s.run(['--out', `${s.out}-${i}`, '--cap', '1000000', '--cases', s.cases]);
+    assert.equal(code, 1, text);
+    assert.match(text, /failed its self-check: it did not tell/);
+    assert.equal(s.calls().length, 2 * (i + 1));
+  }
 });
 
 test('a judge that disagrees with itself stops the eval before the other two texts are planned', (t) => {
@@ -222,14 +227,33 @@ test('a judge that disagrees with itself stops the eval before the other two tex
 test('the cap holds over several model runs and over a resume', (t) => {
   const s = setUp(t, { model: { maxCap: 1000 } });
   s.answer();
-  const capped = () => s.run(['--out', s.out, '--cap', '3000', '--cases', s.cases]);
+  const capped = () => s.run(['--out', s.out, '--cap', '3100', '--cases', s.cases]);
   const { code, text } = capped();
   assert.equal(code, 3, text);
   assert.match(text, /stopped at the cap/);
   const asked = s.calls().length;
-  assert.ok(asked > 4 && asked * 250 <= 3000, `${asked} calls`);
+  assert.ok(asked > 4 && asked * 250 <= 3100, `${asked} calls`);
   assert.equal(capped().code, 3);
-  assert.ok(s.calls().length * 250 <= 3000);
+  assert.ok(s.calls().length * 250 <= 3100);
+});
+
+test('spending is counted however the same folder was spelled, and a folder beside it is not', (t) => {
+  const s = setUp(t);
+  mkdirSync(join(s.usageLog, '..'), { recursive: true });
+  const file = join(s.out, 'run-1', 'plans.jsonl');
+  const line = (out, weighted) => JSON.stringify({ out, weighted }) + '\n';
+  writeFileSync(s.usageLog, line(file, 100) + line(file.replaceAll('\\', '/').toUpperCase(), 20) + line(join(`${s.out}-2`, 'plans.jsonl'), 5000));
+  assert.deepEqual(spend(s.out), { spent: 120, largest: 100 });
+});
+
+test('fewer than three runs print scores and no winner, and a blind read that fails changes neither', (t) => {
+  const s = setUp(t);
+  s.answer({ blindFails: true, judged: { 'simplest.one': { extra: 0 }, 'today.one': { extra: 5 } } });
+  const { code, text } = s.evaluate(['--runs', '1']);
+  assert.equal(code, 1, text);
+  assert.match(text, /the blind read stopped, which changes no score/);
+  assert.match(text, /today +under 0\.000 +over 5\.000[^]*No winner: it needs at least 3 runs/);
+  assert.deepEqual([s.summary().winner, s.summary().blind], [null, null]);
 });
 
 test('a judge answer that does not fit the key is asked for once more, then exits 3 naming the plan and quoting nothing', (t) => {

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isMain } from '../../bin/swf-cli.mjs';
 import { configPath, expandHome, readConfig, usageLogPath } from '../../bin/swf-config.mjs';
 import { maxCap } from '../../bin/swf-model.mjs';
 import { insideGitRepo } from '../../bin/swf-session-extract.mjs';
+import { isInside, norm } from '../../bin/swf-worktree-owners.mjs';
 import { readJsonl } from '../../bin/upkeep-lib.mjs';
 import { askModel, claim, read, RunError, sha, UsageError } from '../corrections/run.mjs';
 import { newIsFirst, parsePick } from '../end-of-turn/blind.mjs';
@@ -139,8 +140,8 @@ function readRulings(file) {
   } catch {
     throw new RunError(`${file} is not JSON`);
   }
-  const bad = rows.find((r) => ![null, 'fine', 'over'].includes(r.ruling));
-  if (bad) throw new RunError(`rulings.json: the ruling for a part of ${bad.case} must be null, "fine" or "over"`);
+  const usable = (r) => typeof r?.case === 'string' && typeof r.part === 'string' && [null, 'fine', 'over'].includes(r.ruling);
+  if (!Array.isArray(rows) || !rows.every(usable)) throw new RunError(`${file}: every entry needs its "case" and "part", and a "ruling" of null, "fine" or "over"`);
   return rows;
 }
 
@@ -179,7 +180,7 @@ export function agreement(pairs) {
 
 // The usage log, not the answer files: it also holds the calls whose answer could not be read.
 export function spend(out) {
-  const weighted = readJsonl(usageLogPath(readConfig(configPath()))).filter((l) => typeof l.out === 'string' && l.out.startsWith(out + sep)).map((l) => l.weighted);
+  const weighted = readJsonl(usageLogPath(readConfig(configPath()))).filter((l) => typeof l.out === 'string' && isInside(norm(l.out), norm(out))).map((l) => l.weighted);
   return { spent: weighted.reduce((a, b) => a + b, 0), largest: Math.max(0, ...weighted) };
 }
 
