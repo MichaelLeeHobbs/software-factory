@@ -22,6 +22,13 @@ export const START_DATE_FIELD_NAME = 'Start date';
 export const EXIT = Object.freeze({ ok: 0, usage: 2, noField: 3, twg: 4, lost: 5, auth: 77 });
 const ATTEMPTS = 4;
 
+// What this script sends, for swf-card.mjs doctor's flag check.
+export const CALLS = {
+  meta: { command: 'jira workitem field update-metadata', flags: ['--id', '-o'] },
+  get: { command: 'jira workitem get', flags: ['--field', '-o'] },
+  update: { command: 'jira workitem update', flags: ['--id', '--fields-json-input'] },
+};
+
 export const USAGE = `Usage: jira-claude-session.mjs discover KEY | add|remove KEY SESSION_ID [--field customfield_N]
 
   discover KEY   find the "${SESSIONS_FIELD_NAME}" and "${START_DATE_FIELD_NAME}" field ids from KEY's edit metadata

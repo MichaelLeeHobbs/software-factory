@@ -72,7 +72,7 @@ test('repo-config: a plugin install, a .gitignore edit or an append to it', () =
 });
 
 test('leftovers: a card read gets nothing, a close, merge or filing does, a Jira transition only once it reports a finish status', () => {
-  for (const c of ['twg jira workitem view --id APP-1', 'gh issue view 12', 'gh pr view 12', 'git commit -m "then gh issue close 3"', 'gh issue list --search "gh pr merge"', ...['ready', 'start', 'reopen', 'edit', 'comment'].map((v) => `node ~/.claude/swf/bin/swf-card.mjs ${v} APP-1`)]) {
+  for (const c of ['twg jira workitem view --id APP-1', 'gh issue view 12', 'gh pr view 12', 'git commit -m "then gh issue close 3"', 'gh issue list --search "gh pr merge"', ...['ready', 'start', 'reopen', 'edit', 'comment', 'search', 'read', 'set', 'label', 'unlabel', 'assign', 'claim', 'release', 'link', 'nest', 'tie'].map((v) => `node ~/.claude/swf/bin/swf-card.mjs ${v} APP-1`)]) {
     assert.equal(bash(c), null, c);
   }
   const transition = 'twg jira workitem transition --id APP-1 --transition-id 31';

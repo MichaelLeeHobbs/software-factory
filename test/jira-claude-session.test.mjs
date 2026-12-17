@@ -149,3 +149,17 @@ it('passes exit 77 (auth) through so the agent asks the human to re-run twg setu
   const r = run(['add', 'APP-1', 'local_abc', '--field', F]);
   assert.equal(r.status, 77);
 });
+
+it('declares in CALLS every command and flag it sends, for swf-card doctor', async () => {
+  const { CALLS } = await import('../bin/jira-claude-session.mjs');
+  ctx = fakeTwgEnv({ fields: { 'APP-1': { [F]: ['other_1'] } }, meta: { 'APP-1': [{ id: F, name: 'Claude Sessions' }] } });
+  assert.equal(run(['add', 'APP-1', 'local_abc', '--field', F]).status, 0);
+  assert.equal(run(['discover', 'APP-1']).status, 0);
+  const declared = Object.values(CALLS);
+  for (const call of ctx.state().log) {
+    const line = call.join(' ');
+    const match = declared.find((c) => line.startsWith(`${c.command} `));
+    assert.ok(match, `${line} is not declared`);
+    for (const flag of call.filter((a) => a.startsWith('-'))) assert.ok(match.flags.includes(flag), `${flag} on ${match.command} is not declared`);
+  }
+});
