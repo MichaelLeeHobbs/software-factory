@@ -40,11 +40,16 @@ Exit codes: 0 it passes; 1 a run is below the mark, or there were fewer than ${R
 no mark; 2 usage or an unusable set, before any model call; 3 a model run stopped or an
 answer could not be read.`;
 
-class UsageError extends Error {}
-class RunError extends Error {}
+export class UsageError extends Error {}
+export class RunError extends Error {
+  constructor(message, stopped) {
+    super(message);
+    this.stopped = stopped;
+  }
+}
 
-const read = (file) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-const sha = (text) => createHash('sha256').update(text).digest('hex');
+export const read = (file) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+export const sha = (text) => createHash('sha256').update(text).digest('hex');
 
 const isMessage = (m) =>
   ['at', 'text', 'answers'].every((k) => typeof m?.[k] === 'string') &&
@@ -85,8 +90,8 @@ export function scoreRun(cases, counted) {
 }
 
 // Its stdout quotes the start of an answer it could not read, so only ids and the stop reason are passed on.
-function askModel(jobsFile, outFile, { cap, model }) {
-  const r = spawnSync(process.execPath, [join(ROOT, 'bin', 'swf-model.mjs'), 'run', '--in', jobsFile, '--out', outFile, '--cap', cap, '--model', model, '--expect', 'json', '--label', 'eval-corrections'], { encoding: 'utf8' });
+export function askModel(jobsFile, outFile, { cap, model, label, expect = 'json' }) {
+  const r = spawnSync(process.execPath, [join(ROOT, 'bin', 'swf-model.mjs'), 'run', '--in', jobsFile, '--out', outFile, '--cap', cap, '--model', model, '--expect', expect, '--label', label], { encoding: 'utf8' });
   if (r.status === 0) return;
   const records = (r.stdout ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const unread = records.filter((x) => x.t === 'bad_reply').map((x) => x.id);
@@ -97,6 +102,7 @@ function askModel(jobsFile, outFile, { cap, model }) {
       ...(unread.length ? [`no readable answer for ${unread.join(', ')}`] : []),
       ...(r.stderr ? [r.stderr.trim()] : []),
     ].join('\n'),
+    stopped,
   );
 }
 
@@ -134,7 +140,7 @@ function readCases(file) {
   }
 }
 
-function claim(out, stamp) {
+export function claim(out, stamp) {
   try {
     claimFolder(out, stamp);
   } catch (e) {
@@ -161,7 +167,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
       const [jobsFile, answersFile] = [join(dir, 'jobs.jsonl'), join(dir, 'answers.jsonl')];
       writeFileSync(jobsFile, jobs);
       io.err(`run ${k} of ${runs}: judging ${cases.length} messages on ${model}\n`);
-      askModel(jobsFile, answersFile, { cap, model });
+      askModel(jobsFile, answersFile, { cap, model, label: 'eval-corrections' });
       const counted = new Map(readJsonl(answersFile).map((x) => [x.id, x.answer?.counted]));
       const bad = cases.filter((c) => typeof counted.get(c.id) !== 'boolean').map((c) => c.id);
       if (bad.length) throw new RunError(`run ${k}: no "counted": true or false for ${bad.join(', ')}; delete their lines from ${answersFile} and run again`);
