@@ -1239,6 +1239,25 @@ describe('claim and release', () => {
     assert.deepEqual(r.json.restore, ['sess-0']);
   });
 
+  it('exits 1 at the read-back when another session marked the card between the first read and the write', () => {
+    claimed({ onGet: { 1: { [KEY]: { [MARK]: ['sess-0'] } } } });
+    const r = run('claim', KEY, '--session', ID);
+    refuses(r, 1, 'read-back', /claimed at the same time by another session: sess-0\. For each: still running, stop/);
+    assert.deepEqual(r.json.otherSessions, ['sess-0']);
+    assert.deepEqual(fieldsNow()[MARK], ['sess-0', ID]);
+  });
+
+  it("release passes when another session removed its own mark meanwhile, and names only the write's losses to restore", () => {
+    claimed({ onGet: { 1: { [KEY]: { [MARK]: [ID] } } } }, { [MARK]: ['sess-0', ID] });
+    const r = run('release', KEY, '--session', ID);
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(fieldsNow()[MARK], []);
+    claimed({ dropOnUpdate: ['sess-0'] }, { [MARK]: ['sess-0', ID] });
+    const lost = run('release', KEY, '--session', ID);
+    refuses(lost, 1, 'mark', /lost the marks of sess-0/);
+    assert.deepEqual(lost.json.restore, ['sess-0']);
+  });
+
   it('on a site with no Claude Sessions field, assigns and comments and says others cannot see the claim', () => {
     onBoard({}, { config: { jira: { sessionsField: null } } });
     const r = run('claim', KEY, '--session', ID);

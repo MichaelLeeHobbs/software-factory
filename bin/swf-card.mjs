@@ -1215,12 +1215,14 @@ async function claim(c) {
     if (card.assignee && accountOf(card.assignee) === undefined) run.twgFailed(`can't tell who ${key} is assigned to`, card.assignee);
     if (card.assignee && accountOf(card.assignee) !== me.id) run.refuse(`${key} is assigned to ${personName(card.assignee)}, not to you: ask the human before you take it over`);
   }
-  const others = ids.filter((id) => id !== session && !beside.includes(id));
-  if (others.length)
+  const othersIn = (list) => list.filter((id) => id !== session && !beside.includes(id));
+  const refuseOthers = (others, lead) =>
     run.refuse(
-      `${key} carries the mark of ${others.length === 1 ? 'another session' : 'other sessions'}: ${others.join(', ')}. For each: still running, stop and don't work the card; finished, run \`release ${key} --session <id>\`; can't tell, ask the human, then claim again with \`--beside <id>\``,
+      `${key} ${lead}${others.length === 1 ? 'another session' : 'other sessions'}: ${others.join(', ')}. For each: still running, stop and don't work the card; finished, run \`release ${key} --session <id>\`; can't tell, ask the human, then claim again with \`--beside <id>\``,
       { otherSessions: others },
     );
+  const others = othersIn(ids);
+  if (others.length) refuseOthers(others, 'carries the mark of ');
   run.step = 'comment';
   const commented = readComments(c).some((b) => namesSession(b, session));
 
@@ -1247,14 +1249,14 @@ async function claim(c) {
     const now = sessionIds(c, after[field]);
     readBack.sessions = now;
     if (!now.includes(session)) wrong.push("the session's mark is not there");
-    const lost = ids.filter((id) => id !== session && !now.includes(id));
-    if (lost.length) wrong.push(`the marks of ${lost.join(', ')} are gone: add each back with \`node ~/.claude/swf/bin/jira-claude-session.mjs add ${key} <id>\``);
   }
   if (!commented) {
     readBack.claimComments = readComments(c).filter((b) => namesSession(b, session)).length;
     if (!readBack.claimComments) wrong.push('the claim comment is not there');
   }
   if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
+  const newcomers = field ? othersIn(readBack.sessions).filter((id) => !ids.includes(id)) : [];
+  if (newcomers.length) refuseOthers(newcomers, 'carries your mark, but it was claimed at the same time by ');
   return `is claimed by session ${session}${markOnly ? ', its assignee left alone' : ', assigned to you'}${field ? '' : ', with no session mark: this site has no field for one'}`;
 }
 
@@ -1270,9 +1272,7 @@ async function release(c) {
   run.step = 'read-back';
   const now = sessionIds(c, readCard(c, ['status', field])[field]);
   run.detail.readBack.sessions = now;
-  const lost = ids.filter((id) => id !== session && !now.includes(id));
-  const wrong = [...(now.includes(session) ? ["the session's mark is still there"] : []), ...(lost.length ? [`the marks of ${lost.join(', ')} are gone`] : [])];
-  if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`, { restore: lost });
+  if (now.includes(session)) run.refuse(`${key} doesn't read back as written: the session's mark is still there`);
   return `no longer carries the mark of session ${session}; the assignee stays`;
 }
 
