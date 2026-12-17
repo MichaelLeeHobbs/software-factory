@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
-import { RATE_PRIOR, costLogPath, finishLine, parseReading, planCli, planLine, planLogPath, planView, recordMeasurement, runRate, tokensPerPercent } from '../bin/upkeep-plan.mjs';
+import { RATE_PRIOR, costLogPath, estimateLine, estimateTokens, finishLine, parseReading, planCli, planLine, planLogPath, planView, recordMeasurement, runRate, runsLogPath, tokensPerPercent } from '../bin/upkeep-plan.mjs';
+import { FIRST_RUN } from '../bin/upkeep-lib.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/upkeep-plan.mjs', import.meta.url));
 const HOUR = 3_600_000;
@@ -157,5 +158,68 @@ describe('upkeep-plan CLI', () => {
     assert.equal(r.status, 2);
     assert.match(r.stderr, /^--tokens is <low>-<high> weighted tokens/);
     assert.match(r.stderr, /Usage: upkeep-plan\.mjs/);
+  });
+});
+
+describe('the R8 estimate for an entry with no estimator of its own', () => {
+  it("scales the entry's last five runs' per-file rates on this machine, never below the cheapest run that covered no more files", () => {
+    const e = env();
+    writeLines(runsLogPath(e), [
+      { entry: 'debt-ledger', files: 10, tokens: 900_000 },
+      { entry: 'debt-ledger', files: 100, tokens: 200_000 },
+      { entry: 'debt-ledger', files: 50, tokens: 150_000 },
+      { entry: 'triage-todos', files: 1, tokens: 9_000_000 },
+      { entry: 'debt-ledger', files: 0, tokens: 1 },
+      ...Array.from({ length: 3 }, () => ({ entry: 'debt-ledger', files: 40, tokens: 100_000 })),
+    ]);
+    assert.deepEqual(estimateTokens({ entry: 'debt-ledger', files: 200, env: e }), { from: 'history', runs: 5, per_file: [2000, 3000], low: 400_000, point: 500_000, high: 600_000 });
+    assert.deepEqual(estimateTokens({ entry: 'debt-ledger', files: 10, env: e }), { from: 'history', runs: 5, per_file: [2000, 3000], low: 20_000, point: 25_000, high: 30_000 }, 'runs over more files set no floor');
+    assert.deepEqual(estimateTokens({ entry: 'debt-ledger', files: 45, env: e }), { from: 'history', runs: 5, per_file: [2000, 3000], low: 100_000, point: 112_500, high: 135_000 }, 'a 40-file run costing 100,000 floors a 45-file estimate');
+  });
+
+  it('widens a range built from fewer than three runs to at least half to double their mean rate', () => {
+    const e = env();
+    writeLines(runsLogPath(e), [{ entry: 'debt-ledger', files: 100, tokens: 1_000_000 }]);
+    const one = estimateTokens({ entry: 'debt-ledger', files: 300, env: e });
+    assert.deepEqual(one, { from: 'history', runs: 1, per_file: [5000, 20_000], low: 1_500_000, point: 3_000_000, high: 6_000_000 });
+    assert.equal(estimateLine('debt-ledger', 300, one), "Estimate: 1,500,000 to 6,000,000 weighted tokens for 300 files, from debt-ledger's last run on this machine (5,000 to 20,000 a file, at least half to double the mean until it has 3 runs).");
+    writeLines(runsLogPath(e), [{ entry: 'debt-ledger', files: 100, tokens: 1_000_000 }, { entry: 'debt-ledger', files: 100, tokens: 1_200_000 }, { entry: 'debt-ledger', files: 100, tokens: 800_000 }]);
+    assert.deepEqual(estimateTokens({ entry: 'debt-ledger', files: 100, env: e }).per_file, [8000, 12_000], 'three runs: their own spread');
+    assert.match(estimateLine('debt-ledger', 1, estimateTokens({ entry: 'debt-ledger', files: 1, env: e })), / for 1 file, /);
+  });
+
+  it("starts from survey.md's first-run figure, half to double, and says it is a guess; an unknown entry gets none", () => {
+    const e = env();
+    const est = estimateTokens({ entry: 'debt-ledger', files: 40, env: e });
+    assert.deepEqual(est, { from: 'first_run', runs: 0, per_file: [250, 1000], low: 10_000, point: 20_000, high: 40_000 });
+    assert.equal(estimateLine('debt-ledger', 40, est), "First run of debt-ledger on this machine: a guess, 10,000 to 40,000 weighted tokens for 40 files (survey.md's 500 a file, half to double).");
+    assert.equal(estimateTokens({ entry: 'constructor', files: 40, env: e }), null);
+  });
+
+  it("FIRST_RUN is survey.md's First run column", () => {
+    const survey = readFileSync(fileURLToPath(new URL('../skills/upkeep/references/survey.md', import.meta.url)), 'utf8').split(/\r?\n/);
+    const header = survey.findIndex((l) => /^\| Skill \| Domain \| Scope unit \|/.test(l));
+    const at = survey[header].split('|').map((c) => c.trim()).indexOf('First run');
+    const fromSurvey = {};
+    for (const line of survey.slice(header + 2)) {
+      if (!line.startsWith('|')) break;
+      const row = line.split('|').map((c) => c.trim());
+      fromSurvey[row[1]] = Number(row[at].replace(/,/g, ''));
+    }
+    assert.deepEqual({ ...FIRST_RUN }, fromSurvey);
+  });
+
+  it('estimate prints the range and its sentence before the window lines, and exits 2 with nothing to go on', () => {
+    const e = env({ plan: { weeklyTokens: 100_000_000 } });
+    writeLines(runsLogPath(e), [{ entry: 'debt-ledger', files: 100, tokens: 1_000_000 }]);
+    const out = planCli(['estimate', '--entry', 'debt-ledger', '--files', '200', '--weekly', '40@2026-12-14T09:00:00Z'], e, NOW);
+    assert.deepEqual(out.lines, [
+      "Estimate: 1,000,000 to 4,000,000 weighted tokens for 200 files, from debt-ledger's last run on this machine (5,000 to 20,000 a file, at least half to double the mean until it has 3 runs).",
+      'Weekly limit: 1% to 4% of it for this run, 56% to 59% left after; resets 2026-12-14T09:00:00Z.',
+    ]);
+    assert.throws(() => planCli(['estimate', '--files', '3'], e, NOW), /estimate needs --entry <entry>/);
+    const r = spawnSync(process.execPath, [CLI, 'estimate', '--entry', 'my-audit', '--files', '3'], { encoding: 'utf8', env: { ...process.env, ...env() } });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /^no runs of my-audit in .* and no first-run figure for it in survey\.md: estimate by hand/);
   });
 });

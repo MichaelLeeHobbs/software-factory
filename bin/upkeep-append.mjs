@@ -6,8 +6,11 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
+import { repoKey } from './swf-load.mjs';
 import { git } from './swf-profile.mjs';
-import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, readLines, runTool, scopeUnitProblem } from './upkeep-lib.mjs';
+import { runsLogPath } from './upkeep-plan.mjs';
+import { suiteCases } from './swf-test-delta.mjs';
+import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, readLines, runTool, scopeUnitProblem, suiteGrowth, suiteGrowthText } from './upkeep-lib.mjs';
 import { checkRecords, recordProblems } from './upkeep-records.mjs';
 
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo> [--stage <dir>]
@@ -19,7 +22,12 @@ export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo> [--stage <di
        upkeep-append.mjs check-records --root <repo> --base <rev> [--canaries <file>]...
 
 ledger, settled and line read one JSON object, on one line, from standard input and append it to
-  ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill")
+  ledger:  <ledger home>/ledger.jsonl, the run record (it needs a string "skill"; "tokens", a
+           whole number or null beside a non-empty "tokens_why"; and "files", a whole number
+           or null: missing_field when one is absent, bad_field when it has another value). A
+           run that passed in full (check "pass", degraded false, no empty=1, not carried)
+           with tokens and files above 0 is also logged to upkeep/runs.jsonl beside the
+           config for upkeep-plan.mjs estimate: {"t":"run_logged","path":"<file>"}
   settled: <ledger home>/<entry>/<package>/settled.jsonl, a decision (it needs a string
            "decision", and "open": true or a non-empty "rule", "lint" or "reason")
   line:    <ledger home>/<entry>/<package>/<name>.jsonl, such as a history line
@@ -27,8 +35,9 @@ write reads a whole file from standard input and replaces <ledger home>/<entry>/
 (<ledger home>/<name> without --entry), such as report.md or a catalog file. check writes
 nothing and reads no input: it is the launch check that the entry may run at that scope. It
 refuses while a decision's latest line in settled.jsonl is "open": true (unsettled), and, for
-an entry whose survey.md evidence is source or runtime, while the unit is not due by
-LEDGER.md "Due" (not_due; the facts on stderr). --due <n> replaces the survey's threshold;
+an entry whose survey.md evidence is source, runtime or suite, while the unit is not due by
+LEDGER.md "Due" (not_due; the facts on stderr). --due <n> replaces the survey's threshold
+(the percentage of cases for suite; its floor stays);
 --not-due runs a unit that is not due, on the owner's yes, and the record says "forced": true.
 --stage <dir> (a folder outside the repo, such as <work folder>/records) checks the input the
 same way but writes nothing in the home: it appends the step to <dir>/manifest.jsonl (a write's
@@ -75,7 +84,8 @@ Exit codes: 0 done; 1 done, but the file is not what it should be (something els
 it meanwhile; an appended record's line is null): check it, or check-records (or apply's
 check after writing) found problems, each named in "problems"; 2 nothing written: usage,
 a staged record apply's check refused (its "problems" name each), a bad manifest line,
-input that is empty, not UTF-8, not one JSON object on one line, lacking its key, or a
+input that is empty, not UTF-8, not one JSON object on one line, lacking its key (or a
+ledger line's tokens or files: missing_field, or bad_field for a bad value), or a
 .jsonl line that is not an object (line names it), two catalog homes (named on stderr), a
 scope the entry may not run at (wrong_scope or no_scope, named on stderr), or a check refused as
 unsettled or not_due (named on stderr); 3 internal error, such
@@ -110,7 +120,7 @@ const scopePath = (raw) => posix.normalize(raw).replace(/\/$/, '');
 
 // A package as a repo path, or null: relative, inside the repo, a name Windows can hold. A staged manifest's package
 // passes through here too, so a hand-edited one can't write outside the home.
-function packageOf(raw) {
+export function packageOf(raw) {
   if (typeof raw !== 'string') return null;
   const given = raw.replace(/\\/g, '/');
   const pkg = scopePath(given);
@@ -251,8 +261,13 @@ function lineFor(parsed, stdin) {
     }
   }
   if (parsed.kind === 'ledger') {
-    const { skill, scope } = JSON.parse(text);
-    if (typeof scope === 'string') refuseScope(skill, scopePath(scope.replace(/\\/g, '/')), 1);
+    const rec = JSON.parse(text);
+    if (typeof rec.scope === 'string') refuseScope(rec.skill, scopePath(rec.scope.replace(/\\/g, '/')), 1);
+    const problem = spendProblem(rec);
+    if (problem) {
+      process.stderr.write(`${problem.text}\n`);
+      throw new ToolError(1, problem.reason);
+    }
   }
   return text;
 }
@@ -266,7 +281,43 @@ function append(parsed, stdin) {
   appendFileSync(path, add);
   const after = readFileSync(path);
   const exact = after.equals(Buffer.concat([before, add]));
-  return { records: [{ t: 'appended', path, line: exact ? newlines(after) : null, shared }], exit: exact ? 0 : 1 };
+  const records = [{ t: 'appended', path, line: exact ? newlines(after) : null, shared }];
+  if (parsed.kind === 'ledger' && exact) records.push(...logRun(parsed.root, JSON.parse(text)));
+  return { records, exit: exact ? 0 : 1 };
+}
+
+const count = (v) => Number.isSafeInteger(v) && v >= 0;
+
+// R10: a new run record says what it spent and how many files it covered, or why the spend is unknown. Lines already
+// in a ledger without them stay valid.
+function spendProblem(rec) {
+  const why = typeof rec.tokens_why === 'string' && rec.tokens_why.trim();
+  const tokens = 'a ledger line needs "tokens", the weighted tokens upkeep-spend.mjs printed (a whole number), or "tokens": null with a non-empty "tokens_why" (R10)';
+  const files = 'a ledger line needs "files", R8\'s file count of the scope (a whole number), or null when it could not be counted (R10)';
+  if (!Object.hasOwn(rec, 'tokens')) return { reason: 'missing_field', text: tokens };
+  if (!(count(rec.tokens) || (rec.tokens === null && why))) return { reason: 'bad_field', text: tokens };
+  if (Object.hasOwn(rec, 'tokens_why') && !why) return { reason: 'bad_field', text: '"tokens_why" is a non-empty reason or left out (R10)' };
+  if (!Object.hasOwn(rec, 'files')) return { reason: 'missing_field', text: files };
+  if (!(count(rec.files) || rec.files === null)) return { reason: 'bad_field', text: files };
+  return null;
+}
+
+// The machine-wide run log upkeep-plan.mjs estimate learns from (R8): only a run that passed in full, spent and
+// covered files, since a carried, no-candidates, empty, degraded or partial run's rate says nothing about the next
+// full run. A failure to log leaves the ledger line in place.
+function logRun(root, rec) {
+  const full = rec.check === 'pass' && rec.degraded === false && typeof rec.carried !== 'string' && !/(^|;)empty=1(;|$)/.test(String(rec.comparable ?? ''));
+  if (!(full && rec.tokens > 0 && rec.files > 0)) return [];
+  const path = runsLogPath(process.env);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    const scope = scopePath(String(rec.scope ?? '.').replace(/\\/g, '/'));
+    appendFileSync(path, `${JSON.stringify({ at: rec.at ?? new Date().toISOString(), entry: rec.skill, scope, repo: repoKey(root), files: rec.files, tokens: rec.tokens })}\n`);
+    return [{ t: 'run_logged', path }];
+  } catch (e) {
+    process.stderr.write(`the run was not logged to ${path}: ${e.message}\n`);
+    return [];
+  }
 }
 
 // Through a temporary file and a rename, so a reader never sees half a report.
@@ -323,6 +374,13 @@ export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.no
   const at = Date.parse(last.at ?? '');
   const days = Number.isNaN(at) ? Infinity : Math.floor((now - at) / DAY);
   const since = `last run ${commit.slice(0, 7)} on ${String(last.at ?? 'an unknown date').slice(0, 10)}`;
+  if (rule.evidence === 'suite') {
+    const left = Number.isInteger(last.cases) && last.cases >= 0 ? last.cases : suiteCases(root, commit, pkg)?.cases;
+    const current = suiteCases(root, 'HEAD', pkg)?.cases;
+    if (left === undefined || current === undefined) return { due: true, why: `${since}; git could not count the scope's test cases`, commit };
+    const growth = suiteGrowth(left, current, threshold, rule.floor);
+    return { due: growth.due, why: `${since}, ${suiteGrowthText(growth)} in the scope's tests since (due at ${threshold}%, at least ${rule.floor})`, growth, commit };
+  }
   if (rule.evidence === 'runtime') return { due: days >= threshold, why: `${since}, ${days} days ago (due at ${threshold})` };
   const counted = git(root, ['rev-list', '--count', `${commit}..HEAD`, ...(pkg === '.' ? [] : ['--', pkg])], { timeout: 10000 });
   if (counted === null) return { due: true, why: `${since}; git could not count the commits since` };

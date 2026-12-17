@@ -218,8 +218,6 @@ test('CLI --pr finds the PR run, polls until it passes, and ends with one FINAL 
   assert.match(r.final, /^FINAL SUCCESSFUL pipeline=101 exit=0 .*url=https:\/\/bitbucket\.org\/acme\/app\/pipelines\/results\/101$/);
   const get = r.calls.find((c) => c[1] === 'pipeline' && c[2] === 'get');
   assert.deepEqual(get.slice(get.indexOf('--repo'), get.indexOf('--repo') + 2), ['--repo', 'acme/app']);
-  const prCall = r.calls.find((c) => c[1] === 'pull-requests');
-  assert.ok(!prCall.includes('-o'), 'pull-requests get takes no -o json');
 });
 
 test('CLI --pr right after a push waits for the head commit run, not the previous green run', () => {

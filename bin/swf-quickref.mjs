@@ -14,7 +14,7 @@ export const GROUPS = ['Start here', 'Managers', 'Planning', 'Building', 'Cards 
 // The order a person meets the skills in. A skill not listed sorts after these in its group, by name.
 const ORDER = [
   'start', 'help', 'publish-pages', 'manager',
-  'form-idea', 'thinking', 'shape-plan', 'debate-plan', 'explore',
+  'form-idea', 'thinking', 'shape-plan', 'debate-plan', 'plan-overview', 'explore',
   'run-plan', 'batch', 'write-tests', 'readme', 'full-send', 'full-stop',
   'find-work', 'triage-card', 'open-card', 'sweep-backlog', 'land-pr',
   'where-we-stand', 'one-by-one', 'sweep-sessions', 'upkeep', 'maintenance',

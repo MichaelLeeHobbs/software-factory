@@ -1,0 +1,11 @@
+reduce
+{"t":"now","at":"2026-11-15T12:00:00Z"}
+{"t":"unit","skill":"debt-ledger","scope":".","kind":"source","due":25,"applies":true,"absent":[]}
+{"t":"ledger","line":1,"text":"{\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-10T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":\"blanket\",\"value\":3,\"comparable\":\"mode=full;v=1\",\"report\":\".clean-code/debt-ledger/report.md\",\"tokens\":null,\"tokens_why\":\"upkeep-spend.mjs failed: no transcript\",\"files\":null}"}
+{"t":"report","line":1,"found":true,"commit":"aaaaaaa","value":3,"date":"2026-11-10"}
+{"t":"git","line":1,"ancestor":true,"commits":1}
+{"t":"ledger","line":2,"text":"{\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-10T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":\"blanket\",\"value\":3,\"comparable\":\"mode=full;v=1\",\"report\":\".clean-code/debt-ledger/report.md\",\"tokens\":null,\"files\":120}"}
+{"t":"ledger","line":3,"text":"{\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-10T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":\"blanket\",\"value\":3,\"comparable\":\"mode=full;v=1\",\"report\":\".clean-code/debt-ledger/report.md\",\"tokens\":900,\"tokens_why\":\"\",\"files\":120}"}
+{"t":"ledger","line":4,"text":"{\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-10T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":\"blanket\",\"value\":3,\"comparable\":\"mode=full;v=1\",\"report\":\".clean-code/debt-ledger/report.md\",\"tokens\":900,\"files\":\"120\"}"}
+{"t":"ledger","line":5,"text":"{\"skill\":\"debt-ledger\",\"scope\":\".\",\"at\":\"2026-11-08T10:00:00Z\",\"commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"check\":\"pass\",\"degraded\":false,\"metric\":\"blanket\",\"value\":5,\"comparable\":\"mode=full;v=1\",\"report\":\".clean-code/debt-ledger/report.md\",\"tokens\":700,\"tokens_why\":\"the transcript held only part of the run\",\"files\":118}"}
+{"t":"git","line":5,"ancestor":true,"commits":3}

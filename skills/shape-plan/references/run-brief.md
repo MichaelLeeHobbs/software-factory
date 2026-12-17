@@ -15,6 +15,8 @@ Write it so that a fresh session with no memory of the planning can build the wo
 
 **Design:** where the full design lives (a card comment, a doc path, a decision record; for a distill card, the findings note and the explore commits).
 
+**Overview:** the link to the plan's overview page (`swf:plan-overview`). Leave the line out when there is no page.
+
 **Ambition:** minimal change. (Or "exploratory, be bold" where the human asked for it. Absent means minimal change.)
 
 ### Decided, don't reopen
@@ -65,7 +67,7 @@ File count alone never earns `opus`; a stuck `sonnet` builder escalates (`run-pl
   - the headings `### Decided, don't reopen`, `### Out of scope`, `### Conventions`, `### Slices`, `### Sign-off`, `### Verify` and `### Stop and ask`, each with at least one line under it (`- None` counts);
   - under `### Slices`, a table with the columns Wave, Card, Repo, Owns, Skills and Needs, and at least one row.
 
-  Optional: **Ambition:** (absent means minimal change), the **Model** column (absent means `opus`), and `### Changes during the run`.
+  Optional: **Overview:** (absent means no page to update), **Ambition:** (absent means minimal change), the **Model** column (absent means `opus`), and `### Changes during the run`.
 - **For an epic, every child in the slices table exists,** is nested under the epic, and carries `blocks` links that match the `Needs` column.
 - **For a single card, the slices table has one row: the card itself,** wave 1, `Needs` none, and the card holds its own acceptance criteria. **Design** can point at its own description.
 - **The epic stays open until every child is finished** (the profile's `finish:` state). Only `run-plan` moves the epic, after its last child.

@@ -1,0 +1,15 @@
+reduce
+{"t":"now","at":"2026-11-15T12:00:00Z"}
+{"t":"unit","skill":"test-purge","scope":"a","kind":"suite","due":20,"applies":true,"absent":[],"floor":50}
+{"t":"unit","skill":"test-purge","scope":"b","kind":"suite","due":20,"applies":true,"absent":[],"floor":50}
+{"t":"unit","skill":"test-purge","scope":"c","kind":"suite","due":20,"applies":true,"absent":[],"floor":50}
+{"t":"unit","skill":"test-purge","scope":"d","kind":"suite","due":20,"applies":true,"absent":[]}
+{"t":"unit","skill":"test-purge","scope":"e","kind":"suite","due":20,"applies":true,"absent":[],"floor":50}
+{"t":"ledger","line":1,"text":"{\"skill\":\"test-purge\",\"scope\":\"a\",\"at\":\"2026-11-01T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":null,\"value\":null,\"comparable\":\"mode=full\",\"report\":null}"}
+{"t":"git","line":1,"ancestor":true,"commits":12,"cases_before":1000,"cases_after":1230}
+{"t":"ledger","line":2,"text":"{\"skill\":\"test-purge\",\"scope\":\"b\",\"at\":\"2026-11-02T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":null,\"value\":null,\"comparable\":\"mode=full\",\"report\":null}"}
+{"t":"git","line":2,"ancestor":true,"commits":3,"cases_before":100,"cases_after":149}
+{"t":"ledger","line":3,"text":"{\"skill\":\"test-purge\",\"scope\":\"c\",\"at\":\"2026-11-03T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":null,\"value\":null,\"comparable\":\"mode=full\",\"report\":null}"}
+{"t":"git","line":3,"ancestor":true,"commits":5}
+{"t":"ledger","line":4,"text":"{\"skill\":\"test-purge\",\"scope\":\"d\",\"at\":\"2026-11-04T10:00:00Z\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"check\":\"pass\",\"degraded\":false,\"metric\":null,\"value\":null,\"comparable\":\"mode=full\",\"report\":null}"}
+{"t":"git","line":4,"ancestor":true,"commits":7,"cases_before":400,"cases_after":320}

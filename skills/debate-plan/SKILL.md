@@ -15,9 +15,9 @@ metadata:
 
 A vague card becomes a design, slices and a short list of decisions, argued by people who would build it, use it and guard it. You are the coordinator: you brief the panels, run the rounds, settle facts in the code and write the report.
 
-**Read-only.** No edits, no branches, no cards moved until the human approves the report. If the request already says to build it ("plan it and build it"), the approval is in the request.
+**Read-only.** No edits, no branches, no cards moved until the human approves the report. If the request already says to build it ("plan it and build it"), the approval is in the request. The exception is the plan's [overview page](../plan-overview/SKILL.md), which you publish as the debate runs (section 4).
 
-**Called from `swf:shape-plan`:** the report goes back to it; it reviews the human's answers and files the cards.
+**Called from `swf:shape-plan`:** the report goes back to it, with the overview page's link when there is one (update the page it handed you rather than starting another); it reviews the human's answers and files the cards.
 
 ## 0. Load the project's conventions
 
@@ -62,6 +62,8 @@ Openings and rebuttals need one agent per builder: their independence is the poi
 
 Keep a round log (who spoke, who rebutted whom, what changed). The check reads it.
 
+**Overview page:** when the plan needs more than one card, run [swf:plan-overview](../plan-overview/SKILL.md) yourself, never a panel member, after the chair's merge and after each later round that changed the draft. Keep its link in the round log until it goes back to shape-plan or onto the epic; a session that [can't publish](../plan-overview/SKILL.md#when-the-session-cant-publish) has none.
+
 ## 5. Report
 
 In this order:
@@ -86,6 +88,7 @@ Don't run the debate again. Revise, then have one fresh subagent review only the
 
 - the design and decisions as a `comment` on the card, or on the epic for a multi-card plan;
 - the card re-scoped (`edit`), or slice cards filed in build order (`file`, `nest`, `link` blocks), read back on both sides;
+- the [overview page](../plan-overview/SKILL.md), when there is one, updated for the answers and the filed cards, and its link in the epic's description;
 - parked ideas in the card's or epic's description;
 - an architecture decision in the project's decision record if it keeps one, with the deferral triggers, the losing option's strongest point and the condition that would reverse it;
 - SRS rows per section 6 of the conventions pass.

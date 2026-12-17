@@ -22,7 +22,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"pattern-census","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"off_pattern_families","value":<n>,"comparable":"mode=full;definitions=<version>","report":"<path to report.md>"}
+{"skill":"pattern-census","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"off_pattern_families","value":<n>,"comparable":"mode=full;definitions=<version>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

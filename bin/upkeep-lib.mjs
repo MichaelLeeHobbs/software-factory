@@ -99,8 +99,9 @@ export const SCOPE_UNITS = Object.freeze({
   guardrails: 'repo',
 });
 
-// skills/upkeep/references/survey.md's "Evidence" and "Due" columns: the commits (source) or days (runtime) after which a
-// unit is due again; test/upkeep-scope.test.mjs fails when they differ.
+// skills/upkeep/references/survey.md's "Evidence" and "Due" columns: the commits (source), days (runtime) or percent of
+// the scope's test cases, at least `floor` cases (suite), after which a unit is due again;
+// test/upkeep-launch-gate.test.mjs fails when they differ.
 export const DUE = Object.freeze({
   'find-reinvention': { evidence: 'source', due: 25 },
   'find-component-reinvention': { evidence: 'source', due: 25 },
@@ -116,7 +117,7 @@ export const DUE = Object.freeze({
   'find-token-drift': { evidence: 'source', due: 25 },
   'pattern-census': { evidence: 'source', due: 25 },
   'test-garden': { evidence: 'runtime', due: 30 },
-  'test-purge': { evidence: 'none', due: null },
+  'test-purge': { evidence: 'suite', due: 20, floor: 50 },
   'optimize-comments': { evidence: 'none', due: null },
   'optimize-docs': { evidence: 'none', due: null },
   guardrails: { evidence: 'none', due: null },
@@ -144,6 +145,42 @@ export const CATALOG_KINDS = Object.freeze({
   'optimize-comments': { record: ['settled.jsonl'], state: [], output: [], owner: [] },
   'optimize-docs': { record: ['settled.jsonl'], state: [], output: [], owner: [] },
   guardrails: { record: ['settled.jsonl'], state: [], output: [], owner: [] },
+});
+
+// A suite unit's growth since its last run, as the ledger tool's ALGORITHM.md "Ratio" and "Due" compute it.
+export function suiteGrowth(before, after, percent, floor = 0) {
+  const added = after - before;
+  const need = Math.max(floor, Math.ceil((percent * before) / 100), 1);
+  return { before, after, added, need, due: added >= need };
+}
+
+export function suiteGrowthText({ before, added }) {
+  const share = before > 0 ? ` (${added < 0 ? '-' : '+'}${Math.trunc((Math.abs(added) * 100) / before)}%)` : '';
+  return `${added < 0 ? '' : '+'}${added} case${Math.abs(added) === 1 ? '' : 's'}${share}`;
+}
+
+// survey.md's "First run" column: weighted tokens a file, the R8 estimate before an entry has run on this machine
+// (upkeep-plan.mjs estimate). Guesses until runs.jsonl has a run of the entry; test/upkeep-plan.test.mjs fails when
+// they differ from the survey.
+export const FIRST_RUN = Object.freeze({
+  'find-reinvention': 3000,
+  'find-component-reinvention': 8000,
+  'vocabulary-drift': 2000,
+  'find-dependency-overlap': 1500,
+  'css-override-census': 1000,
+  'find-contract-drift': 3000,
+  'debt-ledger': 500,
+  'triage-todos': 1000,
+  'asset-garden': 1500,
+  'theme-parity': 2000,
+  'type-rhythm': 2000,
+  'find-token-drift': 800,
+  'pattern-census': 2500,
+  'test-garden': 1500,
+  'test-purge': 4000,
+  'optimize-comments': 3000,
+  'optimize-docs': 5000,
+  guardrails: 1000,
 });
 
 // Why `entry` may not run at `scope`, or null. An entry the survey doesn't list (a custom audit) is the owner's call.
