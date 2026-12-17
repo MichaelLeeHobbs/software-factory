@@ -71,7 +71,7 @@ function changesDependencies([tool, ...args]) {
 }
 
 const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
-const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card' };
+const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card', 'swf-change.mjs': 'swf-change' };
 const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
 
 // `A="x y"` is two tokens, `A=` and the value, which must not read as a word of the command.
@@ -163,8 +163,9 @@ const GITIGNORE_APPEND = />>?\s*["']?[^\s"';|&]*\.gitignore\b/;
 // A card closed, merged, filed or moved (Jira transitions only count once twg reports a finish status; swf-card's verb
 // already names one).
 function cardCall([tool, area, verb, sub, ...rest]) {
-  if (tool === 'swf-card' && ['close', 'review', 'file'].includes(area)) return { label: `swf-card ${area}` };
+  if ((tool === 'swf-card' && ['close', 'review', 'file'].includes(area)) || (tool === 'swf-change' && area === 'merge-change')) return { label: `${tool} ${area}` };
   if (tool === 'gh' && ((area === 'issue' && (verb === 'close' || verb === 'create')) || (area === 'pr' && verb === 'merge'))) return { label: `gh ${area} ${verb}` };
+  if (tool === 'twg' && ['bb', 'bitbucket'].includes(area) && ['pull-requests', 'prs'].includes(verb) && sub === 'merge') return { label: 'twg bb pull-requests merge' };
   if (tool !== 'twg' || area !== 'jira' || verb !== 'workitem') return null;
   if (sub === 'create') return { label: 'twg jira workitem create' };
   if (sub === 'transition' && rest.some((w) => w.startsWith('--transition-id'))) return { label: 'twg jira workitem transition', transition: true };

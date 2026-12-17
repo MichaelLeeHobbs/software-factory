@@ -1,18 +1,18 @@
 // The core of the scripts that carry out swf:verbs through twg: the verdict line and JSON detail, the exit codes,
 // the check that the installed twg has each flag used, and twg calls whose failures are sorted into those codes.
 // Nothing here knows Jira or Bitbucket.
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { runTwg, runTwgAsync, twgCommand, twgJson } from './twg-json.mjs';
+import { parseTwgOutput, runTwg, runTwgAsync, twgCommand, twgJson } from './twg-json.mjs';
 
 export const EXIT = Object.freeze({ ok: 0, refused: 1, usage: 2, twg: 4, auth: 77 });
 const MAX_LINE = 600;
 
 export class VerbError extends Error {
-  // `detail` is merged into the printed JSON.
-  constructor(message, exit, detail = {}) {
+  // `detail` is merged into the printed JSON. `lead` opens the verdict, ahead of what was already sent.
+  constructor(message, exit, detail = {}, lead = '') {
     super(message);
-    this.exit = exit;
-    this.detail = detail;
+    Object.assign(this, { exit, detail, lead });
   }
 }
 
@@ -52,14 +52,28 @@ export function windowsLineLength(args) {
 }
 const TOO_LONG = new Set(['ENAMETOOLONG', 'E2BIG']);
 
-const isAuth = (status, text) => status === EXIT.auth || /\bAUTH_INVALID\b/.test(text);
+const isAuth = (status, text) => status === EXIT.auth || /\bAUTH_INVALID\b|"statusCode":\s*401\b/.test(text);
+// Only the root help lists these global flags.
+const ROOT_FLAGS = ['-o', '--output-summary'];
+
+// The failure twg can print while exiting 0, else null.
+function refusalIn(stdout) {
+  // Searching a long log for JSON would take minutes.
+  if (!/^\s*\{/.test(stdout)) return null;
+  try {
+    const value = parseTwgOutput(stdout);
+    return value?.ok === false ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 // One verb's run. `calls` declares every twg call the script makes, as { <name>: { command, flags, optional } },
-// `optional` being flags only some twg versions have; `product` is what `twg setup` calls it. A failure is reported
-// under the `step` set when it happened.
+// `optional` being flags only some twg versions have; `product` is what `twg setup` calls it; `unwrap` is twgJson's. A
+// failure is reported under the `step` set when it happened.
 export class VerbRun {
-  constructor({ calls, product, env = process.env }) {
-    Object.assign(this, { calls, product, env, step: 'args', declared: new Map() });
+  constructor({ calls, product, unwrap = false, env = process.env }) {
+    Object.assign(this, { calls, product, unwrap, env, step: 'args', declared: new Map() });
     this.detail = { verb: null, key: null, ok: false, from: null, to: null, writes: [], readBack: {}, notes: [] };
   }
 
@@ -67,8 +81,8 @@ export class VerbRun {
     this.detail.notes.push(text);
   }
 
-  refuse(message, detail) {
-    throw new VerbError(message, EXIT.refused, detail);
+  refuse(message, detail, lead) {
+    throw new VerbError(message, EXIT.refused, detail, lead);
   }
 
   // A twg failure, or output this script can't read.
@@ -90,11 +104,10 @@ export class VerbRun {
   }
 
   async checkFlags(names) {
-    // -o is a global flag, which only the root help lists.
     const wanted = new Map();
     for (const { command, flags } of names.map((n) => this.calls[n])) {
       for (const flag of flags) {
-        const owner = flag === '-o' ? '' : command;
+        const owner = ROOT_FLAGS.includes(flag) ? '' : command;
         wanted.set(owner, (wanted.get(owner) ?? new Set()).add(flag));
       }
     }
@@ -124,10 +137,10 @@ export class VerbRun {
   }
 
   // Refuses a write whose body makes the command line longer than Windows takes. Elsewhere only the system knows its limit.
-  checkLength(name, flags) {
+  checkLength(name, flags, positionals) {
     if (process.platform !== 'win32') return;
     const [cmd, prefix] = twgCommand(this.env);
-    const length = windowsLineLength([cmd, ...prefix, ...this.args(name, flags)]);
+    const length = windowsLineLength([cmd, ...prefix, ...this.args(name, flags, positionals)]);
     if (length > WINDOWS_LINE_MAX) this.tooLong(`the command line would be ${length} characters, ${length - WINDOWS_LINE_MAX} more than the ${WINDOWS_LINE_MAX} Windows takes`);
   }
 
@@ -139,17 +152,27 @@ export class VerbRun {
   read(name, flags, positionals) {
     const args = this.args(name, flags, positionals);
     try {
-      return twgJson(args, { env: this.env });
+      return twgJson(args, { env: this.env, unwrap: this.unwrap });
     } catch (e) {
-      return this.twgFailed(`\`twg ${this.calls[name].command}\` failed: ${e.message || `exit ${e.status}`}`, e.message, { status: e.status });
+      const output = e.message.includes(e.stdout ?? '') ? e.message : e.stdout;
+      return this.twgFailed(`\`twg ${this.calls[name].command}\` failed: ${e.message || `exit ${e.status}`}`, output, { status: e.status });
     }
+  }
+
+  // A read whose answer is text, such as a diff.
+  readText(name, flags, positionals) {
+    const r = runTwg(this.args(name, flags, positionals), { env: this.env });
+    const command = `twg ${this.calls[name].command}`;
+    if (r.error) this.twgFailed(`could not run \`${command}\`: ${r.error.message}`);
+    if (r.status !== 0 || refusalIn(r.stdout)) this.twgFailed(`\`${command}\` failed: ${r.stderr || r.stdout || `exit ${r.status}`}`, r.stdout + r.stderr, { status: r.status });
+    return r.stdout;
   }
 
   // `record` describes the write once twg accepts it: { sent: '<noun phrase>', ... }. Returns what twg printed. A failure
   // that may have written all the same has `mayHaveWritten` in its detail.
-  write(name, flags, record) {
-    this.checkLength(name, flags);
-    const r = runTwg(this.args(name, flags), { env: this.env });
+  write(name, flags, record, positionals) {
+    this.checkLength(name, flags, positionals);
+    const r = runTwg(this.args(name, flags, positionals), { env: this.env });
     const command = `twg ${this.calls[name].command}`;
     if (r.error && !r.pid) {
       if (TOO_LONG.has(r.error.code)) this.tooLong(`the system refused its command line (${r.error.code})`);
@@ -157,10 +180,32 @@ export class VerbRun {
     }
     const output = `${r.stdout ?? ''}${r.stderr ?? ''}`;
     if (r.error || r.status === null) throw new VerbError(`\`${command}\` was stopped before it finished, so it may or may not have written`, EXIT.twg, { twg: output, mayHaveWritten: true });
-    if (r.status !== 0) this.twgFailed(`\`${command}\` was refused: ${r.stderr || r.stdout || `exit ${r.status}`}`, output, { status: r.status, exit: EXIT.refused });
+    if (r.status !== 0 || refusalIn(r.stdout)) this.twgFailed(`\`${command}\` was refused: ${r.stderr || r.stdout || `exit ${r.status}`}`, output, { status: r.status, exit: EXIT.refused });
     this.detail.writes.push({ step: this.step, ...record });
     return r.stdout;
   }
+}
+
+// twg's JSON, or exit 4 when the part a verb needs isn't there.
+export function part(run, value, what, ok) {
+  if (!ok(value)) run.twgFailed(`twg's output has changed: ${what}`, value ?? null);
+  return value;
+}
+
+export const usage = (message) => {
+  throw new VerbError(`${message} (--help prints the usage)`, EXIT.usage);
+};
+
+// A text file's content, less a byte order mark.
+export function readText(flag, path) {
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
+  } catch (e) {
+    throw new VerbError(`can't read ${flag}: ${e.message}`, EXIT.usage);
+  }
+  if (text.includes('\0')) throw new VerbError(`can't read ${flag}: it is not a text file`, EXIT.usage);
+  return text;
 }
 
 // Runs `act(run, argv)`, which returns what is now true, and prints the verdict line and the JSON detail.
@@ -180,8 +225,9 @@ export async function runVerb({ argv, usage, act, ...options }) {
   } catch (e) {
     exit = e instanceof VerbError ? e.exit : EXIT.twg;
     const done = detail.writes.map((w) => w.sent).join(', ');
-    Object.assign(detail, { step: run.step, error: e.message }, e instanceof VerbError ? e.detail : { stack: e.stack });
-    line = `FAIL ${detail.verb ?? '-'} step=${run.step} ${detail.key ?? '-'} ${done ? `already sent: ${done}; then ` : ''}${e.message}`;
+    const lead = e.lead ? `${e.lead}; ` : '';
+    Object.assign(detail, { step: run.step, error: `${lead}${e.message}` }, e instanceof VerbError ? e.detail : { stack: e.stack });
+    line = `FAIL ${detail.verb ?? '-'} step=${run.step} ${detail.key ?? '-'} ${lead}${done ? `already sent: ${done}; then ` : ''}${e.message}`;
   }
   process.stdout.write(`${oneLine(line)}\n${JSON.stringify(detail, null, 2)}\n`);
   return exit;

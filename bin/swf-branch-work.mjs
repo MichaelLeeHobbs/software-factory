@@ -176,7 +176,8 @@ export function branchWork({ run, baseRef, tips, exclude = [], mergedHeads = new
   for (const t of tips) {
     const { unique, fork } = walk(parents, t.sha);
     if (!unique.length) results.set(t.name, { verdict: 'clear', how: 'reachable', left: [], unique: 0 });
-    else if (mergedHeads.has(t.sha)) results.set(t.name, { verdict: 'clear', how: 'merged-change', left: [], unique: unique.length });
+    // Bitbucket shows only 12 characters of a pull request's head.
+    else if (mergedHeads.has(t.sha) || mergedHeads.has(t.sha.slice(0, 12))) results.set(t.name, { verdict: 'clear', how: 'merged-change', left: [], unique: unique.length });
     else open.push({ ...t, unique, fork });
   }
   const isMerge = (s) => parents.get(s).length > 1;
