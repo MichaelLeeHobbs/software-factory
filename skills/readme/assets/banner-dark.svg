@@ -16,7 +16,8 @@
 <!-- Below this line the light and dark files are the same: edit one, copy it to the other. -->
 <rect class="card" x="0.5" y="0.5" width="999" height="439" rx="16"/>
 
-<!-- Logo: swap in the project's own mark, or drop it and move the name to x="40". Name: max 10 characters. -->
+<!-- Logo: swap in the project's own mark, or drop it and move the name to x="40". Name: max 10 characters, counting each m and w as two.
+     Longer: drop the logo, and at x="40" use font-size 52 for max 12, or 40 for max 16. -->
 <rect class="accent" x="40" y="56" width="50" height="50" rx="12"/>
 <path class="card" d="M65 66 L80 96 H50 Z"/>
 <text class="ink" x="108" y="100" font-size="58" font-weight="800" letter-spacing="-1.5">acme</text>

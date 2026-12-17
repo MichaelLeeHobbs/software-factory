@@ -10,20 +10,26 @@ How to fill in the templates in `assets/`, and what keeps an SVG readable on eve
 4. Copy everything below the "same in both" comment from the light file to the dark one. Only `<style>` differs.
 5. Delete the template comments, and search both files for leftover `acme` and `00`.
 
-**Show only real output.** Run the command and copy its lines. You may cut lines, but not reword them. Replace private paths and names with neutral ones. For a library, show a call and the value it returned.
+**Show only real output.** Run the command and copy its lines. You may leave lines out, and replace private paths and names with neutral ones. A command that is too long may wrap at an argument, with a trailing `\`, and a long output line at a space; the rest goes on the next line, 20 lower. Reword nothing else. For a library, show a call and the value it returned.
 
 **Leave room for wider fonts.** Each reader gets their own system's font, and some are a fifth wider than yours. Each template comment gives the most characters a line can hold in a wide font. If a text is longer, cut words before you shrink the font.
+
+**A name over 10 characters** needs the logo's space. Drop the logo, move the name to `x="40"`, and set it at 52, which holds 12 characters, or at 40, which holds 16. Count each m and w as two, for the 10 as well. Measured in Verdana; for anything longer, render it in Verdana and look.
 
 **Escape** `&`, `<` and `>` as `&amp;`, `&lt;` and `&gt;` in the text.
 
 ## Serve the pair
 
 ```html
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
   <img alt="acme: finds the API routes nobody calls. In acme/app, ..." src="docs/assets/banner-light.svg" width="100%">
 </picture>
+</p>
 ```
+
+Keep the `<p>`: GitHub gives a bare `<picture>` no bottom margin, so the next paragraph would touch the image.
 
 **The alt text says everything the picture says**: the name, the claim, every number with its scope, and what the example output shows. It can be several sentences. Someone who never sees the image should miss nothing.
 
