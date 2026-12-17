@@ -18,6 +18,8 @@ const MAX_BUFFER = 1024 * 1024 * 1024;
 // Before 2.39 patch-id ignores a binary diff's index line, so any two binary changes to one path get the same id.
 export const PATCH_ID_MIN = [2, 39];
 const CHUNK = 100;
+// merge-base reads no stdin and a Windows command line holds about 32,000 characters.
+const MERGE_BASE_CHUNK = 400;
 
 // One deadline for a whole run. With `partial`, a call that fails or runs out of time returns what it printed so
 // far, for batch calls read up to where they stopped.
@@ -97,10 +99,9 @@ function fillPatchIds(run, shas, cache) {
   return true;
 }
 
-// By ancestry, never by commit time: a wrong clock can stamp a commit earlier than its own ancestor (#298). merge-base
-// reads no stdin and a Windows command line holds about 32,000 characters, so each call takes `chunk` commits and the
-// answer so far. Null when the commits have no common ancestor.
-export function commonAncestor(run, shas, chunk = 400) {
+// By ancestry, never by commit time: a wrong clock can stamp a commit earlier than its own ancestor (#298). Each call
+// takes `chunk` commits and the answer so far. Null when the commits have no common ancestor.
+export function commonAncestor(run, shas, chunk = MERGE_BASE_CHUNK) {
   let found = shas[0];
   for (let i = 1; i < shas.length; i += chunk) {
     try {
