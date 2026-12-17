@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-Part of #124; fixes #111, #209, #251, #252, #253, #254, #255, #256, #257, #258, #259, #260, #261, #262, #266, #270, #271, #279, #281, #286, #292 and #298.
+Part of #124; fixes #111, #209, #251, #252, #253, #254, #255, #256, #257, #258, #259, #260, #261, #262, #266, #270, #271, #279, #281, #286, #289, #292 and #298.
 
 - **New skill: `/swf:readme`** writes or reworks a repo's README (#111). It reads the code, asks you only what the code can't say, and offers three hooks for you to pick from. Every number has a source, what it is, why and install stay out of folds, and facts from an existing README are kept. It comes with light and dark templates for a banner and a row of number tiles. One fresh agent scores the result from screenshots, one fix pass follows, and it stops there.
   - `swf-readme.mjs check <README>` checks any README: content a first-time reader needs hidden in a fold, vague fold titles, proof after install, links into a closed fold, missing images or alt text, SVGs without a light and dark pair, and SVGs that load or run anything.
@@ -58,6 +58,7 @@ Part of #124; fixes #111, #209, #251, #252, #253, #254, #255, #256, #257, #258, 
 - `swf-branch-prune` and `swf-unpushed --all-branches` no longer report a rebased or cherry-picked branch as unmerged when the commits the branches start from were made in the same second (#271), or when one carries an earlier commit time than its own ancestor, as a wrong clock leaves it (#298).
 - **The growth-check tests no longer fail at random on Windows** (#266). Each side of a growth check repeats its work until it has used about 80 ms of CPU, five steps of the Windows CPU timer, so a short side no longer reads as 0.
 - **`upkeep-append apply` can be run again** (#286). A retry after a try that died or exited 1 no longer repeats the ledger, settled and history lines that already landed; each prints `already_there` with its line number. A run is logged to `runs.jsonl` once, also when the retry goes into a fresh worktree, so it no longer counts twice in the next estimate.
+- **Performance reference docs** (#289). `docs/performance/` holds one file per problem, starting with Windows Defender's CPU cost under many process launches: how to measure it, what cuts it and what each fix gives up in security. The stray-process guidance links there, and when `swf-capacity.mjs` refuses on CPU its JSON has a `see` line with the address; `summary` is unchanged.
 
 By hand: optional: say "publish my swf pages" to update the asks page's wording about when a manager reads it and add the new skills to your Quick Reference.
 

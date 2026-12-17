@@ -57,7 +57,7 @@ Never kill a tree whose command line or working folder contains a session's scra
 
 ## High CPU with no culprit
 
-Task Manager shows each process as a share of **all** cores: on a 24-core machine a single-threaded eslint maxing its core shows as about 4%, so "51% total, nothing over 4%" usually means ten-plus busy processes. For real numbers, sample `Get-Counter '\Process(*)\% Processor Time'` and divide by the core count (ignore `_total` and `idle`). `Get-Process` reports 0 CPU for protected processes such as antivirus engines; only the counters show their load. Task Manager's total counts turbo boost, so it reads higher than the per-process numbers added up. Antivirus exclusions and policy keys need an admin shell: hand the human the command instead of retrying.
+Task Manager shows each process as a share of **all** cores: on a 24-core machine a single-threaded eslint maxing its core shows as about 4%, so "51% total, nothing over 4%" usually means ten-plus busy processes. For real numbers, sample `Get-Counter '\Process(*)\% Processor Time'` and divide by the core count (ignore `_total` and `idle`). `Get-Process` reports 0 CPU for protected processes such as antivirus engines; only the counters show their load. Task Manager's total counts turbo boost, so it reads higher than the per-process numbers added up. Antivirus exclusions and policy keys need an admin shell: hand the human the command instead of retrying. For known causes and what fixes them, see [docs/performance](../../../docs/performance/README.md).
 
 ## PowerShell gotchas
 
