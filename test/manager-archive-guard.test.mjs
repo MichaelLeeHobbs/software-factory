@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GUARDS } from '../hooks/pre-tool-use.mjs';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ledgerText } from '../bin/swf-manager-ledger.mjs';
@@ -209,7 +210,7 @@ test('errors and missing data allow the call', () => {
 test('hooks.json wires every guard through the plugin root', () => {
   const { hooks } = JSON.parse(readFileSync(join(root, 'hooks', 'hooks.json'), 'utf8'));
   const commands = Object.values(hooks).flat().flatMap((m) => m.hooks.map((h) => h.command));
-  for (const name of ['manager-timer-guard', 'manager-open-asks', 'manager-archive-guard', 'swf-guard']) {
+  for (const name of ['manager-timer-guard', 'manager-open-asks', 'manager-archive-guard', 'pre-tool-use']) {
     assert.ok(commands.some((c) => c.includes(`"\${CLAUDE_PLUGIN_ROOT}/hooks/${name}.mjs"`)), name);
   }
   const matcher = new RegExp(hooks.PreToolUse[0].matcher);
@@ -218,14 +219,9 @@ test('hooks.json wires every guard through the plugin root', () => {
   assert.ok(!matcher.test('mcp__ccd_session_mgmt__unarchive_session'));
 });
 
-test('hooks.json runs the write guard once, before every Write and Edit, inside 5 seconds', () => {
-  const { hooks } = JSON.parse(readFileSync(join(root, 'hooks', 'hooks.json'), 'utf8'));
-  const guard = (event) => (hooks[event] ?? []).filter((m) => m.hooks.some((h) => h.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-guard.mjs"'));
-  for (const event of Object.keys(hooks).filter((e) => e !== 'PreToolUse')) assert.equal(guard(event).length, 0, event);
-  assert.equal(guard('PostToolUse').length, 0);
-  const entries = guard('PreToolUse');
+test('the dispatcher runs the write guard once, before every Write and Edit, and nothing else does', () => {
+  assert.doesNotMatch(readFileSync(join(root, 'hooks', 'hooks.json'), 'utf8'), /hooks\/swf-guard\.mjs/);
+  const entries = GUARDS.filter((g) => g.hook === 'swf-guard');
   assert.equal(entries.length, 1);
-  assert.equal(entries[0].hooks[0].timeout, 5);
-  // The harness matches a name list exactly, not as an unanchored pattern.
-  assert.deepEqual(entries[0].matcher.split('|').sort(), ['Edit', 'Write']);
+  assert.deepEqual(['Write', 'Edit', 'MultiEdit', 'TodoWrite', 'mcp__x__Write', 'Bash'].filter((t) => entries[0].tools.test(t)), ['Write', 'Edit']);
 });
