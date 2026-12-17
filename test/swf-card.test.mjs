@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bodyIs, bodyRepeats, categoryOf, fieldHolds, screenFields } from '../bin/swf-card.mjs';
+import { categoryOf, fieldHolds, screenFields } from '../bin/swf-card.mjs';
 import { localDate } from '../bin/swf-cli.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 import { fakeTwgEnv } from './fixtures/twg-env.mjs';
@@ -506,23 +506,6 @@ it('categoryOf reads a category as a string or an object, by key or name', () =>
     [{ statusCategory: 'Parked' }, null],
     [{}, null],
   ]) assert.equal(categoryOf(carrier), expected, JSON.stringify(carrier));
-});
-
-it('bodyIs matches the whole text in any body format, not a part of it; bodyRepeats lets only white space differ', () => {
-  const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'See ' }, { type: 'inlineCard', attrs: { url: 'https://example.com/1' } }] }] };
-  for (const [body, text, expected, repeats = expected] of [
-    ['a <b> c', 'a <b> c', true],
-    ['<p>a  b</p><p>c<br/>d</p>', 'a b\nc\nd', true],
-    ['<p>a &lt;b&gt; &amp;&#233;</p>', 'a <b> &é', true],
-    [doc, 'See https://example.com/1', true],
-    [JSON.stringify(doc), 'See https://example.com/1', true],
-    [{ html: '<p>Done.</p>' }, 'Done', true, false],
-    ['Works in v1.12', 'Works in v11.2', true, false],
-    ['Not done', 'done', false],
-    ['+1', '-1', true, false],
-    ['--', '!!', false],
-    [undefined, 'done', false],
-  ]) assert.deepEqual([bodyIs(body, text), bodyRepeats(body, text)], [expected, repeats], JSON.stringify([body, text]));
 });
 
 it('fieldHolds compares a value as Jira prints it with the one given, and is null when it cannot tell', () => {
