@@ -54,10 +54,11 @@ Check:, Method:), that each report holds R8's Approval line (not a carried or no
 report), and that no canary ID appears in a changed catalog file. A home git ignores is not
 committable: it prints "committable": false with the problem not_committable (apply still
 exits 0 there: there is no PR). A failed git call is the problem git_failed. apply may be run
-again on the same folders, after a try that died or exited 1: it prints already_there, with
-the line's number, instead of appending a ledger line the ledger already holds, or the
-settled and line steps an earlier try left at the end of their file. ledger, settled and
-line themselves always append.
+again on the same folders in the same order, after a try that died or exited 1: it prints
+already_there, with the line's number, instead of appending a ledger line the ledger already
+holds, or the settled and line steps an earlier try left at the end of their file. Other
+folders or another order can repeat settled and line steps. ledger, settled and line
+themselves always append.
 A .jsonl file must hold one JSON object per non-empty line. Empty input is refused unless --empty says
 the file is meant to be empty.
 The ledger home is the one LEDGER.md "Where" names: in a linked worktree whose
