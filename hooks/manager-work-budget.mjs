@@ -59,8 +59,10 @@ const isCheckSegment = (segment) => {
     return !RESEARCH_SUBCOMMANDS[first].test(sub ?? '');
   }
   if (first !== 'node') return false;
-  const script = words.slice(1).find((w) => !w.startsWith('-'));
-  return !!script && CHECK_SCRIPTS.has(basename(script.replace(/\\/g, '/')));
+  const script = basename((words.slice(1).find((w) => !w.startsWith('-')) ?? '').replace(/\\/g, '/'));
+  // Its other modes are the transcript digs the budget is there to stop.
+  if (script === 'swf-session-extract.mjs') return words.includes('--human');
+  return CHECK_SCRIPTS.has(script);
 };
 
 const isCheckCommand = (command) =>

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isMain } from '../../bin/swf-cli.mjs';
+import { readJsonl } from '../../bin/upkeep-lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -249,7 +250,6 @@ function recordJudgeStart(dir, pass, nowMs) {
   return judged[pass] ?? null;
 }
 
-const readJsonl = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const writeJsonl = (file, rows) => writeFileSync(file, rows.map((r) => JSON.stringify(r) + '\n').join(''));
 
 function model(jobsFile, outFile, { cap, name, label }) {
