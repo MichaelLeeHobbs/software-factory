@@ -135,9 +135,11 @@ test('a squash merge that main later rewrote is found only through the merged ch
   commit('c.txt', 'rewritten\n', 'main rewrites c.txt');
   pushMain();
   assert.deepEqual(prune().unmerged.map((u) => u.name), ['sq']);
-  const res = prune({ mergedHeads: [tip] });
-  assert.deepEqual(res.wouldDelete, ['sq']);
-  assert.equal(res.how['merged-change'], 1);
+  for (const head of [tip, tip.slice(0, 12)]) {
+    const res = prune({ mergedHeads: [head] });
+    assert.deepEqual(res.wouldDelete, ['sq'], head);
+    assert.equal(res.how['merged-change'], 1);
+  }
 });
 
 test('a branch made from origin/main tracks origin/main and is still a candidate; its own live upstream keeps it', () => {
