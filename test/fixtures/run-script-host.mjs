@@ -2,6 +2,7 @@
 import cp from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { inspect } from 'node:util';
@@ -44,14 +45,25 @@ if (threadChildren) {
   cp.spawn = inThread(spawn, spawnScript);
   cp.spawnSync = inThread(spawnSync, runScript);
 }
+// The real one reads the whole process's environment, not this thread's: a test's temp home would be ignored and the
+// script would work on the developer's own ~/.claude.
+const { homedir } = os;
+os.homedir = () => process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] || homedir();
 syncBuiltinESMExports();
 Object.defineProperty(process, 'stdin', { value: Readable.from(input.length ? [input] : []) });
 
 process.on('uncaughtExceptionMonitor', (e) => out.stderr.push(Buffer.from(`${inspect(e)}\n`)));
-process.on('exit', (code) => {
+// Reported after the script's own exit listeners, which can still print or change the exit code.
+const { emit } = process;
+process.emit = function (event, ...args) {
+  const heard = emit.call(this, event, ...args);
+  if (event === 'exit') report(process.exitCode ?? args[0]);
+  return heard;
+};
+function report(code) {
   const text = (name) => Buffer.concat(out[name]).toString('utf8');
   port.postMessage({ status: code, stdout: text('stdout'), stderr: text('stderr') });
   Atomics.store(done, 0, 1);
   Atomics.notify(done, 0);
-});
+}
 await import(pathToFileURL(script));

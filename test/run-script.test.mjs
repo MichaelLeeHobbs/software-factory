@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { runScript } from './fixtures/run-script.mjs';
 
+// These tests are about the threads that switch turns off.
+delete process.env.SWF_TEST_SPAWN;
+
 const dir = mkdtempSync(join(tmpdir(), 'run-script-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -36,19 +39,20 @@ test('a script in a thread sees the args, stdin, env and folder a process would,
   const script = scriptFile(
     'echo.mjs',
     `import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-const env = Object.entries(process.env).filter(([k]) => /^(ONLY|path)$/i.test(k)).map(([k, v]) => [k.toUpperCase(), v]).sort();
-console.log(JSON.stringify({ args: process.argv.slice(2), main: import.meta.url === pathToFileURL(process.argv[1]).href, stdin: readFileSync(0).toString('hex'), env, path: process.env.PATH, cwd: process.cwd(), exec: process.execPath }));
+const env = Object.entries(process.env).filter(([k]) => /^(ONLY|GONE|path)$/i.test(k)).map(([k, v]) => [k.toUpperCase(), v]).sort();
+console.log(JSON.stringify({ args: process.argv.slice(2), main: import.meta.url === pathToFileURL(process.argv[1]).href, stdin: readFileSync(0).toString('hex'), env, path: process.env.PATH, cwd: process.cwd(), home: homedir(), exec: process.execPath }));
 process.stdout.write(Buffer.from('caf\\u00e9\\n'));
 console.error('to stderr');
 `,
   );
-  const options = { cwd: join(dir, 'cwd'), input: Buffer.from([0x7b, 0xff, 0x0a]), env: { ...process.env, ONLY: 'here' } };
+  const options = { cwd: join(dir, 'cwd'), input: Buffer.from([0x7b, 0xff, 0x0a]), env: { ...process.env, ONLY: 'here', GONE: undefined, HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home') } };
   const home = process.cwd();
   const result = threaded(script, ['--flag', 'two words'], options);
   assert.deepEqual(result, spawned(script, ['--flag', 'two words'], options));
   const seen = JSON.parse(result.stdout.split('\n')[0]);
-  assert.deepEqual([seen.args, seen.main, seen.stdin], [['--flag', 'two words'], true, '7bff0a']);
+  assert.deepEqual([seen.args, seen.main, seen.stdin, seen.home], [['--flag', 'two words'], true, '7bff0a', join(dir, 'home')]);
   assert.equal(process.cwd(), home);
 });
 
@@ -65,6 +69,7 @@ for (const [name, code, status] of [
   ['an exitCode set after an await', "await new Promise((r) => setTimeout(r, 5));\nconsole.log('a');\nprocess.exitCode = 4;\n", 4],
   ['a throw', "console.log('a');\nthrow new Error('boom');\n", 1],
   ['an unhandled rejection', "console.log('a');\nPromise.reject(new Error('boom'));\nsetTimeout(() => console.log('b'), 1000);\n", 1],
+  ['an exit listener that sets the code', "process.on('exit', () => {\n  console.log('a');\n  process.exitCode = 7;\n});\n", 7],
   ['a clean end', "console.log('a');\n", 0],
 ])
   test(`${name} ends a thread with the exit code and output it gives a process`, () => {
@@ -99,5 +104,6 @@ c.on('close', (code) => console.log(JSON.stringify([sync.status, sync.stdout, co
 
 test('a script that never ends fails the test that ran it', () => {
   const script = scriptFile('hang.mjs', "if (process.argv[2]) setInterval(() => {}, 1000);\n");
-  assert.throws(() => threaded(script, ['hang'], { timeout: 1000 }), /did not finish in 1000 ms/);
+  runScript(script);
+  assert.throws(() => runScript(script, ['hang'], { timeout: 1000 }), /did not finish in 1000 ms/);
 });

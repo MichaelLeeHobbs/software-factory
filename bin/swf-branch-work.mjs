@@ -104,7 +104,12 @@ function oldest(run, shas) {
   const first = Math.min(...stamped.map(([time]) => Number(time)));
   const tied = stamped.filter(([time]) => Number(time) === first).map(([, sha]) => sha);
   if (tied.length === 1) return tied[0];
-  return run(['merge-base', '--octopus', ...tied], { partial: true }).out.trim() || null;
+  try {
+    return run(['merge-base', '--octopus', ...tied]).trim();
+  } catch (e) {
+    if (e.status === 1) return null;
+    throw e;
+  }
 }
 
 // `git merge-tree --stdin -z` prints, per line: a status (1 clean, 0 conflict), the result tree, for a conflict the

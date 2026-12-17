@@ -12,7 +12,7 @@ function startThread(script, args, { env = process.env, input = '', threadChildr
   const { port1, port2 } = new MessageChannel();
   const worker = new Worker(HOST, {
     argv: args,
-    env: { ...env },
+    env: Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined)),
     execArgv: [],
     workerData: { script, input: Buffer.from(input), port: port2, done, threadChildren, child },
     transferList: [port2],
@@ -25,18 +25,21 @@ function startThread(script, args, { env = process.env, input = '', threadChildr
 // spawnSync(process.execPath, [script, ...args], { env, cwd, input, encoding: 'utf8' }) without the process: the script
 // runs whole, its isMain block included, in a worker thread. On Windows the virus scanner inspects every process
 // launch, and the suite made thousands (#271). With `threadChildren`, node scripts this script starts run in threads
-// too. A thread can't show signals or a child that inherits stdio: spawn those for real.
+// too, without the cwd and timeout it gives them. A thread can't show signals, a child that inherits stdio, TZ from
+// `env`, process.chdir() or fs.writeSync(1): spawn those for real.
 //
 // The first run of each script in a test file is a real process, so every script is still proven as one. A test that
 // passes alone and fails in its file, or the reverse, may have found a difference between the two: SWF_TEST_SPAWN=1
 // makes every run real.
 const spawned = new Set();
+const unfinished = (script, args, timeout) => new Error(`${script} ${args.join(' ')} did not finish in ${timeout} ms`);
 
 export function runScript(script, args = [], { cwd, timeout = 120_000, ...options } = {}) {
   if (isMainThread && (process.env.SWF_TEST_SPAWN || !spawned.has(script))) {
     spawned.add(script);
     const { env, input } = options;
     const { status, stdout, stderr, error } = spawnSync(process.execPath, [script, ...args], { cwd, timeout, env, input, encoding: 'utf8' });
+    if (error?.code === 'ETIMEDOUT') throw unfinished(script, args, timeout);
     if (error) throw error;
     return { status, stdout, stderr };
   }
@@ -51,7 +54,7 @@ export function runScript(script, args = [], { cwd, timeout = 120_000, ...option
     port.close();
     if (ended) return result;
     worker.terminate();
-    throw new Error(`${script} ${args.join(' ')} did not finish in ${timeout} ms`);
+    throw unfinished(script, args, timeout);
   } finally {
     if (cwd) process.chdir(home);
   }
