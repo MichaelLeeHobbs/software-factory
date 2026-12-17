@@ -47,7 +47,7 @@ A skill started by "you or Claude" also runs when you ask for it in plain words;
 | `swf:session-postmortem` | Sessions | you or Claude | Why a session went wrong, and the skill, rule or brief fix that would have changed it (costly) |
 | `swf:upkeep` | Upkeep | you or Claude | On-demand code health: finders, censuses and gardeners (never scheduled) (costly) |
 | `swf:architecture-review` | Upkeep | you or Claude | Judge a repo's architecture, list where the code breaks its own rules, and keep the architecture doc true (costly) |
-| `swf:maintenance` | Upkeep | you or Claude | Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, and whether twg has what the Jira verbs need |
+| `swf:maintenance` | Upkeep | you or Claude | Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, and whether twg has what the Jira and Bitbucket verbs need |
 | `swf:verbs` | Adapters | you or Claude | The verb contract every skill uses for cards and PRs |
 | `swf:jira` | Adapters | you or Claude | Tracker adapter for Jira |
 | `swf:github-issues` | Adapters | you or Claude | Tracker adapter for GitHub issues |

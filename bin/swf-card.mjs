@@ -7,7 +7,7 @@ import { changeSession, findField, CALLS as SESSION_CALLS, START_DATE_FIELD_NAME
 import { CALLS as CHANGE_CALLS } from './swf-change.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
-import { readProfile } from './swf-profile.mjs';
+import { readProfile, twgProducts } from './swf-profile.mjs';
 import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, ROOT_FLAGS, runVerb, usage, VerbError, VerbRun } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput, runTwg } from './twg-json.mjs';
@@ -54,12 +54,14 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
                                                      \`finish\` status, not-planned to Done
   close <KEY> duplicate-of <OTHER> --reason <text>   the same, after linking it as a duplicate
   reopen <KEY> --reason <text> [--to <status>]       comment the reason, then move it to the To Do status
-  doctor [--flags-only]                              check the installed twg: its version, every command and flag
-                                                     this script, jira-claude-session.mjs and swf-change.mjs send,
-                                                     each gap with the scripts that use it, the sign-in, and,
-                                                     in a repo whose profile says \`tracker: jira\`, that the board has
-                                                     the cached field ids, the size field and the statuses the profile
-                                                     needs; --flags-only stops after the flags
+  doctor [--flags-only] [--all]                      check the installed twg: its version, and every command and flag
+                                                     the scripts the profile uses send (\`tracker: jira\`: this script
+                                                     and jira-claude-session.mjs; \`host: bitbucket\`: swf-change.mjs),
+                                                     each gap with the scripts that use it; for Jira, the sign-in and
+                                                     that the board has the cached field ids, the size field and the
+                                                     statuses the profile needs. Outside a repo, or with --all, every
+                                                     script, each gap with its product. --flags-only stops after the
+                                                     flags
 
   --repo <dir>          the repo whose Factory profile to read (default: the current folder)
   --body-file <file>    the body, in markdown
@@ -133,7 +135,7 @@ export const VERBS = {
   link: { act: link, calls: [...WRITES, 'link'] },
   nest: { act: nest, calls: [...WRITES, 'parent'], options: { replace: { type: 'boolean' } } },
   tie: { act: tie, calls: [...WRITES, 'remoteLinks', 'tie'], options: { change: string, title: string } },
-  doctor: { act: doctor, calls: [], options: { 'flags-only': { type: 'boolean' } } },
+  doctor: { act: doctor, calls: [], options: { 'flags-only': { type: 'boolean' }, all: { type: 'boolean' } } },
   file: { act: file, calls: ['person', 'editFields', 'create', 'priority', 'card'], options: { ...TEXT, assignee: string, labels: string, parent: string, priority: string, type: string } },
   edit: { act: edit, calls: ['editFields', 'edit', 'card'], options: TEXT },
   comment: { act: comment, calls: ['editFields', 'person', ...COMMENTS], options: { 'body-file': string, mention: strings } },
@@ -1342,14 +1344,22 @@ async function tie(c) {
   return `links ${change}. ${SEEN_BY_KEY}`;
 }
 
-// The scripts whose twg calls doctor checks, each with its CALLS.
-const CHECKED = { 'swf-card.mjs': CALLS, 'jira-claude-session.mjs': SESSION_CALLS, 'swf-change.mjs': CHANGE_CALLS };
+// The scripts whose twg calls doctor checks, by the product they reach, each with its CALLS.
+const CHECKED = {
+  jira: { 'swf-card.mjs': CALLS, 'jira-claude-session.mjs': SESSION_CALLS },
+  bitbucket: { 'swf-change.mjs': CHANGE_CALLS },
+};
+const PRODUCT_NAMES = { jira: 'Jira', bitbucket: 'Bitbucket' };
+const productOf = Object.fromEntries(Object.entries(CHECKED).flatMap(([product, scripts]) => Object.keys(scripts).map((s) => [s, product])));
 const PROBLEM_ORDER = [EXIT.twg, EXIT.auth, EXIT.refused];
 
-// Every command and flag the scripts send, each command's --help on its own so one failure hides none of the others.
-async function flagProblems(env) {
+// Every command and flag the products' scripts send, each command's --help on its own so one failure hides none of the
+// others. With more than one product, each gap says whose it is.
+async function flagProblems(env, products) {
   const wanted = new Map();
-  for (const [script, calls] of Object.entries(CHECKED)) {
+  const scripts = products.flatMap((p) => Object.entries(CHECKED[p]));
+  const whose = (names) => (products.length > 1 ? ` (${[...new Set([...names].map((s) => PRODUCT_NAMES[productOf[s]]))].join(', ')})` : '');
+  for (const [script, calls] of scripts) {
     for (const { command, flags } of Object.values(calls)) {
       for (const flag of flags) {
         const owner = ROOT_FLAGS.includes(flag) ? '' : command;
@@ -1362,15 +1372,16 @@ async function flagProblems(env) {
   const results = await Promise.all(
     [...wanted].map(async ([command, flags]) => {
       const check = new VerbRun({ calls: { it: { command, flags: [...flags.keys()] } }, product: command.startsWith('bb ') ? 'bitbucket' : 'jira', env });
-      const users = (flag) => [...flags.get(flag)].join(', ');
+      const used = (flag) => [...flags.get(flag)].join(', ');
       try {
         await check.checkFlags(['it']);
         return null;
       } catch (e) {
         if (!(e instanceof VerbError)) throw e;
         const missing = e.detail?.missingFlags?.[0]?.flags;
-        const all = [...new Set([...flags.values()].flatMap((s) => [...s]))].join(', ');
-        return { exit: e.exit, check: `twg ${command}`.trim(), why: missing ? `lacks ${missing.map((f) => `${f} (used by ${users(f)})`).join(', ')}` : `${e.message}, used by ${all}` };
+        const users = new Set((missing ?? [...flags.keys()]).flatMap((f) => [...flags.get(f)]));
+        const check = `twg ${command}`.trim() + whose(users);
+        return { exit: e.exit, check, why: missing ? `lacks ${missing.map((f) => `${f} (used by ${used(f)})`).join(', ')}` : `${e.message}, used by ${[...users].join(', ')}` };
       }
     }),
   );
@@ -1422,6 +1433,18 @@ async function doctor(c) {
     throw new VerbError(problems.map((p) => `${p.check}: ${p.why}`).join('; '), exit);
   };
 
+  // A repo is checked for the products its profile reaches; elsewhere, or with --all, every script is.
+  run.step = 'profile';
+  const read = readProfile(c.repo);
+  const products = read.ok && !c.all ? twgProducts(read.profile) : Object.keys(CHECKED);
+  run.detail.products = products;
+  if (!products.length) {
+    run.note('the profile names neither `tracker: jira` nor `host: bitbucket`, so no script here sends twg calls');
+    return 'nothing to check: the profile uses neither Jira nor Bitbucket (--all checks every script)';
+  }
+  if (!read.ok && !c.all) run.note(`no profile could be read (${read.errors[0].message}), so every script was checked`);
+  const scope = products.length > 1 ? 'the scripts send' : `the ${PRODUCT_NAMES[products[0]]} scripts send`;
+
   run.step = 'version';
   const v = runTwg(['--version'], { env: run.env, timeout: 30_000 });
   if (v.error || v.status !== 0) {
@@ -1432,9 +1455,13 @@ async function doctor(c) {
   checks.push({ check: 'version', ok: true, what: run.detail.version });
 
   run.step = 'flags';
-  const flags = await flagProblems(run.env);
+  const flags = await flagProblems(run.env, products);
   record('flags', flags.problems);
-  if (flagsOnly) return verdict(`twg ${run.detail.version} has every command and flag the scripts send`);
+  if (flagsOnly) return verdict(`twg ${run.detail.version} has every command and flag ${scope}`);
+  if (!products.includes('jira')) {
+    run.note('the sign-in and board checks are Jira\'s, so they were not run');
+    return verdict(`twg ${run.detail.version} has every command and flag ${scope}`);
+  }
 
   // A check that couldn't run is a problem too, never a pass.
   const attempt = (check, fn) => {
@@ -1449,16 +1476,14 @@ async function doctor(c) {
   attempt('auth', () => void whoAmI(c));
   if (problems.some((p) => p.exit === EXIT.auth)) return verdict();
 
-  run.step = 'profile';
-  const read = readProfile(c.repo);
   if (!read.ok || read.profile.tracker.kind !== 'jira') {
     run.note('not in a repo whose profile says `tracker: jira`, so no board was checked');
-    return verdict(`twg ${run.detail.version} has every command and flag the scripts send and is signed in; no board was checked`);
+    return verdict(`twg ${run.detail.version} has every command and flag ${scope} and is signed in; no board was checked`);
   }
   c.project = read.profile.tracker.project;
   run.detail.key = c.project;
   attempt('board', () => boardProblems(c, read.profile));
-  return verdict(`twg ${run.detail.version} has every command and flag the scripts send, is signed in, and ${c.project} has what the profile needs`);
+  return verdict(`twg ${run.detail.version} has every command and flag ${scope}, is signed in, and ${c.project} has what the profile needs`);
 }
 
 const labelList = (text) => {
@@ -1571,7 +1596,7 @@ function readArgs(run, original) {
   if (verb === 'search') return { verb, repo: values.repo, ...readSearch(values, positionals) };
   if (verb === 'doctor') {
     if (positionals.length) usage(`unexpected "${positionals[0]}"`);
-    return { verb, repo: values.repo, flagsOnly: Boolean(values['flags-only']) };
+    return { verb, repo: values.repo, flagsOnly: Boolean(values['flags-only']), all: Boolean(values.all) };
   }
   if (verb === 'read') {
     if (!positionals.length) usage('no card key given');

@@ -1377,7 +1377,7 @@ describe('doctor', () => {
     board();
     const r = run('doctor');
     assert.equal(r.exit, 0, r.line);
-    assert.match(r.line, /^OK doctor PROJ twg 1\.4\.5 has every command and flag the scripts send, is signed in, and PROJ has what the profile needs$/);
+    assert.match(r.line, /^OK doctor PROJ twg 1\.4\.5 has every command and flag the Jira scripts send, is signed in, and PROJ has what the profile needs$/);
     assert.deepEqual(r.json.checks.map((c) => [c.check, c.ok]), [['version', true], ['flags', true], ['auth', true], ['board', true]]);
     assert.deepEqual(writes(), []);
   });
@@ -1402,9 +1402,40 @@ describe('doctor', () => {
     board({ hideFlags: ['jira workitem update --fields-json-input', 'jira workitem update --story-points', 'jira workitem similar', 'bb pull-requests merge --merge-strategy'], statuses: { PROJ: [] } });
     const r = run('doctor');
     refuses(r, 4, 'flags', /twg jira workitem update: lacks --story-points \(used by swf-card\.mjs\), --fields-json-input \(used by swf-card\.mjs, jira-claude-session\.mjs\);/);
-    assert.match(r.line, /twg bb pull-requests merge: lacks --merge-strategy \(used by swf-change\.mjs\)/);
     assert.match(r.line, /twg jira workitem similar: .*unknown command.*used by swf-card\.mjs/);
+    assert.doesNotMatch(r.line, /merge-strategy/, 'a Jira repo is not told about a Bitbucket flag');
+    assert.deepEqual(r.json.products, ['jira']);
     assert.ok(r.json.problems.some((p) => p.exit === 1 && p.area === 'board'));
+  });
+
+  const HIDDEN = ['jira workitem update --story-points', 'bb pull-requests merge --merge-strategy'];
+  const profileOf = (...lines) => writeFileSync(join(ctx.repo, 'CLAUDE.md'), `## Factory profile\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n`);
+
+  it('in a repo on Jira and Bitbucket checks all three scripts, each gap with its product', () => {
+    board({ hideFlags: HIDDEN });
+    profileOf('tracker: jira PROJ', 'host: bitbucket acme/app');
+    const r = run('doctor', '--flags-only');
+    refuses(r, 4, 'flags', /twg jira workitem update \(Jira\): lacks --story-points/);
+    assert.match(r.line, /twg bb pull-requests merge \(Bitbucket\): lacks --merge-strategy/);
+    assert.deepEqual(r.json.products, ['jira', 'bitbucket']);
+  });
+
+  it('in a repo that uses neither, says so and calls no twg', () => {
+    board({ hideFlags: HIDDEN });
+    profileOf('tracker: github-issues', 'host: github acme/app');
+    const r = run('doctor');
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /nothing to check: the profile uses neither Jira nor Bitbucket/);
+    assert.equal(ctx.state().log, undefined);
+  });
+
+  it('outside a repo, or with --all, checks every script, each gap with its product', () => {
+    board({ hideFlags: HIDDEN });
+    for (const r of [outside('--flags-only'), run('doctor', '--flags-only', '--all')]) {
+      refuses(r, 4, 'flags', /twg jira workitem update \(Jira\): lacks --story-points \(used by swf-card\.mjs\)/);
+      assert.match(r.line, /twg bb pull-requests merge \(Bitbucket\): lacks --merge-strategy \(used by swf-change\.mjs\)/);
+      assert.deepEqual(r.json.products, ['jira', 'bitbucket']);
+    }
   });
 
   it('exits 77 when twg is not signed in', () => {

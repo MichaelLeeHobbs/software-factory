@@ -1,6 +1,6 @@
 // SessionStart: tells the person when the shared files in ~/.claude/swf/ lag the running plugin (every
 // session start until the install script runs), and when a newer swf is out (up to 3 sessions a day per
-// version), and when the installed twg lacks a command or flag the Jira verb scripts send (the same limit). It never
+// version), and when the installed twg lacks a command or flag the verb scripts this repo uses send (the same limit). It never
 // installs or updates anything itself (decision on issue #47). Silent for an inline
 // --plugin-dir load, a subagent, and `claude -p` or SDK runs. Any error says nothing: this runs at every
 // session start and must never trap one.
@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readConfig } from '../bin/swf-config.mjs';
 import { log } from './lib/manager-session.mjs';
-import { checkDue, twgCheckFile, twgFile, twgKey, twgNotice as tellTwg, usesTwg } from './lib/twg-check.mjs';
+import { checkDue, twgCheckFile, twgFile, twgKey, twgNotice as tellTwg, twgScope } from './lib/twg-check.mjs';
 import {
   checkEnabled,
   compareVersions,
@@ -87,14 +87,15 @@ function notices(cwd) {
   return msgs;
 }
 
-// Starts the twg flag check when this twg build has no answer yet, and returns the notice a finished one left. Never
-// runs twg itself.
+// Starts the twg flag check when this twg build has no answer yet for the products used here, and returns the notice
+// a finished one left. Never runs twg itself.
 function twgNotice(dataDir, config, cwd) {
-  if (!usesTwg(config, cwd)) return null;
+  const scope = twgScope(config, cwd);
+  if (!scope) return null;
   const file = twgFile();
   if (!file) return null;
-  const key = twgKey(file);
-  const path = twgCheckFile(dataDir);
+  const key = `${twgKey(file)}|${scope.set}`;
+  const path = twgCheckFile(dataDir, scope.set);
   let state = {};
   try {
     state = JSON.parse(readFileSync(path, 'utf8'));
@@ -107,7 +108,7 @@ function twgNotice(dataDir, config, cwd) {
     writeFileSync(path, JSON.stringify(state));
   }
   if (start) {
-    spawn(process.execPath, [join(here, 'twg-check.mjs'), dataDir, key], { detached: true, stdio: 'ignore', windowsHide: true })
+    spawn(process.execPath, [join(here, 'twg-check.mjs'), path, key, ...scope.args], { detached: true, stdio: 'ignore', windowsHide: true })
       .on('error', (err) => log(HOOK, `twg check not started: ${err?.message ?? err}`))
       .unref();
   }

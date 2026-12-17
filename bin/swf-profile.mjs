@@ -536,6 +536,9 @@ export function parseProfile(text, { remoteUrl = null, fileName = 'CLAUDE.md' } 
   return parseBlock(lines.slice(block.start, block.end), { firstLine: block.start + 1, remoteUrl });
 }
 
+// The products a profile reaches through twg, in a fixed order: `jira` for its tracker, `bitbucket` for its host.
+export const twgProducts = (profile) => [profile?.tracker?.kind === 'jira' && 'jira', profile?.host?.kind === 'bitbucket' && 'bitbucket'].filter(Boolean);
+
 export function git(dir, args, { timeout, env } = {}) {
   try {
     return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout, env: env && { ...process.env, ...env } }).trim();

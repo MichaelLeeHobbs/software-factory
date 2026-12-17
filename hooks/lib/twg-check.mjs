@@ -1,13 +1,14 @@
-// The background check that the installed twg has every command and flag the Jira verb scripts send: session-start.mjs
-// starts it once per twg build and tells the person what it found missing.
+// The background check that the installed twg has every command and flag the verb scripts a repo uses send:
+// session-start.mjs starts it once per twg build and set of products, and tells the person what it found missing.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { repoRoot } from '../../bin/swf-cli.mjs';
-import { parseProfile, SOURCES } from '../../bin/swf-profile.mjs';
+import { parseProfile, SOURCES, twgProducts } from '../../bin/swf-profile.mjs';
 import { TELLS_PER_DAY } from './update-check.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
-export const twgCheckFile = (dataDir) => join(dataDir, 'twg-check.json');
+// One file for each set of products, so one set's clean result never hides another's gap.
+export const twgCheckFile = (dataDir, set) => join(dataDir, `twg-check-${set}.json`);
 
 // The file `twg` runs, or null when there is none. `SWF_TWG` overrides it, as for the scripts.
 export function twgFile(env = process.env) {
@@ -27,19 +28,19 @@ export function twgKey(file) {
   return `${file}|${s.size}|${s.mtimeMs}`;
 }
 
-// Whether this machine uses twg for the factory: a `jira` section in the swf config, or a repo profile naming Jira or
-// Bitbucket.
-export function usesTwg(config, cwd) {
-  if (config?.jira) return true;
+// What to check here, as doctor would: in a repo with a profile, the products it reaches through twg (`set`, and
+// `--repo` for doctor); else every script when the swf config has a `jira` section. Null when there is nothing to check.
+export function twgScope(config, cwd) {
   const root = cwd && repoRoot(cwd);
-  if (!root) return false;
-  for (const name of SOURCES) {
+  for (const name of root ? SOURCES : []) {
     const path = join(root, name);
     if (!existsSync(path)) continue;
-    const { profile } = parseProfile(readFileSync(path, 'utf8'), { fileName: name });
-    if (profile?.tracker?.kind === 'jira' || profile?.host?.kind === 'bitbucket') return true;
+    const { ok, profile } = parseProfile(readFileSync(path, 'utf8'), { fileName: name });
+    if (!ok) continue;
+    const products = twgProducts(profile);
+    return products.length ? { set: products.join('+'), args: ['--repo', root] } : null;
   }
-  return false;
+  return config?.jira ? { set: 'all', args: ['--all'] } : null;
 }
 
 // Whether a run is due for `key`: none has given an answer for it, and none started in the last day.
@@ -54,5 +55,5 @@ export function twgNotice(state, now = Date.now()) {
   if (count >= TELLS_PER_DAY) return null;
   Object.assign(state, { toldAt: fresh ? state.toldAt : new Date(now).toISOString(), toldCount: count + 1 });
   const list = missing.map((p) => `${p.check}: ${p.why}`).join('; ');
-  return `swf: the installed twg (${state.result.version ?? 'unknown version'}) lacks what the Jira verbs need, so they will refuse until it is upgraded: ${list}. Upgrade twg, or run \`node ~/.claude/swf/bin/swf-card.mjs doctor\` for the full check.`;
+  return `swf: the installed twg (${state.result.version ?? 'unknown version'}) lacks what the verb scripts here need, so they will refuse until it is upgraded: ${list}. Upgrade twg, or run \`node ~/.claude/swf/bin/swf-card.mjs doctor\` for the full check.`;
 }

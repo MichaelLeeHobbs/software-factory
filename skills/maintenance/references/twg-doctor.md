@@ -6,10 +6,10 @@ The verb scripts (`swf-card.mjs`, `jira-claude-session.mjs`, `swf-change.mjs`) r
 
 Skip the step, saying so in one line, when `twg` is not installed (`twg --version` fails) and `~/.claude/swf/config.json` has no `jira` section.
 
-Otherwise run `node ~/.claude/swf/bin/swf-card.mjs doctor` once from the home folder, then once from each repo sessions on this machine worked in over the last 30 days whose Factory profile says `tracker: jira` (`node ~/.claude/swf/bin/swf-profile.mjs` in it; a worktree as its main checkout), with `--repo <repo>`. Each run prints a verdict line, then JSON whose `problems` lists each gap with its `check` and `why`:
+Otherwise find the repos sessions on this machine worked in over the last 30 days whose Factory profile says `tracker: jira` or `host: bitbucket` (`node ~/.claude/swf/bin/swf-profile.mjs` in it; a worktree as its main checkout), and run `node ~/.claude/swf/bin/swf-card.mjs doctor --repo <repo>` once for each: a repo is checked for the scripts its profile uses. With no such repo, run `node ~/.claude/swf/bin/swf-card.mjs doctor --all` once instead, which checks every script and names each gap's product. Each run prints a verdict line, then JSON whose `problems` lists each gap with its `check` and `why`:
 
-- **Exit 0:** nothing to raise. The first run's line is your report's headline.
-- **Exit 4 at `step=flags`:** raise one item per problem, `- [twg: missing <check>] <why>`; the fix is a twg upgrade.
+- **Exit 0:** nothing to raise. Give each repo's verdict line in your report, one line each.
+- **Exit 4 at `step=flags`:** raise one item per problem, `- [twg: missing <check>] <why>`, naming the repo; a gap that several repos share is one item listing them. The fix is a twg upgrade.
 - **Exit 1:** raise one item per problem, `- [twg: board <board> <check>] <why>`.
 - **Exit 77:** one item, `- [twg: signed out] run twg doctor, then twg setup jira --force`; the human runs it.
 - **Exit 4 at any other step, or 2:** the check couldn't run: one line in your report with the verdict, no item, and never "fine".
@@ -18,4 +18,4 @@ A run prints every problem it found, so items of several kinds can come from one
 
 ## Interactive run (the human is here)
 
-Run the same command and show its verdict and `problems`. Offer the fix each names; never run `twg setup`, `login` or `upgrade` yourself.
+Run `doctor` in the repo the human is in (or `--all` outside one) and show its verdict and `problems`. Offer the fix each names; never run `twg setup`, `login` or `upgrade` yourself.

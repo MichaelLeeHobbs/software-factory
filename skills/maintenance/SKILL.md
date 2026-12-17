@@ -7,7 +7,7 @@ description: >-
   cleanup.
 metadata:
   group: "Upkeep"
-  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, and whether twg has what the Jira verbs need"
+  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, and whether twg has what the Jira and Bitbucket verbs need"
 ---
 
 # Maintenance
