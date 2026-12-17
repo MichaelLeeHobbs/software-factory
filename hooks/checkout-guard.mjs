@@ -3,10 +3,12 @@
 // switching the main checkout moves the human's own working copy (#177). The retry passes, for a human who
 // asked for exactly that.
 // Any error lets the call through: this hook runs on every shell call.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { isMain } from '../bin/swf-cli.mjs';
 import { git } from '../bin/swf-profile.mjs';
 import { commandsWithDir, gitCall, slash, within } from '../bin/swf-rule-triggers.mjs';
-import { hookState, log } from './lib/manager-session.mjs';
+import { hookState } from './lib/manager-session.mjs';
+import { deny, runGuard } from './lib/run-guards.mjs';
 
 const HOOK = 'checkout-guard';
 const SHELLS = new Set(['Bash', 'PowerShell']);
@@ -51,27 +53,23 @@ function refusal(command, cwd) {
   return null;
 }
 
-try {
-  const input = JSON.parse(readFileSync(0, 'utf8'));
+export function check(input) {
   const command = input.tool_input?.command;
-  if (input.hook_event_name === 'PreToolUse' && SHELLS.has(input.tool_name) && typeof command === 'string' && /\b(switch|checkout|co)\b/.test(command)) {
-    const hit = refusal(command, input.cwd || process.cwd());
-    if (hit) {
-      const { state, save } = hookState(HOOK, input.session_id ?? 'none');
-      const refused = new Set(state.refused ?? []);
-      if (!refused.has(hit.top.toLowerCase())) {
-        refused.add(hit.top.toLowerCase());
-        if (save({ ...state, refused: [...refused] })) {
-          const reason = [
-            `\`${hit.text}\` would switch the branch of ${hit.top}, a main checkout: the human's own working copy, not a worktree.`,
-            `Do branch work in a worktree instead: the EnterWorktree tool where you have it, else \`git worktree add ${hit.top}/.claude/worktrees/<name> -b <branch> origin/<base>\`, then use only paths under it.`,
-            'If the human asked you to switch this checkout itself, run the same command again: this check refuses once per checkout per session.',
-          ].join(' ');
-          process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
-        }
-      }
-    }
-  }
-} catch (err) {
-  log(HOOK, `failed open: ${err?.stack ?? err}`);
+  if (input.hook_event_name !== 'PreToolUse' || !SHELLS.has(input.tool_name) || typeof command !== 'string' || !/\b(switch|checkout|co)\b/.test(command)) return null;
+  const hit = refusal(command, input.cwd || process.cwd());
+  if (!hit) return null;
+  const { state, save } = hookState(HOOK, input.session_id ?? 'none');
+  const refused = new Set(state.refused ?? []);
+  if (refused.has(hit.top.toLowerCase())) return null;
+  refused.add(hit.top.toLowerCase());
+  if (!save({ ...state, refused: [...refused] })) return null;
+  return deny(
+    [
+      `\`${hit.text}\` would switch the branch of ${hit.top}, a main checkout: the human's own working copy, not a worktree.`,
+      `Do branch work in a worktree instead: the EnterWorktree tool where you have it, else \`git worktree add ${hit.top}/.claude/worktrees/<name> -b <branch> origin/<base>\`, then use only paths under it.`,
+      'If the human asked you to switch this checkout itself, run the same command again: this check refuses once per checkout per session.',
+    ].join(' '),
+  );
 }
+
+if (isMain(import.meta.url)) await runGuard(HOOK, check);

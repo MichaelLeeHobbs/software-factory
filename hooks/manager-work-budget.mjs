@@ -3,11 +3,13 @@
 // refused: research done in the manager keeps it busy and fills its context, so it can't take
 // the human's next instruction (issue 82). The global manager researches by design and is exempt.
 // Any error or missing data lets the call through: this hook must never trap a session.
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { isMain } from '../bin/swf-cli.mjs';
 import { ledgerHome } from '../bin/swf-manager-ledger.mjs';
 import { blocks, hookState, hostSessionId, humanStarted, isTool, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
+import { deny, runGuard } from './lib/run-guards.mjs';
 
 const HOOK = 'work-budget';
 const BUDGET = 5;
@@ -164,18 +166,12 @@ const decide = (input) => {
   return { reason, turn: turnKey(start) };
 };
 
-try {
-  const input = JSON.parse(readFileSync(0, 'utf8'));
+export function check(input) {
   const result = decide(input);
-  if (result) {
-    if (takeBlock(HOOK, input.session_id ?? 'unknown', result.turn)) {
-      process.stdout.write(
-        JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: result.reason } }),
-      );
-    } else {
-      log(HOOK, `allowed a call after the per-turn refusal cap: ${input.tool_name}`);
-    }
-  }
-} catch (err) {
-  log(HOOK, `failed open: ${err?.stack ?? err}`);
+  if (!result) return null;
+  if (takeBlock(HOOK, input.session_id ?? 'unknown', result.turn)) return deny(result.reason);
+  log(HOOK, `allowed a call after the per-turn refusal cap: ${input.tool_name}`);
+  return null;
 }
+
+if (isMain(import.meta.url)) await runGuard(HOOK, check);
