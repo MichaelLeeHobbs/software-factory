@@ -3,6 +3,9 @@ import { declaredNames } from '../../bin/swf-guard.mjs';
 
 export const LINEAR_BOUND = 3;
 const MIN_SIDE_MS = 1;
+// About five steps of the Windows CPU timer, which moves 16 ms at a time (#266).
+const SIDE_MS = 80;
+const MAX_REPEATS = 32;
 
 const TAIL = 'function f() {}\nexport { f as formatDate };\n';
 const run = (n) => ' '.repeat(n);
@@ -29,30 +32,44 @@ export const files = {
 // This thread's CPU time, not wall time or the process's: neither other processes nor this process's other
 // threads (the garbage collector's among them) add to it (#248). Node 22, which the engines field allows, may
 // lack process.threadCpuUsage.
-const cpuMs = (run) => {
-  const usage = process.threadCpuUsage?.bind(process) ?? process.cpuUsage.bind(process);
-  const start = usage();
-  run();
-  const { user, system } = usage(start);
+const threadCpuMs = () => {
+  const { user, system } = process.threadCpuUsage?.() ?? process.cpuUsage();
   return (user + system) / 1000;
 };
 
+// Every reading is taken from the one start: summing a reading per repeat would add up each one's timer error.
+const timeSide = (run, clock) => {
+  const start = clock();
+  let repeats = 0;
+  let spent = 0;
+  while (spent < SIDE_MS && repeats < MAX_REPEATS) {
+    run();
+    repeats++;
+    spent = clock() - start;
+  }
+  return { spent, mean: spent / repeats };
+};
+
 // One file of 8n lines against eight files of n lines: the same total input, so linear work costs about the
-// same (ratio near 1) and quadratic work 8 times as much. Both sides run long enough that the timer's
-// resolution (about 16 ms on Windows) is noise, and each is the fastest of three interleaved rounds.
-export const growth = (fn, file, n) => {
+// same (ratio near 1) and quadratic work 8 times as much. Each side is the fastest of three interleaved rounds.
+// `clock` returns this thread's CPU time in ms.
+export const growth = (fn, file, n, clock = threadCpuMs) => {
   const small = file(n);
   const large = file(8 * n);
   fn(small);
   let eightSmall = Infinity;
   let oneLarge = Infinity;
+  let leastSpent = Infinity;
   for (let round = 0; round < 3; round++) {
-    eightSmall = Math.min(eightSmall, cpuMs(() => Array.from({ length: 8 }, () => fn(small))));
-    oneLarge = Math.min(oneLarge, cpuMs(() => fn(large)));
+    const smallSide = timeSide(() => Array.from({ length: 8 }, () => fn(small)), clock);
+    const largeSide = timeSide(() => fn(large), clock);
+    eightSmall = Math.min(eightSmall, smallSide.mean);
+    oneLarge = Math.min(oneLarge, largeSide.mean);
+    leastSpent = Math.min(leastSpent, smallSide.spent, largeSide.spent);
   }
-  // Windows reads a side under one timer step as 0, and the ratio would be Infinity or NaN: a pass for a check
-  // that wants growth, whatever the function does. Elsewhere so short a side is mostly noise.
-  if (Math.min(eightSmall, oneLarge) < MIN_SIDE_MS) throw new Error(`a side of ${file.name ?? 'the file'}(${n}) ran under ${MIN_SIDE_MS} ms of CPU time: raise n`);
+  // Windows reads a side still under one timer step after every repeat as 0, and the ratio would be Infinity or
+  // NaN: a pass for a check that wants growth, whatever the function does. Elsewhere so short a side is mostly noise.
+  if (leastSpent < MIN_SIDE_MS) throw new Error(`a side of ${file.name ?? 'the file'}(${n}) ran under ${MIN_SIDE_MS} ms of CPU time: raise n`);
   return oneLarge / eightSmall;
 };
 

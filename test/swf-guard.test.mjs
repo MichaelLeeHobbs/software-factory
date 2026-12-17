@@ -251,9 +251,24 @@ test('the growth check refuses a side too short for the CPU timer, which would r
   assert.throws(() => growth(() => {}, files.blankLine, 1), /ms of CPU time: raise n/);
 });
 
+for (const [work, power, verdict, expected] of [
+  ['quadratic', 2, 'over', true],
+  ['linear', 1, 'under', false],
+]) {
+  test(`the growth check puts ${work} work ${verdict} the bound when the small side is shorter than a step of the CPU timer`, () => {
+    const n = 100;
+    let spentMs = 0;
+    const scan = (text) => {
+      spentMs += 0.5 * (text.length / n) ** power;
+    };
+    const steppedClock = () => Math.floor(spentMs / 16) * 16;
+    const ratio = growth(scan, (length) => 'x'.repeat(length), n, steppedClock);
+    assert.equal(ratio > LINEAR_BOUND, expected, `${work} work read as ${ratio.toFixed(2)}x`);
+  });
+}
+
 // The patterns #56 replaced, each run on the first line of the shape it was slow on.
 const OLD_METHOD = /^\s+(?:(?:static|async|get|set|public|private|protected|readonly|override|abstract|declare|accessor)\s+)*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<(?:[^<>]|<[^<>]*>)*>)?\s*\(/;
-// Each `n` puts the eight short runs well past the Windows CPU timer's 16 ms step.
 for (const [file, name, pattern, n = 2500] of [
   ['blankLine', 'METHOD', OLD_METHOD],
   ['spacedImportClause', 'IMPORT', /^import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]/],
