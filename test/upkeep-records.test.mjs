@@ -179,6 +179,21 @@ test('a line staged after a write of the same file lands on every apply, since t
   }
 });
 
+test('a line staged after a merge into the same file lands once however often it is applied, since the merge keeps it (#286)', () => {
+  // Sorts after HISTORY, so from the second apply on the staged line is no longer the file's last.
+  const merged = '{"z":1}';
+  assert.equal(stage(['write', ...at, '--file', 'history.jsonl', '--merge'], `${merged}\n`).exit, 0);
+  assert.equal(stage(['line', ...at, '--file', 'history.jsonl'], HISTORY).exit, 0);
+  assert.deepEqual(kinds(applyTo(repo)), ['written', 'appended', 'records']);
+  assert.deepEqual(linesOf(inEntry(repo, 'history.jsonl')), [merged, HISTORY]);
+  for (const time of ['second', 'third']) {
+    const applied = applyTo(repo);
+    assert.deepEqual(kinds(applied), ['written', 'already_there', 'records'], time);
+    assert.equal(applied.out[1].line, 1, time);
+    assert.deepEqual(linesOf(inEntry(repo, 'history.jsonl')), [HISTORY, merged], time);
+  }
+});
+
 test('apply writes nothing when a staged report disagrees with its line or a canary ID is in a staged catalog file', () => {
   stageRun({ reportText: report({ commit, approval: false }), judgments: '{"check":"describe","path":"CANARY-7f3a"}\n' });
   const applied = cli(['apply', '--root', repo, '--from', join(work, 'records')]);
@@ -200,6 +215,7 @@ test('check-records names each change that is not a record, a deleted file, and 
   writeFileSync(join(repo, HOME, 'find-reinvention', 'rows.jsonl'), '{}\n');
   writeFileSync(join(repo, HOME, 'find-reinvention', 'accepted.jsonl'), '{}\n');
   writeFileSync(join(repo, HOME, 'find-reinvention', 'sheet.csv'), 'a,b\n');
+  writeFileSync(join(repo, HOME, '.gitignore'), 'scratch/\n');
   writeFileSync(join(repo, HOME, 'ledger.jsonl'), `${readFileSync(join(repo, HOME, 'ledger.jsonl'), 'utf8')}${ledgerLine(commit)}\n`);
   writeFileSync(join(repo, 'src', 'b.ts'), 'export const b = 1;\n');
   const checked = cli(['check-records', '--root', repo, '--base', 'HEAD']);
@@ -209,6 +225,7 @@ test('check-records names each change that is not a record, a deleted file, and 
     [
       `deleted ${HOME}/find-reinvention/judgments.jsonl`,
       `outside_home src/a.ts`,
+      `not_a_record ${HOME}/.gitignore`,
       `not_a_record ${HOME}/find-reinvention/sheet.csv`,
       `outside_home src/b.ts`,
       `output_file ${HOME}/find-reinvention/rows.jsonl`,
@@ -276,6 +293,27 @@ test('apply refuses a manifest whose package or file would write outside the hom
   assert.equal(git(repo, 'status', '--porcelain'), '', 'nothing was written in the repo');
   assert.equal(existsSync(join(dir, 'report.md')), false, 'nor beside it');
   assert.equal(cli(['write', '--root', repo, '--entry', 'constructor', '--file', 'x.md'], 'x').exit, 0, 'an entry named like an Object key is an ordinary entry');
+});
+
+test('write --merge keeps the lines the file has when it is written, staged or not, and takes only a .jsonl file', () => {
+  const path = join(repo, HOME, 'find-reinvention', 'judgments.jsonl');
+  const merge = ['write', ...at, '--file', 'judgments.jsonl', '--merge'];
+  assert.equal(stage(merge, '{"n":2}\n{"n":1}\n').exit, 0);
+  assert.equal(stage(merge, '{"n":3}\n').exit, 0);
+  assert.equal(cli([...merge, '--root', repo], '{"n":4}\r\n{"n":1}\r\n').exit, 0);
+  assert.equal(cli(['apply', '--root', repo, '--from', join(work, 'records')]).exit, 0);
+  assert.equal(readFileSync(path, 'utf8'), '{"n":1}\n{"n":2}\n{"n":3}\n{"n":4}\n');
+  assert.equal(stage(['write', ...at, '--file', 'report.md', '--merge'], 'text').out[0].reason, 'usage');
+});
+
+test('apply checks every merged step for canary IDs, not only the last', () => {
+  const merge = ['write', ...at, '--file', 'judgments.jsonl', '--merge'];
+  stage(merge, '{"path":"CANARY-7f3a"}\n');
+  stage(merge, '{"n":1}\n');
+  writeFileSync(join(work, 'records', 'canaries.txt'), 'CANARY-7f3a\n');
+  const refused = cli(['apply', '--root', repo, '--from', join(work, 'records')]);
+  assert.equal(refused.exit, 2);
+  assert.deepEqual(refused.out[0].problems.map((p) => p.problem), ['canary_in_catalog']);
 });
 
 test('--stage refuses a folder inside the repo, apply a folder with no or a bad manifest, and check-records an unknown base', () => {

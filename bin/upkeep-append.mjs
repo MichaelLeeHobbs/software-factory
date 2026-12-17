@@ -10,13 +10,13 @@ import { repoKey } from './swf-load.mjs';
 import { git } from './swf-profile.mjs';
 import { runsLogPath } from './upkeep-plan.mjs';
 import { suiteCases } from './swf-test-delta.mjs';
-import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, readJsonl, readLines, runTool, scopeUnitProblem, suiteGrowth, suiteGrowthText } from './upkeep-lib.mjs';
+import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, mergeLines, readJsonl, readLines, runTool, scopeUnitProblem, suiteGrowth, suiteGrowthText } from './upkeep-lib.mjs';
 import { checkRecords, recordProblems } from './upkeep-records.mjs';
 
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo> [--stage <dir>]
        upkeep-append.mjs settled --root <repo> --entry <entry> [--package <repo path, default .>] [--stage <dir>]
        upkeep-append.mjs line --root <repo> --entry <entry> [--package <path>] --file <name>.jsonl [--stage <dir>]
-       upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name> [--empty] [--stage <dir>]
+       upkeep-append.mjs write --root <repo> [--entry <entry> [--package <path>]] --file <name> [--empty] [--merge] [--stage <dir>]
        upkeep-append.mjs check --root <repo> --entry <entry> [--package <path>] [--due <n>] [--not-due]
        upkeep-append.mjs apply --root <batch worktree> --from <dir> [--from <dir>]...
        upkeep-append.mjs check-records --root <repo> --base <rev> [--canaries <file>]...
@@ -33,7 +33,9 @@ ledger, settled and line read one JSON object, on one line, from standard input 
            "decision", and "open": true or a non-empty "rule", "lint" or "reason")
   line:    <ledger home>/<entry>/<package>/<name>.jsonl, such as a history line
 write reads a whole file from standard input and replaces <ledger home>/<entry>/<package>/<name>
-(<ledger home>/<name> without --entry), such as report.md or a catalog file. check writes
+(<ledger home>/<name> without --entry), such as report.md or a catalog file; with --merge, a
+.jsonl file keeps the lines it has when it is written (for a staged write, when it is applied)
+and gains the input's, each once, in byte order. check writes
 nothing and reads no input: it is the launch check that the entry may run at that scope. It
 refuses while a decision's latest line in settled.jsonl is "open": true (unsettled), and, for
 an entry whose survey.md evidence is source, runtime or suite, while the unit is not due by
@@ -80,7 +82,7 @@ that does not exist. unit is null for an entry survey.md doesn't list.
 
 line is the appended line's number in the file; shared is true when the home is the
 main checkout's. After an append the file is exactly its old bytes, a newline if they
-did not end in one, and the new line; after a write it is exactly the input.
+did not end in one, and the new line; after a write it is exactly the input, or the merge.
 
 --root may be any folder in the repo's work tree: its top level is used. Appended lines
 are trimmed of surrounding whitespace and a byte order mark; a written file loses only
@@ -103,7 +105,7 @@ const KINDS = {
   ledger: { key: 'skill', options: STAGE },
   settled: { key: 'decision', entry: 'required', options: PLACE },
   line: { entry: 'required', file: 'jsonl', options: PLACE },
-  write: { entry: 'optional', file: 'any', options: { ...PLACE, empty: { type: 'boolean' } } },
+  write: { entry: 'optional', file: 'any', options: { ...PLACE, empty: { type: 'boolean' }, merge: { type: 'boolean' } } },
   check: { entry: 'required', options: { entry: PLACE.entry, package: PLACE.package, 'not-due': { type: 'boolean' }, due: { type: 'string' } } },
   apply: { options: { from: { type: 'string', multiple: true } } },
   'check-records': { options: { base: { type: 'string' }, canaries: { type: 'string', multiple: true } } },
@@ -133,6 +135,7 @@ export function packageOf(raw) {
   return !pkg || posix.isAbsolute(given) || /[:*?"<>|]/.test(pkg) || pkg.split('/').includes('..') ? null : pkg;
 }
 
+const mergeAllowed = (merge, file) => !merge || file?.endsWith('.jsonl');
 // Whether `file` may be written by a `kind` step of `entry`.
 const fileAllowed = (kind, entry, file) => typeof file === 'string' && FILE.test(file) && !notHere(entry, file) && (KINDS[kind].file !== 'jsonl' || file.endsWith('.jsonl'));
 
@@ -174,12 +177,13 @@ export function parse(argv) {
   }
   if (kind === 'ledger') return { kind, root, stage };
   if (spec.file) {
-    if (!fileAllowed(kind, values.entry, values.file)) throw usage();
+    if (!fileAllowed(kind, values.entry, values.file) || !mergeAllowed(values.merge, values.file)) throw usage();
   } else if (values.file !== undefined || values.empty !== undefined) throw usage();
   const empty = values.empty === true;
+  const merge = values.merge === true;
   if (values.entry === undefined && spec.entry === 'optional') {
     if (values.package !== undefined) throw usage();
-    return { kind, root, file: values.file, empty, stage };
+    return { kind, root, file: values.file, empty, merge, stage };
   }
   if (!ENTRY.test(values.entry ?? '')) throw usage();
   const pkg = packageOf(values.package ?? '.');
@@ -193,7 +197,7 @@ export function parse(argv) {
     if (values.due !== undefined && !/^[1-9]\d{0,5}$/.test(values.due)) throw usage();
     return { kind, root, entry: values.entry, pkg, input: false, notDue: values['not-due'] === true, dueOverride: values.due === undefined ? undefined : Number(values.due) };
   }
-  return { kind, root, entry: values.entry, pkg, file: values.file, empty, stage };
+  return { kind, root, entry: values.entry, pkg, file: values.file, empty, merge, stage };
 }
 
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -331,8 +335,9 @@ function logRun(root, rec) {
 
 // Through a temporary file and a rename, so a reader never sees half a report.
 function write(parsed, stdin) {
-  const body = fileOf(stdin, parsed.file, parsed.empty);
+  const input = fileOf(stdin, parsed.file, parsed.empty);
   const { path, shared } = home(parsed.root, parsed);
+  const body = parsed.merge ? Buffer.from(mergeLines(path, input.toString('utf8').split('\n')).map((l) => `${l}\n`).join('')) : input;
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
   try {
@@ -433,6 +438,7 @@ function stage(parsed, stdin) {
     const body = fileOf(stdin, parsed.file, parsed.empty);
     op.body = `${seq}-${parsed.file}`;
     if (parsed.empty) op.empty = true;
+    if (parsed.merge) op.merge = true;
     mkdirSync(join(parsed.stage, 'files'), { recursive: true });
     writeFileSync(join(parsed.stage, 'files', op.body), body);
   } else {
@@ -468,8 +474,9 @@ function readStaged(root, dirs) {
       const pkg = op.entry === undefined ? undefined : packageOf(op.package);
       if (op.entry === undefined ? spec.entry === 'required' || op.package !== undefined : !spec.entry || !ENTRY.test(op.entry) || !pkg) throw badManifest(dir, i + 1, 'a bad entry or package');
       if (spec.file ? !fileAllowed(op.op, op.entry, op.file) : op.file !== undefined) throw badManifest(dir, i + 1, 'a bad file name');
+      if (!mergeAllowed(op.merge, op.file)) throw badManifest(dir, i + 1, 'a merge into a file that is not .jsonl');
       if (op.entry !== undefined && scopeUnitProblem(op.entry, pkg)) throw badManifest(dir, i + 1, scopeUnitProblem(op.entry, pkg));
-      const parsed = { kind: op.op, root, ...(op.entry === undefined ? {} : { entry: op.entry, pkg }), ...(op.file === undefined ? {} : { file: op.file }), empty: op.empty === true };
+      const parsed = { kind: op.op, root, ...(op.entry === undefined ? {} : { entry: op.entry, pkg }), ...(op.file === undefined ? {} : { file: op.file }), empty: op.empty === true, merge: op.merge === true };
       let input;
       if (op.op === 'write') {
         const body = typeof op.body === 'string' && FILE.test(op.body) ? join(dir, 'files', op.body) : null;
@@ -496,6 +503,7 @@ const numberedLines = (path) =>
         .map((text, i) => ({ text: text.trim(), line: i + 1 }))
         .filter(({ text }) => text)
     : [];
+const numberOf = (path, text) => numberedLines(path).find((l) => l.text === text)?.line;
 
 // The numbers of the file's last lines that are the first of `texts`, as many as match: what an earlier try landed.
 // A line found elsewhere in the file proves nothing, since a decision can be opened, settled and opened again.
@@ -506,17 +514,19 @@ function landedLines(path, texts) {
   return lines.slice(lines.length - n).map(({ line }) => line);
 }
 
-// One staged step, unless an earlier try landed it. `landed` holds landedLines by path and is used up step by step.
+// One staged step, unless an earlier try landed it. `landed` holds, by path, what gives a staged line's number if it did.
 function replay(parsed, input, landed) {
   const { path, shared } = home(parsed.root, parsed);
   if (parsed.kind === 'write') {
-    // The write replaces whatever an earlier try appended, so the lines staged after it must land again.
-    landed.delete(path);
+    // A merge keeps what an earlier try appended but sorts it, so the file's end no longer shows it. Any other write
+    // replaces it, so the lines staged after must land again.
+    const kept = new Set(parsed.merge ? numberedLines(path).map((l) => l.text) : []);
+    landed.set(path, (text) => (kept.has(text) ? numberOf(path, text) : undefined));
     return write(parsed, input);
   }
   const text = lineFor(parsed, input);
   // A run's ledger line carries its `at`, so the same text is the same run, wherever it stands in a shared ledger.
-  const line = parsed.kind === 'ledger' ? numberedLines(path).find((l) => l.text === text)?.line : landed.get(path)?.shift();
+  const line = parsed.kind === 'ledger' ? numberOf(path, text) : landed.get(path)?.(text);
   if (line === undefined) return append(parsed, input);
   // The earlier try may have died between the ledger line and the run log.
   const logged = parsed.kind === 'ledger' ? logRun(parsed.root, JSON.parse(text)) : [];
@@ -532,7 +542,7 @@ function apply({ root, from }) {
     const { path, shared } = home(root, parsed);
     const at = repoPath(root, path, shared);
     if (parsed.kind === 'ledger') lines.push(lineFor(parsed, input));
-    else if (parsed.kind === 'write') staged.set(at, fileOf(input, parsed.file, parsed.empty).toString('utf8'));
+    else if (parsed.kind === 'write') staged.set(at, `${parsed.merge ? (staged.get(at) ?? '') : ''}${fileOf(input, parsed.file, parsed.empty).toString('utf8')}`);
     else {
       const text = lineFor(parsed, input);
       staged.set(at, `${staged.get(at) ?? ''}${text}\n`);
@@ -549,7 +559,11 @@ function apply({ root, from }) {
   const rel = posix.dirname(repoPath(root, ledger.path, ledger.shared));
   const before = recordProblems({ lines, home: rel, readFile, files: [...staged].map(([path, text]) => ({ path, text })), canaries });
   if (before.length) return { records: [{ t: 'records', base: null, staged: steps.length, problems: before }], exit: 2 };
-  const landed = new Map([...appends].map(([path, texts]) => [path, landedLines(path, texts)]));
+  const landed = new Map();
+  for (const [path, texts] of appends) {
+    const left = landedLines(path, texts);
+    landed.set(path, () => left.shift());
+  }
   const records = [];
   let exit = 0;
   for (const { parsed, input } of steps) {
