@@ -19,9 +19,9 @@ const GOLD = read('evals', 'end-of-turn', 'reference.md');
 const report = ({ top = '**Done:** PR 12 is open.', state = 'Waiting on CI for PR 12.', leftOpen = 'Nothing', after = '' }) =>
   `${top}\n\n**Where we stand**\n- **State:** ${state}\n- **Left open:** ${leftOpen}\n${after}`;
 
-test("the rules' failing example trips all three checks and its passing rewrite trips none", () => {
+test("the rules' failing example trips the checks and its passing rewrite trips none", () => {
   const failing = loadCases(['open-card-lint-rule'])[0].notes;
-  assert.deepEqual(checks(failing), ['undated', 'no-ask-label', 'numbered-sections']);
+  assert.deepEqual(checks(failing), ['you-in-left-open', 'numbered-sections']);
   assert.deepEqual(checks(GOLD), []);
 });
 
@@ -36,7 +36,7 @@ test('the real reports in the eval set: each is flagged only for what it breaks'
   assert.deepEqual(got, {
     'full-send-two-prs': ['no-ask-label'],
     'manager-digest': [],
-    'open-card-lint-rule': ['undated', 'no-ask-label', 'numbered-sections'],
+    'open-card-lint-rule': ['you-in-left-open', 'numbered-sections'],
     'run-plan-dropped-asks': ['no-ask-label'],
     'run-plan-finished': [],
     'run-plan-merge-ask': ['no-ask-label'],
@@ -84,22 +84,24 @@ test('deferral: a step left until a condition needs a card named beside it other
   assert.match(problem.fix, /leftovers\.md/);
 });
 
-test("a manager's digest from the template, with numbered Needs you items, trips nothing", () => {
+test("a manager's digest from the template, with numbered Waiting on you items, trips nothing", () => {
   const runs = read('skills', 'manager', 'references', 'runs.md');
   const template = /### Reply template[^\n]*\n\s*```\r?\n([\s\S]*?)\r?\n```/.exec(runs)?.[1];
-  assert.ok(template?.includes('**Needs you**'), 'runs.md section 5 still holds the reply template');
+  assert.ok(template?.includes('**Waiting on you**'), 'runs.md section 5 still holds the reply template');
   const digest = template
     .replace(/ +<- .*$/gm, '')
-    .replace('**Where we stand**', '**Where we stand**\n- **State:** Waiting on you: the build order for APP-12.\n- **Left open:** You: APP-12 build order, in [APP-12 Order desk](#local_1) (asked 12-06).');
-  assert.deepEqual(checks(digest), []);
+    .replace('**Where we stand**', '**Where we stand**\n- **State:** Waiting on you: the build order for APP-12.\n- **Left open:** Nothing else.');
+  assert.deepEqual(checks(digest), ['undated'], 'with no linked count, its asks need their dates');
+  const linked = digest.replace('**N open asks:**', '**3 open asks:**');
+  assert.deepEqual(checks(linked), [], 'the page it links carries the dates');
   assert.ok(digest.includes('\n1. <question'));
-  assert.deepEqual(checks(digest.replace('\n1. <question', '\n**1.** <question')), []);
-  assert.deepEqual(checks(digest.replace('**Needs you**', '**Worth knowing**')), [], 'a digest where only a merge waits has it under Ready to merge');
-  assert.deepEqual(checks(digest.replace('**Needs you**', '**Worth knowing**').replace('**Ready to merge**', '**Green**')), ['no-ask-label'], 'the block the digest gained is read');
+  assert.deepEqual(checks(linked.replace('\n1. <question', '\n**1.** <question')), []);
+  assert.deepEqual(checks(digest.replace('**Waiting on you**', '**Worth knowing**')), [], 'a digest where only a merge waits has it under Ready to merge');
+  assert.deepEqual(checks(digest.replace('**Waiting on you**', '**Worth knowing**').replace('**Ready to merge**', '**Green**')), ['no-ask-label'], 'the block the digest gained is read');
 });
 
 test("a skill's own reply format, with its asks under its own heading, trips nothing", () => {
-  const block = (what) => `**Where we stand**\n- **State:** Waiting on you: ${what}.\n- **Left open:** You: ${what} (asked 12-08).`;
+  const block = (what) => `**Where we stand**\n- **State:** Waiting on you: ${what}.\n- **Left open:** Nothing else.`;
   const shapePlanLoop = `**1. What changed:** the export has to cover archived orders too.\n\n**2. The shape:**\n- One endpoint, paged.\n\n**3. Questions**\n1. Keep the 90-day default? Default: yes.\n2. Drop the CSV option? Default: drop.\n\n${block('the two questions on the export plan')}`;
   const triage = `APP-12 Order desk export: VALID, small. The diagnosis is right.\n\n**Options**\n1. Do it now, alone (my pick).\n2. Fold into APP-14.\n\n**Questions**\n1. Is the CSV option still wanted? Default: no.\n\n${block('which option for APP-12')}`;
   const sendIt = `PR 12 is handed off, unmerged.\n\nYour options: merge it, polish it with a session, or distill the good parts.\n\nArchive the two finished children?\n\n${block('what to do with acme/app PR 12')}`;
@@ -113,7 +115,7 @@ test('line endings do not change the result', () => {
   for (const c of loadCases()) assert.deepEqual(checks(crlf(c.notes)), checks(c.notes), c.id);
   assert.deepEqual(checks(crlf(GOLD)), []);
   assert.deepEqual(checks(GOLD.replace(/\r?\n/g, '\r')), []);
-  const dateless = report({ top: '**Needs you:** merge PR 12?', state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge.' });
+  const dateless = report({ top: '**Waiting on you:** merge PR 12?', state: 'Waiting on you: the merge.' });
   assert.deepEqual(checks(crlf(dateless)), ['undated']);
 });
 
@@ -130,51 +132,108 @@ test("a report quoted in a code fence or a blockquote is not judged; the message
   assert.equal(checks(`${GOLD}\n\nThe shape it replaces:\n\n${failing}`), null, 'two blocks: no telling which is the report');
 });
 
-test('undated: a You: entry needs a date, in any common form, and each entry is read on its own', () => {
-  const withEntries = (leftOpen) => report({ top: '**Needs you:** merge PR 12?', state: 'Waiting on you.', leftOpen });
+const ASK = '**Waiting on you:** merge PR 12? CI is green (asked 12-08).';
+const asking = (top) => checks(report({ top, state: 'Waiting on you.' }));
+
+test('undated: an ask needs a date, in any common form, and each entry of a list is read on its own', () => {
+  for (const date of [
+    '(asked 12-08)',
+    '(first asked on 12/08)',
+    'asked 2026-12-08',
+    '(since Dec 8)',
+    '(asked 8 December)',
+    '(asked Dec 8th)',
+    '(asked December 8th)',
+    '(asked 12/08/2026)',
+    '(asked 12-08-2026)',
+    '(asked 2026/12/08)',
+    '(asked 08.12.2026)',
+    '(asked 12.08)',
+    `(asked 12${String.fromCharCode(0x2011)}08)`,
+    `(asked 12${String.fromCharCode(0x2013)}08)`,
+  ]) {
+    assert.deepEqual(asking(`**Waiting on you:** merge PR 12? ${date}.`), [], date);
+    assert.deepEqual(asking(`**Waiting on you:**\n1. Merge PR 12? ${date}.\n2. Keep the lint message?`), ['undated'], `${date}, beside an entry with none`);
+  }
   for (const dated of [
-    'You: PR 12 merge (asked 12-08).',
-    'You: PR 12 merge (first asked on 12/08).',
-    'You: PR 12 merge, asked 2026-12-08.',
-    'You: PR 12 merge (since Dec 8).',
-    'You: PR 12 merge (asked 8 December).',
-    '**You:** PR 12 merge (asked 12-08).',
-    '🟠 You: PR 12 merge (asked 12-08). 🟠 You: lint message (asked 12-06).',
-    '\n  - You: PR 12 merge (asked 12-08).\n  - You: lint message: keep or replace (pick: keep) (asked 12-06).',
-    'You: three choices on APP-12:\n  - amber (asked 12-06)\n  - spacing (asked 12-06)',
-    'You: PR 12 merge (asked Dec 8th).',
-    'You: PR 12 merge (asked December 8th).',
-    'You: PR 12 merge (asked 12/08/2026).',
-    'You: PR 12 merge (asked 12-08-2026).',
-    'You: PR 12 merge (asked 2026/12/08).',
-    'You: PR 12 merge (asked 08.12.2026).',
-    'You: PR 12 merge (asked 12.08).',
-    `You: PR 12 merge (asked 12${String.fromCharCode(0x2011)}08).`,
-    `You: PR 12 merge (asked 12${String.fromCharCode(0x2013)}08).`,
-    'You: PR 12 merge. You: PR 13 merge. (Both asked 12-08.)',
-    'You: PR 12 merge; You: PR 13 merge (both asked 12-08).',
-    '\n  - 12-08 You: PR 12 merge.\n  - 12-06 You: lint message.',
-  ]) assert.deepEqual(checks(withEntries(dated)), [], dated);
-  for (const dateless of ['You: PR 12 merge.', '**You:** PR 12 merge.', 'You: issue #12-14 triage.', 'You: release 0.13.0.', 'You: PR 12 merge (asked today).', '\n  - You: PR 12 merge (asked 12-08).\n  - You: lint message.']) {
-    assert.deepEqual(checks(withEntries(dateless)), ['undated'], dateless);
-  }
-  for (const noEntry of ['You: nothing.', 'Me: nothing. You: nothing.', 'You: none', 'This session: act on your note ("You: go ahead with the rename").']) {
-    assert.deepEqual(checks(report({ leftOpen: noEntry })), [], noEntry);
-  }
-  const [problem] = shapeProblems(withEntries('You: PR 12 merge (asked 12-08). You: the lint message. This session: retarget PR 13.'), { today: '12-09' });
-  assert.match(problem.fix, /a `You:` entry with no date: "You: the lint message\. This session: retarget PR 13\."/);
+    '**Waiting on you:**\n1. Merge PR 12? (asked 12-08)\n2. Keep the lint message? Pick: keep (asked 12-06).',
+    '**Waiting on you**\n\n**1.** Merge PR 12? (asked 12-08)\n**2.** Keep the message? (asked 12-06)',
+    '**Waiting on you:**\n\n**1. Merge PR 12?** CI is green (asked 12-08).\n\n**2. Keep the message?**\n   Pick: keep (asked 12-06).',
+    '**Waiting on you:**\n1. Which amber?\n   a. darken   b. swap\n   My pick: a (asked 12-06).',
+    '**Waiting on you:**\n1. Which amber?\n**Pick:** darken (asked 12-06).\n2. Merge PR 12? (asked 12-08)',
+    '**Waiting on you:** two choices, all asked 12-08.\n1. Amber: darken.\n2. Empty state: reuse.',
+    '**Waiting on you (asked 12-08):**\n1. Amber: darken.\n2. Empty state: reuse.',
+    '**Waiting on you:**\n1. Amber: darken.\n2. Empty state: reuse.\n\nBoth asked 12-08.',
+    '**Waiting on you:** merge PR 12? It holds:\n- the filter\n- the export (asked 12-08)',
+    '## 🟠 Waiting on you\n- merge PR 12? (asked 12-08)\n\n## Done\n- PR 12 is open.',
+    '- **Waiting on you:**\n  - merge PR 12? (asked 12-08)\n- **Done:**\n  - PR 12 is open.',
+    `**Waiting on you:**\n1. Merge PR 12? (asked 12-08)\n\n**Done:**\n1. Filed APP-9.`,
+    '**Waiting on you:** nothing.\n\n**Done:** PR 12 is open.',
+    '**Nothing is waiting on you.** PR 12 is open.\n\n**Questions**\n1. x',
+  ]) assert.deepEqual(asking(dated), [], dated);
+  for (const dateless of [
+    '**Waiting on you:** merge PR 12?',
+    '**Waiting on you:** issue #12-14 triage?',
+    '**Waiting on you:** release 0.13.0?',
+    '**Waiting on you:** merge PR 12? (asked today)',
+    '**Waiting on you:** two choices, each with my pick.\n1. Amber: darken (asked 12-08).\n2. Empty state: reuse.',
+    '**Waiting on you:**\n- merge PR 12?\n\n**Done:** PR 12 opened 12-08.',
+    '- **Waiting on you:**\n  - merge PR 12?\n- **Done:** PR 12 opened 12-08.',
+    '**Waiting on you:**\n- **APP-130 amber:** darken?\n- **APP-131 empty state:** reuse (asked 12-08)?',
+  ]) assert.deepEqual(asking(dateless), ['undated'], dateless);
+  const [problem] = shapeProblems(report({ top: '**Waiting on you:**\n1. Merge PR 12? (asked 12-08)\n2. Keep the lint message?' }), { today: '12-09' });
+  assert.match(problem.fix, /^Waiting on you has an entry with no date: "Keep the lint message\?"\./);
   assert.match(problem.fix, /\(asked 12-09\)/);
 });
 
-test('undated: only Left open is read, up to the next field or the closing question', () => {
-  const message = `**Needs you:** merge PR 12?\n\n**Where we stand**\n- **State:** Waiting on you: the merge.\n- **Left open:** You: PR 12 merge (asked 12-08).\n- **New cards:** APP-9 Tidy the fixtures: You: nothing to do here.\n\nYou: merge PR 12? CI is green.`;
-  assert.deepEqual(checks(message), []);
-  assert.deepEqual(checks('**Needs you:** merge PR 12?\n\n**Where we stand**\n**State:** Waiting on you.\n**Left open:** You: PR 12 merge (asked 12-08).\n\nYou: merge PR 12?'), []);
+test('undated: a quoted or fenced Waiting on you section is not read', () => {
+  assert.deepEqual(asking(`${ASK}\n\n> **Waiting on you:** the old one, merge PR 9?`), []);
+  assert.deepEqual(asking(`\`\`\`\n**Waiting on you:** merge PR 9?\n\`\`\`\n${ASK}`), []);
 });
 
-test('no-ask-label: something waiting on the human needs a Needs you or Decide line above the block', () => {
-  const waiting = (top, state = 'Waiting on you: the merge.') => checks(report({ top, state, leftOpen: 'You: PR 12 merge (asked 12-08).' }));
+test("you-in-left-open: what the human owes is refused under Left open, dated or not, and others' items pass", () => {
+  for (const leftOpen of ['You: PR 12 merge.', 'You: PR 12 merge (asked 12-08).', '**You:** PR 12 merge (asked 12-08).', '🟠 You: PR 12 merge.', '\n  - This session: retarget PR 13.\n  - You: PR 12 merge (asked 12-08).', '(ACK) You: PR 12 merge.']) {
+    assert.deepEqual(checks(report({ top: ASK, state: 'Waiting on you.', leftOpen })), ['you-in-left-open'], leftOpen);
+  }
+  for (const leftOpen of [
+    'You: nothing.',
+    'Me: nothing. You: nothing.',
+    'You: none',
+    'This session: act on your note ("You: go ahead with the rename").',
+    'Nothing else.',
+    '\n  - This session: deploy check after the 14:00 release.\n  - (ACK) Jordan: the access review on APP-150. It blocks nothing here.\n  - (ACK) Change board: approve CHG-35.',
+  ]) assert.deepEqual(checks(report({ leftOpen })), [], leftOpen);
+  const [problem] = shapeProblems(report({ top: ASK, leftOpen: 'You: PR 12 merge. You: the lint message.' }), { today: '12-09' });
+  assert.match(problem.fix, /^Left open has 2 `You:` entries: "You: PR 12 merge\.", "You: the lint message\."/);
+  assert.match(problem.fix, /under \*\*Waiting on you:\*\* at the top[\s\S]*\(asked 12-09\)[\s\S]*\*\*Parked:\*\* line/);
+});
+
+test('you-in-left-open: only Left open is read, up to the next field or the closing question', () => {
+  const block = (fields) => `${ASK}\n\n**Where we stand**\n${fields}\n\nYou: merge PR 12? CI is green.`;
+  assert.deepEqual(checks(block('- **State:** Waiting on you: the merge.\n- **Left open:** Nothing else.\n- **New cards:** APP-9 Tidy the fixtures: You: nothing to do here.')), []);
+  assert.deepEqual(checks(block('**State:** Waiting on you.\n**Left open:** Nothing else.')), []);
+  assert.deepEqual(checks(block('- **State:** Waiting on you.\n- **Left open:** Nothing else.\n- **Parked:** You: APP-131 empty state (since 12-10).')), []);
+});
+
+test('Parked and (ACK) lines pass every turn they are carried, a deferral in them included', () => {
+  const carried = (line) => report({ state: 'Done, safe to archive.', leftOpen: `Nothing else.\n${line}` });
+  const parked = carried('- **Parked:** APP-131 empty state (since 12-10); turning FEATURE_X on, off until the reviewer signs off (since 12-12, back 12-20).');
+  assert.deepEqual(checks(parked), []);
+  assert.deepEqual(deferralProblems(parked), []);
+  const acked = report({ leftOpen: '\n  - (ACK) Jordan: PR 12 stays on hold until the reviewer signs off.' });
+  assert.deepEqual(checks(acked), []);
+  assert.deepEqual(deferralProblems(acked), []);
+  assert.equal(deferralProblems(acked.replace('(ACK) ', '')).length, 1, "the same line unmarked is this session's step");
+});
+
+test('no-ask-label: something waiting on the human needs an ask label above the block', () => {
+  const waiting = (top, state = 'Waiting on you: the merge.') => checks(report({ top, state }));
   for (const top of [
+    ASK,
+    '**Waiting on you**\n1. Merge PR 12? (asked 12-08)',
+    '> [!IMPORTANT]\n> **Waiting on you:** merge PR 12? CI is green.',
+    'Waiting on you: merge PR 12? (asked 12-08)',
+    '**ACTION - Waiting on you (1):** merge PR 12? (asked 12-08)',
     '**Needs you:** merge PR 12?',
     '**Needs you**\n1. Merge PR 12?',
     '**Decide:** keep or replace? Pick: keep.',
@@ -201,6 +260,7 @@ test('no-ask-label: something waiting on the human needs a Needs you or Decide l
     '**Decisions I made:**\n- kept the token.',
     '**Decisions:** kept the token.',
     '**Nothing needs you.** PR 12 is open.',
+    '**Nothing is waiting on you.** PR 12 is open.',
     'PR 12 needs you to merge it.',
     '**Next**\n- merge PR 12',
     '```\n**Needs you:** merge PR 12?\n```\n**Done:** PR 12 is open.',
@@ -244,7 +304,8 @@ test("no-ask-label: a manager's linked open-asks line stands in for the label, i
   assert.deepEqual(checks(report({ ...waiting, leftOpen: '**14 open asks** on the asks page.' })), ['no-ask-label'], 'a count with no link');
   assert.deepEqual(checks(report({ ...waiting, leftOpen: '0 open asks: [PR 12](https://github.com/acme/app/pull/12)' })), ['no-ask-label'], 'a link to something else');
   assert.deepEqual(checks(report({ ...waiting, top: `\`\`\`\n${link}\n\`\`\`` })), ['no-ask-label'], 'a quoted example');
-  assert.deepEqual(checks(report({ state: 'Waiting on you.', leftOpen: `${link}\n  - You: PR 12 merge.` })), ['undated'], 'a You: entry still needs its date');
+  assert.deepEqual(checks(report({ state: 'Waiting on you.', leftOpen: `${link}\n  - You: PR 12 merge.` })), ['you-in-left-open'], 'a You: entry still moves up');
+  assert.deepEqual(checks(report({ ...waiting, top: '**Waiting on you**\n1. Merge PR 12?', leftOpen: link })), [], "the linked rows carry the new asks' dates");
 });
 
 test('numbered-sections: two or more numbered titles and none of the labels, while something waits on the human', () => {
@@ -273,7 +334,7 @@ test('numbered-sections: two or more numbered titles and none of the labels, whi
 
 const TURN = (uuid) => ({ type: 'user', uuid, timestamp: '2026-12-08T15:00:00.000Z', origin: { kind: 'human' }, message: { role: 'user', content: 'status?' } });
 const SAID = (text) => ({ type: 'assistant', timestamp: '2026-12-08T15:01:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text }] } });
-const BAD = report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge.' });
+const BAD = report({ top: '**Waiting on you:** merge PR 12?', state: 'Waiting on you: the merge.', leftOpen: 'You: the lint message.' });
 
 // transcript: entries, or null for a path that does not exist; eol and slashes vary what another OS would write.
 const run = (dir, { transcript = [TURN('u-1')], lastMessage, eol = '\n', slashes = false, raw, session = 'cli-1', cwd, stopHookActive = false } = {}) => {
@@ -294,9 +355,9 @@ test('the hook refuses a bad report once, names each fix, and lets the same turn
   const dir = scratch();
   const out = run(dir, { lastMessage: BAD });
   assert.equal(out?.decision, 'block');
-  assert.match(out.reason, /`You:` entry with no date: "You: PR 12 merge\."/);
+  assert.match(out.reason, /entry with no date: "merge PR 12\?"/);
   assert.match(out.reason, /\(asked \d\d-\d\d\)/);
-  assert.match(out.reason, /no \*\*Needs you:\*\* or \*\*Decide:\*\* line comes before the block/);
+  assert.match(out.reason, /Left open has a `You:` entry: "You: the lint message\."/);
   assert.match(out.reason, /end-of-turn\.md/);
   assert.equal(run(dir, { lastMessage: BAD }), null, 'one refusal a turn');
   assert.match(readFileSync(join(dir, 'state', 'end-of-turn-shape.log'), 'utf8'), /allowed stop after the per-turn block cap/);
@@ -425,20 +486,21 @@ test('appAsks: a wrap_up question the box drew and a proposal card count; anythi
   })) assert.deepEqual(appAsks(entries), [], name);
 });
 
-test('no-ask-label: an ask the app showed this turn stands in for the label; an undated You: entry is still flagged', () => {
-  const waiting = report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge (asked 12-08).' });
+test('no-ask-label: an ask the app showed this turn stands in for the label; an undated ask is still flagged', () => {
+  const waiting = report({ state: 'Waiting on you: the merge.' });
   assert.deepEqual(checks(waiting), ['no-ask-label']);
   assert.deepEqual(shapeProblems(waiting, { shownAsks: 1 }), []);
   const cardOnly = report({ state: 'Waiting on you: your click on the APP-124 card.', leftOpen: 'APP-124 Order desk filters build: proposal card above, starts on your click.' });
   assert.deepEqual(checks(cardOnly), ['no-ask-label']);
   assert.deepEqual(shapeProblems(cardOnly, { shownAsks: 1 }), []);
-  const numbered = report({ top: '**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.', state: 'Waiting on you: the merge.', leftOpen: 'You: PR 25 merge.' });
-  assert.deepEqual(shapeProblems(numbered, { shownAsks: 1 }).map((p) => p.check), ['undated', 'numbered-sections'], 'an app ask is not one of the labels');
+  const numbered = report({ top: '**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.', state: 'Waiting on you: the merge.' });
+  assert.deepEqual(shapeProblems(report({ top: '**Waiting on you:** merge PR 25?' }), { shownAsks: 1 }).map((p) => p.check), ['undated']);
+  assert.deepEqual(shapeProblems(numbered, { shownAsks: 1 }).map((p) => p.check), ['numbered-sections'], 'an app ask is not one of the labels');
 });
 
 test('the hook accepts a turn whose only ask the app showed, and refuses the near misses', () => {
   const dir = scratch();
-  const waiting = report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge (asked 12-08).' });
+  const waiting = report({ state: 'Waiting on you: the merge.' });
   const cardOnly = report({ state: 'Waiting on you: your click on the APP-124 card.', leftOpen: 'APP-124 Order desk filters build: proposal card above, starts on your click.' });
   let turn = 0;
   const stop = (message, calls, before = []) => {
@@ -455,12 +517,13 @@ test('the hook accepts a turn whose only ask the app showed, and refuses the nea
 
 test('a refusal asks for only the missing lines and the block, unless the body is organised by workstream', () => {
   const dir = scratch();
-  const missingLabel = run(dir, { lastMessage: report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge (asked 12-08).' }), session: 'label' });
+  const missingLabel = run(dir, { lastMessage: report({ state: 'Waiting on you: the merge.' }), session: 'label' });
+  assert.match(missingLabel.reason, /no \*\*Waiting on you:\*\* line comes before the block/);
   assert.match(missingLabel.reason, /already on screen, so don't repeat its body\. Send only what the fixes below add, then the Where we stand block/);
   assert.doesNotMatch(missingLabel.reason, /rewrite your final message|send the message again/);
   assert.match(missingLabel.reason, /reply with one line saying so/);
-  assert.match(run(dir, { lastMessage: BAD, session: 'both' }).reason, /don't repeat its body/, 'undated and no label: still only the block');
-  const numbered = report({ top: '**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.', state: 'Waiting on you: the merge.', leftOpen: 'You: PR 25 merge (asked 12-08).' });
+  assert.match(run(dir, { lastMessage: BAD, session: 'both' }).reason, /don't repeat its body/, 'two problems: still only the block');
+  const numbered = report({ top: '**1. PR 25**\n- opened.\n\n**2. Cards.** Filed two.', state: 'Waiting on you: the merge.' });
   const sections = run(dir, { lastMessage: numbered, session: 'sections' });
   assert.match(sections.reason, /rewrite your final message/);
   assert.doesNotMatch(sections.reason, /don't repeat its body/);
@@ -470,11 +533,11 @@ test('each refusal is logged with its checks, and the rules scan counts them by 
   const dir = scratch();
   run(dir, { lastMessage: BAD, session: 'a' });
   run(dir, { lastMessage: BAD, session: 'a' });
-  run(dir, { lastMessage: report({ state: 'Waiting on you: the merge.', leftOpen: 'You: PR 12 merge (asked 12-08).' }), session: 'b' });
+  run(dir, { lastMessage: report({ state: 'Waiting on you: the merge.' }), session: 'b' });
   const state = join(dir, 'state');
   const counted = shapeRefusals({ dir: state, since: Date.now() - 3600_000 });
   assert.equal(counted.total, 2, 'the second stop of a turn is let through, not refused');
-  assert.deepEqual(counted.byCheck, { undated: 1, 'no-ask-label': 2 });
+  assert.deepEqual(counted.byCheck, { undated: 1, 'you-in-left-open': 1, 'no-ask-label': 1 });
   assert.deepEqual(Object.values(counted.byDay), [2]);
   const log = readFileSync(join(state, 'end-of-turn-shape.log'), 'utf8');
   writeFileSync(join(state, 'end-of-turn-shape.log'), `2020-01-01T00:00:00.000Z refused undated\n${log}${new Date().toISOString()} failed open: refused x\n`);

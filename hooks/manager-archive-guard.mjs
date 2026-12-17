@@ -82,7 +82,7 @@ const decide = (input) => {
   if (mine) return null;
   return (
     `Manager archive guard: ${id} is neither a child you started nor a session in your ledger's open rows, and the ` +
-    `human didn't start this turn. Archiving another's session needs the human's yes: ask it in the digest's Needs you ` +
+    `human didn't start this turn. Archiving another's session needs the human's yes: ask it in the digest's Waiting on you ` +
     `(swf:manager runs.md section 7).`
   );
 };

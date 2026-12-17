@@ -94,7 +94,7 @@ When another session started this one, follow run-plan's [parent-session.md](../
 
 ## Report
 
-In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Needs you:** the merge or deploy yes. **Done:** the PR as a link with each card and its state; dropped cards with the reason. **Heads up:** a card not verified because it isn't observable before production. How each card was built and proved stays in the PR.
+In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Waiting on you:** the merge or deploy yes. **Done:** the PR as a link with each card and its state; dropped cards with the reason. **Heads up:** a card not verified because it isn't observable before production. How each card was built and proved stays in the PR.
 
 ## Check
 

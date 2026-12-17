@@ -81,21 +81,13 @@ const DATE = new RegExp(
   ].join('|'),
   'i',
 );
-// "(both asked 12-08)" after the last entry dates every entry.
+// "(both asked 12-08)" beside a list dates every entry.
 const SHARED_DATE = new RegExp(`\\b(?:both|all|each)\\b[^\\n]{0,30}?(?:${DATE.source})`, 'i');
 
-// Each entry: `shown` from its `You:` to the next one, `text` also holding what comes before it on its line
-// ("12-08 You: PR 12 merge").
+// Each entry's text, from its `You:` to the next one.
 const youEntries = (leftOpen) => {
   const starts = [...leftOpen.matchAll(YOU)].map((m) => m.index);
-  return starts
-    .map((from, i) => {
-      const lineStart = leftOpen.lastIndexOf('\n', from) + 1;
-      const firstOnLine = i === 0 || starts[i - 1] < lineStart;
-      const end = starts[i + 1] ?? leftOpen.length;
-      return { shown: leftOpen.slice(from, end).trim(), text: leftOpen.slice(firstOnLine ? lineStart : from, end) };
-    })
-    .filter((e) => !NOTHING.test(e.shown.replace(YOU, '')));
+  return starts.map((from, i) => leftOpen.slice(from, starts[i + 1]).trim()).filter((text) => !NOTHING.test(text.replace(YOU, '')));
 };
 
 // The State waits on the human when it opens with it: "Waiting on you: the merge", "Waiting on your yes".
@@ -104,25 +96,60 @@ const WAITING_ON_YOU = /^[^\p{L}]*waiting (?:on|for) (?:you\b|your (?:yes|answer
 
 // The label a line opens with: its first bold run, its heading, or "Label:" at its start.
 const LEAD = /^\s*(?:>\s*)*(?:[-*+]\s+|\d{1,2}[.)]\s+)?/;
-const labelOf = (text) => {
+const titleOf = (text) => {
   const rest = text.replace(LEAD, '');
   const heading = /^#{1,6}\s+(.*)$/.exec(rest);
   const bold = /^[^\p{L}\p{N}]{0,8}(?:\*\*|__|<(?:b|strong)>)\s*([^*<\n]{1,60}?)\s*(?:\*\*|__|<\/(?:b|strong)>)/u.exec(heading ? heading[1] : rest);
-  if (bold) return bold[1];
-  if (heading) return heading[1];
-  return /^[^\p{L}\p{N}]{0,8}(\p{L}[^:.?!\n]{0,40}):(?:\s|$)/u.exec(rest)?.[1] ?? null;
+  return bold?.[1] ?? heading?.[1] ?? null;
 };
-// Where a report puts its asks: the two labels of end-of-turn.md, and the headings the factory's skills use
-// for the same thing (a plan's Questions, a triage's Options, a digest's Ready to merge, shape-plan's
-// "Decision 4 of 16"). The label ends with the words, so a personal style's prefix passes. "Decisions" is not
-// one: real reports head the calls they made with it.
-const ASK_WORDS = /(?:^|[^\p{L}])(?:needs? you(?:r \p{L}+)?|decide|questions?(?: for you)?|options?|choices?|your (?:call|picks?)|ready to merge|(?:decision|question) \d+ of \d+)$/iu;
+const labelOf = (text) => titleOf(text) ?? /^[^\p{L}\p{N}]{0,8}(\p{L}[^:.?!\n]{0,40}):(?:\s|$)/u.exec(text.replace(LEAD, ''))?.[1] ?? null;
+const bareLabel = (label) => (label ?? '').replace(/[\s:.!?]+$/, '').replace(/\s*\([^()]*\)$/, '');
+// Where a report puts its asks: end-of-turn.md's label, the two it replaced (Needs you, Decide), and the headings
+// the factory's skills use for the same thing (a plan's Questions, a triage's Options, a digest's Ready to merge,
+// shape-plan's "Decision 4 of 16"). The label ends with the words, so a personal style's prefix passes. "Decisions"
+// is not one: real reports head the calls they made with it.
+const ASK_WORDS = /(?:^|[^\p{L}])(?:waiting on you|needs? you(?:r \p{L}+)?|decide|questions?(?: for you)?|options?|choices?|your (?:call|picks?)|ready to merge|(?:decision|question) \d+ of \d+)$/iu;
 const SHAPE_WORDS = new RegExp(`${ASK_WORDS.source}|(?:^|[^\\p{L}])(?:done|heads up)$`, 'iu');
+const NOTHING_WAITS = /\b(?:nothing|no one|not)\b.{0,20}\b(?:needs? you|waiting on you)$/i;
 const hasLabel = (lines, words) =>
   lines.some((l) => {
-    const label = (labelOf(l) ?? '').replace(/[\s:.!?]+$/, '').replace(/\s*\([^()]*\)$/, '');
-    return words.test(label) && (words === SHAPE_WORDS || !/nothing needs? you$/i.test(label));
+    const label = bareLabel(labelOf(l));
+    return words.test(label) && (words === SHAPE_WORDS || !NOTHING_WAITS.test(label));
   });
+
+// The entries under **Waiting on you:** that carry no date. A list under the label holds one entry per top-level
+// item, and the label's own line is then an intro; with no list the section is one entry.
+const WAITING_LABEL = /(?:^|[^\p{L}])waiting on you$/iu;
+const ENTRY = new RegExp(`^(\\s*)(?:[-*+]|(?:${BOLD})?\\d{1,2}[.)](?:${BOLD})?)\\s`);
+// A label inside an entry, not the next section: "**Pick:** keep".
+const INNER_LABEL = /^(?:\d|(?:my |the )?(?:pick|why|default|choices?|options?|asked|context)\b)/i;
+const undatedAsks = (lines) => {
+  const at = lines.findIndex((l) => {
+    const label = bareLabel(labelOf(l));
+    return WAITING_LABEL.test(label) && !NOTHING_WAITS.test(label);
+  });
+  if (at < 0) return [];
+  const head = lines[at];
+  const label = labelOf(head);
+  const intro = head.slice(head.indexOf(label) + label.length).replace(/^(?:\*\*|__|<\/(?:b|strong)>|[:\s])+/, '');
+  const endsSection = (l) => {
+    const name = bareLabel(labelOf(l));
+    if (!name || INNER_LABEL.test(name)) return false;
+    if (SHAPE_WORDS.test(name)) return true;
+    return titleOf(l) !== null && isListItem(l) === isListItem(head) && l.search(/\S/) <= head.search(/\S/);
+  };
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex(endsSection);
+  const body = end < 0 ? rest : rest.slice(0, end);
+  const section = [intro, ...body].join('\n');
+  if (SHARED_DATE.test(section) || DATE.test(head)) return [];
+  const starts = body.flatMap((l, i) => (ENTRY.test(l) ? [{ i, indent: ENTRY.exec(l)[1].length }] : []));
+  const top = Math.min(...starts.map((s) => s.indent));
+  // A question on the label's own line is the ask, and a list under it its details.
+  const tops = intro.includes('?') ? [] : starts.filter((s) => s.indent === top).map((s) => s.i);
+  const entries = tops.length ? tops.map((from, n) => body.slice(from, tops[n + 1]).join('\n')) : [section];
+  return entries.map((text) => text.replace(ENTRY, '').trim()).filter((text) => !NOTHING.test(text) && !DATE.test(text));
+};
 // A manager keeps its asks on the asks page or its ledger and links them on one line ("**14 open asks:** [asks page](…)",
 // swf:manager runs.md section 5), so that line stands in for the label. A ledger path with a space is written <…>.
 export const OPEN_ASKS = /\b\d+ open asks?\b[^\n]*?\[[^\]\n]*\b(?:asks|ledger)\b[^\]\n]*\]\((?:<[^>\n]+>|[^)\s]+)\)/i;
@@ -184,9 +211,13 @@ const items = (message) => {
   return out;
 };
 
+// An ask the human parked and a line they can drop with "ack" repeat every turn, and neither is this session's step.
+const isCarried = (text) => field(text.split('\n')[0])?.name === 'parked' || /^\s*(?:[-*+]\s+)?\(ACK\)/.test(text);
+
 // The deferrals in a message whose item names no card outside their conditions: [{ check: 'deferral', hits, fix }] or [].
 export const deferralProblems = (message) => {
   const hits = items(message).flatMap((text) => {
+    if (isCarried(text)) return [];
     const spans = DEFERRALS.flatMap((re) => {
       const m = re.exec(text);
       if (!m) return [];
@@ -219,7 +250,7 @@ export const deferralProblems = (message) => {
 const NUMBERED_SECTION = new RegExp(`^\\s{0,3}(?:#{1,6}\\s+(?:${BOLD})?|${BOLD})\\s*\\d{1,2}[.)]\\s+[^*_\\s]`);
 
 // Returns null when the message has no single Where we stand block of its own, else the problems found:
-// [{ check: 'undated' | 'no-ask-label' | 'numbered-sections', fix }]. `shownAsks` is how many asks the app
+// [{ check: 'undated' | 'you-in-left-open' | 'no-ask-label' | 'numbered-sections', fix }]. `shownAsks` is how many asks the app
 // showed this turn (appAsks): one is taken as the ask, since which waiting item it covers can't be told.
 export const shapeProblems = (message, { today = localDate().slice(5), shownAsks = 0 } = {}) => {
   const lines = readLines(message);
@@ -234,25 +265,34 @@ export const shapeProblems = (message, { today = localDate().slice(5), shownAsks
   const entries = youEntries(leftOpen);
   const problems = [];
 
-  const undated = SHARED_DATE.test(leftOpen) ? [] : entries.filter((e) => !DATE.test(e.text));
+  // A manager's linked open asks carry their dates there.
+  const linksAsks = lines.some((l) => l.kind !== 'code' && OPEN_ASKS.test(l.text));
+  const undated = linksAsks ? [] : undatedAsks(ownAbove);
   if (undated.length) {
     problems.push({
       check: 'undated',
       fix:
-        `Left open has ${undated.length === 1 ? 'a `You:` entry' : `${undated.length} \`You:\` entries`} with no date: ${undated.map((e) => `"${clip(e.shown, 100)}"`).join(', ')}. ` +
+        `Waiting on you has ${undated.length === 1 ? 'an entry' : `${undated.length} entries`} with no date: ${undated.map((text) => `"${clip(text, 100)}"`).join(', ')}. ` +
         `End each with the date it was first asked, \`(asked ${today})\`, and keep that first date every turn until the human answers.`,
+    });
+  }
+  if (entries.length) {
+    problems.push({
+      check: 'you-in-left-open',
+      fix:
+        `Left open has ${entries.length === 1 ? 'a `You:` entry' : `${entries.length} \`You:\` entries`}: ${entries.map((text) => `"${clip(text, 100)}"`).join(', ')}. ` +
+        `What the human owes goes under **Waiting on you:** at the top, each entry ending with the date it was first asked, \`(asked ${today})\`, or on the **Parked:** line when they put it off. Left open keeps what you or others owe.`,
     });
   }
 
   const waits = entries.length > 0 || WAITING_ON_YOU.test(state);
-  const linksAsks = lines.some((l) => l.kind !== 'code' && OPEN_ASKS.test(l.text));
   if (waits && !linksAsks && !hasLabel(above, ASK_WORDS)) {
-    if (!shownAsks) {
+    if (!shownAsks && !entries.length) {
       problems.push({
         check: 'no-ask-label',
         fix:
-          `${entries.length ? 'Left open has `You:` entries' : 'The State says it is waiting on the human'}, but no **Needs you:** or **Decide:** line comes before the block, and the app showed no ask this turn (a \`wrap_up\` question or a proposal card). ` +
-          'Put every open ask at the top: a yes/no under **Needs you:** with the fact that makes yes safe, a choice under **Decide:** with its choices, your pick and the why.',
+          'The State says it is waiting on the human, but no **Waiting on you:** line comes before the block, and the app showed no ask this turn (a `wrap_up` question or a proposal card). ' +
+          `Put every open ask at the top under **Waiting on you:**, each with your pick, the why and its date: a yes/no with the fact that makes yes safe, a choice with its choices, \`(asked ${today})\`.`,
       });
     }
     // Only with something waiting: a numbered answer to the human's own question has the same form.
@@ -262,7 +302,7 @@ export const shapeProblems = (message, { today = localDate().slice(5), shownAsks
         check: 'numbered-sections',
         fix:
           `The message is organised by numbered sections (${sections.slice(0, 2).map((l) => `"${clip(l, 50)}"`).join(', ')}) and has none of the labels. ` +
-          'Organise it by what the human must do: **Needs you:**, **Decide:**, **Done:**, **Heads up:**, then the block. How it was built goes in the change description or the card.',
+          'Organise it by what the human must do: **Waiting on you:**, **Done:**, **Heads up:**, then the block. How it was built goes in the change description or the card.',
       });
     }
   }
