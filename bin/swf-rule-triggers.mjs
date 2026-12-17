@@ -163,7 +163,7 @@ const GITIGNORE_APPEND = />>?\s*["']?[^\s"';|&]*\.gitignore\b/;
 // A card closed, merged, filed or moved (Jira transitions only count once twg reports a finish status; swf-card's verb
 // already names one).
 function cardCall([tool, area, verb, sub, ...rest]) {
-  if ((tool === 'swf-card' && (area === 'close' || area === 'review')) || (tool === 'swf-change' && area === 'merge-change')) return { label: `${tool} ${area}` };
+  if ((tool === 'swf-card' && ['close', 'review', 'file'].includes(area)) || (tool === 'swf-change' && area === 'merge-change')) return { label: `${tool} ${area}` };
   if (tool === 'gh' && ((area === 'issue' && (verb === 'close' || verb === 'create')) || (area === 'pr' && verb === 'merge'))) return { label: `gh ${area} ${verb}` };
   if (tool === 'twg' && ['bb', 'bitbucket'].includes(area) && ['pull-requests', 'prs'].includes(verb) && sub === 'merge') return { label: 'twg bb pull-requests merge' };
   if (tool !== 'twg' || area !== 'jira' || verb !== 'workitem') return null;
