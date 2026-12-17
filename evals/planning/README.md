@@ -50,3 +50,18 @@ Fewer than three runs (`--runs 1`) print scores but no winner, and exit 1. `summ
 `cases/<id>.md` is a brief and its answer key. The planner sees the brief alone. `kind:` and `counted:` come first, then `## Brief`, `## Must be in the plan` and `## Needs` (both `- <id>: <text>`; Needs may be `none`), `## Not needed now`, and `## Simpler design` (a description, or `none`).
 
 The cases are real past plans with the product, the names and the details changed. Keep one that can't be reworded safely in a folder outside every repo, and pass that folder with `--cases`: it replaces `cases/`. The runner prints case ids and scores only, so an id must say nothing private.
+
+## Result, 2026-12-17
+
+`none` won, on a tie. Three runs, five counted cases, 2.70M weighted tokens:
+
+| Text | Under-building | Over-building | Size | Preferred to `today` in the blind read |
+| --- | --- | --- | --- | --- |
+| `today` | 0.038 | 1.000 | 5.200 | |
+| `none` | 0.076 | 0.867 | 5.200 | 7 of 15 |
+| `simplest` | 0.059 | 0.867 | 5.667 | 8 of 15 |
+| Noise | 0.069 | 0.400 | | |
+
+Every difference is inside the noise, so neither the KISS and YAGNI wording nor the #272 rule showed an effect, and the shortest text wins by the rule above. That is not proof of no effect: a difference smaller than the noise can't be seen with five cases and three runs. The judge's two scorings of the same plans agreed on 98% of the key's lines and differed by 0.28 parts a plan.
+
+A person ruled on 39 parts that were on neither list: 12 over-building, 27 fine. `none` also wins with every one of them ruled fine, and with every one ruled over-building.
