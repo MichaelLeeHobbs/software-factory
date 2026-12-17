@@ -9,8 +9,8 @@
 //   node swf-review-findings.mjs repeats --date <YYYY-MM-DD> [--min 3] [--out <dir>] < findings.json
 //   node swf-review-findings.mjs classes --date <YYYY-MM-DD> [--out <dir>]
 //
-// changes.json: one repo's merged changes as the adapter returns them ({number, url, body}, or Bitbucket's {id, links,
-// description}), --repo naming the repo; or [{repo, number, url, body}]. findings.json: [{repo, number, url, class}]. --out defaults to
+// changes.json: one repo's merged changes as the adapter returns them ({number, url, body}, or the {id, url,
+// description} of swf-change's search-changes --merged-since), --repo naming the repo; or [{repo, number, url, body}]. findings.json: [{repo, number, url, class}]. --out defaults to
 // <maintenance home>/review-findings. `repeats` stores classes, counts and PR links only, never a finding's text.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';

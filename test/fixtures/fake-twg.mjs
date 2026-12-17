@@ -39,8 +39,9 @@
 // --help lists twg 1.4.5's flags, and a call with a flag its help doesn't list is refused. Help calls run side by side,
 // so they are logged in `<state file>.help`, one command a line, and never touch the state.
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { BB_OPTIONS, runBb } from './fake-twg-bb.mjs';
 
-const ROOT_OPTIONS = ['-s, --site <site>', '-o, --output <format>', '--timeout-ms <ms>'];
+const ROOT_OPTIONS = ['-s, --site <site>', '-o, --output <format>', '--output-summary [level]', '--timeout-ms <ms>'];
 const DESCRIPTION = ['--summary <summary>', '--description <description>', '--description-format <format>'];
 const OPTIONS = {
   'jira workitem create': ['--space <space>', '--type <type>', ...DESCRIPTION, '--assignee <assignee>', '--priority <priority>', '--labels <labels>', '--parent <parent>', '--field <field=value>'],
@@ -61,6 +62,7 @@ const OPTIONS = {
   'jira workitem field update-metadata': ['--id <id>', '--include-system-fields'],
   'jira space status query': ['--id-or-key <idOrKey>'],
   'user get': ['--account-id <id-or-ari>'],
+  ...BB_OPTIONS,
 };
 
 const statePath = process.env.FAKE_TWG_STATE;
@@ -183,7 +185,8 @@ function updateFields(key) {
   return stored(sent);
 }
 
-if (cmd === 'jira workitem get') {
+if (cmd.startsWith('bb ')) runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, fail });
+else if (cmd === 'jira workitem get') {
   const key = args[3];
   const known = state.fields?.[key] ?? {};
   const data = { key, ...Object.fromEntries(opts('--field').filter((f) => f in known).map((f) => [f, known[f]])) };

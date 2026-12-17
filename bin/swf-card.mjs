@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Carries out swf:verbs' tracker verbs on a Jira card: every check that can refuse runs before the first write, and what
 // was written is read back.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { changeSession, findField, CALLS as SESSION_CALLS, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readProfile } from './swf-profile.mjs';
-import { EXIT, oneLine, parseVerbArgs, runVerb, VerbError, VerbRun } from './swf-verb.mjs';
+import { EXIT, oneLine, parseVerbArgs, part, readText, runVerb, usage, VerbError, VerbRun } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput, runTwg } from './twg-json.mjs';
 
@@ -228,12 +228,6 @@ export function fieldHolds(actual, given) {
     }
   }
   return agrees(actual, wanted);
-}
-
-// twg's JSON, or exit 4 when the part a verb needs isn't there.
-function part(run, value, what, ok) {
-  if (!ok(value)) run.twgFailed(`twg's output has changed: ${what}`, value ?? null);
-  return value;
 }
 
 const listFields = (names) => names.map((n) => `"${n}"`).join(', ');
@@ -1469,10 +1463,6 @@ async function doctor(c) {
   return verdict(`twg ${run.detail.version} has every command and flag the scripts send, is signed in, and ${c.project} has what the profile needs`);
 }
 
-const usage = (message) => {
-  throw new VerbError(`${message} (--help prints the usage)`, EXIT.usage);
-};
-
 const labelList = (text) => {
   const names = text.split(',').map((l) => l.trim());
   const bad = names.find((l) => !l || /\s/.test(l));
@@ -1539,18 +1529,6 @@ const KEYED = {
     return { change: v.change, title: v.title?.trim() || undefined };
   },
 };
-
-// A text file's content, less a byte order mark.
-function readText(flag, path) {
-  let text;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
-  } catch (e) {
-    throw new VerbError(`can't read ${flag}: ${e.message}`, EXIT.usage);
-  }
-  if (text.includes('\0')) throw new VerbError(`can't read ${flag}: it is not a text file`, EXIT.usage);
-  return text;
-}
 
 function readReason({ reason, 'reason-file': file }) {
   if (reason !== undefined && file !== undefined) throw new VerbError('pass --reason or --reason-file, not both', EXIT.usage);

@@ -133,6 +133,7 @@ test('the Jira and Bitbucket adapters checks do not count, nor PowerShell call f
     call('Bash', { command: 'node ~/.claude/swf/bin/swf-card.mjs close APP-1 done --reason "Shipped; tests & build pass | see #12"' }),
     call('Bash', { command: 'node ~/.claude/swf/bin/swf-wait-bitbucket.mjs acme/app 12' }),
     call('Bash', { command: 'twg jira workitem query "project = APP" | head -50' }),
+    call('Bash', { command: 'node ~/.claude/swf/bin/swf-change.mjs read-change 12' }),
     call('Bash', { command: 'twg bb pull-requests get 12' }),
     call('Bash', { command: 'GH_PAGER= gh pr view 12' }),
     call('PowerShell', { command: '& gh pr checks 12' }),

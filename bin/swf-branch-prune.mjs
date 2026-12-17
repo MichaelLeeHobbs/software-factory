@@ -10,7 +10,7 @@
 // only reports. With --delete it first appends `name sha` to <state>/<date>.txt and keeps each branch's commit under
 // refs/swf-pruned/<date>/<name> for 30 days (gc would otherwise drop old commits), then deletes with `git branch -D`,
 // which refuses a branch checked out, rebasing or bisecting anywhere. A pruned branch restored at the same commit is
-// left alone. --merged-heads: a file of head shas of changes merged into the base branch, one per line.
+// left alone. --merged-heads: a file of head shas of changes merged into the base branch, whole or 12 characters, one per line.
 // Prints JSON; exit 0 when it ran, 1 when it couldn't check the repo.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
