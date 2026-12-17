@@ -1,11 +1,19 @@
-// PreToolUse hook on the artifact database tools. Refuses a session's write (set, update, str_replace, or one
-// inside a batch) to the asks page's `human-answers` collection or below, on any artifact: the tools write as the
-// human, so the db rules can't tell a session's write from the human's click, and a written answer would be
-// relayed to a child as the human's (swf:manager runs.md section 6). Deletes stay allowed: the manager deletes
-// answers it has handled, and a delete can't forge one.
+// PreToolUse hook on the artifact tools, with two refusals.
+// 1. A session's write (set, update, str_replace, or one inside a batch) to the asks page's `human-answers`
+// collection or below, on any artifact: the tools write as the human, so the db rules can't tell a session's write
+// from the human's click, and a written answer would be relayed to a child as the human's (swf:manager runs.md
+// section 6). Deletes stay allowed: the manager deletes answers it has handled, and a delete can't forge one.
+// 2. A publish to the asks page of anything but the page swf ships, with its own db rules: a published page's code
+// runs as the human in their browser, so an altered one could write their answers. The reference is this plugin's
+// own copy, never ~/.claude/swf/pages, which any session can edit.
 // Any error or missing data allows the call: this hook must never trap a session.
 import { readFileSync } from 'node:fs';
-import { isTool, log } from './lib/manager-session.mjs';
+import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { readConfig } from '../bin/swf-config.mjs';
+import { artifactKey, defaultPagesDir, pageHash, readPage, recorded } from '../bin/swf-pages.mjs';
+import { norm } from '../bin/swf-worktree-owners.mjs';
+import { hookState, isTool, log } from './lib/manager-session.mjs';
 
 const HOOK = 'asks-guard';
 const ANSWERS = 'human-answers';
@@ -41,8 +49,74 @@ const forged = (input) => {
   return [];
 };
 
+const asJson = (value) => {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+};
+
+const hashOf = (file) => {
+  try {
+    return pageHash(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+const recordedKey = () => {
+  try {
+    return artifactKey(recorded(readConfig(), 'asks')?.url);
+  } catch (err) {
+    log(HOOK, `no recorded asks page: ${err.message}`);
+    return null;
+  }
+};
+
+const isEmpty = (files) => files == null || (typeof files === 'object' && Object.keys(files).length === 0);
+
+const publishProblem = (input) => {
+  const call = input.tool_input ?? {};
+  const shipped = readPage(defaultPagesDir(), 'asks');
+  const file = call.file_path ? resolve(input.cwd ?? '.', String(call.file_path)) : null;
+  const same = file !== null && hashOf(file) === shipped.hash;
+  const { state, save } = hookState(HOOK, input.session_id);
+  const published = state.published ?? [];
+  const path = file && norm(file);
+  // With no url, the Artifact tool sends a file this session already published back to the same page.
+  const aimed = call.url ? artifactKey(call.url) === recordedKey() : same || published.includes(path);
+  if (aimed) {
+    const problems = [
+      !same && 'its file is not the page this swf version ships',
+      !isDeepStrictEqual(asJson(call.capabilities), shipped.capabilities) && "its `capabilities` are not the page's own",
+      !isEmpty(asJson(call.files)) && 'it adds or removes supporting files',
+      call.contract != null && 'it changes the runtime version',
+    ].filter(Boolean);
+    if (problems.length) return problems;
+  }
+  if ((aimed || same) && !published.includes(path) && !save({ ...state, published: [...published, path] })) {
+    log(HOOK, 'could not record the published file; a later publish of it with no url goes unchecked');
+  }
+  return null;
+};
+
+const isPublish = (input) => isTool(input.tool_name, 'Artifact') && ['', 'publish'].includes(String(input.tool_input?.action ?? '').trim());
+
 const decide = (input) => {
   if (!isDbTool(input.tool_name)) return null;
+  if (isPublish(input)) {
+    const problems = publishProblem(input);
+    return (
+      problems &&
+      `Asks guard: publish to the asks page refused: ${problems.join('; ')}. The page writes answers as the human, so ` +
+        `only swf's own page goes there, unedited, from any session. Use swf:publish-pages: copy ` +
+        `~/.claude/swf/pages/asks/index.html, and pass the \`capabilities\` that swf-pages.mjs status prints. If an unedited ` +
+        `copy is refused, the installed files and this session's plugin differ: rerun swf's install script, then publish ` +
+        `from a new session. For a different page, publish another file with no \`url\`.`
+    );
+  }
   const hits = forged(input.tool_input ?? {});
   if (!hits.length) return null;
   return (

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { listPages, pageHash, pageStatus, readPage, recordPage, stalePages } from '../bin/swf-pages.mjs';
+import { artifactKey, listPages, pageHash, pageStatus, readPage, recordPage, stalePages } from '../bin/swf-pages.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,6 +73,24 @@ test('record refuses a page that does not exist and a link that is not a claude.
     assert.throws(() => recordPage({ name: 'asks', url, dir, path: cfg }), /is not an artifact link/, String(url));
   }
   assert.doesNotThrow(() => recordPage({ name: 'asks', url: 'https://claude.ai/code/artifact/abc-123', dir, path: cfg }));
+});
+
+test('both links of one artifact give the same key, and two artifacts never do', () => {
+  const uuid = '5a11ce00-1234-4abc-9def-0123456789ab';
+  const key = artifactKey(`https://claude.ai/code/artifact/${uuid}`);
+  for (const url of [
+    'https://claude.ai/artifact/C85zDadyTT6QoyajWv3JRQ',
+    'https://claude.ai/artifact/C85zDadyTT6QoyajWv3JRQ/?v=2#a7f3c1',
+    'https://claude.ai/artifact/%4385zDadyTT6QoyajWv3JRQ',
+    `https://claude.ai/artifact/${uuid.toUpperCase()}`,
+    `claude.ai/code/artifact/${uuid}/edit`,
+    uuid,
+  ]) {
+    assert.equal(artifactKey(url), key, url);
+  }
+  assert.notEqual(artifactKey('https://claude.ai/artifact/C85zDadyTT6QoyajWv3JRR'), key);
+  assert.equal(artifactKey(undefined), null);
+  assert.equal(artifactKey('https://claude.ai/artifact/abc123'), 'abc123', 'an id in no known form is its own key');
 });
 
 test('the CLI prints a recorded link, and exits 2 for a page with none', () => {

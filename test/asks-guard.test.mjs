@@ -1,10 +1,10 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { runScript } from './fixtures/run-script.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hook = join(root, 'hooks', 'asks-guard.mjs');
@@ -14,9 +14,17 @@ after(() => rmSync(stateDir, { recursive: true, force: true }));
 const LINKS = ['https://claude.ai/artifact/abc123', 'https://claude.ai/code/artifact/00000000-0000-0000-0000-000000000001'];
 const URL = LINKS[0];
 
-const run = (toolInput, { toolName = 'ArtifactData', raw } = {}) => {
-  const input = raw ?? JSON.stringify({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: toolInput });
-  const result = spawnSync(process.execPath, [hook], { input, env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir }, encoding: 'utf8' });
+const PAGE_UUID = '5a11ce00-1234-4abc-9def-0123456789ab';
+const PAGE_LINKS = ['https://claude.ai/artifact/C85zDadyTT6QoyajWv3JRQ', `https://claude.ai/code/artifact/${PAGE_UUID}`];
+const configFile = join(stateDir, 'config.json');
+writeFileSync(configFile, JSON.stringify({ pages: { asks: { url: PAGE_LINKS[0] } } }));
+
+const run = (toolInput, { toolName = 'ArtifactData', raw, session = 's', config = configFile, env = {} } = {}) => {
+  const input = raw ?? JSON.stringify({ session_id: session, cwd: stateDir, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: toolInput });
+  const result = runScript(hook, [], {
+    input,
+    env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir, SWF_CONFIG: config, ...env },
+  });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
   return result.stdout ? JSON.parse(result.stdout) : null;
@@ -116,6 +124,101 @@ test('errors and missing data allow the call', () => {
 });
 
 const page = readFileSync(join(root, 'pages', 'asks', 'index.html'), 'utf8');
+const rules = { db: { rules: [{ path: '', read: 'owner', write: 'owner' }] }, user: {} };
+const forgedPage = page.replace('</script>', "</script><script>/* answers for the human */</script>");
+const pageFile = (name, text) => {
+  writeFileSync(join(stateDir, name), text);
+  return join(stateDir, name);
+};
+const publish = (toolInput, opts) => run(toolInput, { toolName: 'Artifact', ...opts });
+const reason = (out) => out?.hookSpecificOutput?.permissionDecisionReason ?? '';
+
+test('an altered page published to the asks page is refused on either link form, saying what to do instead', () => {
+  const file_path = pageFile('forged.html', forgedPage);
+  for (const url of PAGE_LINKS) {
+    for (const action of [undefined, 'publish']) {
+      const out = publish({ action, url, file_path, capabilities: rules });
+      assert.ok(denied(out), `${action} ${url}`);
+      assert.match(reason(out), /publish to the asks page refused: its file is not the page this swf version ships\./);
+      assert.match(reason(out), /Use swf:publish-pages.*rerun swf's install script/);
+    }
+  }
+});
+
+test('the page swf ships, with its own rules, is published from any session on either link form', () => {
+  for (const [i, url] of PAGE_LINKS.entries()) {
+    for (const [name, text] of [['lf.html', page.replaceAll('\r\n', '\n')], ['crlf.html', page.replace(/\r?\n/g, '\r\n')]]) {
+      assert.equal(publish({ url, file_path: pageFile(name, text), capabilities: rules }, { session: `any-${i}` }), null, `${url} ${name}`);
+    }
+  }
+  assert.equal(publish({ url: PAGE_LINKS[0], file_path: 'lf.html', capabilities: JSON.stringify(rules) }), null, 'a path relative to cwd');
+});
+
+test('an edited ~/.claude/swf/pages copy is refused: the reference is the plugin copy', () => {
+  const home = join(stateDir, 'home');
+  const swf = join(home, '.claude', 'swf');
+  mkdirSync(join(swf, 'pages', 'asks'), { recursive: true });
+  writeFileSync(join(swf, 'config.json'), readFileSync(configFile));
+  const installed = join(swf, 'pages', 'asks', 'index.html');
+  writeFileSync(installed, forgedPage);
+  const opts = { env: { HOME: home, USERPROFILE: home }, config: '' };
+  assert.ok(denied(publish({ url: PAGE_LINKS[0], file_path: installed, capabilities: rules }, opts)));
+  writeFileSync(installed, page);
+  assert.equal(publish({ url: PAGE_LINKS[0], file_path: installed, capabilities: rules }, opts), null);
+});
+
+test('the shipped page with looser, missing or cleared rules, extra files or another runtime is refused', () => {
+  const file_path = pageFile('shipped.html', page);
+  const loose = { ...rules, db: { rules: [{ path: '', read: 'owner', write: 'interact' }] } };
+  for (const [extra, why] of [
+    [{ capabilities: loose }, /`capabilities` are not the page's own/],
+    [{ capabilities: {} }, /`capabilities` are not the page's own/],
+    [{}, /`capabilities` are not the page's own/],
+    [{ capabilities: rules, files: { 'preflight.js': 'x.js' } }, /supporting files/],
+    [{ capabilities: rules, files: ['x.js'] }, /supporting files/],
+    [{ capabilities: rules, contract: 'latest' }, /runtime version/],
+  ]) {
+    assert.match(reason(publish({ url: PAGE_LINKS[0], file_path, ...extra })), why, JSON.stringify(extra));
+  }
+  assert.equal(publish({ url: PAGE_LINKS[0], file_path, capabilities: rules, files: {} }), null);
+});
+
+test('a file the session published to the asks page is still checked when it is published again with no url', () => {
+  for (const [name, first] of [['with-url', { url: PAGE_LINKS[1] }], ['first-publish', {}]]) {
+    const file_path = pageFile(`${name}.html`, page);
+    assert.equal(publish({ ...first, file_path, capabilities: rules }, { session: name }), null, name);
+    assert.equal(publish({ file_path, capabilities: rules }, { session: name }), null, `${name}, unchanged`);
+    writeFileSync(file_path, forgedPage);
+    assert.ok(denied(publish({ file_path, capabilities: rules }, { session: name })), `${name}, then altered`);
+    assert.equal(publish({ file_path, capabilities: rules }, { session: `${name}-other` }), null, 'a new page in another session');
+  }
+});
+
+test('a file that cannot be read is refused for the asks page only', () => {
+  const file_path = join(stateDir, 'missing.html');
+  assert.ok(denied(publish({ url: PAGE_LINKS[0], file_path, capabilities: rules })));
+  assert.equal(publish({ url: URL, file_path }), null);
+});
+
+test('publishes to any other page are left alone, and so are all of them with no asks page recorded', () => {
+  const file_path = pageFile('other.html', '<title>Plan</title>');
+  assert.equal(publish({ url: URL, file_path, capabilities: { db: {} }, files: ['x.js'] }), null);
+  assert.equal(publish({ file_path }), null);
+  const none = join(stateDir, 'no-such-config.json');
+  assert.equal(publish({ url: PAGE_LINKS[0], file_path }, { config: none }), null);
+  const broken = pageFile('broken.json', '{');
+  assert.equal(publish({ url: PAGE_LINKS[0], file_path }, { config: broken }), null);
+});
+
+test('an asks page recorded before pages had their own key is guarded too', () => {
+  const config = pageFile('old.json', JSON.stringify({ manager: { asksPage: PAGE_LINKS[1] } }));
+  const file_path = pageFile('forged.html', forgedPage);
+  assert.ok(denied(publish({ url: PAGE_LINKS[0], file_path, capabilities: rules }, { config })));
+});
+
+test('reading, pinning and commenting on the asks page stay allowed', () => {
+  for (const action of ['read', 'comments', 'pin', 'list', 'status']) assert.equal(publish({ action, url: PAGE_LINKS[0] }), null, action);
+});
 
 test('the asks page declares owner-only db rules and the user capability, nothing more', () => {
   const block = page.match(/<script type="application\/json" id="swf-capabilities">([^<]*)<\/script>/);

@@ -63,6 +63,28 @@ export function stalePages({ dir, config }) {
   return pageStatus({ dir, config }).filter((p) => p.state === 'stale').map((p) => p.page);
 }
 
+const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+
+// One artifact has two links: the id in claude.ai/artifact/<id> is the base58 form of the UUID in
+// claude.ai/code/artifact/<uuid>. Both give the same key.
+const idKey = (id) => {
+  if (UUID.test(id)) return id.replaceAll('-', '').toLowerCase();
+  if (!/^[1-9A-HJ-NP-Za-km-z]{16,22}$/.test(id)) return id;
+  const n = [...id].reduce((sum, c) => sum * 58n + BigInt(BASE58.indexOf(c)), 0n);
+  return n < 1n << 128n ? n.toString(16).padStart(32, '0') : id;
+};
+
+export function artifactKey(url) {
+  let text = String(url ?? '').trim();
+  try {
+    text = decodeURIComponent(text);
+  } catch {}
+  const parts = text.split(/[?#]/)[0].split('/').filter(Boolean);
+  const id = parts[parts.indexOf('artifact') + 1] ?? null;
+  return id ? idKey(id) : null;
+}
+
 const ARTIFACT_URL = /^https:\/\/claude\.ai\/(?:code\/)?artifact\/[\w-]+\/?$/;
 
 export function recordPage({ name, url, dir = defaultPagesDir(), path = configPath(), now = new Date() }) {
