@@ -193,7 +193,7 @@ test('machine-load: text that starts several processes running a loop that only 
     ['a PowerShell clock in parentheses', 'PowerShell', '1..8 | % { Start-Job { $e = (Get-Date).AddSeconds(60); while ((Get-Date) -lt $e) { } } }'],
     ['a JS clock in parentheses', 'Write', "for (let i = 0; i < 8; i++) spawn('node', ['-e', 'const t=Date.now(); while ((Date.now() - t) < 60000) {}']);"],
   ];
-  const unmatched =(rows, want) => rows.filter(([, name, text]) => Boolean(call(name, text)) !== want).map(([what]) => what);
+  const unmatched = (rows, want) => rows.filter(([, name, text]) => Boolean(call(name, text)) !== want).map(([what]) => what);
   assert.deepEqual(unmatched(matching, true), []);
   assert.equal(call('Write', matching[0][2]), 'Write burn.mjs');
   assert.equal(call('Bash', matching[4][2]), 'Bash load script');
