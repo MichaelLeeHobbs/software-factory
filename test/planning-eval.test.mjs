@@ -100,8 +100,7 @@ test('a plan scores its missed lines, its parts no line asks for, and a simpler 
   assert.equal(scorePlan(c, answer({ simpler: 'offered' })).over, 1);
   for (const bad of [null, 'text', answer({ must: { kept: { met: true } } }), answer({ parts: [{ part: 'a', for: 'x', need: 'queue' }] }), answer({ simpler: 'n/a' })]) assert.equal(scorePlan(c, bad), null);
   const none = parseCase('x', caseText('x', { simpler: 'none' }));
-  assert.equal(scorePlan(none, answer()), null);
-  assert.equal(scorePlan(none, answer({ simpler: 'n/a' })).over, 1);
+  for (const simpler of ['n/a', 'missing']) assert.equal(scorePlan(none, answer({ simpler })).over, 1, 'a key with no simpler design gives no point for hiding one');
 });
 
 test('noise is the spread of today\'s scorings, and never less than one verdict in one plan', () => {
@@ -241,6 +240,7 @@ test('a judge answer that does not fit the key is asked for once more, then exit
   assert.match(text, /does not fit the key for today\.one/);
   assert.doesNotMatch(text, /PRIVATE|today\.extra/);
   assert.equal(s.calls().filter((c) => /<plan>\nPLAN today\.one/.test(c.prompt)).length, 2);
+  assert.equal(readFileSync(join(s.out, 'run-1', 'scores-1-refused.jsonl'), 'utf8').match(/today\.one/g).length, 2);
   assert.equal(existsSync(join(s.out, 'summary.json')), false);
 });
 

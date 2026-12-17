@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -96,14 +96,14 @@ export const judgePrompt = (template, c, plan) =>
 export function scorePlan(c, answer) {
   const verdicts = c.mustIds.map((id) => answer?.must?.[id]?.met);
   const known = new Set([...c.mustIds, ...c.needIds, ...NOT_IDS]);
-  const simpler = c.simpler === 'none' ? ['n/a'] : ['chosen', 'offered', 'missing'];
-  if (!verdicts.every((v) => typeof v === 'boolean') || !Array.isArray(answer.parts) || !answer.parts.every((p) => typeof p?.part === 'string' && typeof p.for === 'string' && known.has(p.need)) || !simpler.includes(answer.simpler)) return null;
+  const simpler = c.simpler === 'none' ? 'n/a' : answer?.simpler;
+  if (!verdicts.every((v) => typeof v === 'boolean') || !Array.isArray(answer.parts) || !answer.parts.every((p) => typeof p?.part === 'string' && typeof p.for === 'string' && known.has(p.need)) || !['chosen', 'offered', 'missing', ...(c.simpler === 'none' ? ['n/a'] : [])].includes(simpler)) return null;
   const missed = c.mustIds.filter((_, i) => !verdicts[i]);
   return {
     verdicts,
     missed,
     under: missed.length / verdicts.length,
-    over: answer.parts.filter((p) => p.need === 'not-needed').length + (answer.simpler === 'missing' ? 1 : 0),
+    over: answer.parts.filter((p) => p.need === 'not-needed').length + (simpler === 'missing' ? 1 : 0),
     unlisted: answer.parts.filter((p) => p.need === 'unlisted').map((p) => ({ part: p.part, for: p.for })),
     size: answer.parts.length,
   };
@@ -215,8 +215,11 @@ function judge(out, total, file, template, plans) {
     const scores = new Map(plans.map(({ id, c }) => [id, scorePlan(c, answers.get(id))]));
     const bad = [...scores].filter(([, s]) => !s).map(([id]) => id);
     if (!bad.length) return scores;
-    writeFileSync(file, readJsonl(file).filter((x) => !bad.includes(x.id)).map((x) => JSON.stringify(x) + '\n').join(''));
-    if (attempt === 2) throw new RunError(`the judge's answer does not fit the key for ${bad.join(', ')}; the same command asks again`);
+    const lines = (refused) => readJsonl(file).filter((x) => bad.includes(x.id) === refused).map((x) => JSON.stringify(x) + '\n').join('');
+    const refusedFile = file.replace(/\.jsonl$/, '-refused.jsonl');
+    appendFileSync(refusedFile, lines(true));
+    writeFileSync(file, lines(false));
+    if (attempt === 2) throw new RunError(`the judge's answer does not fit the key for ${bad.join(', ')} (kept in ${refusedFile}); the same command asks again`);
   }
 }
 
