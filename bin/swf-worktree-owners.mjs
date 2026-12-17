@@ -25,10 +25,9 @@ const RECORD_PATHS = [
 ];
 
 // Git Bash records /c/Users/... where the app records C:\Users\...
+export const drivePath = (p) => p.replace(/^\/([a-z])\//i, '$1:/');
 export const norm = (p) =>
-  String(p)
-    .replaceAll('\\', '/')
-    .replace(/^\/([a-z])\//i, '$1:/')
+  drivePath(String(p).replaceAll('\\', '/'))
     .replace(/\/+$/, '')
     .toLowerCase();
 export const isInside = (path, worktree) => path === worktree || path.startsWith(`${worktree}/`);

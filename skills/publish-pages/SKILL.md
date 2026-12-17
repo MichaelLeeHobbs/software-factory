@@ -25,6 +25,6 @@ swf ships each page as `~/.claude/swf/pages/<name>/index.html`. An artifact belo
 
 ## Rules
 
-- **Only swf's pages, only from `~/.claude/swf/pages`.** Never edit a page before publishing it, and never publish anything else through this skill: the asks page's database lets a page's code write as the human ([asks-page.md](../manager/references/asks-page.md), What this can't stop).
+- **Only swf's pages, only from `~/.claude/swf/pages`.** Never edit a page before publishing it, and never publish anything else through this skill: the asks page's database lets a page's code write as the human ([asks-page.md](../manager/references/asks-page.md), What this can't stop). A hook refuses any other file, rules or supporting files at the asks page's link. If it refuses an unedited copy, the installed pages and this session's plugin are different versions: rerun the install script, then publish from a new session.
 - **Never in a channel or a project:** there every member who can post is `owner`, and these pages are the human's own.
 - A page stays private. Sharing it is the human's choice, in claude.ai; the asks page must never be shared.
