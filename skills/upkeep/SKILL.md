@@ -447,7 +447,7 @@ from tokens"). Keep after it the cap and any costs the tool cannot see (queries,
 time). Then append the run record with `upkeep-append.mjs ledger`, never Edit or Write
 ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"), one line in the format LEDGER.md "The record" gives, with the entry's own metric and
 `comparable` fields, R9's `method`, the tool's `weighted` as `tokens` and its `cents` (left out when the tool printed `null`), and R8's file count of the scope as `files` (`null` only when git could not list it). `tokens` is `null` only when the spend tool failed, with that failure in `tokens_why`. Then append each item of the report's decision list to `settled.jsonl` as `{"decision": "<its first line>", "date": "<today>", "open": true}` with `upkeep-append.mjs settled`: the next launch check refuses the scope until each is settled (R12 step 4). Hand back the report path, its
-header and the decision list, each decision as a **Decide** line with its choices, your pick and the why
+header and the decision list, each decision as a **Waiting on you** entry with its choices, your pick and the why
 (`swf:where-we-stand`'s `references/end-of-turn.md`).
 
 **R11. Without parallel work.** Run the same steps in order, one unit (slice, group, query, screen) at a

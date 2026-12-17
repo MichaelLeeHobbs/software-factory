@@ -41,7 +41,7 @@ const MANAGER_SCHEDULED_TURN = { type: 'user', uuid: 'u-sched', timestamp: '2026
 const MANAGER_HUMAN_TURN = { type: 'user', uuid: 'u-human', timestamp: '2026-12-04T15:40:00.000Z', origin: { kind: 'human' }, message: { role: 'user', content: 'check-in' } };
 const MANAGER_WAKE_TURN = { type: 'user', uuid: 'u-wake', timestamp: '2026-12-04T15:50:00.000Z', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>child idle</task-notification>' } };
 
-// children: [{ transcript: string | null, archived?, state?, ledger?: 'own' | 'own-yesterday' | 'other-manager', startedBy? }]
+// children: [{ transcript: string | null, archived?, state?, notes?, ledger?: 'own' | 'own-yesterday' | 'other-manager', startedBy? }]
 const setup = (children) => {
   const root = mkdtempSync(join(tmpdir(), 'moa-'));
   const orgDir = join(root, 'app', 'account', 'org');
@@ -66,7 +66,7 @@ const setup = (children) => {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${cli}.jsonl`), c.transcript);
     }
-    rows[c.ledger ?? 'own'].push(`| APP-${i + 1} Card | app | [child-${i + 1}](#${id}) | | claude | pr | ${c.state ?? 'running'} | | | |`);
+    rows[c.ledger ?? 'own'].push(`| APP-${i + 1} Card | app | [child-${i + 1}](#${id}) | | claude | pr | ${c.state ?? 'running'} | | | ${c.notes ?? ''} |`);
   });
   const ledger = (date, slug, owner, lines) => {
     mkdirSync(join(home, date), { recursive: true });
@@ -101,9 +101,9 @@ const run = (env, { transcript = [MANAGER_START], lastMessage, stateDir = join(e
   return result.stdout ? JSON.parse(result.stdout) : null;
 };
 
-const needsYou = (...ids) => `Two PRs came back.\n\n**Needs you**\n${ids.map((id, i) => `${i + 1}. Merge? in [child](#${id})`).join('\n')}\n\n**Worth knowing**\n- nothing`;
+const needsYou = (...ids) => `Two PRs came back.\n\n**Waiting on you**\n${ids.map((id, i) => `${i + 1}. Merge? in [child](#${id})`).join('\n')}\n\n**Worth knowing**\n- nothing`;
 
-test('an open wrap_up ask that is not blocked must be listed under Needs you', () => {
+test('an open wrap_up ask that is not blocked must be listed under Waiting on you', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
   const out = run(env, { lastMessage: 'Nothing needs you.' });
   assert.equal(out?.decision, 'block');
@@ -118,7 +118,7 @@ test('a blocked wrap_up ask must be listed too', () => {
   assert.match(out?.reason ?? '', /Deploy app-auth to prod\?.*wrap_up, blocked/);
 });
 
-test('open asks listed under Needs you pass', () => {
+test('open asks listed under Waiting on you pass', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }, { transcript: fixture('wrapup-blocked') }]);
   assert.equal(run(env, { lastMessage: needsYou(localId(1), localId(2)) }), null);
 });
@@ -129,15 +129,41 @@ test("an ask on the Needs you label's own line, or under Decide, counts as liste
   assert.equal(run(env, { lastMessage: msg }), null);
 });
 
-test('a session link under Done is not listed under Needs you or Decide', () => {
+test("an ask on the Waiting on you label's own line counts as listed", () => {
+  const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
+  const msg = `**Waiting on you:** merge PR 12 in [child](#${localId(1)})? Green, diff read (asked 12-08).\n**Done:** nothing new.`;
+  assert.equal(run(env, { lastMessage: msg }), null);
+});
+
+test('a Parked line carries a child ask the human has already been shown, and never a new one', () => {
+  const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
+  const human = { transcript: [MANAGER_START, MANAGER_HUMAN_TURN] };
+  const parked = `All quiet.\n\n**Parked:** the PR 12 merge, in [child](#${localId(1)}) (since 12-08).`;
+  assert.equal(run(env, { ...human, lastMessage: parked })?.decision, 'block', 'never shown');
+  assert.equal(run(env, { ...human, lastMessage: needsYou(localId(1)) }), null);
+  assert.equal(run(env, { ...human, lastMessage: parked }), null);
+  assert.equal(run(env, { ...human, lastMessage: 'All quiet.' })?.decision, 'block', 'neither listed nor parked');
+});
+
+test("a Parked line carries an ask a handed-over row says is snoozed, but not one asked after the snooze", () => {
+  const human = { transcript: [MANAGER_START, MANAGER_HUMAN_TURN] };
+  const lastMessage = `All quiet.\n\n**Parked:** the PR 12 merge, in [child](#${localId(1)}) (since 12-04, back 12-20).`;
+  const fresh = (notes) => run(setup([{ transcript: fixture('wrapup-not-blocked'), notes }]), { ...human, lastMessage });
+  assert.equal(fresh('from 2026-12-04/general, snoozed 12-05, back 12-20'), null);
+  assert.equal(fresh('snoozed 01-02'), null, 'a snooze after the new year');
+  assert.equal(fresh('snoozed 12-01, back 12-20')?.decision, 'block', 'asked since the snooze');
+  assert.equal(fresh('acked 12-05')?.decision, 'block');
+});
+
+test('a session link under Done is not listed under Waiting on you or Decide', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
   const msg = `**Decide:** something else? Pick: yes.\n**Done:** [child](#${localId(1)}) is green`;
   assert.equal(run(env, { lastMessage: msg })?.decision, 'block');
 });
 
-test('a session link outside the Needs you section does not count', () => {
+test('a session link outside the Waiting on you section does not count', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
-  const msg = `**Needs you**\n1. something else\n\n**Worth knowing**\n- [child](#${localId(1)}) is green`;
+  const msg = `**Waiting on you**\n1. something else\n\n**Worth knowing**\n- [child](#${localId(1)}) is green`;
   assert.equal(run(env, { lastMessage: msg })?.decision, 'block');
 });
 
@@ -186,7 +212,7 @@ test("a line naming a child's session title without its link is blocked", () => 
 
 test("a digest asking the human to archive a verified finished child is blocked (issue #107)", () => {
   const env = setup([{ transcript: null, state: 'finished, archive pending', title: 'APP-1 Card run' }]);
-  const asked = `Two runs merged.\n\n**Needs you**\n1. Archive the 1 finished children: [APP-1 Card run](#${localId(1)})?`;
+  const asked = `Two runs merged.\n\n**Waiting on you**\n1. Archive the 1 finished children: [APP-1 Card run](#${localId(1)})?`;
   const out = run(env, { transcript: [MANAGER_START, MANAGER_SCHEDULED_TURN], lastMessage: asked });
   assert.equal(out?.decision, 'block');
   assert.match(out.reason, /archiving them is yours/);
@@ -198,7 +224,7 @@ test("a digest asking the human to archive a verified finished child is blocked 
 test('a digest reporting an archive, or asking about a child not yet finished, passes', () => {
   const env = setup([{ transcript: null, state: 'finished, archive pending', title: 'APP-1 Card run' }, { transcript: null, state: 'merged', title: 'APP-2 Card run' }]);
   assert.equal(run(env, { lastMessage: `**Merged / done**\n- APP-1 Card: merged; archived [APP-1 Card run](#${localId(1)}).` }), null);
-  assert.equal(run(env, { lastMessage: `**Needs you**\n1. [APP-2 Card run](#${localId(2)}) left 2 commits on no remote: push them, or drop them and archive it?` }), null);
+  assert.equal(run(env, { lastMessage: `**Waiting on you**\n1. [APP-2 Card run](#${localId(2)}) left 2 commits on no remote: push them, or drop them and archive it?` }), null);
 });
 
 test('a short title, or a title inside a longer word, does not count as naming the child', () => {
@@ -216,9 +242,9 @@ test('a line saying nothing waits on the human is not a line they act from', () 
   assert.equal(run(env, { lastMessage: '- **State:** APP-1 merged and verified; nothing waiting on you.' }), null);
 });
 
-test('a numbered Needs you item naming a child without its link is blocked', () => {
+test('a numbered Waiting on you item naming a child without its link is blocked', () => {
   const env = setup([{ transcript: null }]);
-  const msg = '**Needs you**\n1. Keep the old upload URL for APP-1?\n   a. yes   b. no\n\n**Worth knowing**\n- x';
+  const msg = '**Waiting on you**\n1. Keep the old upload URL for APP-1?\n   a. yes   b. no\n\n**Worth knowing**\n- x';
   assert.equal(run(env, { lastMessage: msg })?.decision, 'block');
 });
 
@@ -392,9 +418,9 @@ test('an AskUserQuestion that errored is still open', () => {
   assert.equal(run(env, { lastMessage: 'All quiet.' })?.decision, 'block');
 });
 
-test('bold numbering inside Needs you does not end the section', () => {
+test('bold numbering inside Waiting on you does not end the section', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }, { transcript: fixture('wrapup-blocked') }]);
-  const msg = `**Needs you**\n**1.** Merge? in [a](#${localId(1)})\n   **a.** yes\n**2.** Deploy? in [b](#${localId(2)})\n\n**Worth knowing**\n- x`;
+  const msg = `**Waiting on you**\n**1.** Merge? in [a](#${localId(1)})\n   **a.** yes\n**2.** Deploy? in [b](#${localId(2)})\n\n**Worth knowing**\n- x`;
   assert.equal(run(env, { lastMessage: msg }), null);
 });
 
@@ -435,8 +461,8 @@ test('a linked open-asks line never says an ask the human has not been shown', (
   const link = '**3 open asks:** [asks page](https://claude.ai/artifact/0f3c9a1e)';
   const child = `[child](#${localId(1)})`;
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_WAKE_TURN], lastMessage: `**Still running:** 1: ${child}\n\n${link}` })?.decision, 'block', 'a woken turn naming the child outside a change line');
-  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `Done: ${child} opened PR 3.\n\n${link}` })?.decision, 'block', 'a human turn naming the child outside Needs you');
-  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `+ deploy app-auth? in ${child}\n\n${link}` })?.decision, 'block', "a human turn's asks go under Needs you");
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `Done: ${child} opened PR 3.\n\n${link}` })?.decision, 'block', 'a human turn naming the child outside Waiting on you');
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `+ deploy app-auth? in ${child}\n\n${link}` })?.decision, 'block', "a human turn's asks go under Waiting on you");
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `${needsYou(localId(1))}\n\n${link}` }), null);
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: 'All good.\n\n```\n0 open asks: [asks page](b)\n```' })?.decision, 'block', 'a line in a code fence links nothing');
 });
@@ -532,7 +558,7 @@ test("a child's question for the human is pointed at, not asked again (#253)", (
   const out = run(env, { lastMessage: 'All quiet.' });
   assert.match(out?.reason ?? '', /Waiting on you in \[title\]/);
   assert.match(out.reason, /don't re-ask it/);
-  assert.equal(run(env, { lastMessage: `**Needs you**\n1. Waiting on you in [child 1](#${localId(1)}): the prod deploy` }), null);
+  assert.equal(run(env, { lastMessage: `**Waiting on you**\n1. Waiting on you in [child 1](#${localId(1)}): the prod deploy` }), null);
 });
 
 test('close-ask, with the id the hook printed, closes that ask and not a later one (#261)', () => {

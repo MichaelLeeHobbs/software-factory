@@ -15,7 +15,7 @@ The human answers this session's open decisions one per message, in a word each.
 
 ## 1. Gather
 
-- **What goes in:** every question that is the human's to answer now: the Needs you and Decide items, review findings that need a call, defaults waiting on a yes.
+- **What goes in:** every question that is the human's to answer now: the Waiting on you entries (not the Parked ones), review findings that need a call, defaults waiting on a yes.
 - **What stays out:** what the code, the docs or a best practice settles (settle it), a question another session or person owns, and a yes/no the app's own buttons already ask.
 - **Check each against live state.** Drop one that was settled since it was raised; rewrite one whose facts changed.
 - **One decision per question, never merged.** Example of a failure: three asks on one PR (export the constant? keep the four buffer sizes? merge?) folded into "merge with both left as is?", so the human never saw the first two choices.

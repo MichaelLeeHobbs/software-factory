@@ -64,4 +64,4 @@ Each archive needs the human's ask in this chat, per session. "It can go" or "ar
 
 ## 6. Report
 
-In a few lines: the verdict, the archive question as a **Needs you:** line, then what was delivered (card keys with titles), what was deferred and where it lives, and what you rescued. Keep a running count of sessions archived this sweep. End a turn that changed something with a short Where we stand block.
+In a few lines: the verdict, the archive question as a **Waiting on you:** entry, then what was delivered (card keys with titles), what was deferred and where it lives, and what you rescued. Keep a running count of sessions archived this sweep. End a turn that changed something with a short Where we stand block.
