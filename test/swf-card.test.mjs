@@ -1,10 +1,12 @@
 import { strict as assert } from 'node:assert';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { categoryOf, fieldHolds, screenFields } from '../bin/swf-card.mjs';
+import { CALLS, categoryOf, fieldHolds, screenFields } from '../bin/swf-card.mjs';
 import { localDate } from '../bin/swf-cli.mjs';
+import { VerbRun, WINDOWS_LINE_MAX, windowsLineLength } from '../bin/swf-verb.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 import { fakeTwgEnv } from './fixtures/twg-env.mjs';
 
@@ -17,6 +19,12 @@ const status = (name) => ({ name, statusCategory: category(name) });
 const to = (id, toName, extra = {}) => ({ id, name: `Go ${id}`, toName, category: category(toName), hasScreen: false, ...extra });
 const needs = (...names) => ({ hasScreen: true, requirements: names.map((name) => ({ id: name.toLowerCase(), name, required: true, hasDefaultValue: true })) });
 const WHY = 'Shipped in #12 & verified <here>';
+
+const BODY = 'body.md';
+const BLANK = 'blank.md';
+const LATIN = 'latin1.md';
+const BINARY = 'binary.md';
+const FILES = { [BODY]: 'Body', [BLANK]: '\ufeff \n', [LATIN]: Buffer.from('Caf\u00e9', 'latin1'), [BINARY]: 'a\0b' };
 
 let ctx;
 afterEach(() => ctx?.cleanup());
@@ -39,15 +47,27 @@ function card(from, { profile = [], config, ...state } = {}) {
   }
 }
 
+// `realTwg` runs twg as a process, for a death by signal or the system's limit on a command line.
 function run(...args) {
-  const r = runScript(CLI, [...args, '--repo', ctx.repo], { env: ctx.env, threadChildren: true });
+  const realTwg = args[0] === REAL_TWG && args.shift();
+  const r = runScript(CLI, [...args, '--repo', ctx.repo], { env: ctx.env, threadChildren: !realTwg });
   const [line, ...rest] = r.stdout.split('\n');
-  assert.equal(r.stderr, '');
-  return { exit: r.status, line, json: JSON.parse(rest.join('\n')) };
+  const json = JSON.parse(rest.join('\n'));
+  assert.equal(r.stderr, args[0] === 'file' && json.key ? `filed ${json.key}\n` : '');
+  return { exit: r.status, line, json };
+}
+const REAL_TWG = Symbol('real twg');
+
+// A body file in the test's folder.
+function bodyFile(text) {
+  const file = join(ctx.dir, 'body.md');
+  writeFileSync(file, text);
+  return file;
 }
 
-const isWrite = (a) => /^jira workitem (update|comment create|link workitem) /.test(a.join(' ')) || a.includes('--transition-id');
-const writes = () => (ctx.state().log ?? []).filter(isWrite).map((a) => a.slice(2).join(' '));
+const isWrite = (a) => /^jira workitem (create|update|comment create|link workitem) /.test(a.join(' ')) || a.includes('--transition-id');
+const writeCalls = () => (ctx.state().log ?? []).filter(isWrite).map((a) => a.slice(2));
+const writes = () => writeCalls().map((a) => a.join(' '));
 const statusNow = () => ctx.state().fields[KEY].status.name;
 const moved = (id) => `transition --id ${KEY} --transition-id ${id}`;
 const commented = (text = WHY) => `comment create --issue-id ${KEY} --body ${text} --body-format plain`;
@@ -81,10 +101,30 @@ describe('usage, profile and config errors exit 2 before any twg call', () => {
     [['close', KEY, 'duplicate-of', '--reason', 'x'], /needs the key of another card/],
     [['close', KEY, 'duplicate-of', KEY, '--reason', 'x'], /needs the key of another card/],
     [['reopen', KEY], /a reason is required/],
+    [['file', '--body-file', BODY], /file needs a --title/],
+    [['file', '--title', 'T'], /file needs a --body-file/],
+    [['file', KEY, '--title', 'T', '--body-file', BODY], /unexpected "PROJ-1"/],
+    [['file', '--title', ' ', '--body-file', BODY], /--title is empty/],
+    [['file', '--title', 'a\nb', '--body-file', BODY], /a title is one line/],
+    [['file', '--title', 'T', '--body-file', BODY, '--labels', 'web,two words'], /"two words" is not a label/],
+    [['file', '--title', 'T', '--body-file', BODY, '--labels', 'web,,api'], /"" is not a label/],
+    [['file', '--title', 'T', '--body-file', BODY, '--parent', 'epic'], /--parent takes a card key/],
+    [['file', '--title', 'T', '--body-file', BODY, '--field', 'Team=A'], /--field/],
+    [['file', '--title', 'T', '--body-file', BODY, '--reason-file', BODY], /--reason-file/],
+    [['file', '--title', 'T', '--body-file', BLANK], /the --body-file is empty/],
+    [['edit', KEY], /edit needs a --title, a --body-file or both/],
+    [['edit', KEY, '--title', 'T', '--labels', 'web'], /--labels/],
+    [['comment', KEY], /comment needs a --body-file/],
+    [['comment', KEY, '--body-file', 'missing.md'], /can't read --body-file/],
+    [['comment', KEY, '--body-file', LATIN], /can't read --body-file/],
+    [['comment', KEY, '--body-file', BINARY], /can't read --body-file: it is not a text file/],
+    [['comment', KEY, '--body-file', BODY, '--mention', ''], /--mention is empty/],
+    [['comment', KEY, '--body-file', BODY, '--title', 'T'], /--title/],
   ]) {
     it(`${args.join(' ') || 'no arguments'}`, () => {
       card('To Do');
-      refuses(run(...args), 2, 'args', why);
+      for (const [name, bytes] of Object.entries(FILES)) writeFileSync(join(ctx.dir, name), bytes);
+      refuses(run(...args.map((a) => (Object.hasOwn(FILES, a) ? join(ctx.dir, a) : a))), 2, 'args', why);
       assert.deepEqual([ctx.helpCalls(), ctx.state().log], [[], undefined]);
     });
   }
@@ -391,6 +431,258 @@ describe('reopen', () => {
     assert.deepEqual(writes(), []);
     assert.equal(run('reopen', KEY, '--reason', WHY, '--to', 'ready').exit, 0);
     assert.equal(statusNow(), 'Ready');
+  });
+});
+
+const ANN = { accountId: 'acc-1', name: 'Ann Lee', email: 'ann@example.com' };
+const ANN_TWO = { accountId: 'acc-2', name: 'Ann Leeds', email: 'leeds@example.com' };
+const NEW = 'PROJ-100';
+const TITLE = 'Say "no" to `rm`';
+const TEXT = 'First "quoted" line with `code`\n\n- an item\n- it\'s $HOME & 100%\n\n```\necho "\\"\n```\n';
+const TOO_LONG = 'long word '.repeat(300_000);
+const adf = (text) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+
+describe('file', () => {
+  const PARENT = { meta: { 'PROJ-9': [{ id: 'summary' }] } };
+  const file = (...args) => run('file', '--title', TITLE, '--body-file', bodyFile(TEXT), ...args);
+
+  it("creates a Task on the profile's board, assigned to me, with the text unchanged", () => {
+    card('To Do');
+    const r = file();
+    assert.equal(r.line, `OK file ${NEW} is filed, assigned to you`);
+    assert.deepEqual(writeCalls(), [['create', '--space', 'PROJ', '--type', 'Task', '--summary', TITLE, '--description', TEXT, '--description-format', 'markdown', '--assignee', 'me', '-o', 'json']]);
+  });
+
+  it('sets all that is given, the priority in a call of its own, and reads each back', () => {
+    card('To Do', { people: [ANN], ...PARENT });
+    const r = file('--assignee', 'ann lee', '--labels', 'web, api', '--parent', 'PROJ-9', '--priority', 'High', '--type', 'Bug');
+    assert.equal(r.exit, 0, r.line);
+    const [create, ...rest] = writeCalls();
+    const sent = (flag) => create[create.indexOf(flag) + 1];
+    assert.deepEqual([sent('--assignee'), sent('--labels'), sent('--parent'), sent('--type'), create.includes('--priority')], ['acc-1', 'web,api', 'PROJ-9', 'Bug', false]);
+    assert.deepEqual(rest, [['update', '--id', NEW, '--priority', 'High']]);
+    const assignee = { accountId: 'acc-1', displayName: 'Ann Lee' };
+    assert.deepEqual(r.json.readBack, { title: TITLE, type: { name: 'Bug' }, body: 'as written', labels: ['web', 'api'], assignee, parent: 'PROJ-9', priority: { name: 'High' } });
+  });
+
+  it('gives twg the body as its file where twg takes one', () => {
+    card('To Do', { descriptionFile: true });
+    const r = file();
+    assert.equal(r.exit, 0, r.line);
+    const [call] = writeCalls();
+    assert.equal(call.includes('--description'), false);
+    assert.equal(readFileSync(call[call.indexOf('--description-file') + 1], 'utf8'), TEXT);
+  });
+
+  it('a refused priority exits 1 with the key of the card that exists', () => {
+    card('To Do', { refuse: [{ call: 'jira workitem update', stderr: 'Priority Hihg is not valid' }] });
+    const r = file('--priority', 'Hihg');
+    refuses(r, 1, 'priority', /^FAIL file step=priority PROJ-100 already sent: the card; then PROJ-100 exists, so don't run `file` again: finish it with `edit`.*Priority Hihg is not valid/);
+    assert.deepEqual(r.json.writes, [{ step: 'create', sent: 'the card' }]);
+  });
+
+  it('prints the key on stderr before the next write starts', () => {
+    card('To Do');
+    const stderrFile = join(ctx.dir, 'stderr.txt');
+    writeFileSync(ctx.env.FAKE_TWG_STATE, JSON.stringify({ ...ctx.state(), stderrFile }));
+    const fd = openSync(stderrFile, 'w');
+    // runScript returns stderr only once the script has ended.
+    const r = spawnSync(process.execPath, [CLI, 'file', '--title', 'T', '--body-file', bodyFile(TEXT), '--priority', 'High', '--repo', ctx.repo], { env: ctx.env, stdio: ['ignore', 'ignore', fd] });
+    closeSync(fd);
+    assert.equal(r.status, 0);
+    assert.equal(ctx.state().stderrAtUpdate, `filed ${NEW}\n`);
+  });
+
+  for (const [name, args, people, step, why] of [
+    ['an assignee nobody matches', ['--assignee', 'Bob'], [ANN], 'assignee', /nobody matches "Bob"/],
+    ['an assignee two people match', ['--assignee', 'Ann Lee'], [ANN, ANN_TWO], 'assignee', /matches 2 people, so pass one's account id instead: Ann Lee \(acc-1\), Ann Leeds \(acc-2\)/],
+    ['an archived parent', ['--parent', 'PROJ-9'], [], 'parent', /the parent PROJ-9 is archived/],
+  ]) {
+    it(`refuses ${name} before it creates anything`, () => {
+      card('To Do', { people });
+      refuses(file(...args), 1, step, why);
+      assert.deepEqual(writes(), []);
+    });
+  }
+
+  it('a create twg refuses exits 1, with no card to look for', () => {
+    card('To Do', { refuse: [{ call: 'jira workitem create', stderr: 'Issue type Task is not valid' }] });
+    const r = file();
+    refuses(r, 1, 'create', /^FAIL file step=create - .*was refused: Issue type Task is not valid/);
+    assert.doesNotMatch(r.line, /may exist/);
+  });
+
+  for (const [name, state] of [
+    ['prints no key', { created: 'Created.\n' }],
+    ['names only a key of another board', { created: 'Created OTHER-100\n' }],
+    ["names only the parent's key", { created: 'Created under PROJ-9\n' }],
+    ['names only a key in the title', { created: 'Created After PROJ-7\n' }],
+    ['times out', { refuse: [{ call: 'jira workitem create', stderr: 'request timed out' }] }],
+    ['is killed', { refuse: [{ call: 'jira workitem create', kill: true }] }],
+  ]) {
+    it(`exits 4 and says the card may exist when the create ${name}`, () => {
+      card('To Do', { ...PARENT, ...state });
+      const r = run(REAL_TWG, 'file', '--title', 'After PROJ-7', '--body-file', bodyFile(TEXT), '--parent', 'PROJ-9');
+      refuses(r, 4, 'create', /the card may exist: search the board for the title before you file it again/);
+      assert.equal(r.json.key, null);
+    });
+  }
+
+  for (const created of [`Created ${NEW}: T\n`, `Work item saved\nhttps://example.com/browse/${NEW}\n`, JSON.stringify({ data: { issue: { key: NEW } } })]) {
+    it(`reads the key from ${JSON.stringify(created)}`, () => {
+      card('To Do', { created });
+      assert.equal(file().json.key, NEW);
+    });
+  }
+
+  for (const [field, kept, why, exit = 1] of [
+    ['summary', 'Say no', /the title reads "Say no"/],
+    ['issuetype', { name: 'Story' }, /the type reads \{"name":"Story"\}, not Task/],
+    ['description', adf('First "quoted" line'), /the body doesn't read as written: "with code.*" is missing or changed/],
+    ['labels', ['web'], /the labels lack "api"/],
+    ['assignee', null, /the assignee is nobody/],
+    ['assignee', { accountId: 'acc-2', displayName: 'Ann Leeds' }, /the assignee is Ann Leeds, not Ann Lee/],
+    ['assignee', { displayName: 'Ann Lee' }, /can't tell whether the assignee of PROJ-100 was set/, 4],
+    ['parent', null, /the parent is not set/],
+    ['parent', { key: 'PROJ-8' }, /the parent is PROJ-8, not PROJ-9/],
+    ['priority', { name: 'Medium' }, /the priority reads \{"name":"Medium"\}, not High/],
+  ]) {
+    it(`exits ${exit} with the key when the ${field} reads back as ${JSON.stringify(kept)}`, () => {
+      card('To Do', { people: [ANN], ...PARENT, storedAs: { [field]: kept } });
+      const r = file('--assignee', 'Ann', '--labels', 'web,api', '--parent', 'PROJ-9', '--priority', 'High');
+      refuses(r, exit, 'read-back', why);
+      assert.match(r.line, /PROJ-100 exists, so don't run `file` again/);
+    });
+  }
+
+  it('an assignee of `me` that comes back as nobody exits 1', () => {
+    card('To Do', { storedAs: { assignee: null } });
+    refuses(file(), 1, 'read-back', /the assignee is nobody/);
+  });
+});
+
+describe('edit', () => {
+  for (const [args, sent, truth] of [
+    [['--title', TITLE], ['--summary', TITLE], 'title'],
+    [['--body-file', BODY], ['--description', TEXT, '--description-format', 'markdown'], 'body'],
+    [['--title', TITLE, '--body-file', BODY], ['--summary', TITLE, '--description', TEXT, '--description-format', 'markdown'], 'title and body'],
+  ]) {
+    it(`replaces only the ${truth}, in one call`, () => {
+      card('To Do');
+      const path = bodyFile(TEXT);
+      const r = run('edit', KEY, ...args.map((a) => (a === BODY ? path : a)));
+      assert.equal(r.line, `OK edit ${KEY} has the new ${truth}`);
+      assert.deepEqual(writeCalls(), [['update', '--id', KEY, ...sent]]);
+    });
+  }
+
+  it('exits 1 when Jira keeps another text', () => {
+    card('To Do', { storedAs: { summary: 'Old', description: adf('Old') } });
+    refuses(run('edit', KEY, '--title', TITLE, '--body-file', bodyFile(TEXT)), 1, 'read-back', /the title reads "Old"; the body doesn't read as written/);
+  });
+});
+
+describe('comment', () => {
+  const BOUND = '[~accountId:acc-1]';
+  const comment = (text, ...args) => run('comment', KEY, '--body-file', bodyFile(text), ...args);
+  const sent = (text) => [['comment', 'create', '--issue-id', KEY, '--body', text, '--body-format', 'markdown']];
+
+  it('posts the text unchanged; a rerun posts nothing', () => {
+    card('To Do');
+    assert.equal(comment(TEXT).line, `OK comment ${KEY} has the comment`);
+    const again = comment(TEXT);
+    assert.equal(again.line, `OK comment ${KEY} already has the comment`);
+    assert.deepEqual(writeCalls(), sent(TEXT));
+  });
+
+  for (const commentShape of ['adf', 'html']) {
+    for (const [given, text, expected] of [
+      ['Ann Lee', 'Over to @Ann Lee now', `Over to ${BOUND} now`],
+      ['@ann lee', 'Done', `${BOUND}\n\nDone`],
+      ['ann@example.com', 'Done', `${BOUND}\n\nDone`],
+    ]) {
+      it(`mentions ${given} in "${text}", read back as ${commentShape}`, () => {
+        card('To Do', { people: [ANN], commentShape });
+        const r = comment(text, '--mention', given);
+        assert.equal(r.line, `OK comment ${KEY} has the comment, mentioning Ann Lee`);
+        assert.deepEqual(writeCalls(), sent(expected));
+        assert.deepEqual(r.json.readBack.mentions, [{ id: 'acc-1', name: 'Ann Lee', bound: true }]);
+      });
+    }
+  }
+
+  it('takes an account id, and looks it up', () => {
+    const id = '712020:0a1b2c';
+    card('To Do', { people: [{ ...ANN, accountId: id }], commentShape: 'adf' });
+    assert.match(comment('Done', '--mention', id).line, /mentioning Ann Lee$/);
+    assert.deepEqual(ctx.state().log.find((a) => a[0] === 'user'), ['user', 'search', '--account-id', id, '-o', 'json']);
+    refuses(comment('Done', '--mention', '712020:ffff'), 1, 'mention', /nobody matches "712020:ffff"/);
+  });
+
+  it('refuses a mention that two people match, or nobody, and posts nothing', () => {
+    card('To Do', { people: [ANN, ANN_TWO] });
+    const r = comment('Hi @Ann Lee', '--mention', 'Ann Lee');
+    refuses(r, 1, 'mention', /"Ann Lee" matches 2 people, so pass one's account id instead: Ann Lee \(acc-1\), Ann Leeds \(acc-2\)/);
+    assert.deepEqual(r.json.people, [{ id: 'acc-1', name: 'Ann Lee' }, { id: 'acc-2', name: 'Ann Leeds' }]);
+    refuses(comment('Hi', '--mention', 'Bob'), 1, 'mention', /nobody matches "Bob"/);
+    assert.deepEqual(writes(), []);
+  });
+
+  for (const [commentShape, exit, why] of [
+    ['adf', 1, /the comment is there, but without the notification to Ann Lee/],
+    ['html', 1, /the comment is there, but without the notification to Ann Lee/],
+    ['plain', 4, /can't tell whether it notifies Ann Lee/],
+  ]) {
+    it(`exits ${exit} when a mention did not bind and the body is ${commentShape}, on a rerun too`, () => {
+      card('To Do', { people: [ANN], deadMentions: true, commentShape });
+      for (let i = 0; i < 2; i++) refuses(comment('Hi', '--mention', 'Ann Lee'), exit, 'read-back', why);
+      assert.equal(writes().length, 1);
+    });
+  }
+
+  it('a comment Jira loses exits 1, though an older one says the same', () => {
+    const comments = { [KEY]: [{ body: 'Done', created: '2025-01-01' }, { body: 'Later', created: '2025-01-02' }] };
+    card('To Do', { comments, drop: [{ call: 'jira workitem comment create' }] });
+    refuses(comment('Done'), 1, 'read-back', /already sent: the comment; then the comment is not there as written$/);
+  });
+
+  it('a user search in an unknown form exits 4 and posts nothing', () => {
+    card('To Do', { people: [{ name: 'Ann Lee' }] });
+    refuses(comment('Hi', '--mention', 'Ann'), 4, 'mention', /no list of accounts with an accountId/);
+    assert.deepEqual(writes(), []);
+  });
+});
+
+it('windowsLineLength is exact at the most Windows takes, for spaces, quotes and backslashes', { skip: process.platform !== 'win32' && 'a Windows limit' }, () => {
+  for (const unit of ['x', 'a b', 'a"b', 'a \\\\" b\\']) {
+    const args = (n) => [process.execPath, '--version', unit.repeat(500), 'x'.repeat(n)];
+    const fits = WINDOWS_LINE_MAX - windowsLineLength(args(0)) - (windowsLineLength(args(1)) - windowsLineLength(args(0)) - 1);
+    assert.equal(windowsLineLength(args(fits)), WINDOWS_LINE_MAX);
+    const start = (n) => spawnSync(process.execPath, args(n).slice(1)).error?.code;
+    assert.deepEqual([start(fits), start(fits + 1)], [undefined, 'ENAMETOOLONG'], unit);
+  }
+});
+
+describe('a body too long for one call exits 1 and says nothing was written', () => {
+  // `review` moves the card before it comments, and only Windows has a limit that can be checked ahead.
+  const reason = process.platform === 'win32' ? ['review', KEY] : ['close', KEY, 'done'];
+  for (const args of [['file', '--title', 'T', '--body-file', BODY], ['edit', KEY, '--body-file', BODY], ['comment', KEY, '--body-file', BODY], [...reason, '--reason-file', BODY]]) {
+    it(args[0], () => {
+      card('To Do');
+      const path = bodyFile(TOO_LONG);
+      const r = run(REAL_TWG, ...args.map((a) => (a === BODY ? path : a)));
+      refuses(r, 1, 'body', /too long for one twg call, so this call wrote nothing: .*Shorten it/);
+      if (process.platform === 'win32') assert.match(r.line, /would be \d+ characters, \d+ more than the 32766 Windows takes/);
+      assert.deepEqual([writes(), r.json.writes], [[], []]);
+    });
+  }
+
+  it('when only the system notices', () => {
+    card('To Do');
+    const verb = new VerbRun({ calls: CALLS, product: 'jira', env: ctx.env });
+    verb.checkLength = () => {};
+    assert.throws(() => verb.write('edit', { '--id': KEY, '--description': TOO_LONG }, {}), { exit: 1, message: /wrote nothing: the system refused its command line/ });
+    assert.equal(verb.step, 'body');
   });
 });
 

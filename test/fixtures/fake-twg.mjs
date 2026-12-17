@@ -10,24 +10,34 @@
 // get / update (1-based), to simulate another session writing between our calls.
 //
 // For swf-card, whose shapes are written by hand, not recorded:
-//   comments: { KEY: [{ body, created }] }, commentShape: 'plain' | 'html' | 'adf'
+//   comments: { KEY: [{ body, created }] }, commentShape: 'plain' | 'html' | 'adf'   descriptions are always 'adf'
+//   people: [{ accountId, name, email }]   what `user search` finds, and who a [~accountId:<id>] can notify
+//   deadMentions: true   a mention stays the text it was written as
+//   created: <text>   what a create prints, instead of the new card as JSON; the card is always <PROJECT>-100
+//   descriptionFile: true   create and update have --description-file, as twg 1.4.8's do
+//   stderrFile: <path>   copied to `stderrAtUpdate` when an update starts: what the caller had printed by then
 //   transitions: { KEY: [{ id, name, toName, category, ...screen fields }] }
-//   storedAs: { <fieldId>: value }   what a field sent with a transition is kept as, null to lose it; else { name: <sent> }
+//   storedAs: { <fieldId>: value }   what a field sent with a transition, a create or an update's own flag is kept as, null
+//     to lose it; else { name: <sent> } for one sent with a transition
 //   statuses: { PROJECT: [{ name, category }] }
 //   blocked: [[issue, ...], ...]   the pages a query answers with
 //   refuse / drop: [{ call: '<command words>', flag, nth, status, stderr }]   fail, or silently lose, the calls of that
-//     command that carry `flag` (any when unset), or only the nth of them
+//     command that carry `flag` (any when unset), or only the nth of them; `kill: true` dies by a signal, so only in a
+//     real process
 //   hideFlags: ['<command words> --flag', ...]   flags missing from --help
 // --help lists twg 1.4.5's flags, and a call with a flag its help doesn't list is refused. Help calls run side by side,
 // so they are logged in `<state file>.help`, one command a line, and never touch the state.
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
 const ROOT_OPTIONS = ['-s, --site <site>', '-o, --output <format>', '--timeout-ms <ms>'];
+const DESCRIPTION = ['--summary <summary>', '--description <description>', '--description-format <format>'];
 const OPTIONS = {
+  'jira workitem create': ['--space <space>', '--type <type>', ...DESCRIPTION, '--assignee <assignee>', '--priority <priority>', '--labels <labels>', '--parent <parent>', '--field <field=value>'],
+  'user search': ['--name <name>', '--query <query>', '--email <email>', '--account-id <accountId>', '-n, --limit <limit>'],
   'jira workitem get': ['--id <reference>', '--issue-id <issueId>', '--comments', '--remote-links', '--full', '--fields <fields>', '--field <field>', '--strict'],
   'jira workitem query': ['--after <after>', '--first <first>', '--jql <jql>', '--fields <fields>', '-n, --limit <limit>'],
   // --fields-json-input is 1.4.8's; jira-claude-session.mjs uses it.
-  'jira workitem update': ['--id <id>', '--priority <priority>', '--field <field=value>', '--fields-json <json>', '--fields-json-input <file>', '--status <status>'],
+  'jira workitem update': ['--id <id>', ...DESCRIPTION, '--priority <priority>', '--field <field=value>', '--fields-json <json>', '--fields-json-input <file>', '--status <status>'],
   'jira workitem transition': ['--id <id>', '--transition-id <transitionId>', '--field <field=value>', '--fields-json <json>'],
   'jira workitem comment create': ['--issue-id <issueId>', '--parent-id <commentId>', '--body <body>', '--body-format <format>', '--internal'],
   'jira workitem link workitem': ['--id <id>', '--target-id <targetId>', '--link-type-id <linkTypeId>'],
@@ -38,6 +48,7 @@ const OPTIONS = {
 const statePath = process.env.FAKE_TWG_STATE;
 const state = JSON.parse(readFileSync(statePath, 'utf8'));
 const args = process.argv.slice(2);
+if (state.descriptionFile) for (const c of ['create', 'update']) OPTIONS[`jira workitem ${c}`].push('--description-file <path>');
 const isHelp = args.at(-1) === '--help';
 if (isHelp) appendFileSync(`${statePath}.help`, `${args.slice(0, -1).join(' ')}\n`);
 else state.log = [...(state.log ?? []), args];
@@ -92,15 +103,37 @@ const hits = (rules, name) =>
     return !r.nth || r.nth === state.counts[counter];
   });
 const refused = hits(state.refuse, 'refuse');
+if (refused?.kill) process.kill(process.pid, 'SIGKILL');
 if (refused) fail(refused.status ?? 1, refused.stderr ?? 'fake refusal');
 const dropped = Boolean(hits(state.drop, 'drop'));
 
 const print = (data, extra = {}) => process.stdout.write(JSON.stringify({ apiVersion: 'v2', command: cmd.replaceAll(' ', '.'), data, ...extra }));
 const BODIES = {
   plain: (text) => text,
-  html: (text) => `<p>${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('\n', '<br/>')}</p>`,
-  adf: (text) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: text.split(/(?<= )/).map((t) => ({ type: 'text', text: t })) }] }),
+  html: (text) => `<p>${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('\n', '<br/>').replace(MENTION, (m, id) => (nameOf(id) ? `<a data-user-id="${id}">@${nameOf(id)}</a>` : m))}</p>`,
+  adf: (text) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: text.split(/(?<= )|(?=\[~)|(?<=\w\])/).map(adfNode) }] }),
 };
+const MENTION = /\[~accountId:([^\]]+)\]/g;
+const nameOf = (id) => !state.deadMentions && state.people?.find((p) => p.accountId === id)?.name;
+function adfNode(text) {
+  const id = text.match(/^\[~accountId:([^\]]+)\]$/)?.[1];
+  return id && nameOf(id) ? { type: 'mention', attrs: { id, text: `@${nameOf(id)}` } } : { type: 'text', text };
+}
+// The fields a create or an update sets with flags of their own.
+function flagFields() {
+  const account = (id) => ({ accountId: id === 'me' ? 'acc-me' : id, displayName: state.people?.find((p) => p.accountId === id)?.name ?? 'Me' });
+  const description = used.has('--description-file') ? readFileSync(opt('--description-file'), 'utf8') : opt('--description');
+  const sent = {
+    summary: used.has('--summary') && opt('--summary'),
+    description: (used.has('--description-file') || used.has('--description')) && BODIES.adf(description),
+    issuetype: used.has('--type') && { name: opt('--type') },
+    assignee: used.has('--assignee') && account(opt('--assignee')),
+    priority: used.has('--priority') && { name: opt('--priority') },
+    labels: used.has('--labels') && opt('--labels').split(','),
+    parent: used.has('--parent') && { key: opt('--parent') },
+  };
+  return Object.fromEntries(Object.entries(sent).filter(([, v]) => v !== false).map(([k, v]) => [k, k in (state.storedAs ?? {}) ? state.storedAs[k] : v]));
+}
 
 if (cmd === 'jira workitem get') {
   const key = args[3];
@@ -111,14 +144,24 @@ if (cmd === 'jira workitem get') {
   afterCall('get');
 } else if (cmd === 'jira workitem update') {
   const key = opt('--id');
+  if (state.stderrFile) state.stderrAtUpdate = readFileSync(state.stderrFile, 'utf8');
   const patch = used.has('--fields-json-input') ? JSON.parse(readFileSync(opt('--fields-json-input'), 'utf8')) : Object.fromEntries(opts('--field').map((f) => [f.slice(0, f.indexOf('=')), f.slice(f.indexOf('=') + 1)]));
   if (!dropped)
-    for (const [f, v] of Object.entries(patch)) {
+    for (const [f, v] of Object.entries({ ...patch, ...flagFields() })) {
       const drop = state.dropOnUpdate ?? [];
       state.fields[key][f] = Array.isArray(v) ? v.filter((x) => !drop.includes(x)) : v;
     }
   afterCall('update');
   process.stdout.write('updated\n');
+} else if (cmd === 'jira workitem create') {
+  const key = `${opt('--space')}-100`;
+  state.fields = { ...state.fields, [key]: { status: { name: 'To Do' }, labels: [], assignee: null, priority: { name: 'Medium' }, ...flagFields() } };
+  save();
+  if (state.created === undefined) print({ id: '10100', key });
+  else process.stdout.write(state.created);
+} else if (cmd === 'user search') {
+  const given = (flag) => used.has(flag) && opt(flag).toLowerCase();
+  print((state.people ?? []).filter((p) => (given('--name') && p.name.toLowerCase().includes(given('--name'))) || p.email === given('--email') || p.accountId === given('--account-id')));
 } else if (cmd === 'jira workitem field update-metadata') {
   print({ fields: state.meta?.[opt('--id')] ?? [] });
 } else if (cmd === 'jira workitem transition') {

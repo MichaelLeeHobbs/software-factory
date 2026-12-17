@@ -26,19 +26,16 @@ A query result as long as its `-n`, or with a `_nextCursor`, is cut off: page wi
 ## Writes
 
 ```sh
-twg jira workitem create --space <BOARD> --type Task --summary "..." --assignee me --description-file <f> --description-format markdown [--parent <KEY>] [--labels a,b]
-twg jira workitem update --id <KEY> [--summary "..."] [--description-file <f> --description-format markdown]
 twg jira workitem update --id <KEY> --add-labels a,b           # one call; a repeated flag keeps only the last
 twg jira workitem update --id <KEY> --remove-labels a,b
 twg jira workitem update --id <KEY> --assignee <accountId|me>
 twg jira workitem update --id <KEY> --parent <PARENT-KEY>
 twg jira workitem update --id <KEY> --field '<sizeField>={"value":"<allowed value>"}'    # an option field; the value parses as JSON
 twg jira workitem update --id <KEY> --field '<sizeField>="<size>"'                       # a string field; quoted so it stays a string
-twg jira workitem comment create --issue-id <KEY> --body "$(cat <f>)" --body-format markdown
 twg jira workitem link workitem --id <KEY> --target-id <KEY2>                        # Relates
 twg jira workitem link workitem --id <A> --target-id <B> --link-type-id Blocks       # reads "A blocks B"
 twg jira workitem link artifact --type pr --id <KEY> --target <pr-url> --title "..."
-node ~/.claude/swf/bin/swf-card.mjs ready|start|review|close|reopen <KEY> ...            # every status change; --help has the forms
+node ~/.claude/swf/bin/swf-card.mjs <verb> ...                # file, edit, comment and every status change; --help has the forms
 node ~/.claude/swf/bin/jira-claude-session.mjs discover <KEY>
 node ~/.claude/swf/bin/jira-claude-session.mjs add|remove <KEY> <session id>
 ```
@@ -47,12 +44,12 @@ node ~/.claude/swf/bin/jira-claude-session.mjs add|remove <KEY> <session id>
 
 - **Always `-o json` on `get`, `query` and `update-metadata`, and parse only through `TJ`** (or `TJ --file <saved output>`). Raw twg output is not plain JSON (YAML pointers, `nextCursor:` trailers, YAML for `get`); never `JSON.parse` or `require` it yourself.
 - **Never pipe a write into `grep`/`head` or send it to `/dev/null`.** Redirect it to a scratch file, check the exit status, read the file. A swallowed error reads as success.
-- **`comment create` has no `--body-file`.** Pass `--body "$(cat <f>)"` from Bash. From a `.mjs`, read the file and pass it as one `--body` argument via `execFileSync`/`spawnSync` without `shell: true`: cmd.exe cuts a multi-line argument and still exits 0.
+- **File, edit and comment only with `swf-card.mjs`,** never `create`, `update --description` or `comment create`: it reads back what Jira kept, and a mention typed by hand may notify nobody.
 - **`--labels` replaces every label.** Use `--add-labels`/`--remove-labels`.
 - **`update --field`/`--fields-json` on the Claude Sessions field replace the whole list,** wiping other sessions' claims. Only `jira-claude-session.mjs` writes that field.
 - **Change a status only with `swf-card.mjs`,** never `transition` or `update --status`: names match more than one transition, and a transition can require a field only the human can give.
 - **An archived card refuses writes with a 401 that looks like an auth error,** and it is missing from JQL. Check with `update-metadata` first (see SKILL.md).
 - **Smart-commit tags don't act on merge:** a merge commit carries only the PR title. Move the card with `swf-card.mjs close`.
-- **Priority:** some boards refuse it on `create`. Set it afterwards, alone, with `update --id <KEY> --priority <name>`. twg checks each field against `update-metadata` before sending, so where the board's edit screen lacks Priority, `--priority`, `--field` and `--fields-json` all exit 1 with `Field "priority" is not available in this Jira field context` (twg 1.5.0, 2026-12-11), and Jira never sees the request. Adding Priority to the work types' edit screen fixes it. Until then a new card keeps the board's default priority: ask the human only when the card needs another one, naming it, and never to set the default.
+- **Priority:** set it alone, with `update --id <KEY> --priority <name>`; `swf-card.mjs file --priority` does so after the create, which some boards refuse it on. twg checks each field against `update-metadata` before sending, so where the board's edit screen lacks Priority, `--priority`, `--field` and `--fields-json` all exit 1 with `Field "priority" is not available in this Jira field context` (twg 1.5.0, 2026-12-11), and Jira never sees the request. Adding Priority to the work types' edit screen fixes it. Until then a new card keeps the board's default priority: ask the human only when the card needs another one, naming it, and never to set the default.
 - **No raw REST:** `twg api` and `twg workitem` don't exist in 1.4.8. Jira is `twg jira workitem ...`.
 - **Auth:** exit 77 or `AUTH_INVALID` (often `twg bb` while Jira still works): run `twg doctor` once, then ask the human to run `twg setup <product> --force` (e.g. `twg setup bitbucket --force`). Never run `twg setup`, `login` or `upgrade` yourself, and don't retry the failed call.
