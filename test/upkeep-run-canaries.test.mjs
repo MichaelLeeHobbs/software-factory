@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { canaryCache, recordRunCosts, runRatio } from '../bin/upkeep-run.mjs';
@@ -142,7 +142,7 @@ describe('upkeep-run canaries', () => {
     assert.deepEqual(jsonl(join(run.canaries, 'judgments.jsonl')).map((l) => l.path).sort(), ['src/lib/bitCount.ts:1:bitCount', 'src/lib/humanReadableSize.ts:1:humanReadableSize']);
     assert.deepEqual(jsonl(join(run.canaries, 'mapping.jsonl')), [{ value: 'size in bytes', domain: 'D0001' }]);
     for (const f of ['judgments.jsonl', 'mapping.jsonl', 'rows.jsonl']) assert.ok(!text(join(paths.work, f)).includes('src/lib/'), `${f} holds a canary`);
-    assert.deepEqual(readdirSync(paths.catalog), ['.gitignore'], 'nothing but the ignore line in the catalog');
+    assert.equal(existsSync(paths.catalog), false, 'a stage wrote into the ledger home');
 
     const work2 = join(temp, 'work2');
     const again = stage(['init', '--root', paths.root, '--work', work2]);
@@ -172,7 +172,7 @@ describe('upkeep-run canaries', () => {
     assert.deepEqual(jsonl(join(run.canaries, 'mapping.jsonl')), [{ value: 'bounded number', domain: local }]);
     sameAs(join(paths.work, 'domains.jsonl'), 'domains.jsonl');
     sameAs(join(paths.work, 'mapping.jsonl'), 'mapping.jsonl');
-    assert.deepEqual(readdirSync(paths.catalog), ['.gitignore']);
+    assert.equal(existsSync(paths.catalog), false);
 
     const before = ctx.calls().length;
     const again = stage(['map', '--work', paths.work, '--cap', '100000']);

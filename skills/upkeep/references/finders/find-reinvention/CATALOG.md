@@ -17,8 +17,7 @@ catalog folder, the main checkout's existing one decides the path. `init` then p
 records `"shared": true` in `run.json`; say in the report header that the catalog is the main
 checkout's and why. A committed catalog, or a run in the main checkout, uses its own folder as above.
 
-A run writes this folder (`finish`), one line in `clean-code/.gitignore` (`init`), the shared
-`clean-code/ledger.jsonl` and nothing else in the repo; it never commits. Write `report.md` with `upkeep-append.mjs write` and the `history.jsonl` line with `upkeep-append.mjs line --file history.jsonl`, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)).
+No stage writes in the repo, and a run never commits. `finish` stages this folder's state files in `<work folder>/records` itself, so stage only `report.md` (`upkeep-append.mjs write`), the `history.jsonl` line (`upkeep-append.mjs line --file history.jsonl`) and the ledger line there, never with Edit or Write ([LEDGER.md](../../ledger/LEDGER.md#writing)). `upkeep-append.mjs apply` then writes them all into this folder (SKILL.md R1). Until it has, a new work folder's `init` sees the catalog as it was: package runs in one batch that start with no `judge-tier.jsonl` each choose the tier.
 
 **Legacy folder.** Before the first `init`, if `reinvention/` exists beside `clean-code/` (or
 `.reinvention/` at the repo root), copy the whole folder into the new home: catalogs, history and
@@ -31,7 +30,7 @@ yourself.
 from before the stored answers were keyed by content hash. It cannot be reused and nothing converts it:
 no lookup finds its answers, so the run starts a new catalog and pays again for them. Say so in the
 report header, and that the user can delete the old files once this run's catalog is committed (or,
-for an ignored catalog, written by `finish`). Never delete them yourself.
+for an ignored catalog, applied). Never delete them yourself.
 
 ## Run record
 
@@ -71,7 +70,6 @@ the file does not matter.
 | `domains.jsonl` | the frozen domain list: `id`, `name`, `def`; append-only, IDs permanent | `id` | `finish` |
 | `mapping.jsonl` | `domain_in` string (`value`) to domain ID (`domain`); the map step's store | `value` | `finish` |
 | `nojob.jsonl` | domain IDs that get no job key (meaning "no input") | `domain` | `finish` |
-| `rows.jsonl` | the inventory fields from ROWS.md plus the described slots; regenerated every run, git-ignored | `id` | `finish` |
 | `report.md` | the last report | | you |
 | `history.jsonl` | one line per run: date, commit, rows, jobs implemented 2+ times | date | you |
 | `accepted.jsonl` | optional: copy groups closed without a code change | as the user wrote it | the user |
@@ -106,7 +104,8 @@ show as a readable diff. A malformed line is skipped and counted (`bad_lines` in
 stops a run. Map answers are not lines here: `mapping.jsonl` is their store, and their spend shows in the
 stage summary and `tokens`. There is no `verdicts.jsonl`; a catalog that has one is pre-refactor (Where).
 
-**Never in the catalog:** the work folder (jobs, answers, plans, harnesses, run output) and the canaries.
+**Never in the catalog:** the work folder (jobs, answers, plans, harnesses, run output, and `rows.jsonl`, the
+inventory fields from ROWS.md plus the described slots, regenerated every run) and the canaries.
 The tools ship with the factory (step 0), so no copy of them goes here either.
 
 ## Kept and committed
@@ -126,9 +125,8 @@ The tools ship with the factory (step 0), so no copy of them goes here either.
 | `rows.jsonl` | output |
 | `accepted.jsonl` | owner |
 
-`finish` still writes `rows.jsonl` into the catalog folder, because other entries on the same machine
-read it, so `init` creates `clean-code/.gitignore` or appends `find-reinvention/**/rows.jsonl` to it,
-never touching its other lines.
+A `rows.jsonl` in the catalog folder, and the `clean-code/.gitignore` line that hides it, are from before runs
+staged their records: nothing reads either, and the user can delete both.
 
 For how records and state are committed, see SKILL.md R1. A description is a judgment: committing
 `judgments.jsonl` is what lets the next run, on any clone, skip the calls.
@@ -198,12 +196,14 @@ order, a `blocked` describe line only when no description is stored. Nothing is 
   functions, keeping each group's anchor (JUDGE.md "Order and reuse").
 - `runs` leaves out pairs whose result is stored for the current anchor and member hashes.
 
-`finish` replaces the catalog files with this run's versions, except `accepted.jsonl`, which stays as
-the user left it, and `judgments.jsonl`, which keeps every line it had. Add a line to `history.jsonl`.
+The state files `finish` stages replace the catalog's when applied, except `judgments.jsonl`, which keeps every
+line it has by then and gains this run's. So don't run a scope again until its earlier run's records are applied
+and in the checkout the new run reads: the later `domains.jsonl` and `mapping.jsonl` would replace the earlier
+ones. `accepted.jsonl` stays as the user left it. Add a line to `history.jsonl`.
 
 ## Coverage
 
-`finish` writes `files.jsonl`: per in-scope file, one line per model check,
+`finish` stages `files.jsonl`: per in-scope file, one line per model check,
 `{"path","check","hash","method","result"}`. `hash` is the sha256 of the file's text, line endings
 normalised to LF, as `init` read it. `describe` is `described`, `blocked`, or `none` (no describable
 row); `judge` is `judged`, `partial` (a grouped row of the file left unjudged) or `ungrouped`. A row
@@ -223,6 +223,6 @@ then `none`; `judged`, then `partial`, then `ungrouped`).
 
 ## Size
 
-`rows.jsonl` is about 600 bytes per function and is not committed. `judgments.jsonl` grows by one line
+`judgments.jsonl` grows by one line
 per new answer and nothing prunes it: lines for edited or removed functions stay. The owner may delete
 it; the next run then asks everything again.
