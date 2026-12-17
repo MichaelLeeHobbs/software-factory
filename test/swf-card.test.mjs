@@ -481,6 +481,36 @@ describe('file', () => {
     assert.deepEqual(r.json.writes, [{ step: 'create', sent: 'the card' }]);
   });
 
+  it('a refused priority hides nothing else the card lacks, nor a read-back that fails', () => {
+    const refuse = [{ call: 'jira workitem update', stderr: 'Priority Hihg is not valid' }];
+    const args = ['--labels', 'web,api', '--parent', 'PROJ-9', '--priority', 'Hihg'];
+    card('To Do', { ...PARENT, refuse, storedAs: { labels: ['web'], parent: null } });
+    const r = file(...args);
+    refuses(r, 1, 'priority', /Priority Hihg is not valid\. PROJ-100 doesn't read back as written: the labels lack "api"; the parent is not set$/);
+    assert.deepEqual([r.json.readBack.labels, r.json.readBack.parent, r.json.readBack.body], [['web'], null, 'as written']);
+
+    card('To Do', { ...PARENT, refuse });
+    refuses(file(...args), 1, 'priority', /Priority Hihg is not valid\. All else reads back as given$/);
+
+    card('To Do', { ...PARENT, refuse: [...refuse, { call: 'jira workitem get', stderr: 'Gateway is down' }] });
+    refuses(file(...args), 1, 'priority', /Priority Hihg is not valid\. The rest could not be read back: .*Gateway is down/);
+  });
+
+  for (const [how, printed] of [
+    ['in text', { created: '', stderr: 'Created PROJ-100, but setting labels failed' }],
+    ['in JSON', { created: JSON.stringify({ data: { key: NEW } }), stderr: '\nsetting labels failed' }],
+    ['before an error in JSON', { created: 'Created PROJ-100\n', stderr: '{"error":"setting labels failed"}' }],
+  ]) {
+    it(`a create that fails but names its new card ${how} goes on as a card that exists`, () => {
+      card('To Do', { created: printed.created, refuse: [{ call: 'jira workitem create', after: true, stderr: printed.stderr }], storedAs: { labels: [] } });
+      const r = file('--labels', 'web', '--priority', 'High');
+      refuses(r, 1, 'create', /PROJ-100 exists, so don't run `file` again.*setting labels failed.*the labels lack "web"/);
+      assert.equal(r.json.key, NEW);
+      assert.deepEqual(r.json.writes.map((w) => w.sent), ['the card', 'the priority']);
+      assert.deepEqual(r.json.readBack.priority, { name: 'High' });
+    });
+  }
+
   it('prints the key on stderr before the next write starts', () => {
     card('To Do');
     const stderrFile = join(ctx.dir, 'stderr.txt');
@@ -496,6 +526,7 @@ describe('file', () => {
   for (const [name, args, people, step, why] of [
     ['an assignee nobody matches', ['--assignee', 'Bob'], [ANN], 'assignee', /nobody matches "Bob"/],
     ['an assignee two people match', ['--assignee', 'Ann Lee'], [ANN, ANN_TWO], 'assignee', /matches 2 people, so pass one's account id instead: Ann Lee \(acc-1\), Ann Leeds \(acc-2\)/],
+    ['an assignee whose name only contains the one given', ['--assignee', 'Ann'], [{ accountId: 'acc-3', name: 'Joanna Smith' }], 'assignee', /"Ann" finds only Joanna Smith \(acc-3\), who may be someone else: pass that account id/],
     ['an archived parent', ['--parent', 'PROJ-9'], [], 'parent', /the parent PROJ-9 is archived/],
   ]) {
     it(`refuses ${name} before it creates anything`, () => {
@@ -517,7 +548,8 @@ describe('file', () => {
     ['names only a key of another board', { created: 'Created OTHER-100\n' }],
     ["names only the parent's key", { created: 'Created under PROJ-9\n' }],
     ['names only a key in the title', { created: 'Created After PROJ-7\n' }],
-    ['times out', { refuse: [{ call: 'jira workitem create', stderr: 'request timed out' }] }],
+    ['prints only the parent as JSON', { created: JSON.stringify({ data: { key: 'PROJ-9' } }) }],
+    ...['request timed out', 'This operation was aborted', 'other side closed', 'Bad Gateway', 'Service Unavailable', 'write EPIPE', 'Connection closed', 'Gateway Time-out'].map((stderr) => [`fails with "${stderr}"`, { refuse: [{ call: 'jira workitem create', stderr }] }]),
     ['is killed', { refuse: [{ call: 'jira workitem create', kill: true }] }],
   ]) {
     it(`exits 4 and says the card may exist when the create ${name}`, () => {
@@ -534,6 +566,13 @@ describe('file', () => {
       assert.equal(file().json.key, NEW);
     });
   }
+
+  it("takes a key in twg's JSON even when the body names it", () => {
+    card('To Do');
+    const r = run('file', '--title', 'T', '--body-file', bodyFile(`Follows ${NEW}`));
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(r.json.key, NEW);
+  });
 
   for (const [field, kept, why, exit = 1] of [
     ['summary', 'Say no', /the title reads "Say no"/],
@@ -580,6 +619,14 @@ describe('edit', () => {
     card('To Do', { storedAs: { summary: 'Old', description: adf('Old') } });
     refuses(run('edit', KEY, '--title', TITLE, '--body-file', bodyFile(TEXT)), 1, 'read-back', /the title reads "Old"; the body doesn't read as written/);
   });
+
+  it('says so, and exits 0, when Jira keeps the words but not the punctuation', () => {
+    card('To Do', { storedAs: { description: adf('if x 5') } });
+    const r = run('edit', KEY, '--body-file', bodyFile('if x != 5'));
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(r.json.readBack.body, 'the words match, the punctuation differs');
+    assert.match(r.json.notes.join(), /differ: "!= 5" is missing or changed/);
+  });
 });
 
 describe('comment', () => {
@@ -623,7 +670,7 @@ describe('comment', () => {
     card('To Do', { people: [ANN, ANN_TWO] });
     const r = comment('Hi @Ann Lee', '--mention', 'Ann Lee');
     refuses(r, 1, 'mention', /"Ann Lee" matches 2 people, so pass one's account id instead: Ann Lee \(acc-1\), Ann Leeds \(acc-2\)/);
-    assert.deepEqual(r.json.people, [{ id: 'acc-1', name: 'Ann Lee' }, { id: 'acc-2', name: 'Ann Leeds' }]);
+    assert.deepEqual(r.json.people, [{ id: 'acc-1', name: 'Ann Lee', email: ANN.email }, { id: 'acc-2', name: 'Ann Leeds', email: ANN_TWO.email }]);
     refuses(comment('Hi', '--mention', 'Bob'), 1, 'mention', /nobody matches "Bob"/);
     assert.deepEqual(writes(), []);
   });
@@ -643,7 +690,47 @@ describe('comment', () => {
   it('a comment Jira loses exits 1, though an older one says the same', () => {
     const comments = { [KEY]: [{ body: 'Done', created: '2025-01-01' }, { body: 'Later', created: '2025-01-02' }] };
     card('To Do', { comments, drop: [{ call: 'jira workitem comment create' }] });
-    refuses(comment('Done'), 1, 'read-back', /already sent: the comment; then the comment is not there as written$/);
+    refuses(comment('Done'), 1, 'read-back', /already sent: the comment; then the comment is not there$/);
+  });
+
+  it('a comment Jira keeps in another form is said to be posted, and where it differs', () => {
+    card('To Do', { alterComment: [':tada:', ''] });
+    refuses(comment('Shipped :tada: today'), 1, 'read-back', /then the comment was posted, but reads differently: ":tada: today" is missing or changed\. Don't post it again$/);
+  });
+
+  it('a comment that loses only punctuation exits 0 and says not to post it again', () => {
+    card('To Do', { alterComment: ['!=', ''] });
+    const r = comment('if x != 5');
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.json.notes.join(), /differ: "!= 5" is missing or changed\. Don't post it again$/);
+  });
+
+  it('a rerun posts no second task list, and posts one with another tick', () => {
+    card('To Do', { commentShape: 'adf' });
+    for (const text of ['- [x] Ship\n- [ ] Tell', '- [x] Ship\n- [ ] Tell', '- [x] Ship\n- [x] Tell']) assert.equal(comment(text).exit, 0);
+    assert.equal(writes().length, 2);
+  });
+
+  it('refuses the one person a search finds when they are not the one given, and posts nothing', () => {
+    card('To Do', { people: [{ accountId: 'acc-3', name: 'Joanna Smith', email: 'ann@example.com.au' }] });
+    refuses(comment('Hi', '--mention', 'Ann'), 1, 'mention', /"Ann" finds only Joanna Smith \(acc-3\), who may be someone else/);
+    refuses(comment('Hi', '--mention', 'ann@example.com'), 1, 'mention', /finds only Joanna Smith \(acc-3, ann@example\.com\.au\), who may be someone else/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('takes a person found by an address twg does not show, and says it could not be confirmed', () => {
+    card('To Do', { people: [{ accountId: 'acc-1', name: 'Ann Lee', hiddenEmail: 'ann@example.com' }], commentShape: 'adf' });
+    const r = comment('Hi', '--mention', 'ann@example.com');
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.json.notes.join(), /no address for Ann Lee \(acc-1\), so ann@example\.com could not be confirmed/);
+  });
+
+  it('mentions by the whole name the body has, and refuses one that goes on as another person', () => {
+    card('To Do', { people: [ANN], commentShape: 'adf' });
+    refuses(comment('@Ann Smith please look', '--mention', 'Ann'), 1, 'mention', /"@Ann Smith" in the body may be someone other than Ann Lee: write their full name there, or pass the account id to --mention\. If the name ends before "Smith", put a comma after it/);
+    assert.deepEqual(writes(), []);
+    assert.equal(comment('@Ann Lee please look', '--mention', 'Ann').exit, 0);
+    assert.deepEqual(writeCalls(), sent(`${BOUND} please look`));
   });
 
   it('a user search in an unknown form exits 4 and posts nothing', () => {

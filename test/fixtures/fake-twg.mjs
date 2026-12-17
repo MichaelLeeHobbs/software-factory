@@ -11,7 +11,9 @@
 //
 // For swf-card, whose shapes are written by hand, not recorded:
 //   comments: { KEY: [{ body, created }] }, commentShape: 'plain' | 'html' | 'adf'   descriptions are always 'adf'
-//   people: [{ accountId, name, email }]   what `user search` finds, and who a [~accountId:<id>] can notify
+//   people: [{ accountId, name, email }]   what `user search` finds by a part of the name or the start of the address, and who a [~accountId:<id>] can notify;
+//     `hiddenEmail` is an address it finds but doesn't show under a name swf-card knows
+//   alterComment: [from, to]   a comment is kept with this change
 //   deadMentions: true   a mention stays the text it was written as
 //   created: <text>   what a create prints, instead of the new card as JSON; the card is always <PROJECT>-100
 //   descriptionFile: true   create and update have --description-file, as twg 1.4.8's do
@@ -23,7 +25,7 @@
 //   blocked: [[issue, ...], ...]   the pages a query answers with
 //   refuse / drop: [{ call: '<command words>', flag, nth, status, stderr }]   fail, or silently lose, the calls of that
 //     command that carry `flag` (any when unset), or only the nth of them; `kill: true` dies by a signal, so only in a
-//     real process
+//     real process; `after: true` fails once a create has made its card
 //   hideFlags: ['<command words> --flag', ...]   flags missing from --help
 // --help lists twg 1.4.5's flags, and a call with a flag its help doesn't list is refused. Help calls run side by side,
 // so they are logged in `<state file>.help`, one command a line, and never touch the state.
@@ -104,15 +106,16 @@ const hits = (rules, name) =>
   });
 const refused = hits(state.refuse, 'refuse');
 if (refused?.kill) process.kill(process.pid, 'SIGKILL');
-if (refused) fail(refused.status ?? 1, refused.stderr ?? 'fake refusal');
+if (refused && !refused.after) fail(refused.status ?? 1, refused.stderr ?? 'fake refusal');
 const dropped = Boolean(hits(state.drop, 'drop'));
 
 const print = (data, extra = {}) => process.stdout.write(JSON.stringify({ apiVersion: 'v2', command: cmd.replaceAll(' ', '.'), data, ...extra }));
 const BODIES = {
   plain: (text) => text,
   html: (text) => `<p>${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('\n', '<br/>').replace(MENTION, (m, id) => (nameOf(id) ? `<a data-user-id="${id}">@${nameOf(id)}</a>` : m))}</p>`,
-  adf: (text) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: text.split(/(?<= )|(?=\[~)|(?<=\w\])/).map(adfNode) }] }),
+  adf: (text) => ({ type: 'doc', version: 1, content: [/^- \[[ x]\] /.test(text) ? { type: 'taskList', content: text.split('\n').map(taskItem) } : { type: 'paragraph', content: text.split(/(?<= )|(?=\[~)|(?<=\w\])/).map(adfNode) }] }),
 };
+const taskItem = (line) => ({ type: 'taskItem', attrs: { state: line[3] === 'x' ? 'DONE' : 'TODO' }, content: [{ type: 'text', text: line.slice(6) }] });
 const MENTION = /\[~accountId:([^\]]+)\]/g;
 const nameOf = (id) => !state.deadMentions && state.people?.find((p) => p.accountId === id)?.name;
 function adfNode(text) {
@@ -159,9 +162,10 @@ if (cmd === 'jira workitem get') {
   save();
   if (state.created === undefined) print({ id: '10100', key });
   else process.stdout.write(state.created);
+  if (refused) fail(1, refused.stderr);
 } else if (cmd === 'user search') {
   const given = (flag) => used.has(flag) && opt(flag).toLowerCase();
-  print((state.people ?? []).filter((p) => (given('--name') && p.name.toLowerCase().includes(given('--name'))) || p.email === given('--email') || p.accountId === given('--account-id')));
+  print((state.people ?? []).filter((p) => (given('--name') && p.name.toLowerCase().includes(given('--name'))) || (given('--email') && (p.email ?? p.hiddenEmail)?.startsWith(given('--email'))) || p.accountId === given('--account-id')));
 } else if (cmd === 'jira workitem field update-metadata') {
   print({ fields: state.meta?.[opt('--id')] ?? [] });
 } else if (cmd === 'jira workitem transition') {
@@ -185,7 +189,7 @@ if (cmd === 'jira workitem get') {
 } else if (cmd === 'jira workitem comment create') {
   const key = opt('--issue-id');
   state.comments = { ...state.comments };
-  if (!dropped) state.comments[key] = [...(state.comments[key] ?? []), { body: opt('--body'), created: new Date(Date.UTC(2026, 0, 1) + state.log.length).toISOString() }];
+  if (!dropped) state.comments[key] = [...(state.comments[key] ?? []), { body: state.alterComment ? opt('--body').replace(...state.alterComment) : opt('--body'), created: new Date(Date.UTC(2026, 0, 1) + state.log.length).toISOString() }];
   save();
   process.stdout.write('commented\n');
 } else if (cmd === 'jira workitem link workitem') {

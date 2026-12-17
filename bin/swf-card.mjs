@@ -7,8 +7,8 @@ import { findField, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readProfile } from './swf-profile.mjs';
-import { EXIT, parseVerbArgs, runVerb, VerbError } from './swf-verb.mjs';
-import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isObject, markdownGap, markdownRepeats, mentionBound, withNames } from './swf-verb-text.mjs';
+import { EXIT, oneLine, parseVerbArgs, runVerb, VerbError } from './swf-verb.mjs';
+import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput } from './twg-json.mjs';
 
 const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
@@ -506,18 +506,23 @@ async function reopen(c) {
   return `is open again, in ${c.run.detail.to}`;
 }
 
-// The account a name, an email address or an account id stands for, as { id, name, given }.
+// The account a name, an email address or an account id stands for, as { id, name, given, exact }.
 function findPerson({ run }, given) {
   const flag = /^[^\s@]+@[^\s@]+$/.test(given) ? '--email' : /^(?:[^\s@]+:[^\s@]+|(?=.*\d)[0-9a-z]{24,})$/i.test(given) ? '--account-id' : '--name';
   const value = run.read('person', { [flag]: given, '-o': 'json' });
   const data = value?.data;
   const list = [data, data?.users, data?.items, data?.results, data?.people, data?.nodes].find(Array.isArray) ?? [data?.user ?? data];
   part(run, list, 'the user search has no list of accounts with an accountId', (v) => v.every((u) => typeof u?.accountId === 'string' && u.accountId));
-  const people = [...new Map(list.map((u) => [u.accountId, { id: u.accountId, name: String(u.name ?? u.displayName ?? u.publicName ?? u.accountId) }])).values()];
+  const people = [...new Map(list.map((u) => [u.accountId, { id: u.accountId, name: String(u.name ?? u.displayName ?? u.publicName ?? u.accountId), email: u.email ?? u.emailAddress }])).values()];
   if (!people.length) run.refuse(`nobody matches "${given}": check the spelling, or pass an email address or an account id`);
   if (people.length > 1) run.refuse(`"${given}" matches ${people.length} people, so pass one's account id instead: ${people.map((p) => `${p.name} (${p.id})`).join(', ')}`, { people });
-  if (flag === '--account-id' && !`/${given}`.endsWith(`/${people[0].id}`)) run.twgFailed(`twg answered for another account than ${given}`, value);
-  return { ...people[0], given };
+  const [{ id, name, email }] = people;
+  // twg also finds a part of a name and the start of an address.
+  const other = flag === '--name' ? !isNamed(name, given) : flag === '--email' && email && !same(email, given);
+  if (other) run.refuse(`"${given}" finds only ${name} (${id}${flag === '--email' ? `, ${email}` : ''}), who may be someone else: pass that account id if it is who you mean`, { people });
+  if (flag === '--email' && !email) run.note(`twg shows no address for ${name} (${id}), so ${given} could not be confirmed as theirs`);
+  if (flag === '--account-id' && !`/${given}`.endsWith(`/${id}`)) run.twgFailed(`twg answered for another account than ${given}`, value);
+  return { id, name, given, exact: flag !== '--name' };
 }
 
 // A markdown body for a call that takes one: as its file where the installed twg can read it.
@@ -547,7 +552,9 @@ function confirmCard(c, { title, type, body, labels, assignee, parent, priority 
   }
   if (body !== undefined) {
     const gap = markdownGap(card.description, body);
-    readBack.body = gap ?? 'as written';
+    const differs = gap === null ? strictGap(card.description, body) : null;
+    readBack.body = gap ?? (differs ? 'the words match, the punctuation differs' : 'as written');
+    if (differs) run.note(`the body has every word, but its punctuation, symbols, tick boxes or links differ: ${differs}`);
     check(gap === null, 'the body', `doesn't read as written: ${gap}`);
   }
   if (labels) {
@@ -573,24 +580,27 @@ function confirmCard(c, { title, type, body, labels, assignee, parent, priority 
   if (unsure.length) run.twgFailed(`can't tell whether ${unsure.map((u) => u.name).join(' and ')} of ${key} was set: check it on the card`, card);
 }
 
-// The new card's key in what `create` printed, or null. One the card's own texts name is never taken for it.
+// The new card's key in what `create` printed, or null. In text, one the card's own texts name is never taken for it.
 function createdKey({ project, title, body, parent }, output) {
-  let key;
+  const ofBoard = (key) => (KEY.test(key ?? '') && key.startsWith(`${project}-`) ? key : null);
   try {
     const value = parseTwgOutput(output);
     const data = value?.data ?? value;
-    key = [data, data?.issue, data?.workitem, data?.workItem, data?.items?.[0]].map((v) => v?.key ?? v?.issueKey).find((k) => typeof k === 'string');
+    const key = [data, data?.issue, data?.workitem, data?.workItem, data?.items?.[0]].map((v) => v?.key ?? v?.issueKey).find((k) => typeof k === 'string');
+    if (key) return key === parent ? null : ofBoard(key);
   } catch {
-    key = /^\W*created\b[^\n]{0,40}?\b([A-Z][A-Z0-9_]+-\d+)\b/im.exec(output)?.[1] ?? /\/browse\/([A-Z][A-Z0-9_]+-\d+)\b/.exec(output)?.[1];
+    // Text, not JSON.
   }
-  if (!KEY.test(key ?? '') || !key.startsWith(`${project}-`)) return null;
+  const key = /^\W*created\b[^\n]{0,40}?\b([A-Z][A-Z0-9_]+-\d+)\b/im.exec(output)?.[1] ?? /\/browse\/([A-Z][A-Z0-9_]+-\d+)\b/.exec(output)?.[1];
+  if (!ofBoard(key)) return null;
   return [title, body, parent].some((t) => new RegExp(`(?<![\\w-])${key}(?!\\d)`, 'i').test(t ?? '')) ? null : key;
 }
 
 const MAY_EXIST = 'the card may exist: search the board for the title before you file it again';
 // No output is what a killed process leaves on Windows, where it exits 1.
-const UNCERTAIN = /^\s*$|time[d -]*out|ETIMEDOUT|ECONNRESET|socket hang up|fetch failed|\b50[0234]\b/i;
+const UNCERTAIN = /^\s*$|time[d -]*out|ETIMEDOUT|ECONNRESET|ECONNABORTED|EPIPE|abort|socket|other side closed|connection (?:was |is )?(?:closed|reset|lost|terminated)|premature close|unexpected end|terminated|network error|fetch failed|bad gateway|service unavailable|internal server error|\b5(?:0[0234]|2[0-4])\b/i;
 
+// The new card's key, and the error of a create that failed after it made the card.
 function create(c, assignee) {
   const { run, project, title, labels, parent, type } = c;
   run.step = 'create';
@@ -599,12 +609,34 @@ function create(c, assignee) {
   try {
     output = run.write('create', flags, { sent: 'the card' });
   } catch (e) {
+    const made = e.exit === EXIT.auth || !e.detail?.twg ? null : createdKey(c, e.detail.twg);
+    if (made) {
+      run.detail.writes.push({ step: run.step, sent: 'the card' });
+      return { key: made, error: e };
+    }
     if (e.detail?.mayHaveWritten || (e.exit === EXIT.refused && e.detail.twg !== undefined && UNCERTAIN.test(e.detail.twg))) throw new VerbError(`${MAY_EXIST}. ${e.message}`, EXIT.twg, e.detail);
     throw e;
   }
   const key = createdKey(c, output);
   if (!key) run.twgFailed(`${MAY_EXIST}. twg exited 0, but its output shows no new key`, output);
-  return key;
+  return { key };
+}
+
+// Reads a new card back, then reports the calls that failed on the way, the first of them first.
+function confirmRest(c, given, failed) {
+  let rest = 'All else reads back as given';
+  try {
+    confirmCard(c, given);
+  } catch (e) {
+    if (!failed.length) throw e;
+    rest = e.exit === EXIT.refused ? e.message : `The rest could not be read back: ${e.message}`;
+  }
+  if (!failed.length) return;
+  const [{ step, error }] = failed;
+  c.run.step = step;
+  // twg's whole error is in the detail, and the verdict line has room for both.
+  error.message = [...failed.map((f) => oneLine(f.error.message, 250)), rest].join('. ');
+  throw error;
 }
 
 async function file(c) {
@@ -616,16 +648,23 @@ async function file(c) {
     run.step = 'parent';
     if (!editableFields(run, parent).length) run.refuse(`the parent ${parent} is archived, or you have no permission to edit it: pass another, or none`);
   }
-  c.key = create(c, assignee);
-  run.detail.key = c.key;
+  const { key, error } = create(c, assignee);
+  c.key = key;
+  run.detail.key = key;
+  const failed = error ? [{ step: run.step, error }] : [];
   // On stderr, so that a run killed from here on still leaves the key.
   process.stderr.write(`filed ${c.key}\n`);
   try {
     if (priority) {
       run.step = 'priority';
-      run.write('priority', { '--id': c.key, '--priority': priority }, { sent: 'the priority' });
+      try {
+        run.write('priority', { '--id': key, '--priority': priority }, { sent: 'the priority' });
+      } catch (e) {
+        if (e.exit === EXIT.auth) throw e;
+        failed.push({ step: run.step, error: e });
+      }
     }
-    confirmCard(c, { ...c, assignee });
+    confirmRest(c, { ...c, assignee, priority: failed.some((f) => f.step === 'priority') ? undefined : priority }, failed);
   } catch (e) {
     e.message = `${c.key} exists, so don't run \`file\` again: finish it with \`edit\` and the other verbs. ${e.message}`;
     throw e;
@@ -648,7 +687,9 @@ async function comment(c) {
   await checkWritable(c);
   run.step = 'mention';
   const people = c.mentions.map((m) => findPerson(c, m));
-  const text = addMentions(c.body, people);
+  const text = addMentions(c.body, people, ({ name }, seen) =>
+    run.refuse(`"${seen}" in the body may be someone other than ${name}: write their full name there, or pass the account id to --mention. If the name ends before "${seen.split(' ').at(-1)}", put a comma after it`),
+  );
   const readings = [text, withNames(text, people)];
   const says = (body) => readings.some((t) => markdownGap(body, t) === null);
 
@@ -661,10 +702,12 @@ async function comment(c) {
   run.step = 'read-back';
   const after = repeats ? before : readComments(c);
   const matching = after.filter(says);
-  const gap = after.length > before.length ? markdownGap(after.at(-1), text) : null;
+  const arrived = after.length > before.length || JSON.stringify(after.at(-1)) !== JSON.stringify(before.at(-1));
+  const gap = arrived ? markdownGap(after.at(-1), text) : null;
   run.detail.readBack.comments = matching.length;
-  if (!repeats && matching.length <= before.filter(says).length) run.refuse(`the comment is not there as written${gap ? `: in the newest one, ${gap}` : ''}`);
+  if (!repeats && matching.length <= before.filter(says).length) run.refuse(gap ? `the comment was posted, but reads differently: ${gap}. Don't post it again` : 'the comment is not there');
   const shown = repeats ? after.at(-1) : matching.at(-1);
+  if (!repeats && !readings.some((t) => markdownRepeats(shown, t))) run.note(`the comment has every word, but its punctuation, symbols, tick boxes or links differ: ${strictGap(shown, text)}. Don't post it again`);
   const mentions = [...new Map(people.map((p) => [p.id, p])).values()].map(({ id, name }) => ({ id, name, bound: mentionBound(shown, id) }));
   if (mentions.length) run.detail.readBack.mentions = mentions;
   const names = (bound) => mentions.filter((m) => m.bound === bound).map((m) => m.name).join(', ');

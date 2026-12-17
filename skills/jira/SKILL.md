@@ -54,10 +54,10 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
   - A required field: ask the human for its value and pass it with `--field "<name>=<value>"`. Never choose one, a Resolution above all. A name no screen lists: correct it from the list in the verdict.
   - A status the board lacks: tell the human. For Review with `finish: review`, offer `finish: done` or adding the status.
   - Several statuses to reopen to: ask which, and pass `--to "<status>"`.
-  - Several people match: ask which, and pass that one's account id from the verdict.
+  - Several people match, or the one found may be someone else: ask which, and pass that one's account id from the verdict.
   - `step=body`, a text too long for one call: shorten it, or split a comment in two.
   - Archived: put the note on the card you're working, naming the refused key.
-  - A refused write or a read-back that doesn't match: quote the error and say what was already sent (`writes`) and what the card holds. Once the cause is fixed, run the same command again; it skips what is there. Not `file`: once the verdict has a key the card exists, so finish it with the other verbs.
+  - A refused write or a read-back that doesn't match: quote the error and say what was already sent (`writes`) and what the card holds. Once the cause is fixed, run the same command again; it skips what is there. Not `file`: once the verdict has a key the card exists, so finish it with the other verbs. Not `comment` when the verdict says it was posted: tell the human what reads differently.
   - A comment that is there without its notification: don't post it again; tell the human who wasn't notified.
 - **2:** fix the arguments, the profile or the config it names.
 - **4:** a twg read failed, or twg changed (a missing flag, output it can't read). Quote it, and don't do the step by hand. At `step=read-back` the writes were sent, but a value couldn't be compared: tell the human what to check on the card. At `step=create` the card may exist: `search` for its title before you file it again.
