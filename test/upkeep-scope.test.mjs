@@ -100,7 +100,7 @@ test('check refuses a scope folder or file that does not exist', () => {
 
 test('a ledger record\'s scope is read like --package, so "./" is the repo scope', () => {
   const root = repo();
-  const r = append(['ledger', '--root', root], '{"skill":"vocabulary-drift","scope":"./","check":"pass"}');
+  const r = append(['ledger', '--root', root], '{"skill":"vocabulary-drift","scope":"./","check":"pass","tokens":null,"tokens_why":"test","files":null}');
   assert.equal(r.exit, 0, r.stderr);
   assert.equal(r.out.t, 'appended');
 });
@@ -112,7 +112,7 @@ test('every write refuses a repo-unit entry at a package, and writes nothing', (
     [['settled', ...at], '{"decision":"x"}'],
     [['line', ...at, '--file', 'history.jsonl'], '{"a":1}'],
     [['write', ...at, '--file', 'report.md'], '# x\n'],
-    [['ledger', '--root', root], '{"skill":"vocabulary-drift","scope":"apps/web","check":"pass"}'],
+    [['ledger', '--root', root], '{"skill":"vocabulary-drift","scope":"apps/web","check":"pass","tokens":null,"tokens_why":"test","files":null}'],
   ]) {
     const r = append(args, input);
     assert.equal(r.exit, 2, args[0]);

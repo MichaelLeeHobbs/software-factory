@@ -7,12 +7,12 @@ description: >-
   cleanup.
 metadata:
   group: "Upkeep"
-  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, and model fit"
+  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, and which test suites are due a purge"
 ---
 
 # Maintenance
 
-Six steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
+Seven steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
 
 | Step | Reference | Acts on |
 |---|---|---|
@@ -22,6 +22,7 @@ Six steps keep a machine that runs many Claude Code sessions cheap, tidy and fol
 | Stray-process cleanup | [references/stray-processes.md](references/stray-processes.md) | kills orphaned dev process trees (Windows) |
 | Worktree prune | [references/worktree-prune.md](references/worktree-prune.md) | removes finished Claude worktrees, then deletes local branches whose work is on the base branch |
 | Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` only |
+| Upkeep due | [references/upkeep-due.md](references/upkeep-due.md) | reads upkeep ledgers, raises an item for a scope due a test purge |
 
 ## Settings
 
@@ -55,7 +56,7 @@ Started by the `swf-nightly-maintenance` scheduled task, or by the human ("run t
 
 ### Steps
 
-Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`) and `model-fit`.
+Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`), `model-fit` and `upkeep`.
 
 1. `token-efficiency`
 2. `rules-compliance`
@@ -63,6 +64,7 @@ Run these in order, one at a time, each with the Agent tool (general-purpose, fo
 4. `stray-processes` (skip it on a non-Windows host and say so in the report)
 5. `worktree-prune`
 6. `model-fit-review` (after the token efficiency step, whose usage scan it reads)
+7. `upkeep-due`
 
 One step failing must not stop the later ones. If a subagent errors, times out or returns nothing useful, record `failed: <reason in a few words>` for that step and go on.
 
@@ -79,6 +81,7 @@ Write `<home>/<date>.md`, at most about 30 lines, plain English, each line leadi
 - Repeated review findings: <its headline line>
 - Stray processes: <1-2 lines>
 - Worktree prune: <removed and kept counts, branches deleted, 1-3 lines>
+- Upkeep due: <its checked line>
 
 ## Model fit
 <the model fit step's report: counts, changes to model-fit.md, top mismatches>

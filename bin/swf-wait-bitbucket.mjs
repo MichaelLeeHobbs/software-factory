@@ -135,7 +135,7 @@ async function recentPipelines() {
   return Array.isArray(value) ? value : [];
 }
 
-// `pull-requests get` prints a `PR #<n>` line before its JSON and takes no `-o json`.
+// Without `-o json`, `pull-requests get` prints header lines before its JSON; twgJson parses from the first line that opens one.
 async function readPrHead() {
   const pr = await twgData(['bb', 'pull-requests', 'get', String(options.pr)], { json: false });
   if (pr === undefined) finish('ERROR', EXIT.notFound, { reason: 'no-pr', message: `PR ${options.pr} not found in ${options.repo}` });

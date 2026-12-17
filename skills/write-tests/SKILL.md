@@ -84,6 +84,20 @@ Full catalogue with worked examples in [references/traps.md](references/traps.md
 
 A mutation testing tool (Stryker for JavaScript and TypeScript, PIT for the JVM, mutmut or cosmic-ray for Python, go-mutesting for Go) changes operators, constants or return values and reports which changes the tests missed. Point it at the riskiest code, not the whole tree. Triage each survivor: does it change behaviour the contract requires, or is it equivalent to the original ([equivalent mutants](https://stryker-mutator.io/docs/mutation-testing-elements/equivalent-mutants/))? Add coverage for a required behaviour; record the evidence for an equivalent one; never change the implementation just to raise the score. Record the score, reviewed survivors and exclusions before setting a build threshold. A score a build enforces outlasts an opinion from reading.
 
+## What lint should catch
+
+A linter decides these from the code alone, so nobody should find them in review. Turn them on where the repo lints its tests (a shared config that has them wins; `swf:upkeep` guardrails adds them with today's findings baselined). Rule names are the same under `vitest/` (`@vitest/eslint-plugin`) and `jest/` (`eslint-plugin-jest`).
+
+| Pattern | Rule |
+|---|---|
+| A test with no assertion | `expect-expect`, with the repo's own assertion helpers in `assertFunctionNames` |
+| `expect(x)` with no matcher, a matcher never called, a `.resolves` nobody awaits | `valid-expect` |
+| An assertion inside an `if` or a `catch`, skipped without a trace | `no-conditional-expect` |
+| Only truthiness, being defined or not throwing, where the value is known | `no-restricted-matchers` on `toBeTruthy`, `toBeDefined`, `not.toThrow`, each with a message naming the exact matcher to use. With `node:test`, `no-restricted-syntax` on `CallExpression[callee.object.name="assert"][callee.property.name="ok"] > Identifier.arguments:first-child` |
+| A focused or skipped test left behind | `no-focused-tests`, `no-disabled-tests` |
+
+Lint can't tell that an exact assertion would hold with the feature deleted, that a fixture hides the difference, or that a mock answers for the code: those stay with the one question above and the reviewer.
+
 ## Flaky tests
 
 A test that fails and then passes on a rerun with no code change gets its own card or issue (rules.md, flaky tests): `file` it with the verbs ([verbs](../verbs/SKILL.md)), naming the test, both runs and the failure output, unless an open one already covers that test. A green rerun never ends it. Before calling it flaky, check traps 4 and 5 and section 6.7: much "flake" is shared state, timing or layout, deterministic once found.

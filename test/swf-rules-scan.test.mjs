@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
+import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -78,6 +78,31 @@ test('sessions: a refused start_session counts as read-first; a start with no re
   transcript('p/bare.jsonl', [call('mcp__ccd_session__start_session', { title: 'b' }, ago(1), 's3'), result('s3', 'started')]);
   const r = await scanRules({ projectsDir: projects, home: HOME });
   assert.deepEqual(r.rules.sessions, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
+});
+
+test('sessions started before the plugin was last updated are kept out of the since-the-update count (#256)', async () => {
+  const write = (at) => call('Write', { file_path: 'D:/src/app/a.test.ts' }, at, `w${at}`);
+  const start = (at) => ({ type: 'user', timestamp: at, message: { content: 'go' } });
+  transcript('p/old.jsonl', [start(ago(30)), write(ago(20))]);
+  transcript('p/old/subagents/agent-1.jsonl', [start(ago(10)), write(ago(9))]);
+  transcript('p/long.jsonl', [start(ago(30)), write(ago(2))]);
+  transcript('p/new.jsonl', [start(ago(5)), call('Write', { file_path: 'D:/src/app/a.test.ts' }, ago(4), 'n1'), delivered('n1', 'tests')]);
+  transcript('p/new2.jsonl', [start(ago(5)), call('Write', { file_path: 'D:/src/app/a.test.ts' }, ago(4), 'n2'), delivered('n2', 'tests')]);
+  transcript('p/new2/subagents/agent-1.jsonl', [start(ago(3)), call('Write', { file_path: 'D:/src/app/b.test.ts' }, ago(3), 'n3')]);
+  const none = await scanRules({ projectsDir: projects, home: HOME });
+  assert.equal(none.sinceUpdate, null, 'no install record');
+  assert.match(renderMarkdown(none), /no record of the plugin's last update/);
+
+  mkdirSync(join(work, 'plugins'));
+  const installs = { 'swf@acme-market': [{ lastUpdated: ago(40) }, { lastUpdated: ago(12) }], 'other@acme-market': [{ lastUpdated: ago(1) }] };
+  writeFileSync(join(work, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: installs }));
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.equal(r.rules.tests.triggered, 6);
+  assert.deepEqual(r.sinceUpdate.rules.tests, { triggered: 3, sessions: 2, 'read-first': 2 });
+  assert.deepEqual(r.misses.filter((m) => m.sinceUpdate).map((m) => [m.session, m.subagent]), [['new2', true]]);
+  const md = renderMarkdown(r);
+  assert.match(md, /^\| tests \|.*\| 33% \| 2\/3 \(67%\), 2 sessions \|$/m);
+  assert.equal(md.match(/, session started before the update$/gm).length, 3);
 });
 
 test('leftovers: closing, merging or filing a card counts; reading a card or a PR does not', async () => {
@@ -211,6 +236,16 @@ test('a Jira transition through the twg-json helper counts on a JSON finish stat
   assert.deepEqual(r.rules.leftovers, { triggered: 1, sessions: 1, 'read-first': 0, 'read-late': 0, missed: 1 });
 });
 
+test('search: the first big output counts, with a transition in the same call counted too; smaller outputs never do', async () => {
+  const big = 'x'.repeat(BIG_OUTPUT_CHARS);
+  transcript('p/big.jsonl', [call('Grep', { pattern: 'x' }, ago(1), 'g1'), result('g1', big), delivered('g1', 'search')]);
+  transcript('p/both.jsonl', [call('Bash', { command: 'twg jira workitem transition --id APP-1 --transition-id 31' }, ago(1), 'b1'), result('b1', `Transitioned APP-1 → Done\n${big}`)]);
+  transcript('p/small.jsonl', [call('Read', { file_path: 'a.ts' }, ago(1), 'r1'), result('r1', big.slice(1))]);
+  const { rules } = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(rules.search, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
+  assert.equal(rules.leftovers.missed, 1);
+});
+
 test('a read made before the window still counts for a trigger inside it', async () => {
   transcript('p/span.jsonl', [call('Read', { file_path: 'C:/Users/dev/.claude/swf/on-demand/deps.md' }, ago(200)), bash('pnpm add zod')]);
   const r = await scanRules({ projectsDir: projects, hours: 168, home: HOME });
@@ -226,7 +261,9 @@ test('calls before the window are ignored, and a bad line is counted without los
 });
 
 test('a GitHub issue close counts without a result; a trigger label skips cd and variable setup', async () => {
-  transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; gh issue close 12 --comment done')]);
+  transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; T="C:/my notes"; U="a b" gh issue close 12 --comment done')]);
+  for (const c of ['A="x y" pnpm add z', 'CI=1 A="x y" pnpm add z', 'A1="x" B2=3 pnpm add z', 'sudo A="x" pnpm add z', "timeout 60 npx A='x' pnpm add z"]) assert.equal(isDependencyCommand(c), true, c);
+  assert.equal(isDependencyCommand('A="pnpm add z" node x.mjs'), false);
   const result = await scanRules({ projectsDir: projects, home: HOME });
   assert.equal(result.rules.leftovers.missed, 1);
   assert.equal(result.misses[0].trigger, 'gh issue close');

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { defaultOutDir, FLOOR_JUMP, floorTrend, PRICES, previousScans, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
+import { callPattern, defaultOutDir, FLOOR_JUMP, floorTrend, PRICES, previousScans, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-usage-scan.mjs');
 let work;
@@ -197,6 +197,64 @@ test('waste signals: big results, repeated reads and commands, tool errors', asy
   assert.match(md, /big tool results: Read 20k chars/);
   assert.match(md, /re-read files: big\.md x3/);
   assert.match(md, /`npm test` x3/);
+});
+
+test('a big output costs its cache write once and a cache read on each later call, until a compaction', async () => {
+  // 40K characters are 10K tokens: on Opus 5.5, $0.08 to write for an hour ($0.05 for 5 minutes) and $0.002 to read.
+  const big = 'x'.repeat(40_000);
+  const hour = { cache_creation_input_tokens: 100, cache_creation: { ephemeral_1h_input_tokens: 100 } };
+  transcript('work-a/s1.jsonl', [
+    assistant('a1', hour, { content: [toolUse('t1', 'Bash', { command: 'cat big.log' }), toolUse('t2', 'Read', { file_path: 'a' })] }),
+    toolResult('t1', big),
+    toolResult('t2', 'small'),
+    assistant('a2', hour),
+    assistant('a3', hour),
+    { type: 'system', subtype: 'compact_boundary', timestamp: ago(1) },
+    assistant('a4', hour),
+  ]);
+  transcript('work-a/s1/subagents/agent-1.jsonl', [
+    assistant('b1', { input_tokens: 1 }, { content: [toolUse('t3', 'Bash', { command: 'cat other.log' }), toolUse('t4', 'Read', { file_path: 'b' })] }),
+    toolResult('t3', big),
+    toolResult('t4', big),
+    assistant('b2', { cache_creation_input_tokens: 100 }),
+  ]);
+  // Over 100K tokens of prompt, Haiku 5.5 writes for an hour at $1 per million: 2,500 tokens are $0.0025.
+  transcript('work-a/s2.jsonl', [
+    assistant('c1', { input_tokens: 1 }, { content: [toolUse('t5', 'Glob', { pattern: '**' })] }),
+    toolResult('t5', 'x'.repeat(10_000)),
+    assistant('c2', { cache_creation_input_tokens: 200_000, cache_creation: { ephemeral_1h_input_tokens: 200_000 } }, { model: 'claude-haiku-5-5' }),
+  ]);
+  const result = await scanUsage({ projectsDir: projects, hours: 24 });
+  assert.deepEqual(result.bigOutputs, {
+    atLeastChars: 10_000,
+    dollars: 0.1845,
+    patterns: [
+      { pattern: 'shell: cat', results: 2, chars: 80_000, dollars: 0.132 },
+      { pattern: 'Read, whole file', results: 1, chars: 40_000, dollars: 0.05 },
+      { pattern: 'Glob', results: 1, chars: 10_000, dollars: 0.0025 },
+    ],
+  });
+  const md = renderMarkdown(result);
+  assert.match(md, /## Big outputs by call pattern: about \$0\.18, /);
+  assert.match(md, /\| shell: cat \| 2 \| 80k \| \$0\.13 \|/);
+});
+
+test('a call pattern names the habit: whole or part reads, wide or narrow Greps, the dump or search in a shell line', () => {
+  const shell = (command) => ({ name: 'Bash', input: { command } });
+  for (const [call, expected] of [
+    [{ name: 'Read', input: { file_path: 'a' } }, 'Read, whole file'],
+    [{ name: 'Read', input: { file_path: 'a', offset: 10 } }, 'Read, part of a file'],
+    [{ name: 'Grep', input: { pattern: 'x' } }, 'Grep, files or counts'],
+    [{ name: 'Grep', input: { output_mode: 'content', '-C': 3 } }, 'Grep, content'],
+    [{ name: 'Grep', input: { output_mode: 'content', '-A': 20 } }, 'Grep, content with wide context or no limit'],
+    [{ name: 'Grep', input: { output_mode: 'content', head_limit: 0 } }, 'Grep, content with wide context or no limit'],
+    [shell('cd /d/app && sed -n 1,9p a; cat b'), 'shell: cat'],
+    [shell('git -C ../app grep -n "cat dog" | head -50'), 'shell: grep'],
+    [shell('S="C:/my notes"; git fetch && git -C ../app diff main'), 'shell: git diff'],
+    [shell('sed -n 1,900p a.ts'), 'shell: sed, head, tail'],
+    [shell('pnpm test 2>&1 | tail -400'), 'shell: pnpm'],
+    [{ name: 'mcp__ccd_session_mgmt__list_sessions', input: {} }, 'list_sessions'],
+  ]) assert.equal(callPattern(call), expected, JSON.stringify(call));
 });
 
 test('a session title comes from custom-title.json, and the folder shows only the cwd tail', async () => {
@@ -403,7 +461,7 @@ test('with no earlier breakdown by source, the trend names no source as grown', 
   const trend = floorTrend(now, [floorOf(90_000)]);
   assert.equal(trend.flagged, true);
   assert.equal(trend.grew, null);
-  const md = renderMarkdown({ hours: 24, dollars: 0, total: 0, unpriced: {}, groups: [], transcriptCount: 0, models: {}, startupFloor: { ...now, sessions: 1, byDay: [], trend } });
+  const md = renderMarkdown({ hours: 24, dollars: 0, total: 0, unpriced: {}, groups: [], transcriptCount: 0, models: {}, startupFloor: { ...now, sessions: 1, byDay: [], trend }, bigOutputs: { atLeastChars: 10_000, dollars: 0, patterns: [] } });
   assert.match(md, /\*\*Floor up:\*\* \+7\.0k against the previous 1 days' median \(90k\)\. No earlier breakdown by source to compare\./);
 });
 

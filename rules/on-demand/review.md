@@ -1,0 +1,12 @@
+# Briefing a review
+
+Read before starting a subagent that reviews a diff or a commit.
+
+These findings keep coming back in review after review. Put this block in the reviewer's brief, word for word, beside what rules.md says to give it. A repo's own `review:` step wins: add only the checks it lacks.
+
+> **Repeated findings, check each:**
+>
+> - **Stale docs.** For each function, option, config key, command, file or status whose name or behaviour the diff changes, grep the repo's docs, comments, help text and agent instructions for the name, and for the old behaviour in words. A line the diff made wrong must change, even in a file the diff doesn't touch.
+> - **Duplicate helper.** For each function the diff adds, search by job, not name: the shared folders, and the helpers the repo's CLAUDE.md lists. When one already does it, the diff must use or extend that one.
+> - **Weak test.** For each test the diff adds or changes, name the break in the code that turns it red. No such break, or an assertion only on truthiness, being defined, not throwing or a mock having been called when the exact result is known: must change.
+> - **Hard-coded limit.** For each timeout, cap, size, retry count or threshold the diff writes as a literal, find where the repo keeps its limits. One that belongs there, or that repeats a value already there, must change.
