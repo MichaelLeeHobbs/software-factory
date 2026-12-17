@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-Part of #124; fixes #111, #209, #251, #252, #253, #254, #255, #256, #257, #258, #259, #260, #261, #262, #266, #270, #271, #279, #281 and #292.
+Part of #124; fixes #111, #209, #251, #252, #253, #254, #255, #256, #257, #258, #259, #260, #261, #262, #266, #270, #271, #279, #281, #286 and #292.
 
 - **New skill: `/swf:readme`** writes or reworks a repo's README (#111). It reads the code, asks you only what the code can't say, and offers three hooks for you to pick from. Every number has a source, what it is, why and install stay out of folds, and facts from an existing README are kept. It comes with light and dark templates for a banner and a row of number tiles. One fresh agent scores the result from screenshots, one fix pass follows, and it stops there.
   - `swf-readme.mjs check <README>` checks any README: content a first-time reader needs hidden in a fold, vague fold titles, proof after install, links into a closed fold, missing images or alt text, SVGs without a light and dark pair, and SVGs that load or run anything.
@@ -57,6 +57,7 @@ Part of #124; fixes #111, #209, #251, #252, #253, #254, #255, #256, #257, #258, 
 - **`npm test` starts about half as many processes** (#271). Tests run the repo's scripts through `runScript` in `test/fixtures/run-script.mjs`: a real process the first time in each test file, a worker thread after that. Git fixtures are built once per file and copied. `npm test` runs three test files at a time, so it leaves room for other sessions. `SWF_TEST_SPAWN=1 npm test` runs every script as a real process.
 - `swf-branch-prune` and `swf-unpushed --all-branches` no longer report a rebased or cherry-picked branch as unmerged when the commits the branches start from were made in the same second (#271).
 - **The growth-check tests no longer fail at random on Windows** (#266). Each side of a growth check repeats its work until it has used about 80 ms of CPU, five steps of the Windows CPU timer, so a short side no longer reads as 0.
+- **`upkeep-append apply` can be run again** (#286). A retry after a try that died or exited 1 no longer repeats the ledger, settled and history lines that already landed; each prints `already_there` with its line number. A run is logged to `runs.jsonl` once, also when the retry goes into a fresh worktree, so it no longer counts twice in the next estimate.
 
 By hand: optional: say "publish my swf pages" to update the asks page's wording about when a manager reads it and add the new skills to your Quick Reference.
 
