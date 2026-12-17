@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **A release no longer deletes the base branch** (#305). On a repo that deletes head branches on merge, a release PR opened from `next` took `next` with it. The GitHub adapter now checks before a merge: when the PR's head is the profile's base branch, not the default branch, and the repo auto-deletes, it doesn't merge unless that branch is protected, and offers to reopen the change from a throwaway branch at the same commit. This repo's own release steps and `docs/profile.md` say to open it that way from the start.
+
+By hand: nothing.
+
 ## 0.85.0 (2026-12-17)
 
 Fixes #111, #124, #145, #151, #209, #246, #251, #252, #253, #254, #255, #256, #257, #258, #259, #260, #261, #262, #264, #266, #268, #270, #271, #276, #279, #281, #286, #289, #292 and #298.
