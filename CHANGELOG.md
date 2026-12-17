@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-- **A release no longer deletes the base branch** (#305). On a repo that deletes head branches on merge, a release PR opened from `next` took `next` with it. The GitHub adapter now checks before a merge: when the PR's head is the profile's base branch and the repo auto-deletes, it doesn't merge and offers to reopen the change from a throwaway branch at the same commit. This repo's own release steps and `docs/profile.md` say to open it that way from the start.
+- **A release no longer deletes the base branch** (#305). On a repo that deletes head branches on merge, a release PR opened from `next` took `next` with it. The GitHub adapter now checks before a merge: when the PR's head is the profile's base branch, not the default branch, and the repo auto-deletes, it doesn't merge unless that branch is protected, and offers to reopen the change from a throwaway branch at the same commit. This repo's own release steps and `docs/profile.md` say to open it that way from the start.
 
 By hand: nothing.
 
