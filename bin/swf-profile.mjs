@@ -600,7 +600,10 @@ const CLOSED_GATE = { merge: 'gated', pace: 'careful', riskGate: 'ask', mainDepl
 const gateOf = (profile) => Object.fromEntries(Object.keys(GATE_KEYS).map((k) => [k, profile[k] ?? null]));
 const stricter = (key, a, b) => (STRICTNESS[key].indexOf(b) > STRICTNESS[key].indexOf(a) ? b : a);
 
-export const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+
+// Fetches origin's `branch` into refs/remotes/origin/<branch>, never prompting for credentials. False when it couldn't.
+export const fetchBranch = (root, branch) => git(root, ['fetch', '--quiet', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { timeout: 60_000, env: NO_PROMPT }) !== null;
 
 class Unreadable extends Error {}
 
@@ -674,9 +677,7 @@ export function readGate(repoDir = process.cwd(), { base, head: headRev = 'HEAD'
   }
   if (branch === (git(root, ['rev-parse', '--abbrev-ref', headRev]) ?? '').replace(/^origin\//, '')) return closed(`the base \`${branch}\` is the change's own branch`);
   const ref = `refs/remotes/origin/${branch}`;
-  if (git(root, ['fetch', '--quiet', 'origin', `+refs/heads/${branch}:${ref}`], { timeout: 60_000, env: NO_PROMPT }) === null) {
-    return closed(`couldn't fetch \`${branch}\` from origin`);
-  }
+  if (!fetchBranch(root, branch)) return closed(`couldn't fetch \`${branch}\` from origin`);
   result.commit = git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
   if (!result.commit) return closed(`origin has no branch \`${branch}\``);
 

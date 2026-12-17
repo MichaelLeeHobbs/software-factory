@@ -1,7 +1,7 @@
 ---
 name: bitbucket
 description: >-
-  The Bitbucket host adapter: maps the factory's host verbs (PRs, CI waits, merges) onto `twg bb`. Use
+  The Bitbucket host adapter: carries out the factory's host verbs (PRs, CI waits, merges) through swf-change.mjs and the shared waiter. Use
   when a skill does a PR or CI step "with the verbs" and the profile says `host: bitbucket`. NOT for
   Jira (swf:jira) or a GitHub repo (swf:github).
 metadata:
@@ -41,7 +41,7 @@ The script's first line is the verdict, `OK …` or `FAIL … step=<step> …`; 
 - **0:** done. Pass on what the verdict says it skipped or couldn't tell.
 - **1:** refused. Never work around it with twg. Quote the reason, and say what was already sent (`writes`). A merge: [its refusals](#merging). A comment the verdict says was posted: never post it again; tell the human what reads differently.
 - **2:** fix the arguments or the profile it names.
-- **4:** a twg read failed, or twg changed (a missing flag, output it can't read). Quote it, and don't do the step by hand. At `step=read-back` the write was sent but couldn't be compared: tell the human what to check on the pull request.
+- **4:** a twg read failed, or twg changed (a missing flag, output it can't read). Quote it, and don't do the step by hand. At `step=read-back` the write was sent but couldn't be compared: tell the human what to check on the pull request. At `step=audit` it has merged: [after the merge](#merging).
 - **77:** as in [Before the first call](#before-the-first-call).
 
 ## The shared waiter
@@ -78,12 +78,14 @@ The script refuses before it sends anything. What to do next:
 - **Conflicts:** resolve them on the branch, push, and start again from `ci-wait`.
 - **Its target's own pull request has merged:** offer the human the `update-change --dest` the verdict gives, and start again on their yes.
 - **No finished pipeline:** run `ci-wait`, then the same command again. **Not green:** `ci-logs`.
+- **The base branch's `ci wait` is another CI:** the script can check only Bitbucket Pipelines, so this pull request can't go through `merge-change`, and nothing overrides that. Report it to the human with the `ci wait` value the verdict names; never merge it with twg.
 
 With `ci wait: none` on the base branch the script skips the green check and says so; [the gate](../full-send/references/merge-gate.md#the-gate)'s full local run on that head stands in.
 
 **After it sends the merge,** it checks which head merged, because Bitbucket's merge API takes no head commit: a push in the last moment can still land unchecked. Never say the merge was pinned to a commit.
 
 - **`step=audit`, "an unchecked commit … is on <branch>":** it has merged. Say so first in the report, as a failure. Run the waiter command the verdict gives as one background command; its exit 6 here means that branch runs no pipeline, so the commit stays unverified. Any other `step=audit`: it has merged too; say first what the verdict says.
+- **Exit 0 with "the merge commit was not looked for":** it has merged, but the base branch couldn't be fetched to prove the merge commit is on it. Say so in the report.
 - **`step=merge` or `step=read-back`:** the verdict says whether it merged, or that nobody knows. `read-change` it before anything else, and never just send it again.
 - **The card:** move it with the tracker verbs only on exit 0, or when that wait ended `FINAL SUCCESSFUL`. Otherwise leave it in review and report the merge as a blocker.
 

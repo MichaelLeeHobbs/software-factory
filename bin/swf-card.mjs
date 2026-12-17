@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Carries out swf:verbs' verbs that file, edit, comment on and move a Jira card: every check that can refuse runs before
 // the first write, and what was written is read back.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { findField, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readProfile } from './swf-profile.mjs';
-import { EXIT, oneLine, parseVerbArgs, part, runVerb, VerbError } from './swf-verb.mjs';
+import { EXIT, oneLine, parseVerbArgs, part, readText, runVerb, usage, VerbError } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput } from './twg-json.mjs';
 
@@ -708,22 +708,6 @@ async function comment(c) {
   if (names(false)) run.refuse(`the comment is there, but without the notification to ${names(false)}: the mention is only text`);
   if (names(null)) run.twgFailed(`the comment is there, but can't tell whether it notifies ${names(null)}: check it on the card`, shown);
   return `${repeats ? 'already has' : 'has'} the comment${people.length ? `, mentioning ${names(true)}` : ''}`;
-}
-
-const usage = (message) => {
-  throw new VerbError(`${message} (--help prints the usage)`, EXIT.usage);
-};
-
-// A text file's content, less a byte order mark.
-function readText(flag, path) {
-  let text;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
-  } catch (e) {
-    throw new VerbError(`can't read ${flag}: ${e.message}`, EXIT.usage);
-  }
-  if (text.includes('\0')) throw new VerbError(`can't read ${flag}: it is not a text file`, EXIT.usage);
-  return text;
 }
 
 function readReason({ reason, 'reason-file': file }) {

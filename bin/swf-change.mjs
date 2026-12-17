@@ -2,11 +2,11 @@
 // Carries out swf:verbs' host verbs on a Bitbucket pull request: every check that can refuse runs before the first
 // write, and what was written is read back.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './swf-cli.mjs';
-import { baseBranch, git, NO_PROMPT, originDefault, readGate, readProfile } from './swf-profile.mjs';
-import { EXIT, parseVerbArgs, part, runVerb, VerbError } from './swf-verb.mjs';
+import { baseBranch, fetchBranch, git, originDefault, readGate, readProfile } from './swf-profile.mjs';
+import { EXIT, parseVerbArgs, part, readText, runVerb, usage, VerbError } from './swf-verb.mjs';
 import { evenSpaces, isNamed, isObject, markdownGap, strictGap } from './swf-verb-text.mjs';
 import { DEFAULTS, failedSteps, logTails, selectPipeline, stateLabel, EXIT as WAIT } from './swf-wait-bitbucket-logic.mjs';
 import { parseTwgOutput, unwrapData } from './twg-json.mjs';
@@ -22,14 +22,13 @@ const LIST_LIMIT = 25;
 const MERGED_WINDOWS = [50, 200, 800];
 const BITBUCKET_PAGE = 50;
 const COMMENT_LIMIT = 500;
-const FETCH_TIMEOUT_MS = 60_000;
 
 export const USAGE = `Usage: swf-change.mjs <verb> [<n>] ... [--repo <dir>]
 
   search-changes [--state OPEN|MERGED|DECLINED] [--author <nick>] [--source <branch>] [--dest <branch>]
                  [--query <text>] [--limit <n>] [--out <file>]
                                           list pull requests (default: OPEN, the newest ${LIST_LIMIT})
-  search-changes --merged-since <date> ... the merged ones last updated on or after the date, each with its description
+  search-changes --merged-since <date> ... the ones merged on or after the date, each with its description
   read-change <n> [--diff-file <file>]    one pull request, its approvals, checks and conflicts; the diff goes to a file
   open-change --title <text> --body-file <file> --source <branch> [--dest <branch>] [--draft]
   update-change <n> [--title <text>] [--body-file <file>] [--dest <branch>] [--add-reviewer <nick>]...
@@ -55,7 +54,8 @@ Exit codes:
       request has merged and needs a follow-up
   2   usage error, or a missing or broken profile, or one whose host isn't Bitbucket
   4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag.
-      At step=read-back, the write was sent but what came back can't be compared
+      At step=read-back, the write was sent but what came back can't be compared. At step=audit, the pull request
+      has merged and needs a follow-up
   77  twg auth failed: run \`twg doctor\` once, then ask the human to run \`twg setup bitbucket --force\``;
 
 const AS_JSON = { '-o': 'json', '--output-summary': 'none' };
@@ -63,7 +63,7 @@ const JSON_FLAGS = ['--repo', ...Object.keys(AS_JSON)];
 
 export const CALLS = {
   change: { command: 'bb pull-requests get', flags: ['--statuses', ...JSON_FLAGS] },
-  changes: { command: 'bb pull-requests query', flags: ['--state', '--author', '--source', '--dest', '--query', '-n', ...JSON_FLAGS] },
+  changes: { command: 'bb pull-requests query', flags: ['--state', '--author', '--source', '--dest', '--query', '--merged-since', '-n', ...JSON_FLAGS] },
   conflicts: { command: 'bb pull-requests conflicts', flags: JSON_FLAGS },
   diff: { command: 'bb pull-requests diff', flags: ['--repo', '-o'] },
   comments: { command: 'bb pull-requests comment query', flags: ['-n', ...JSON_FLAGS] },
@@ -106,9 +106,6 @@ export const VERBS = {
   'ci-logs': { act: ciLogs, id: true, calls: ['change', 'pipelines', 'pipeline', 'logs'], options: { pipeline: string, lines: string, out: string } },
 };
 
-const usage = (message) => {
-  throw new VerbError(`${message} (--help prints the usage)`, EXIT.usage);
-};
 const isAuthFailure = (e) => e instanceof VerbError && e.exit === EXIT.auth;
 const quoted = (names) => names.map((n) => `"${n}"`).join(', ');
 const short = (sha) => sha.slice(0, 12);
@@ -141,9 +138,9 @@ function changeOf(pr) {
 
 const hasBranches = (pr) => isObject(pr) && typeof pr.state === 'string' && typeof pr.source?.branch?.name === 'string' && typeof pr.destination?.branch?.name === 'string';
 
-function readPr({ run, n, repo }, { statuses } = {}) {
+function readPr({ run, n, repo }, { statuses, draft = true } = {}) {
   const pr = run.read('change', { '--statuses': statuses, '--repo': repo, ...AS_JSON }, [n]);
-  return part(run, pr, `#${n} came back without its id, state, draft flag or branches`, (v) => hasBranches(v) && String(v.id) === n && typeof v.draft === 'boolean');
+  return part(run, pr, `#${n} came back without its id, state, draft flag or branches`, (v) => hasBranches(v) && String(v.id) === n && (!draft || typeof v.draft === 'boolean'));
 }
 
 function needHead(run, change) {
@@ -254,32 +251,27 @@ async function searchChanges(c) {
   ].filter(Boolean).join('; ');
 }
 
+// A short list that is whole pages long may be twg's own cap.
+const mayBeCut = (rows, limit) => rows.length >= limit || (rows.length > 0 && rows.length % BITBUCKET_PAGE === 0);
+
 function openList(c, filters, limit) {
   const rows = listChanges(c, filters, limit);
-  return { rows, cut: rows.length >= limit };
+  return { rows, cut: mayBeCut(rows, limit) };
 }
 
-// A merged pull request's last update is its merge or later, and the query lists the last updated first.
 function mergedSince(c, filters) {
-  const { run, limit, since } = c;
-  const from = Date.parse(since);
-  for (const window of [...MERGED_WINDOWS.filter((w) => !limit || w < limit), ...(limit ? [limit] : [])]) {
-    const all = listChanges(c, filters, window);
-    part(run, all, 'a merged pull request has no updated_on', (v) => v.every((r) => Number.isFinite(Date.parse(r.updated_on))));
-    const rows = all.filter((r) => Date.parse(r.updated_on) >= from);
-    const reachedOlder = rows.length < all.length;
-    const last = window === (limit ?? MERGED_WINDOWS.at(-1));
-    if (reachedOlder || all.length < window || last) {
-      // A short list that is whole pages long may be twg's own cap.
-      const capped = all.length >= window || (all.length > 0 && all.length % BITBUCKET_PAGE === 0);
-      return { rows, cut: !reachedOlder && capped };
-    }
+  const { limit, since } = c;
+  const windows = [...MERGED_WINDOWS.filter((w) => !limit || w < limit), ...(limit ? [limit] : [])];
+  for (const window of windows) {
+    const rows = listChanges(c, { ...filters, 'merged-since': since }, window);
+    const cut = mayBeCut(rows, window);
+    if (!cut || window === windows.at(-1)) return { rows, cut };
   }
 }
 
 function readMerged(c, id) {
   try {
-    const pr = readPr({ ...c, n: String(id) });
+    const pr = readPr({ ...c, n: String(id) }, { draft: false });
     return Object.hasOwn(pr, 'description') ? { ...changeOf(pr), description: pr.description } : { id };
   } catch (e) {
     if (!(e instanceof VerbError) || isAuthFailure(e)) throw e;
@@ -404,7 +396,7 @@ function readComments({ run, n, repo }) {
   const value = run.read('comments', { '-n': COMMENT_LIMIT, '--repo': repo, ...AS_JSON }, [n]);
   const list = Array.isArray(value) ? value : [value?.comments, value?.values, value?.items].find(Array.isArray);
   part(run, list, `the comments of #${n} are not a list`, Array.isArray);
-  if (list.length >= COMMENT_LIMIT) run.twgFailed(`#${n} has ${COMMENT_LIMIT} comments or more, too many to check for this one`);
+  if (mayBeCut(list, COMMENT_LIMIT)) run.twgFailed(`#${n}'s ${list.length} comments may be only some of them (twg lists at most ${COMMENT_LIMIT}, ${BITBUCKET_PAGE} a page), so they can't be checked for this one`);
   const shown = list.filter((x) => x?.deleted !== true);
   part(run, shown, `a comment on #${n} has no text or no date`, (v) => v.every((x) => commentText(x) !== undefined && Number.isFinite(commentTime(x))));
   return shown.sort((a, b) => commentTime(a) - commentTime(b)).map(commentText);
@@ -456,7 +448,7 @@ async function approveChange(c) {
   try {
     me = approverIn(run.write('approve', { '--repo': repo, ...AS_JSON }, { sent: 'your approval' }, [n]));
   } catch (e) {
-    if (e instanceof VerbError && e.exit === EXIT.refused) e.message += " (Bitbucket refuses an approval of your own pull request: that one needs another reviewer)";
+    if (e instanceof VerbError && e.exit === EXIT.refused && /\bown pull request\b/i.test(e.message)) e.message += ' (Bitbucket refuses an approval of your own pull request: that one needs another reviewer)';
     throw e;
   }
   run.step = 'read-back';
@@ -474,7 +466,7 @@ async function approveChange(c) {
 // Reads what the merge is decided by: the base branch's gate, for a head the local repo may not hold yet.
 function readMergeGate({ run, root }, change) {
   run.step = 'gate';
-  if (git(root, ['cat-file', '-e', `${change.head}^{commit}`]) === null) git(root, ['fetch', '--quiet', 'origin', `refs/heads/${change.source}`], { timeout: FETCH_TIMEOUT_MS, env: NO_PROMPT });
+  if (git(root, ['cat-file', '-e', `${change.head}^{commit}`]) === null) fetchBranch(root, change.source);
   const { gate, from, changed, errors = [] } = readGate(root, { base: change.dest, head: change.head });
   run.detail.gate = { ...gate, from, changed, errors: errors.map((e) => e.message) };
   return run.detail.gate;
@@ -489,8 +481,11 @@ function checkStackedBase(c, change) {
   if (merged) run.refuse(`it merges into ${change.dest}, whose own pull request #${merged.id} has already merged: offer the human \`update-change ${n} --dest ${bases[0] ?? '<base branch>'}\``, { mergedBase: changeOf(merged) });
 }
 
-function checkGreen({ run, n, repo, head }, change) {
+function checkGreen({ run, n, repo, head }, change, { ciWait }) {
   run.step = 'green-head';
+  if (typeof ciWait === 'string' && !/\bswf-wait-bitbucket\b/.test(ciWait)) {
+    run.refuse(`${change.dest}'s \`ci wait\` is \`${ciWait}\`, and merge-change can check only Bitbucket Pipelines, so this pull request can't go through merge-change`);
+  }
   const commit = [head, change.head].sort((a, b) => b.length - a.length)[0];
   // The waiter takes no zero: these are the shortest waits that still look once.
   const shortest = ['--timeout', '0.001', '--grace', '0.001', '--interval', '1'];
@@ -547,6 +542,7 @@ function sendMerge(c) {
 }
 
 // What landed against what was checked. Everything here has merged, so a failure opens with what is on the branch.
+// Returns a verdict clause when the merge commit could not be looked for.
 function audit(c, checked, merged, waitsOnCi) {
   const { run, root, repo, head } = c;
   run.step = 'audit';
@@ -556,13 +552,15 @@ function audit(c, checked, merged, waitsOnCi) {
   if (!sameCommit(merged.head, head)) run.refuse(`it is not ${head}, the head that was checked${check}`, {}, `an unchecked commit, ${merged.head}, is on ${dest}`);
   if (dest !== checked.dest) run.refuse(`the gate that was checked is ${checked.dest}'s${check}`, {}, `it merged into ${dest}, not ${checked.dest}`);
   if (!mergeCommit) run.refuse(`Bitbucket shows no merge commit, so nothing proves that ${head} is on ${dest}`, {}, 'it reads MERGED without a merge commit');
-  const ref = `refs/remotes/origin/${dest}`;
-  if (git(root, ['fetch', '--quiet', 'origin', `+refs/heads/${dest}:${ref}`], { timeout: FETCH_TIMEOUT_MS, env: NO_PROMPT }) === null) {
-    run.note(`could not fetch ${dest} from origin, so the merge commit was not looked for on it`);
-  } else if (git(root, ['merge-base', '--is-ancestor', mergeCommit, ref]) === null) {
+  if (!fetchBranch(root, dest)) return `the merge commit was not looked for on ${dest}: ${dest} could not be fetched`;
+  if (git(root, ['merge-base', '--is-ancestor', mergeCommit, `refs/remotes/origin/${dest}`]) === null) {
     run.refuse(`fetched ${dest} from origin and did not find it there`, {}, `the merge commit ${mergeCommit} is not on ${dest}`);
-  } else run.detail.readBack.onBranch = true;
+  }
+  run.detail.readBack.onBranch = true;
+  return null;
 }
+
+const changedLines = (changed) => changed.map((c) => `\`${c.key}\` ${c.base} on the base, ${c.head} on this pull request, ${c.applied} applied`).join(', ');
 
 async function mergeChange(c) {
   const { run, head } = c;
@@ -577,14 +575,16 @@ async function mergeChange(c) {
   const conflicts = conflictFiles(c);
   if (conflicts.length) run.refuse(`it conflicts with ${change.dest} in ${conflicts.join(', ')}`, { conflicts });
   checkStackedBase(c, change);
-  if (waitsOnCi) checkGreen(c, change);
+  if (waitsOnCi) checkGreen(c, change, gate);
   lookAgain(c, change);
   const merged = sendMerge(c);
-  audit(c, change, merged, waitsOnCi);
+  const unaudited = audit(c, change, merged, waitsOnCi);
   return [
     `is merged into ${merged.dest} as ${merged.mergeCommit}; the head that merged is ${head}`,
+    unaudited,
     !waitsOnCi && `the green check was skipped: ${change.dest} has \`ci wait: none\``,
     `${change.dest}'s \`merge\` setting is ${gate.merge}${gate.errors.length ? ' (its gate could not be read)' : ''}; this script can't see a go-ahead, so holding it is on you`,
+    gate.changed?.length && `the pull request edits the gate: ${changedLines(gate.changed)}`,
   ].filter(Boolean).join('; ');
 }
 
@@ -639,14 +639,7 @@ const oneOf = (name, value, allowed) => (value === undefined || allowed.includes
 
 function readBody(file) {
   if (file === undefined) return undefined;
-  let text;
-  try {
-    text = readFileSync(file, 'utf8');
-  } catch (e) {
-    usage(`can't read --body-file: ${e.message}`);
-  }
-  // trim() also drops a byte order mark.
-  return text.trim() || usage(`--body-file ${file} is empty`);
+  return readText('--body-file', file).trim() || usage(`--body-file ${file} is empty`);
 }
 
 function readArgs(run, argv) {
@@ -670,6 +663,7 @@ function readArgs(run, argv) {
   if (since !== undefined && (!DATE.test(since) || !Number.isFinite(Date.parse(since)))) usage(`--merged-since takes a date like 2026-01-31, not "${since}"`);
   const state = oneOf('state', values.state?.toUpperCase(), STATES) ?? (since ? 'MERGED' : 'OPEN');
   if (since && state !== 'MERGED') usage(`--merged-since lists merged pull requests, not ${state} ones`);
+  if (/[\r\n]/.test(values.title ?? '')) usage('a title is one line');
   if (values.draft && values.ready) usage('pass --draft or --ready, not both');
   if (verb === 'update-change' && !Object.keys(values).some((k) => k !== 'repo')) usage('nothing to update: pass at least one of its options');
   return {

@@ -3,6 +3,8 @@
 //   pipelines: [pipeline]   logs, diff: '<text>'   me: <user>   mergeCommit: <sha>
 //   prints: { '<command words>': '<text>' }   a write's answer, instead of the usual one
 //   alterComment: ['<from>', '<to>']   a posted comment is kept with each <from> replaced
+//   cap: <n>   the most rows a query answers, whatever its -n   a pull request's merged_on, else updated_on, is its merge time
+// A query's --source matches part of a branch name, so a caller must check the whole name itself.
 //   before / after: [{ call: '<command words>', nth, pr, set }]   pull request fields set just before that command runs,
 //     or just after, to stand for another person's push or for a value Bitbucket changed; each nth call, or every one
 // `refuse`, `drop` and `hideFlags` work as in fake-twg.mjs, and `failAfter`, shaped like `refuse`, fails a call whose
@@ -13,7 +15,7 @@ const REPO = ['-w, --workspace <slug>', '-r, --repo <slug>'];
 export const BB_OPTIONS = Object.fromEntries(
   Object.entries({
     'pull-requests get': ['--batch-concurrency <n>', '--strict', '--statuses', '--diff', '--comments', '--full'],
-    'pull-requests query': ['--scope <scope>', '--state <state>', '--author <user>', '--reviewer <user>', '--source <branch>', '--dest <branch>', '--query <text>', '--updated-since <date>', '--merged-since <date>', '-n, --limit <count>', '--page <number>'],
+    'pull-requests query': ['--scope <scope>', '--state <state>', '--author <user>', '--reviewer <user>', '--source <branch>', '--dest <branch>', '--query <text>', '--created-since <date>', '--created-before <date>', '--updated-since <date>', '--updated-before <date>', '--merged-before <date>', '--merged-since <date>', '--role <role>', '-n, --limit <count>', '--page <number>'],
     'pull-requests conflicts': ['-n, --limit <count>'],
     'pull-requests diff': [],
     'pull-requests create': ['-t, --title <title>', '--source <branch>', '--dest <branch>', '-d, --description <text>', '--description-file <path>', '--reviewer <users...>', '--close-source-branch', '--draft'],
@@ -63,10 +65,12 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
     if (asJson) json(shown);
     else process.stdout.write(`Loaded 1 pull request\nPR #${id}\n${JSON.stringify(shown, null, 2)}\n`);
   } else if (call === 'pull-requests query') {
-    const keep = { '--state': (p) => p.state, '--author': (p) => p.author.nickname, '--source': (p) => p.source.branch.name, '--dest': (p) => p.destination.branch.name };
+    const keep = { '--state': (p) => p.state, '--author': (p) => p.author.nickname, '--dest': (p) => p.destination.branch.name };
     const rows = Object.values(bb.prs)
       .filter((p) => Object.entries(keep).every(([flag, of]) => !used.has(flag) || of(p) === opt(flag)))
+      .filter((p) => !used.has('--source') || p.source.branch.name.includes(opt('--source')))
       .filter((p) => !used.has('--query') || `${p.title} ${p.description}`.includes(opt('--query')))
+      .filter((p) => !used.has('--merged-since') || Date.parse(p.merged_on ?? p.updated_on) >= Date.parse(opt('--merged-since')))
       .sort((a, b) => Date.parse(b.updated_on) - Date.parse(a.updated_on));
     json(rows.slice(0, Math.min(Number(opt('-n')), bb.cap ?? Infinity)).map(({ description, participants, reviewers, ...row }) => row));
   } else if (call === 'pull-requests conflicts') json(bb.conflicts?.[id] ?? []);
@@ -103,10 +107,10 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
   } else if (call === 'pull-requests comment create') {
     const list = (bb.comments ??= {})[id] ?? [];
     const [from, to] = bb.alterComment ?? ['', ''];
-    if (!dropped) bb.comments[id] = [...list, { id: 900 + list.length, content: { raw: opt('--text').replaceAll(from, to) },created_on: new Date(Date.UTC(2026, 5, 1) + list.length * 1000).toISOString(), user: bb.me }];
+    if (!dropped) bb.comments[id] = [...list, { id: 900 + list.length, content: { raw: opt('--text').replaceAll(from, to) }, created_on: new Date(Date.UTC(2026, 5, 1) + list.length * 1000).toISOString(), user: bb.me }];
     wrote();
     said('commented');
-  } else if (call === 'pull-requests comment query') json([...(bb.comments?.[id] ?? [])].reverse());
+  } else if (call === 'pull-requests comment query') json([...(bb.comments?.[id] ?? [])].reverse().slice(0, Math.min(Number(opt('-n') ?? 50), bb.cap ?? Infinity)));
   else if (call === 'pipeline query') json((bb.pipelines ?? []).map(({ steps, ...p }) => p));
   else if (used.has('--logs')) process.stdout.write(bb.logs ?? '');
   else json((bb.pipelines ?? []).find((p) => String(p.build_number) === opt('--pipeline')) ?? fail(1, '{"ok":false,"error":{"message":"no such pipeline","statusCode":404}}'));

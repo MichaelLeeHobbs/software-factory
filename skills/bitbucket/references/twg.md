@@ -6,14 +6,14 @@ What `swf-change.mjs` and the waiter rely on, for changing them or for a raw `tw
 
 - `twg bb pipeline query ... -o json --output-summary none` prints a bare JSON array of pipelines; `twg bb pipeline get ... -o json --output-summary none` prints one pipeline object, its `steps` included. Without `--output-summary none`, a redirected `-o json` can print a YAML `output_files:` pointer instead of the JSON.
 - Both `pull-requests` reads below need `-o json --output-summary none` (checked on twg 1.4.5; `get -o json` also on 1.5.0). Without `-o json`, stdout starts with two non-JSON lines (a "loaded" line, then `PR #<n>` or `Pull requests`), so a plain `JSON.parse` fails. With `-o json` alone, twg in agent mode (`TWG_AGENT_DEFAULTS=1`) prints a YAML `output_files:` pointer.
-- `twg bb pull-requests query ...` prints a bare JSON array, newest `updated_on` first, cut at `-n`.
+- `twg bb pull-requests query ...` prints a bare JSON array, newest `updated_on` first, cut at `-n`. `--merged-since <date>` filters by the merge itself (twg 1.4.5's help). `--page <n>` answers one page with pagination metadata, a shape not recorded, so `swf-change.mjs` doesn't use it: it reads a list that is a whole number of 50-row pages as possibly cut. `comment query` takes only `-n` (default 50).
 - `twg bb pull-requests get <n> --statuses ...` prints one bare JSON object (no array, no envelope). Leave out `--full`: the description comes whole without it (72,000 characters on 1.4.5), and it adds every comment. The object has a top-level `description` (the body as markdown, a string), `updated_on` (ISO time), `title`, `created_on`, `summary` (`raw` is the same markdown), and: `state` (OPEN, MERGED, DECLINED, SUPERSEDED), `draft`, `source.commit.hash`, `source.branch.name`, `destination.branch.name`, `merge_commit`, `participants[]` (each with `approved`), and `_statuses[]` (each build with `state` and a `url` ending in `/pipelines/results/<build number>`).
 - `twg bb pull-requests create` prints text holding the new pull request's link, and its title, which can name another one.
 - A merged pull request's `updated_on` is its merge or later.
-- Not recorded from a real call, so `swf-change.mjs` exits 4 on a shape it doesn't know: `conflicts`, `comment query` and `approve`. twg 1.4.5's `comment create` takes the text only as `--text`, with no file flag.
+- Not recorded from a real call: what `conflicts`, `comment query` and `approve` print. `swf-change.mjs` exits 4 on a `conflicts` or `comment query` shape it doesn't know, which stops `merge-change` and `comment-change`; `read-change` notes unreadable conflicts and goes on, and an `approve` answer it can't read leaves the read-back to find your approval. twg 1.4.5's `comment create` takes the text only as `--text`, with no file flag.
 - Commits are 12 characters on a pull request and 40 on a pipeline.
 - A version banner ("Upgrade available ...") goes to stderr. Ignore it; never run `twg upgrade` yourself.
-- A failed call may print `{"ok": false, "error": {"message", "statusCode"}}` on stdout with a non-zero exit.
+- A failed call may print `{"ok": false, "error": {"message", "statusCode"}}` on stdout, with a non-zero exit or with exit 0; the script counts a write that prints it as refused either way.
 
 ## Pipeline fields the waiter relies on
 

@@ -1,6 +1,7 @@
 // The core of the scripts that carry out swf:verbs through twg: the verdict line and JSON detail, the exit codes,
 // the check that the installed twg has each flag used, and twg calls whose failures are sorted into those codes.
 // Nothing here knows Jira or Bitbucket.
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { parseTwgOutput, runTwg, runTwgAsync, twgCommand, twgJson } from './twg-json.mjs';
 
@@ -189,6 +190,22 @@ export class VerbRun {
 export function part(run, value, what, ok) {
   if (!ok(value)) run.twgFailed(`twg's output has changed: ${what}`, value ?? null);
   return value;
+}
+
+export const usage = (message) => {
+  throw new VerbError(`${message} (--help prints the usage)`, EXIT.usage);
+};
+
+// A text file's content, less a byte order mark.
+export function readText(flag, path) {
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
+  } catch (e) {
+    throw new VerbError(`can't read ${flag}: ${e.message}`, EXIT.usage);
+  }
+  if (text.includes('\0')) throw new VerbError(`can't read ${flag}: it is not a text file`, EXIT.usage);
+  return text;
 }
 
 // Runs `act(run, argv)`, which returns what is now true, and prints the verdict line and the JSON detail.

@@ -98,6 +98,7 @@ describe('usage and profile errors exit 2 before any twg call', () => {
     [['search-changes', '7'], /unexpected "7"/],
     [['open-change', '--title', 'x', '--source', 'feature'], /--body-file is required/],
     [['open-change', '--title', ' ', '--source', 'feature', '--body-file', 'x'], /--title needs a value/],
+    [['update-change', '7', '--title', 'One\nTwo'], /a title is one line/],
     [['comment-change', '7', '--body-file', 'missing.md'], /can't read --body-file/],
     [['update-change', '7'], /nothing to update/],
     [['update-change', '7', '--draft', '--ready'], /--draft or --ready, not both/],
@@ -116,6 +117,18 @@ describe('usage and profile errors exit 2 before any twg call', () => {
     refuses(run('comment-change', '7', '--body-file', textFile(' \n')), 2, 'args', /is empty/);
     assert.deepEqual(log(), []);
   });
+  for (const [what, bytes, why] of [
+    ['is not UTF-8', [0x43, 0x61, 0x66, 0xe9, 0x0a], /can't read --body-file: .*encoded data was not valid/],
+    ['holds a NUL', [0x61, 0x00, 0x62], /can't read --body-file: it is not a text file/],
+  ]) {
+    it(`a body file that ${what}`, () => {
+      host();
+      const file = join(ctx.dir, 'body.bin');
+      writeFileSync(file, Buffer.from(bytes));
+      refuses(run('open-change', '--title', 'x', '--source', 'feature', '--body-file', file), 2, 'args', why);
+      assert.deepEqual(log(), []);
+    });
+  }
 
   it('a profile that is missing or on another host', () => {
     for (const [profile, why] of [
@@ -177,12 +190,17 @@ describe('search-changes', () => {
       { id: 7, title: 'PROJ-1 Add a thing', state: 'OPEN', draft: false, source: 'feature', dest: 'main', head: HEAD.slice(0, 12), mergeCommit: null, author: 'ada', url: 'https://bitbucket.org/acme/app/pull-requests/7', updatedOn: '2026-03-10T10:00:00+00:00' },
     ]);
   });
-  it('says the list may be cut when it fills the limit', () => {
-    host({ bb: { prs: { 7: change(), 8: change({ id: 8 }) } } });
-    const r = run('search-changes', '--limit', '1');
-    holds(r, /1 OPEN pull request .*may be cut: pass a higher --limit/);
-    assert.equal(r.json.cut, true);
-  });
+  for (const [what, prs, cap, limit, found] of [
+    ['fills the limit', 2, undefined, '1', 1],
+    ["stops at what looks like twg's own cap", 55, 50, '60', 50],
+  ]) {
+    it(`says the list may be cut when it ${what}`, () => {
+      host({ bb: { prs: Object.fromEntries(Array.from({ length: prs }, (_, i) => [i + 1, change({ id: i + 1 })])), cap } });
+      const r = run('search-changes', '--limit', limit, '--out', join(ctx.dir, 'x.json'));
+      holds(r, new RegExp(`${found} OPEN pull requests? .*may be cut: pass a higher --limit`));
+      assert.equal(r.json.cut, true);
+    });
+  }
 
   const merged = (n, day = '2026-03-10') => Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, change({ id: i + 1, state: 'MERGED', description: `Body ${i + 1}`, updated_on: `${day}T00:00:${String(i % 60).padStart(2, '0')}+00:00` })]));
 
@@ -204,13 +222,27 @@ describe('search-changes', () => {
       [true, true, ['a missing check']],
     );
   });
-  it('--merged-since asks for more until a row older than the date shows', () => {
+  it('--merged-since leaves the date to twg, and asks for more while the list may be cut', () => {
     host({ bb: { prs: { ...merged(60), 61: change({ id: 61, state: 'MERGED', updated_on: '2026-01-01T00:00:00+00:00' }) } } });
     const out = join(ctx.dir, 'changes.json');
     const r = run('search-changes', '--merged-since', '2026-03-01', '--out', out);
     holds(r, /has 60 MERGED/);
     assert.equal(r.json.cut, false);
-    assert.deepEqual(log().filter((a) => a.startsWith('pull-requests query')).map((a) => / -n (\d+)/.exec(a)[1]), ['50', '200']);
+    const queries = log().filter((a) => a.startsWith('pull-requests query'));
+    assert.deepEqual(queries.map((a) => / -n (\d+)/.exec(a)[1]), ['50', '200']);
+    assert.ok(queries.every((a) => a.includes(' --merged-since 2026-03-01 ')), queries.join('\n'));
+  });
+  it('--merged-since leaves out one merged before the date and updated since', () => {
+    host({ bb: { prs: { ...merged(3), 4: change({ id: 4, state: 'MERGED', merged_on: '2026-02-01T00:00:00+00:00', updated_on: '2026-03-11T00:00:00+00:00' }) } } });
+    const out = join(ctx.dir, 'changes.json');
+    holds(run('search-changes', '--merged-since', '2026-03-01', '--out', out), /has 3 MERGED/);
+    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).map((c) => c.id), [3, 2, 1]);
+  });
+  it('--merged-since reads a merged one that has no draft flag', () => {
+    host({ bb: { prs: { 1: change({ id: 1, state: 'MERGED', draft: undefined }) } } });
+    const out = join(ctx.dir, 'changes.json');
+    holds(run('search-changes', '--merged-since', '2026-03-01', '--out', out), /has 1 MERGED pull request that matches; written/);
+    assert.equal(JSON.parse(readFileSync(out, 'utf8'))[0].description, 'Why it is needed.');
   });
   for (const [what, state, args] of [
     ['its cap', {}, ['--limit', '2']],
@@ -384,6 +416,12 @@ describe('approve-change', () => {
     host({ refuse: [{ call: 'bb pull-requests approve', stderr: 'You cannot approve your own pull request' }] });
     refuses(approve(), 1, 'approve', /needs another reviewer/);
   });
+  it('says nothing of your own pull request when Bitbucket refuses for another reason', () => {
+    host({ refuse: [{ call: 'bb pull-requests approve', stderr: 'You do not have permission to approve on this branch' }] });
+    const r = approve();
+    refuses(r, 1, 'approve', /do not have permission/);
+    assert.doesNotMatch(r.line, /another reviewer/);
+  });
   it('a head that moved meanwhile puts the approval on an unchecked commit, and says that first', () => {
     host({ bb: { after: [{ call: 'bb pull-requests approve', pr: 7, set: { source: at('feature', OTHER) } }] } });
     refuses(approve(), 1, 'read-back', /#7 your approval is on an unchecked commit, b{12}; already sent/);
@@ -443,6 +481,11 @@ describe('comment-change', () => {
   it('a rerun posts nothing when the newest comment differs only in escaped markdown', () => {
     host({ bb: { comments: { 7: [comment(TEXT.replaceAll('*', '\\*'), '01')] } } });
     holds(post(), /nothing written/);
+    assert.deepEqual(writes(), []);
+  });
+  it('comments that fill whole pages may be cut, so it stops before it posts', () => {
+    host({ bb: { comments: { 7: Array.from({ length: 50 }, (_, i) => comment(`Note ${i}`, '01')) } } });
+    refuses(post(), 4, 'comment', /#7's 50 comments may be only some of them/);
     assert.deepEqual(writes(), []);
   });
   it("comments it can't read stop it before it posts", () => {
@@ -565,6 +608,7 @@ describe('merge-change', () => {
     ],
     ['a red head', (s) => ({ bb: { pipelines: [pipeline('FAILED', s.head)] } }), 'green-head', /is not green: FINAL FAILED pipeline=101/],
     ['a stopped run', (s) => ({ bb: { pipelines: [pipeline('STOPPED', s.head)] } }), 'green-head', /is not green: FINAL STOPPED/],
+    ['a halted run', (s) => ({ bb: { pipelines: [{ ...pipeline(null, s.head), state: { name: 'IN_PROGRESS', stage: { name: 'HALTED' } } }] } }), 'green-head', /is not green: FINAL /],
     ['a run still going', (s) => ({ bb: { pipelines: [pipeline(null, s.head)] } }), 'green-head', /no finished pipeline: run ci-wait first/],
     ["a head with no run beside another commit's green one", { bb: { pipelines: [pipeline('SUCCESSFUL', OTHER)] } }, 'green-head', /no finished pipeline: run ci-wait first/],
     ['a head that moved while it was checked', lastLook({ source: at('feature', OTHER) }), 'last-look', /head was [0-9a-f]{12}, now b{12}/],
@@ -579,20 +623,26 @@ describe('merge-change', () => {
       assert.equal(prNow().merge_commit, undefined);
     });
   }
-  for (const [what, state, exit, step] of [
-    ['conflicts in an unknown shape', { bb: { conflicts: { 7: { total: 0 } } } }, 4, 'conflicts'],
-    ['a pipeline query twg rejects', { refuse: [{ call: 'bb pipeline query', stderr: 'INPUT_VALIDATION_ERROR' }] }, 4, 'green-head'],
-    ['a pipeline query without auth', { refuse: [{ call: 'bb pipeline query', status: 77 }] }, 77, 'green-head'],
+  for (const [what, state, exit, step, why] of [
+    ['conflicts in an unknown shape', { bb: { conflicts: { 7: { total: 0 } } } }, 4, 'conflicts', /the conflicts of #7 are not a list/],
+    ['a pipeline query twg rejects', { refuse: [{ call: 'bb pipeline query', stderr: 'INPUT_VALIDATION_ERROR' }] }, 4, 'green-head', /the pipeline of [0-9a-f]{12} could not be read/],
+    ['a pipeline query without auth', { refuse: [{ call: 'bb pipeline query', status: 77 }] }, 77, 'green-head', /twg auth failed: run `twg doctor` once/],
   ]) {
     it(`${what} exits ${exit} without sending a merge`, () => {
       const shas = mergeable({ state });
-      refuses(merge(shas), exit, step, /./);
+      refuses(merge(shas), exit, step, why);
       assert.deepEqual(writes(), []);
     });
   }
+  it('refuses a base branch whose CI is not Bitbucket Pipelines, before it looks for a run', () => {
+    const shas = mergeable({ profile: ['ci wait: node tools/wait-ci.mjs --pr <n>'] });
+    refuses(merge(shas), 1, 'green-head', /main's `ci wait` is `node tools\/wait-ci\.mjs --pr <n>`, and merge-change can check only Bitbucket Pipelines, so this pull request can't go through merge-change$/);
+    assert.deepEqual(writes(), []);
+    assert.equal(log().some((a) => a.startsWith('pipeline')), false);
+  });
 
-  it('a base whose own pull request has not merged is not stacked', () => {
-    const shas = mergeable({ state: { bb: { prs: { 5: change({ id: 5, source: at('main', OTHER) }), 6: change({ id: 6, state: 'MERGED', source: at('elsewhere', OTHER) }) }, set: { destination: { branch: { name: 'feature' } } } } } });
+  it('a base whose own pull request has not merged is not stacked, though a merged branch has its name in it', () => {
+    const shas = mergeable({ state: { bb: { prs: { 5: change({ id: 5, source: at('main', OTHER) }), 6: change({ id: 6, state: 'MERGED', source: at('old-feature', OTHER) }) }, set: { destination: { branch: { name: 'feature' } } } } } });
     merge(shas);
     assert.equal(writes().length, 1);
   });
@@ -614,8 +664,9 @@ describe('merge-change', () => {
   it("shows the gate lines the change's own profile edits, for a head only origin has", () => {
     const shas = mergeable({ source: 'strict' });
     const r = merge(shas);
-    holds(r, /main's `merge` setting is gated/);
+    holds(r, /main's `merge` setting is gated; .*; the pull request edits the gate: `merge` open on the base, gated on this pull request, gated applied$/);
     assert.deepEqual(r.json.gate.changed, [{ key: 'merge', base: 'open', head: 'gated', applied: 'gated' }]);
+    assert.equal(git(repo, 'rev-parse', 'refs/remotes/origin/strict'), shas.strict);
   });
 
   const moved = { before: [{ call: MERGE, pr: 7, set: { source: at('feature', OTHER) } }] };
@@ -642,12 +693,11 @@ describe('merge-change', () => {
       refuses(merge(shas), exit, 'audit', why);
     });
   }
-  it("a destination that can't be fetched is a note, and its gate counts as closed", () => {
+  it("a destination that can't be fetched is said in the verdict, and its gate counts as closed", () => {
     const shas = mergeable();
     pointOrigin(repo, join(ctx.dir, 'gone.git'));
     const r = merge(shas);
-    holds(r, /setting is gated \(its gate could not be read\)/);
-    assert.match(r.json.notes.join(), /could not fetch main/);
+    holds(r, /is merged into main as [0-9a-f]{40}; the head that merged is [0-9a-f]{40}; the merge commit was not looked for on main: main could not be fetched; main's `merge` setting is gated \(its gate could not be read\)/);
     assert.equal(r.json.readBack.onBranch, undefined);
   });
 
