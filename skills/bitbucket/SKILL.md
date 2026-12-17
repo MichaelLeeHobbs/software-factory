@@ -21,12 +21,12 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 
 ## Verbs
 
-`<r>` below is `--repo <ws>/<repo>`.
+`<r>` below is `--repo <ws>/<repo>`, and `<j>` is `-o json --output-summary none`, which every query or read needs before its output parses.
 
 | Verb | Command | Read back |
 | --- | --- | --- |
-| `search-changes` | `twg bb pull-requests query <r> --state OPEN [--author <nick>] [--source <branch>] [--dest <branch>] -n 25`. By card key: `twg bb pull-requests query <r> --query APP-123 --state MERGED` (matches title or description). Merged since a date with bodies: `twg bb pull-requests query <r> --state MERGED -n 50`, keep those whose `updated_on` is on or after the date (a merged one's last update is its merge or later), then `read-change` each of those for its `description`, and return those objects as one JSON array. All 50 in the window means it may have cut the list: rerun with a higher `-n` | The output is the result |
-| `read-change` | `twg bb pull-requests get <n> <r> --statuses` (no `-o json`; see the reference for its shape). Conflicts: `twg bb pull-requests conflicts <n> <r>`. Diff: `twg bb pull-requests diff <n> <r>` | Nothing to check |
+| `search-changes` | `twg bb pull-requests query <r> --state OPEN [--author <nick>] [--source <branch>] [--dest <branch>] -n 25 <j>`. By card key: `twg bb pull-requests query <r> --query APP-123 --state MERGED <j>` (matches title or description). Merged since a date with bodies: `twg bb pull-requests query <r> --state MERGED -n 50 <j>` (newest `updated_on` first), keep those whose `updated_on` is on or after the date (a merged one's last update is its merge or later), then `read-change` each of those for its `description`, and return those objects as one JSON array. A `get` that fails or doesn't parse goes in as `{"id": <n>}` with no `description`, so the reader counts it unreadable rather than empty. All 50 in the window means it may have cut the list: rerun with a higher `-n` | The output is the result |
+| `read-change` | `twg bb pull-requests get <n> <r> --statuses <j>` (one bare JSON object; see the reference for its shape). Conflicts: `twg bb pull-requests conflicts <n> <r>`. Diff: `twg bb pull-requests diff <n> <r>` | Nothing to check |
 | `open-change` | See [opening](#opening-and-pushing). `twg bb pull-requests create <r> --title "APP-123 ..." --source <branch> --dest <base> --description-file <file>`. Read its output as text: it prints the new pull request's number and link | `read-change`: `state` OPEN, the description as written |
 | `update-change` | `twg bb pull-requests update <r> --pull-request <n>` with `--title`, `--description-file <file>`, `--dest <branch>`, `--add-reviewer <nick>`, `--draft` or `--ready` | `read-change` shows the new values |
 | `comment-change` | `twg bb pull-requests comment create <r> --pull-request <n> --text-file <file>` | `twg bb pull-requests comment query <n> <r>` lists your text |
@@ -34,7 +34,7 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 | `merge-change` | See [merging](#merging) | `read-change`: `state` MERGED |
 | `stop-auto-merge` | twg can't read or turn off Bitbucket's auto-merge. On a pull request this session didn't open, list "auto-merge state unknown: check it in Bitbucket" under the handoff's risks. If the human says one is set, it's a blocker: ask them to turn it off | Nothing to check |
 | `ci-wait` | The profile's `ci wait` command; its default is `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --pr <n>`, which reads the pull request's head commit and waits for that commit's run. Run it as one background command: no `cd`, redirect, `echo $?` or polling loop | Its last line, `FINAL <state> pipeline=<n> exit=<code> ...`, and its exit status are the result |
-| `ci-logs` | `twg bb pipeline get <r> --pipeline <n> --logs --failed-steps`. `<n>` is the build number: the waiter's FINAL `pipeline=` value, or the number at the end of a `_statuses[].url` from `read-change`. Search a long log: `twg bb pipeline grep "<text>" <r> --pipeline <n> [-i] [-C 3]`. A branch's newest failure: `twg bb pipeline latest-failure <r> --branch <branch>`. List runs: `twg bb pipeline query <r> [--branch <b>] [--status FAILED] -n 5 -o json` | You hold the failing step's output, or say which step's logs you could not read |
+| `ci-logs` | `twg bb pipeline get <r> --pipeline <n> --logs --failed-steps`. `<n>` is the build number: the waiter's FINAL `pipeline=` value, or the number at the end of a `_statuses[].url` from `read-change`. Search a long log: `twg bb pipeline grep "<text>" <r> --pipeline <n> [-i] [-C 3]`. A branch's newest failure: `twg bb pipeline latest-failure <r> --branch <branch>`. List runs: `twg bb pipeline query <r> [--branch <b>] [--status FAILED] -n 5 <j>` | You hold the failing step's output, or say which step's logs you could not read |
 
 ## The shared waiter
 
@@ -54,7 +54,7 @@ This file turns each host verb from `swf:verbs` into `twg bb` commands. The verb
 
 ## Opening and pushing
 
-- Before pushing to a pull request's branch, `read-change` it. Not OPEN (merged or declined): do not push there. Branch from `origin/main` (the repo's default branch), cherry-pick or redo the work, and open a new pull request.
+- Before pushing to a pull request's branch, `read-change` it. Not OPEN (merged or declined): do not push there. Branch from `origin/<base branch>` (swf:verbs, Step 0), cherry-pick or redo the work, and open a new pull request.
 - Put the card key at the start of the title. **A merge commit carries only the pull request title**, so smart-commit tags in commit messages (`APP-123 #done`) never act after a merge: move the card with the tracker verbs instead.
 
 ## Merging
@@ -64,10 +64,10 @@ Merging is never implied. Run `merge-change` only with the go-ahead swf:verbs "M
 1. `read-change` right before merging and note `source.commit.hash`. If it moved since you checked the gate, check the gate again; if the go-ahead was a yes for this pull request, ask again.
 2. Refuse a draft, and one that `conflicts` lists files for.
 3. **Green head:** `_statuses` can belong to older commits, so don't merge on them. Run the waiter for the head commit immediately before merging: `node ~/.claude/swf/bin/swf-wait-bitbucket.mjs <r> --pr <n>` (it waits on `source.commit.hash`), or `--commit <source.commit.hash>`. Anything but exit 0 with `FINAL SUCCESSFUL`: refuse, and say why. A repo whose profile says `ci wait: none` skips this step.
-4. **Stacked base:** if `destination.branch.name` is not the default branch, check whether that branch's own pull request merged: `twg bb pull-requests query <r> --source <destination branch> --state MERGED`. If it did, do not merge; offer to retarget with `update-change --dest <default branch>` on the human's yes, then start again.
+4. **Stacked base:** if `destination.branch.name` is neither the base branch (swf:verbs, Step 0) nor the default branch, check whether that branch's own pull request merged: `twg bb pull-requests query <r> --source <destination branch> --state MERGED <j>`. If it did, do not merge; offer to retarget with `update-change --dest <base branch>` on the human's yes, then start again.
 5. Bitbucket Cloud's merge API takes no head commit (its body is only strategy, message and close-source-branch), so no twg version can pin one. `read-change` once more immediately before the merge and confirm `source.commit.hash` still matches step 1 and the commit step 3 saw green. Never say the merge was pinned to a commit.
 6. `twg bb pull-requests merge <r> --pull-request <n> --wait`, adding `--merge-strategy <merge_commit|squash|fast_forward>` only when the project's rules name one; without it the repo's default strategy applies.
-7. Read back: `read-change` shows `state` MERGED and a `merge_commit`. **Head audit:** its `source.commit.hash` is the head that merged. If it differs from the hash step 5 confirmed, an unchecked commit is on the default branch: say so first in the report, as a failure, and (unless the profile says `ci wait: none`) run the waiter on the merge commit as one background command, `--commit <merge_commit.hash> --branch <default branch>`; its exit 6 here means the default branch runs no pipeline, so the commit stays unverified.
+7. Read back: `read-change` shows `state` MERGED and a `merge_commit`. **Head audit:** its `source.commit.hash` is the head that merged. If it differs from the hash step 5 confirmed, an unchecked commit is on the target branch: say so first in the report, as a failure, and (unless the profile says `ci wait: none`) run the waiter on the merge commit as one background command, `--commit <merge_commit.hash> --branch <destination.branch.name>`; its exit 6 here means that branch runs no pipeline, so the commit stays unverified.
 8. Move the card with the tracker verbs only if the audit matched or that wait ended `FINAL SUCCESSFUL`; otherwise leave the card in review and report the merge as a blocker.
 
 ## Check

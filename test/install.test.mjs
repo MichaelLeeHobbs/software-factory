@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { install } from '../scripts/install.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let work;
@@ -245,7 +245,7 @@ test('the install names each published page this install made older, and only th
 function runCli(script, args) {
   const env = { ...process.env, HOME: work, USERPROFILE: work };
   for (const name of ['CLAUDE_CONFIG_DIR', 'CLAUDE_PLUGIN_DATA', 'SWF_CONFIG']) delete env[name];
-  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env });
+  return runScript(script, args, { env });
 }
 
 test('the CLI installs the real repo files into --claude-dir', () => {

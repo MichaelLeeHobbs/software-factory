@@ -17,7 +17,7 @@ import {
   shareAllowance,
   ToolError,
 } from '../bin/upkeep-lib.mjs';
-import { git, isolateGit } from './fixtures/git-sandbox.mjs';
+import { commitAll, fromTemplate, git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
 
 const repo = (...dirs) => {
   const root = mkdtempSync(join(tmpdir(), 'upkeep-lib-'));
@@ -84,11 +84,11 @@ function checkouts(ignore) {
   isolateGit(dir);
   const main = join(dir, 'main');
   const wt = join(dir, 'wt');
-  mkdirSync(main);
-  git(main, 'init', '--quiet');
-  writeFileSync(join(main, '.gitignore'), ignore);
-  git(main, 'add', '.gitignore');
-  git(main, 'commit', '--quiet', '-m', 'base');
+  fromTemplate(ignore, main, (folder) => {
+    initRepo(folder);
+    writeFileSync(join(folder, '.gitignore'), ignore);
+    commitAll(folder, 'base');
+  });
   git(main, 'worktree', 'add', '--quiet', wt, '-b', 'wt');
   return { main, wt };
 }

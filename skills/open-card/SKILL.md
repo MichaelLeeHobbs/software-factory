@@ -34,8 +34,9 @@ plus whatever record the project keeps of cards it files. Card steps run with th
 
 ## 1. Ground it
 
-- **Pin a revision** in the fix's repository: `git fetch origin`, find the base with
-  `git symbolic-ref --short refs/remotes/origin/HEAD`, and record its full commit id. Check every claim
+- **Pin a revision** in the fix's repository: `git fetch origin`, find the base branch with
+  `node ~/.claude/swf/bin/swf-profile.mjs --repo <fix repo> --base-branch`, and record the full commit id
+  of `origin/<base branch>`. Check every claim
   the card will make at that revision, with `path:line`. Never switch, reset or dirty the human's
   checkout.
 - **Cheap live evidence** where the project allows it read-only (a log query, a metrics read, a describe
@@ -137,7 +138,7 @@ it: the app refuses a start in a turn the human didn't start.
 
 Short, in the order `swf:where-we-stand`'s `references/end-of-turn.md` gives:
 
-- **Needs you:** the start-the-build question from step 7, when it is still open.
+- **Waiting on you:** the start-the-build question from step 7, when it is still open.
 - **Done:** the card as a link with its key and title, its state and assignee, and the link to the
   originating card. Or why nothing was filed (a duplicate, the size gate).
 

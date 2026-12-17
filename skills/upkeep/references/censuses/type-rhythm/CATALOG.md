@@ -24,7 +24,7 @@ delete the legacy folder. Never read the legacy folder again, and never delete i
 | `sources.md` | where each scale step, marker and role-map seed came from (file and line) | |
 | `rolemap.jsonl` | `rolemap` records | `site` |
 | `exceptions.jsonl` | `exception` records: deliberate off-scale uses, each with a reason | `site` |
-| `tally.jsonl` | the last `tally` output, as printed | as printed |
+| `tally.jsonl` | the last `tally` output, as printed; in the work folder, not the catalog | as printed |
 | `report.md` | the last report | |
 | `history.jsonl` | one line per run: date, commit, mode, sizes in use, sizes off, spacing off, unassigned share | date |
 
@@ -34,6 +34,20 @@ diff.
 **Never in the catalog:** capture files, example parameters, concrete URLs, page text, screenshots, the
 built tools or any other temporary file. Those stay in the work folder.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `plan.jsonl` | state |
+| `scale.jsonl` | state |
+| `sources.md` | state |
+| `rolemap.jsonl` | state |
+| `exceptions.jsonl` | state |
+| `history.jsonl` | state |
+| `tally.jsonl` | output |
+
 ## Re-running
 
 1. Build and prove the tools (step 0).
@@ -42,7 +56,7 @@ built tools or any other temporary file. Those stay in the work folder.
    Run the pilot only for screens new since the last run.
 4. Capture, check, tally as usual. Report the since-last-run line from `history.jsonl`, and list stale
    exceptions so the user can drop them.
-5. Replace `tally.jsonl` and `report.md`, append to `history.jsonl`.
+5. Write `tally.jsonl` to the work folder, replace `report.md`, append to `history.jsonl`.
 
 ## Run record
 
@@ -50,7 +64,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"type-rhythm","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"sizes_off","value":<n>,"comparable":"mode=full;plan=<plan hash>;scale=<scale hash>","report":"<path to report.md>"}
+{"skill":"type-rhythm","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"sizes_off","value":<n>,"comparable":"mode=full;plan=<plan hash>;scale=<scale hash>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

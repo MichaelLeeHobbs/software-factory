@@ -21,7 +21,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"find-token-drift","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"drifted_values","value":<n>,"comparable":"mode=full;root=<n>;scale=<list>;syntaxes=<list>","report":"<path to report.md>"}
+{"skill":"find-token-drift","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"drifted_values","value":<n>,"comparable":"mode=full;root=<n>;scale=<list>;syntaxes=<list>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |
@@ -57,6 +57,17 @@ stays small (one line per distinct value, a few hundred lines on a large app).
 **Never in the catalog:** the built tool, source copies, occurrence records, the per-line change list,
 canary files and anything else temporary. Those live in the work folder. Rebuild the tool from the spec
 and prove it against the fixtures on every run.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `config.jsonl` | state |
+| `decisions.jsonl` | state |
+| `values.jsonl` | state |
+| `history.jsonl` | state |
 
 ## Re-running
 

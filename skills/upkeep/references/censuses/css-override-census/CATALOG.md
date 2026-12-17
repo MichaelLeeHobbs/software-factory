@@ -11,7 +11,7 @@ Use `clean-code/` inside your agent's project configuration folder, or `.clean-c
 Replace `report.md` only after this run's own checks are done. Then append exactly one line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"css-override-census","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"important","value":<n>,"comparable":"mode=full;deep=<n>","report":"<path to report.md>"}
+{"skill":"css-override-census","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"important","value":<n>,"comparable":"mode=full;deep=<n>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |
@@ -44,6 +44,17 @@ Write every JSONL file sorted, one object per line, so a re-run shows as a reada
 
 **Never in the catalog:** the built tool, the inventory, census output, slices and worker returns.
 Those live in the work folder. Rebuild the tool from the spec and prove it on every run.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `prefixes.jsonl` | state |
+| `causes.jsonl` | state |
+| `layers.jsonl` | state |
+| `history.jsonl` | state |
 
 ## Re-running
 

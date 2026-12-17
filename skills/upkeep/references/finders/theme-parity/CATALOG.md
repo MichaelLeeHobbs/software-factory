@@ -31,6 +31,17 @@ Write every JSONL file sorted and one object per line, so a re-run's changes sho
 anything else temporary. Those live in the work folder outside the repo. Rebuild the tool from the spec
 and prove it against the fixtures on every run.
 
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `screens.jsonl` | state |
+| `clusters.jsonl` | state |
+| `history.jsonl` | state |
+| `allowlist.jsonl` | owner |
+
 ## Re-running
 
 1. Build and prove the tool (step 0).
@@ -48,7 +59,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"theme-parity","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"clusters","value":<n>,"comparable":"mode=full;level=AA;screens=<screen set hash>;themes=dark+light","report":"<path to report.md>"}
+{"skill":"theme-parity","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"clusters","value":<n>,"comparable":"mode=full;level=AA;screens=<screen set hash>;themes=dark+light","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

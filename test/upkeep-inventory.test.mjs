@@ -1,5 +1,4 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -7,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
 import { fileExclusion, patternCount } from '../bin/upkeep-inventory.mjs';
+import { git, initRepo } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/upkeep-inventory.mjs', import.meta.url));
 const TOOL = fileURLToPath(new URL('../bin/upkeep-find-reinvention.mjs', import.meta.url));
@@ -17,8 +18,8 @@ const TYPESCRIPT = dirname(createRequire(import.meta.url).resolve('typescript/pa
 // typescript@7's root export holds only its version (issue #32).
 const TS7 = { pkg: { name: 'typescript', version: '7.0.2', main: 'index.js' }, index: "module.exports = { version: '7.0.2', versionMajorMinor: '7.0' };\n" };
 
-const inventory = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
-const tool = (args, input) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', input });
+const inventory = (args) => runScript(CLI, args);
+const tool = (args, input) => runScript(TOOL, args, { input });
 const records = (text) => text.trim().split('\n').map((l) => JSON.parse(l));
 
 let temp;
@@ -46,9 +47,8 @@ describe('upkeep-inventory', () => {
   it('prints the same inventory from a CRLF checkout, and lists no untracked file', () => {
     temp = mkdtempSync(join(tmpdir(), 'upkeep-inventory-'));
     cpSync(PKG, temp, { recursive: true });
-    const git = (...args) => assert.equal(spawnSync('git', ['-C', temp, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
-    git('init', '-q');
-    git('add', 'src');
+    initRepo(temp);
+    git(temp, 'add', 'src');
     for (const f of readdirSync(join(temp, 'src'))) {
       const path = join(temp, 'src', f);
       writeFileSync(path, readFileSync(path, 'utf8').replace(/\n/g, '\r\n'));
@@ -94,9 +94,8 @@ describe('upkeep-inventory', () => {
 
   it('reads a typescript 7.x repo through @typescript/typescript6, nested the way pnpm leaves it, with the same rows', () => {
     const root = packageWithTypescript(TS7.pkg, TS7.index);
-    const git = (...args) => assert.equal(spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
-    git('init', '-q');
-    git('add', 'src');
+    initRepo(root);
+    git(root, 'add', 'src');
     // The real shim's whole body; its own 6.x is only reachable from inside its folder.
     const shim = join(root, 'node_modules', '@typescript', 'typescript6');
     mkdirSync(join(shim, 'lib'), { recursive: true });
@@ -139,9 +138,8 @@ function repoWith(files) {
     mkdirSync(dirname(join(temp, path)), { recursive: true });
     writeFileSync(join(temp, path), text);
   }
-  const git = (...args) => assert.equal(spawnSync('git', ['-C', temp, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
-  git('init', '-q');
-  git('add', '.');
+  initRepo(temp);
+  git(temp, 'add', '.');
   mkdirSync(join(temp, 'node_modules'));
   symlinkSync(TYPESCRIPT, join(temp, 'node_modules', 'typescript'), 'junction');
   const r = inventory(['--root', temp]);

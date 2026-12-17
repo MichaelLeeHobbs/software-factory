@@ -121,12 +121,12 @@ Also drafted, for the user to apply:
 - **The cause**, if the repo's agent context file or contributing guide tells contributors to keep
   helpers local to each feature or module: quote that line and draft the replacement.
 
-## Appendix (catalog folder, not the report)
+## Appendix (work folder)
 
 - Every judged group with its anchor and verdicts (`judged.jsonl` from the work folder) and its table
   (the `table` lines in `judgments.jsonl`).
 - The union lines for `.gitattributes`, `init`'s `union_lines` when it said `union: missing`
-  (CATALOG.md "What is committed").
+  (CATALOG.md "Kept and committed").
 - Wrappers: each line of `wrappers.jsonl` in the work folder, as the group, the wrapper, the members
   it calls (`wraps`), and its verdict. They are layering, not copies, and never count as a job.
 - Closed groups: each `closed` record with its line's reason.

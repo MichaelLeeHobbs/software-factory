@@ -1,10 +1,12 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fromTemplate, initRepo } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const bin = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-guard.mjs');
 const RULES = '.claude/clean-code/guard/rules.jsonl';
@@ -48,15 +50,17 @@ const commit = (repo, message) => {
 // A repo whose `main` holds `files`, checked out on a new branch `work`.
 const fixture = (files = BASE_FILES) => {
   const repo = mkdtempSync(join(tmpdir(), 'swf-guard-check-'));
-  git(repo, 'init', '-q', '-b', 'main');
-  for (const [rel, text] of Object.entries(files)) write(repo, rel, text);
-  commit(repo, 'base');
-  git(repo, 'checkout', '-q', '-b', 'work');
+  fromTemplate(JSON.stringify(files), repo, (folder) => {
+    initRepo(folder);
+    for (const [rel, text] of Object.entries(files)) write(folder, rel, text);
+    commit(folder, 'base');
+    git(folder, 'checkout', '-q', '-b', 'work');
+  });
   return repo;
 };
 
 const cli = (repo, ...args) => {
-  const r = spawnSync(process.execPath, [bin, ...args, '--repo', repo], { encoding: 'utf8' });
+  const r = runScript(bin, [...args, '--repo', repo]);
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
 

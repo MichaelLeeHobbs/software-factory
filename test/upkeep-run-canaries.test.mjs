@@ -1,11 +1,10 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { canaryCache, recordRunCosts, runRatio } from '../bin/upkeep-run.mjs';
-import { CLI, SPLIT, ctx, temp, jsonl, text, git, setup, stage, rowsOf, eligibleRows, INSTANT, REAL_STRINGS, answer, initAndAnswer, callsSince, writeConfig, sameAs, RULES, judgeAnswers, writeCalibration, writeTier, grouped, judgeRun, rowId, CANARIES, canaryStrings, GET_TOTAL, getTotalAnswers, CANARY_RULES, judgedRun, finishedRun, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
+import { cli, SPLIT, ctx, temp, jsonl, text, git, setup, stage, rowsOf, eligibleRows, INSTANT, REAL_STRINGS, answer, initAndAnswer, callsSince, writeConfig, sameAs, RULES, judgeAnswers, writeCalibration, writeTier, grouped, judgeRun, rowId, CANARIES, canaryStrings, GET_TOTAL, getTotalAnswers, CANARY_RULES, judgedRun, finishedRun, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
 
 describe('a run cap above model.maxCap', () => {
   // At maxCap 1 swf-model makes one call per invocation, so every call is its own chunk.
@@ -116,7 +115,7 @@ describe('upkeep-run estimate', () => {
     assert.match(e.summary.lines[0], /^Weekly limit: [\d.]+% to [\d.]+% of it for this run, [\d.]+% to [\d.]+% left after; resets .*\. The run may still be going when it resets\.$/);
     assert.equal(e.summary.usd.length, 2);
     assert.ok(Number(e.summary.usd[0]) > 0 && Number(e.summary.usd[0]) < Number(e.summary.usd[1]));
-    const bad = spawnSync(process.execPath, [CLI, 'estimate', '--work', work, '--weekly', '40'], { encoding: 'utf8', env: ctx.env });
+    const bad = cli(['estimate', '--work', work, '--weekly', '40']);
     assert.equal(bad.status, 2, 'no reset given and no plan.weeklyReset');
     assert.match(bad.stderr, /plan\.weeklyReset/);
   });
@@ -143,7 +142,7 @@ describe('upkeep-run canaries', () => {
     assert.deepEqual(jsonl(join(run.canaries, 'judgments.jsonl')).map((l) => l.path).sort(), ['src/lib/bitCount.ts:1:bitCount', 'src/lib/humanReadableSize.ts:1:humanReadableSize']);
     assert.deepEqual(jsonl(join(run.canaries, 'mapping.jsonl')), [{ value: 'size in bytes', domain: 'D0001' }]);
     for (const f of ['judgments.jsonl', 'mapping.jsonl', 'rows.jsonl']) assert.ok(!text(join(paths.work, f)).includes('src/lib/'), `${f} holds a canary`);
-    assert.deepEqual(readdirSync(paths.catalog), ['.gitignore'], 'nothing but the ignore line in the catalog');
+    assert.equal(existsSync(paths.catalog), false, 'a stage wrote into the ledger home');
 
     const work2 = join(temp, 'work2');
     const again = stage(['init', '--root', paths.root, '--work', work2]);
@@ -173,7 +172,7 @@ describe('upkeep-run canaries', () => {
     assert.deepEqual(jsonl(join(run.canaries, 'mapping.jsonl')), [{ value: 'bounded number', domain: local }]);
     sameAs(join(paths.work, 'domains.jsonl'), 'domains.jsonl');
     sameAs(join(paths.work, 'mapping.jsonl'), 'mapping.jsonl');
-    assert.deepEqual(readdirSync(paths.catalog), ['.gitignore']);
+    assert.equal(existsSync(paths.catalog), false);
 
     const before = ctx.calls().length;
     const again = stage(['map', '--work', paths.work, '--cap', '100000']);
@@ -221,7 +220,7 @@ describe('upkeep-run canaries', () => {
     const canary = 'src/lib/humanReadableSize.ts:1:humanReadableSize';
     const planted = join(temp, 'planted.jsonl');
     writeFileSync(planted, `${JSON.stringify({ a: rowId(paths.work, 'formatBytes'), b: canary, known: 'VARIANT' })}\n`);
-    const refused = spawnSync(process.execPath, [CLI, 'judge', '--work', paths.work, '--cap', '100000', '--calibration', planted], { encoding: 'utf8', env: ctx.env });
+    const refused = cli(['judge', '--work', paths.work, '--cap', '100000', '--calibration', planted]);
     assert.equal(refused.status, 2);
     assert.match(refused.stderr, /a canary never enters calibration/);
 
@@ -259,7 +258,7 @@ describe('upkeep-run canaries', () => {
     assert.deepEqual(r.summary.replant, ['src/lib/humanReadableSize.ts']);
 
     writeFileSync(file, `${JSON.stringify({ ...CANARIES[0], path: 'src/size.ts' })}\n`);
-    const clash = spawnSync(process.execPath, [CLI, 'init', '--root', paths.root, '--work', join(temp, 'w3'), '--canaries', file], { encoding: 'utf8', env: ctx.env });
+    const clash = cli(['init', '--root', paths.root, '--work', join(temp, 'w3'), '--canaries', file]);
     assert.equal(clash.status, 2);
     assert.match(clash.stderr, /canary path src\/size\.ts is a real file in scope/);
   });

@@ -19,9 +19,16 @@ Show the user:
 
 Use `clean-code/` inside your agent's project configuration folder, or `.clean-code/` at the repo root if
 your agent has none. If a `clean-code/` folder already exists in another folder at the repo root, use that
-one; if two exist, stop and name both. This skill keeps no files in `clean-code/optimize-comments/` and
-creates no such folder. Besides the comment edits the pass itself makes, write only the shared
-`clean-code/ledger.jsonl` and nothing else in the repo; never commit.
+one; if two exist, stop and name both. This skill keeps no catalog in `clean-code/optimize-comments/`:
+the folder holds only the settled decisions (SKILL.md R12), when there are any. Besides the comment
+edits the pass itself makes, write only that file and the shared `clean-code/ledger.jsonl` and nothing
+else in the repo; never commit.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `settled.jsonl` | record |
 
 ## Run record
 
@@ -29,7 +36,7 @@ Append the line only after step 5's checks are done, or when a cards-first pass 
 pass or fail:
 
 ```
-{"skill":"optimize-comments","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":null,"value":null,"comparable":"mode=full","report":null}
+{"skill":"optimize-comments","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":null,"value":null,"comparable":"mode=full","report":null,"tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

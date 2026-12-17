@@ -6,12 +6,13 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { blindPrompt, main as blindMain, newIsFirst, parsePick } from '../evals/end-of-turn/blind.mjs';
 import { caseMean, caseRows, compare, compareWithBase, EXIT, fill, judgePrompt, loadCases, MARGIN, MAX_BASE_AGE_HOURS, main, parseCase, parseScores, readBase, RUNS, runDir, splitActions, writerPrompt } from '../evals/end-of-turn/run.mjs';
+import { assertNoRealNames } from './fixtures/no-real-names.mjs';
 import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const read = (...parts) => readFileSync(join(ROOT, ...parts), 'utf8');
 const evalFile = (name) => read('evals', 'end-of-turn', name);
-const LABELS = ['**Needs you:**', '**Decide:**', '**Done:**', '**Heads up:**', '**Where we stand**'];
+const LABELS = ['**Waiting on you:**', '**Done:**', '**Heads up:**', '**Where we stand**'];
 const HELD_OUT_SKILLS = 5;
 
 const inOrder = (text, labels) => {
@@ -41,13 +42,7 @@ test('every case is a real report with its block, and the cases the rules do not
 
 test('no eval file names a real account, machine path or session', () => {
   const files = [...readdirSync(join(ROOT, 'evals', 'end-of-turn', 'cases')).map((f) => join('cases', f)), 'reference.md', 'judge.md', 'writer.md', 'blind.md', 'README.md'];
-  for (const f of files) {
-    const text = evalFile(f);
-    assert.doesNotMatch(text, /[A-Za-z]:\\Users\\|\/Users\/|\/home\/\w/, `${f} holds a user path`);
-    assert.doesNotMatch(text, /local_[0-9a-f]{8}-/, `${f} holds a session id`);
-    assert.doesNotMatch(text, /[\w.+-]+@[\w-]+\.[a-z]{2,}/i, `${f} holds an email address`);
-    for (const m of text.matchAll(/github\.com\/([\w.-]+)\//g)) assert.equal(m[1], 'acme', `${f} links a real GitHub account`);
-  }
+  for (const f of files) assertNoRealNames(evalFile(f), f);
 });
 
 test('the writer prompt holds the rules, the date, the notes and the previous block, with no placeholder left', () => {
@@ -290,7 +285,7 @@ test('the blind check shows each pair in a fixed order that differs between case
   const template = evalFile('blind.md');
   assert.match(blindPrompt(template, a, 'NEW-MESSAGE', 'OTHER-MESSAGE'), /<message-a>\nNEW-MESSAGE\n<\/message-a>[\s\S]*<message-b>\nOTHER-MESSAGE\n<\/message-b>/);
   assert.match(blindPrompt(template, b, 'NEW-MESSAGE', 'OTHER-MESSAGE'), /<message-a>\nOTHER-MESSAGE\n<\/message-a>[\s\S]*<message-b>\nNEW-MESSAGE\n<\/message-b>/);
-  assert.doesNotMatch(blindPrompt(template, a, 'x', 'y'), /\{\{|rubric|Needs you/);
+  assert.doesNotMatch(blindPrompt(template, a, 'x', 'y'), /\{\{|rubric|Waiting on you|Needs you/);
   assert.deepEqual(parsePick('PICK: A\r\nWHY: shorter.\r\nMISSING: nothing', a), { new: true, why: 'shorter.', missing: 'nothing' });
   assert.equal(parsePick('PICK: **B**\nWHY: x\nMISSING: y', a).new, false);
   assert.equal(parsePick('pick: b\nWHY: x\nMISSING: y', b).new, true);

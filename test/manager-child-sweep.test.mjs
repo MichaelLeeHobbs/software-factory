@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ledgerText } from '../bin/swf-manager-ledger.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const hook = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'manager-child-sweep.mjs');
 const DATE = '2026-12-08';
@@ -71,10 +71,9 @@ const setup = (children) => {
 const run = (env, transcript) => {
   const transcriptPath = join(env.root, `manager-${Math.random().toString(36).slice(2)}.jsonl`);
   writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join('\n') + '\n');
-  const result = spawnSync(process.execPath, [hook], {
+  const result = runScript(hook, [], {
     input: JSON.stringify({ session_id: MANAGER_CLI, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: false }),
     env: { ...process.env, SWF_CONFIG: env.config, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_APP_DIR: join(env.root, 'app'), SWF_HOOK_SKIP_PID_CHECK: '1', SWF_HOOK_STATE_DIR: join(env.root, 'state') },
-    encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout ? JSON.parse(result.stdout) : null;
@@ -103,10 +102,18 @@ test('the app note about the child latest turn counts as a look', () => {
   assert.equal(run(env, [MANAGER_START, note(localId(1), '10:00'), CHECKIN]), null);
 });
 
-test('a peer message from the child counts as a look', () => {
+test("a peer message from the child counts as a look, through its socket too; a subagent's hand-back does not", () => {
   const env = setup([{ activity: '10:00' }]);
-  const peer = { type: 'user', timestamp: at('10:01'), isMeta: true, turnOrigin: 'peer', origin: { kind: 'peer', from: localId(1) }, message: { role: 'user', content: 'The human said yes in here; merging.' } };
-  assert.equal(run(env, [MANAGER_START, peer, CHECKIN]), null);
+  const peer = (origin) => ({ type: 'user', timestamp: at('10:01'), isMeta: true, turnOrigin: 'peer', origin: { kind: 'peer', ...origin }, message: { role: 'user', content: 'The human said yes in here; merging.' } });
+  assert.equal(run(env, [MANAGER_START, peer({ from: localId(1) }), CHECKIN]), null);
+  assert.equal(run(env, [MANAGER_START, peer({ from: 'uds:acme.sock', fromSession: localId(1) }), CHECKIN]), null, 'socket');
+  assert.equal(run(env, [MANAGER_START, peer({ from: 'a1b2c3', senderTaskId: 'a1b2c3', fromSession: localId(1) }), CHECKIN])?.decision, 'block', 'hand-back');
+});
+
+test('a message from the child that reaches the manager while it works counts as a look', () => {
+  const env = setup([{ activity: '10:00' }]);
+  const midTurn = { type: 'attachment', timestamp: at('10:01'), attachment: { type: 'queued_command', isMeta: true, origin: { kind: 'peer', from: localId(1) }, prompt: 'PR open.' } };
+  assert.equal(run(env, [MANAGER_START, midTurn, CHECKIN]), null);
 });
 
 test('the linked-sessions reminder naming a child is not a look', () => {

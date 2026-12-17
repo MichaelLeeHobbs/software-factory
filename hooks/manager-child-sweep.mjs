@@ -4,7 +4,8 @@
 // given there is otherwise missed (issue 83).
 // Any error or missing data lets the turn end: this hook must never trap a session.
 import { existsSync, readFileSync } from 'node:fs';
-import { appRecord, blocks, hookState, hostSessionId, isTool, ledgerChildren, liveSessions, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { appRecord, blocks, hookState, hostSessionId, isTool, ledgerChildren, liveSessions, loadsManager, log, mayBeManager, parseLines, peerSession, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { asUserEntry } from '../bin/swf-transcripts.mjs';
 
 const HOOK = 'child-sweep';
 
@@ -19,7 +20,7 @@ const NOTE = /you started \((local_[0-9a-f-]{36})\)/g;
 const sightings = (entries) => {
   const byId = new Map();
   const of = (id) => byId.get(id) ?? byId.set(id, { listed: -Infinity, seen: -Infinity, notes: [] }).get(id);
-  for (const entry of entries) {
+  for (const entry of entries.map(asUserEntry)) {
     const at = Date.parse(entry.timestamp ?? '');
     if (!Number.isFinite(at)) continue;
     if (entry.type === 'assistant') {
@@ -30,7 +31,8 @@ const sightings = (entries) => {
         s.seen = Math.max(s.seen, at);
       }
     } else if (entry.type === 'user') {
-      if (entry.origin?.kind === 'peer' && entry.origin.from) of(String(entry.origin.from)).seen = Math.max(of(String(entry.origin.from)).seen, at);
+      const sender = entry.origin?.kind === 'peer' && peerSession(entry.origin);
+      if (sender) of(sender).seen = Math.max(of(sender).seen, at);
       for (const text of userTexts(entry)) {
         for (const [, id] of text.matchAll(NOTE)) {
           const s = of(id);

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  baseBranch,
   BITBUCKET_CI_WAIT_DEFAULT,
   GATE_KEYS,
   GITHUB_CI_WAIT_DEFAULT,
@@ -18,6 +19,8 @@ import {
   readProfile,
   readProfileAt,
 } from '../bin/swf-profile.mjs';
+import { fromTemplate, initRepo, pointOrigin } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO_ROOT, 'bin', 'swf-profile.mjs');
@@ -77,6 +80,7 @@ describe('docs/profile.md examples', () => {
         { path: 'test/__snapshots__/**', command: 'pnpm test -- -u' },
       ],
       batchNotes: '.claude/batch-notes.md',
+      baseBranch: null,
       readyStatus: 'Ready',
       size: { kind: 'field', field: 'customfield_10100' },
       sizes: ['XS', 'S', 'M', 'L'],
@@ -112,6 +116,7 @@ describe('docs/profile.md examples', () => {
     const p = ok(parseProfile(readFileSync(join(REPO_ROOT, 'CLAUDE.md'), 'utf8')));
     assert.equal(p.tracker.kind, 'github-issues');
     assert.equal(p.ciWait, 'none', 'once `gh workflow enable test` turns CI back on, drop `ci wait: none` from CLAUDE.md and this assertion');
+    assert.equal(p.baseBranch, 'next');
   });
 });
 
@@ -152,6 +157,12 @@ describe('defaults', () => {
     assert.equal(p.maxBuilders, null);
     assert.deepEqual(p.generated, []);
     assert.equal(p.batchNotes, null);
+  });
+
+  test('no base branch line means null, so callers use origin\'s default branch; a branch name with a slash is kept', () => {
+    assert.equal(ok(parseBlock('tracker: github-issues\nhost: github')).baseBranch, null);
+    assert.equal(ok(parseBlock('tracker: github-issues\nhost: github\nbase branch: next')).baseBranch, 'next');
+    assert.equal(ok(parseBlock('tracker: jira APP\nhost: github\nbase branch: release/2.x')).baseBranch, 'release/2.x');
   });
 
   test('plan-ready keys default to no ready status, no size line and the S M L scale', () => {
@@ -266,6 +277,12 @@ describe('errors', () => {
     ['lowercase sizes', 'tracker: jira APP\nhost: github\nsizes: xs s m', ['sizes'], /capitals/],
     ['repeated size', 'tracker: jira APP\nhost: github\nsizes: S M M', ['sizes'], /each size once/],
     ['one size', 'tracker: jira APP\nhost: github\nsizes: M', ['sizes'], /two sizes or more/],
+    ['base branch of two words', 'tracker: github-issues\nhost: github\nbase branch: next please', ['base branch'], /one branch name/],
+    ['base branch climbing out', 'tracker: github-issues\nhost: github\nbase branch: ../main', ['base branch'], /one branch name/],
+    ['base branch as a remote ref', 'tracker: github-issues\nhost: github\nbase branch: origin/next', ['base branch'], /not `origin\/next`/],
+    ['base branch as a full ref', 'tracker: github-issues\nhost: github\nbase branch: refs/heads/next', ['base branch'], /one branch name/],
+    ['base branch with a trailing slash', 'tracker: github-issues\nhost: github\nbase branch: next/', ['base branch'], /one branch name/],
+    ['base branch with a reflog suffix', 'tracker: github-issues\nhost: github\nbase branch: next@{1}', ['base branch'], /one branch name/],
     ['github-issues on bitbucket', 'tracker: github-issues\nhost: bitbucket acme/app\nci wait: none', ['tracker'], /needs `host: github`/],
     ['unknown key', 'tracker: github-issues\nhost: github\ncolour: blue', ['colour'], /unknown key/],
     ['repeated key', 'tracker: github-issues\nhost: github\nhost: github acme/app', ['host'], /repeats line 2/],
@@ -424,7 +441,7 @@ describe('readProfile and the CLI', () => {
 
   const git = (...args) => execFileSync('git', ['-C', work, ...args], { stdio: 'ignore' });
   const cli = (...args) => {
-    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const r = runScript(CLI, args);
     return { status: r.status, json: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
   };
 
@@ -510,6 +527,20 @@ describe('readProfile and the CLI', () => {
   test('CLI exits 2 on a bad argument', () => {
     assert.equal(cli('--bogus').status, 2);
     assert.equal(cli('--repo', join(work, 'missing')).status, 2);
+    assert.equal(cli('--base-branch', '--gate').status, 2);
+  });
+
+  test('CLI --base-branch prints the profile\'s base branch, and exits 1 when neither the profile nor origin names one', () => {
+    const branch = (...args) => runScript(CLI, args);
+    writeFileSync(join(work, 'CLAUDE.md'), doc('tracker: github-issues\nhost: github\nbase branch: next'));
+    const r = branch('--repo', work, '--base-branch');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, 'next\n');
+
+    writeFileSync(join(work, 'CLAUDE.md'), doc('tracker: github-issues\nhost: github'));
+    const none = branch('--repo', work, '--base-branch');
+    assert.equal(none.status, 1);
+    assert.match(none.stderr, /no `base branch` in the profile and origin has no default branch/);
   });
 });
 
@@ -527,22 +558,25 @@ describe('readGate: the merge gate comes from the base branch', () => {
 
   const gitIn = (dir, ...args) =>
     execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' });
-  const commit = (file, text) => {
-    writeFileSync(join(work, file), text);
-    gitIn(work, 'add', file);
-    gitIn(work, 'commit', '-q', '--no-verify', '-m', `edit ${file}`);
+  const commit = (file, text, wt = work) => {
+    writeFileSync(join(wt, file), text);
+    gitIn(wt, 'add', file);
+    gitIn(wt, 'commit', '-q', '--no-verify', '-m', `edit ${file}`);
   };
   const base = (block, file = 'CLAUDE.md') => {
-    mkdirSync(work);
-    gitIn(tmp, 'init', '-q', '--bare', '-b', 'main', origin);
-    gitIn(work, 'init', '-q', '-b', 'main');
-    gitIn(work, 'remote', 'add', 'origin', origin);
-    commit(file, block === null ? '# app\n' : doc(block));
-    gitIn(work, 'push', '-q', 'origin', 'main');
-    gitIn(work, 'checkout', '-q', '-b', 'change');
+    fromTemplate(JSON.stringify([block, file]), tmp, (folder) => {
+      const [bare, wt] = [join(folder, 'origin.git'), join(folder, 'work')];
+      gitIn(folder, 'init', '-q', '--bare', '-b', 'main', bare);
+      initRepo(wt);
+      gitIn(wt, 'remote', 'add', 'origin', bare);
+      commit(file, block === null ? '# app\n' : doc(block), wt);
+      gitIn(wt, 'push', '-q', 'origin', 'main');
+      gitIn(wt, 'checkout', '-q', '-b', 'change');
+    });
+    pointOrigin(work, origin);
   };
   const cli = (...args) => {
-    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const r = runScript(CLI, args);
     return { status: r.status, json: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
   };
   const PROFILE = 'tracker: github-issues\nhost: github';
@@ -720,6 +754,15 @@ describe('readGate: the merge gate comes from the base branch', () => {
     assert.equal(r.ok, true);
     assert.equal(r.base, 'main');
     assert.equal(r.gate.merge, 'gated');
+  });
+
+  test('baseBranch is the profile\'s `base branch`, else origin\'s default; the gate never takes it from the change', () => {
+    base(`${PROFILE}\nmerge: gated`);
+    gitIn(work, 'remote', 'set-head', 'origin', 'main');
+    assert.equal(baseBranch(work), 'main');
+    commit('CLAUDE.md', doc(`${PROFILE}\nbase branch: next`));
+    assert.equal(baseBranch(work), 'next');
+    assert.equal(readGate(work).base, 'main');
   });
 
   test('a stale origin ref is fetched before it is read', () => {

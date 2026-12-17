@@ -126,14 +126,24 @@ export function mustChange(section) {
   return found;
 }
 
+// A change with no `body` or `description` field, or one that isn't text, is unreadable, never an empty body: an adapter
+// whose output didn't parse would otherwise make every PR look clean (#246). A field that is null is an empty body.
+const bodyOf = (c) => {
+  const field = Object.hasOwn(c, 'body') ? c.body : Object.hasOwn(c, 'description') ? c.description : undefined;
+  return field === null || typeof field === 'string' ? field ?? '' : undefined;
+};
+
 export function sections(changes, defaultRepo) {
   if (!Array.isArray(changes)) throw new FindingsError('sections reads a JSON array of changes, as the adapter returns them');
-  return changes.map((c) => {
+  return changes.map((change) => {
+    const c = change !== null && typeof change === 'object' && !Array.isArray(change) ? change : {};
     const repo = c.repo ?? defaultRepo;
     const number = c.number ?? c.id;
     const url = c.url ?? c.links?.html?.href;
-    if (!repo || number === undefined) throw new FindingsError(`each change needs a repo (or --repo) and a number: ${JSON.stringify({ repo, number, url })}`);
-    const review = reviewSection(c.body ?? c.description);
+    if (!repo) throw new FindingsError(`each change needs a repo (or --repo): ${JSON.stringify({ number, url })}`);
+    const body = bodyOf(c);
+    if (body === undefined || number === undefined) return { repo, number: number ?? null, url: url ?? null, unreadable: true };
+    const review = reviewSection(body);
     const must = mustChange(review);
     return must === null ? { repo, number, url, mustChange: null, review } : { repo, number, url, mustChange: must };
   });
@@ -164,25 +174,45 @@ export function repeats(findings, { min = 3 } = {}) {
 
 const DATED = /^(\d{4}-\d{2}-\d{2})\.json$/;
 
-export function previousClasses(outDir, date) {
-  let names;
+// Stored nights before `date`, oldest first.
+function priorNights(outDir, date) {
   try {
-    names = readdirSync(outDir);
+    return readdirSync(outDir)
+      .map((n) => DATED.exec(n)?.[1])
+      .filter((d) => d && d < date)
+      .sort();
   } catch {
     return [];
   }
-  const prior = names
-    .map((n) => DATED.exec(n)?.[1])
-    .filter((d) => d && d < date)
-    .sort()
-    .reverse();
-  for (const night of prior) {
-    try {
-      const classes = JSON.parse(readFileSync(join(outDir, `${night}.json`), 'utf8')).classes ?? [];
-      if (classes.length) return classes.map((c) => c.class);
-    } catch {}
+}
+
+const nightClasses = (outDir, night) => {
+  try {
+    return JSON.parse(readFileSync(join(outDir, `${night}.json`), 'utf8')).classes ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export function previousClasses(outDir, date) {
+  for (const night of priorNights(outDir, date).reverse()) {
+    const classes = nightClasses(outDir, night);
+    if (classes?.length) return classes.map((c) => c.class);
   }
   return [];
+}
+
+const TREND_DAYS = 30;
+
+// Each repeat with its count on the oldest night stored in the TREND_DAYS before `date` (null when there is none), so
+// the report can say whether a check is making a class fall.
+export function withEarlierCount(found, outDir, date) {
+  const from = new Date(Date.parse(date) - TREND_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const nights = priorNights(outDir, date).filter((d) => d >= from);
+  const night = nights.find((d) => nightClasses(outDir, d));
+  if (!night) return found.map((c) => ({ ...c, was: null }));
+  const counts = new Map(nightClasses(outDir, night).map((c) => [keyOf(c.class), c.count]));
+  return found.map((c) => ({ ...c, was: { date: night, count: counts.get(keyOf(c.class)) ?? 0 } }));
 }
 
 function parseArgs(argv) {
@@ -228,7 +258,8 @@ export async function main(argv, { stdin = () => readFileSync(0, 'utf8'), out = 
     } else if (command === 'repeats') {
       const date = needDate(opts);
       const min = positive(opts.min, 'min', 3);
-      const result = repeats(parseJson(stdin()), { min });
+      const { classes, repeats: found } = repeats(parseJson(stdin()), { min });
+      const result = { classes, repeats: withEarlierCount(found, outDir, date) };
       mkdirSync(outDir, { recursive: true });
       writeFileSync(join(outDir, `${date}.json`), `${JSON.stringify({ date, min, ...result }, null, 2)}\n`);
       out(JSON.stringify(result.repeats, null, 2));

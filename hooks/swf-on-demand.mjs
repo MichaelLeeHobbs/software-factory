@@ -2,13 +2,15 @@
 // once per rule per session and per subagent (subagents share the parent's session_id), and again when the transcript
 // shows the harness dropped the delivery (#203). PreToolUse delivers, a
 // `refuse` rule as the reason for refusing that call once (#180);
-// PostToolUse delivers a rule that waits on the call's result (a Jira transition to a finish status).
-// Any error lets the call through with nothing added: this hook runs on every shell call and file write.
+// PostToolUse delivers a rule that waits on the call's result (a Jira transition to a finish status, a big output).
+// Any error lets the call through with nothing added: this hook runs on every shell call, file read, search and write, listing, and session or subagent start.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../bin/swf-cli.mjs';
 import { deliveredRules, deliveryHeader, REFUSED, refusalHeader, RULES, rulesToDeliver } from '../bin/swf-rule-triggers.mjs';
 import { blocks, hookState, log, parseLines, readTail, resultText } from './lib/manager-session.mjs';
+import { deny, runGuard } from './lib/run-guards.mjs';
 
 const HOOK = 'swf-on-demand';
 const RULES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'rules', 'on-demand');
@@ -25,8 +27,23 @@ const ruleBody = (rule) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-const responseText = (response) =>
-  typeof response === 'string' ? response : [response?.stdout, response?.stderr, response?.output].filter((t) => typeof t === 'string').join('\n');
+// The harness swaps a shell output it saved to a file (persistedOutputPath) for a preview of about this length. A saved
+// Grep or MCP result carries no such mark, so it measures at its full size.
+const PREVIEW_CHARS = 2000;
+
+// The result as the model gets it, near enough to measure: the scan measures the transcript's copy, whose Read results have numbered lines.
+function responseText(response) {
+  if (typeof response === 'string') return response;
+  if (Array.isArray(response)) return response.map((b) => b?.text ?? '').join('\n');
+  if (typeof response?.file?.content === 'string') {
+    const first = response.file.startLine ?? 1;
+    return response.file.content.split('\n').map((line, i) => `${first + i}\t${line}`).join('\n');
+  }
+  const names = Array.isArray(response?.filenames) && !response.content ? response.filenames.join('\n') : '';
+  const content = Array.isArray(response?.content) ? responseText(response.content) : response?.content;
+  const text = [response?.stdout, response?.stderr, response?.output, content, names].filter((t) => typeof t === 'string' && t).join('\n');
+  return response?.persistedOutputPath ? text.slice(0, PREVIEW_CHARS) : text;
+}
 
 // A subagent's calls are logged in its own file beside the session's transcript.
 function transcriptOf(input) {
@@ -80,34 +97,28 @@ function settle(state, input) {
   return { sent: (state.sent ?? []).filter((rule) => !again.includes(rule)), pending: [...current, ...open], resent };
 }
 
-try {
-  const input = JSON.parse(readFileSync(0, 'utf8'));
+export function check(input) {
   const event = input.hook_event_name;
   const key = `${input.session_id ?? 'none'}-${input.agent_id ?? 'main'}`;
   const call = { name: input.tool_name, input: input.tool_input };
   // Compaction can summarise a delivered rule away, so the session gets each rule again.
   if (event === 'SessionStart') hookState(HOOK, key).save({ sent: [] });
-  if (event === 'PreToolUse' || event === 'PostToolUse') {
-    const { state: before, save } = hookState(HOOK, key);
-    const state = settle(before, input);
-    const hits = event === 'PreToolUse' ? rulesToDeliver(call) : rulesToDeliver(call, { after: true, result: responseText(input.tool_response) });
-    const sent = new Set(state.sent ?? []);
-    const fresh = hits.filter(([rule]) => !sent.has(rule));
-    const track = typeof input.tool_use_id === 'string' && transcriptOf(input) !== null;
-    const added = track ? fresh.map(([rule]) => ({ rule, id: input.tool_use_id, at: Date.now() })) : [];
-    const next = { sent: [...sent, ...fresh.map(([rule]) => rule)], pending: [...(state.pending ?? []), ...added], resent: state.resent ?? {} };
-    const saved = fresh.length || state !== before ? save(next) : true;
-    if (fresh.length) {
-      // Refusing without a saved state would refuse every retry, so then the rule only arrives as context.
-      const refuse = saved && event === 'PreToolUse' && fresh.some(([rule]) => RULES[rule].refuse);
-      const header = refuse ? refusalHeader : deliveryHeader;
-      const text = fresh.map(([rule, label]) => `${header(rule, label)}\n\n${ruleBody(rule)}`).join('\n\n');
-      const out = refuse
-        ? { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: text }
-        : { hookEventName: event, additionalContext: text };
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
-    }
-  }
-} catch (err) {
-  log(HOOK, `failed open: ${err?.stack ?? err}`);
+  if (event !== 'PreToolUse' && event !== 'PostToolUse') return null;
+  const { state: before, save } = hookState(HOOK, key);
+  const state = settle(before, input);
+  const hits = event === 'PreToolUse' ? rulesToDeliver(call) : rulesToDeliver(call, { after: true, result: responseText(input.tool_response) });
+  const sent = new Set(state.sent ?? []);
+  const fresh = hits.filter(([rule]) => !sent.has(rule));
+  const track = typeof input.tool_use_id === 'string' && transcriptOf(input) !== null;
+  const added = track ? fresh.map(([rule]) => ({ rule, id: input.tool_use_id, at: Date.now() })) : [];
+  const next = { sent: [...sent, ...fresh.map(([rule]) => rule)], pending: [...(state.pending ?? []), ...added], resent: state.resent ?? {} };
+  const saved = fresh.length || state !== before ? save(next) : true;
+  if (!fresh.length) return null;
+  // Refusing without a saved state would refuse every retry, so then the rule only arrives as context.
+  const refuse = saved && event === 'PreToolUse' && fresh.some(([rule]) => RULES[rule].refuse);
+  const header = refuse ? refusalHeader : deliveryHeader;
+  const text = fresh.map(([rule, label]) => `${header(rule, label)}\n\n${ruleBody(rule)}`).join('\n\n');
+  return refuse ? deny(text) : { hookEventName: event, additionalContext: text };
 }
+
+if (isMain(import.meta.url)) await runGuard(HOOK, check);

@@ -51,10 +51,11 @@ the static fallback.
 
 ## The export and the build
 
-1. Export the recorded commit as an archive and extract it into the work folder. Do not create a linked
-   checkout of the repo: that writes into the repo's version-control folder and runs its checkout hooks.
-2. Resolve installed packages from the repo's installed package folder through a link, and alias every
-   workspace package to its copy in the export, so nothing resolves to live source.
+1. Export the recorded commit into the work folder with `upkeep-render.mjs export --modules`
+   ([render.md](../../render.md)). Never a linked checkout of the repo: that writes into the repo's
+   version-control folder and runs its checkout hooks.
+2. `--modules` links each package folder's installed packages from the repo. Alias every workspace
+   package to its copy in the export, so nothing resolves to live source.
 3. Write the harness's own build configuration. Take from the repo's configuration only module aliases,
    the framework plugin, the style pipeline and constant definitions. Leave out every plugin that uploads,
    reports, analyses, registers a service worker or posts telemetry.
@@ -142,7 +143,7 @@ Before the step, write a marker file. After it, and before the catalog is writte
 - compare the version-control status with the one recorded at the start, to catch deletions.
 
 Any change outside the catalog folder fails the run. Hand the user the list; never reset or clean their
-tree. Then delete the browser profile and the export.
+tree. Then delete the browser profile, and the export with `upkeep-render.mjs remove`.
 
 ## Blocked reasons
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-worktree-owners.mjs');
 
@@ -35,8 +35,7 @@ const liveProcess = (pid, record) => {
   writeFileSync(join(dir, `${pid}.json`), JSON.stringify({ pid, ...record }));
 };
 const run = (...paths) => {
-  const r = spawnSync(process.execPath, [CLI, '--projects', join(root, 'projects'), ...paths], {
-    encoding: 'utf8',
+  const r = runScript(CLI, ['--projects', join(root, 'projects'), ...paths], {
     env: { ...process.env, SWF_HOOK_APP_DIR: join(root, 'app'), SWF_HOOK_SESSIONS_DIR: join(root, 'sessions'), SWF_HOOK_SKIP_PID_CHECK: '1' },
   });
   return { status: r.status, stderr: r.stderr, out: r.stdout ? JSON.parse(r.stdout) : null };
@@ -119,8 +118,7 @@ test('a transcript id in two project folders is read in both', () => {
 });
 
 const runWith = (env, ...args) => {
-  const r = spawnSync(process.execPath, [CLI, '--projects', join(root, 'projects'), ...args], {
-    encoding: 'utf8',
+  const r = runScript(CLI, ['--projects', join(root, 'projects'), ...args], {
     env: { ...process.env, SWF_HOOK_SESSIONS_DIR: join(root, 'sessions'), SWF_HOOK_SKIP_PID_CHECK: '1', ...env },
   });
   return { status: r.status, stderr: r.stderr, out: r.stdout ? JSON.parse(r.stdout) : null };
@@ -155,7 +153,7 @@ test('a session whose transcript is gone is judged by its record and listed, wit
 });
 
 test('no worktree argument is a usage error (exit 1)', () => {
-  const r = spawnSync(process.execPath, [CLI], { encoding: 'utf8' });
+  const r = runScript(CLI);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /usage/i);
 });

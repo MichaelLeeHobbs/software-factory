@@ -1,11 +1,13 @@
 # twg traps for Bitbucket
 
-Read before parsing any `twg bb` output. Checked against twg 1.4.8.
+Read before parsing any `twg bb` output. Checked against twg 1.4.8, except where a line names another version.
 
 ## Output shapes
 
 - `twg bb pipeline query ... -o json --output-summary none` prints a bare JSON array of pipelines; `twg bb pipeline get ... -o json --output-summary none` prints one pipeline object, its `steps` included. Without `--output-summary none`, a redirected `-o json` can print a YAML `output_files:` pointer instead of the JSON.
-- `twg bb pull-requests get <n> --statuses` takes no `-o json`. It prints a `PR #<n>` line, then one JSON object: `state` (OPEN, MERGED, DECLINED, SUPERSEDED), `draft`, `source.commit.hash`, `source.branch.name`, `destination.branch.name`, `merge_commit`, `participants[]` (each with `approved`), and `_statuses[]` (each build with `state` and a `url` ending in `/pipelines/results/<build number>`). Parse from the first line that starts with `{`.
+- Both `pull-requests` reads below need `-o json --output-summary none` (checked on twg 1.4.5; `get -o json` also on 1.5.0). Without `-o json`, stdout starts with two non-JSON lines (a "loaded" line, then `PR #<n>` or `Pull requests`), so a plain `JSON.parse` fails. With `-o json` alone, twg in agent mode (`TWG_AGENT_DEFAULTS=1`) prints a YAML `output_files:` pointer.
+- `twg bb pull-requests query ...` prints a bare JSON array, newest `updated_on` first, cut at `-n`.
+- `twg bb pull-requests get <n> --statuses ...` prints one bare JSON object (no array, no envelope). Leave out `--full`: the description comes whole without it (72,000 characters on 1.4.5), and it adds every comment. The object has a top-level `description` (the body as markdown, a string), `updated_on` (ISO time), `title`, `created_on`, `summary` (`raw` is the same markdown), and: `state` (OPEN, MERGED, DECLINED, SUPERSEDED), `draft`, `source.commit.hash`, `source.branch.name`, `destination.branch.name`, `merge_commit`, `participants[]` (each with `approved`), and `_statuses[]` (each build with `state` and a `url` ending in `/pipelines/results/<build number>`).
 - `twg bb pull-requests create` prints text: read the new number and link from it, then `read-change` to confirm.
 - A version banner ("Upgrade available ...") goes to stderr. Ignore it; never run `twg upgrade` yourself.
 - A failed call may print `{"ok": false, "error": {"message", "statusCode"}}` on stdout with a non-zero exit.

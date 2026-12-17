@@ -103,6 +103,26 @@ test("sections reads one repo's adapter output as it comes, GitHub's or Bitbucke
   assert.match(errs.join('\n'), /needs a repo \(or --repo\)/);
 });
 
+test('a change whose body is missing or not text is unreadable, never an empty body that finds nothing (#246)', () => {
+  const [missing, summaryOnly, raw, noNumber] = sections(
+    [{ id: 3, links: { html: { href: 'u3' } } }, { id: 4, description: { raw: '## Review\nx' } }, 'PR #5\n{"id":5,', { description: '## Review\nx' }],
+    'acme/svc',
+  );
+  assert.deepEqual(missing, { repo: 'acme/svc', number: 3, url: 'u3', unreadable: true });
+  assert.deepEqual(summaryOnly, { repo: 'acme/svc', number: 4, url: null, unreadable: true });
+  assert.deepEqual(raw, { repo: 'acme/svc', number: null, url: null, unreadable: true });
+  assert.deepEqual(noNumber, { repo: 'acme/svc', number: null, url: null, unreadable: true });
+});
+
+test('an empty or null body is read: the PR has no Review section, and it is not unreadable', () => {
+  const read = sections([{ number: 1, body: '' }, { number: 2, body: null }, { id: 3, description: '' }], 'acme/app');
+  assert.deepEqual(read.map((s) => [s.number, s.unreadable, s.mustChange, s.review]), [
+    [1, undefined, null, null],
+    [2, undefined, null, null],
+    [3, undefined, null, null],
+  ]);
+});
+
 const finding = (repo, number, cls) => ({ repo, number, url: `https://example.test/${repo}/pull/${number}`, class: cls });
 
 test('a class repeats when it comes up in enough distinct PRs, counted once per PR, whatever its case or spacing', () => {
@@ -143,6 +163,25 @@ test('repeats stores classes, counts and PR links but never the finding text', a
   assert.doesNotMatch(stored, /reviewer wording/);
   assert.equal(JSON.parse(stored).repeats[0].count, 3);
   assert.equal(JSON.parse(printed.join('\n'))[0].class, 'missing null guard');
+});
+
+test("each repeat carries its count on the oldest night stored in the last 30 days, so the report can say whether a check works (#257)", async () => {
+  const night = (date, classes) => writeFileSync(join(dir, `${date}.json`), JSON.stringify({ date, classes }));
+  const was = async (date) => {
+    const printed = [];
+    const input = ['stale doc', 'weak test'].flatMap((cls) => [1, 2, 3].map((n) => finding('acme/app', n, cls)));
+    assert.equal(await main(['repeats', '--date', date, '--out', dir], { stdin: () => JSON.stringify(input), out: (s) => printed.push(s) }), 0);
+    return Object.fromEntries(JSON.parse(printed.join('\n')).map((c) => [c.class, c.was]));
+  };
+  assert.deepEqual(await was('2026-12-14'), { 'stale doc': null, 'weak test': null });
+  rmSync(join(dir, '2026-12-14.json'));
+  night('2026-11-13', [{ class: 'stale doc', count: 20 }]);
+  night('2026-11-14', [{ class: 'Stale  doc', count: 8 }]);
+  night('2026-12-01', [{ class: 'stale doc', count: 5 }]);
+  const oldest = { date: '2026-11-14', count: 8 };
+  assert.deepEqual(await was('2026-12-14'), { 'stale doc': oldest, 'weak test': { ...oldest, count: 0 } });
+  writeFileSync(join(dir, '2026-11-14.json'), '{');
+  assert.deepEqual((await was('2026-12-14'))['stale doc'], { date: '2026-12-01', count: 5 }, 'a night it cannot read is skipped');
 });
 
 test('a finding without a class, or input that is not JSON, is refused with exit 2', async () => {

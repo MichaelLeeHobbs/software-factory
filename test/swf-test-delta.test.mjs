@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { caseName, deltaLine, diffCases, testDelta } from '../bin/swf-test-delta.mjs';
+import { caseName, deltaLine, diffCases, suiteCases, testDelta } from '../bin/swf-test-delta.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-test-delta.mjs');
 
@@ -149,9 +149,29 @@ test('the delta counts the branch since it left its base, from any folder: adds,
     deltaLine(d),
     'Test delta vs origin/main: cases +5 added, -2 removed, 1 edited (net +3); files +3 new, -1 deleted, 2 changed; suite 7 -> 10 cases in 4 -> 6 files.'
   );
-  const r = spawnSync(process.execPath, [CLI, wt, '--base', 'main'], { encoding: 'utf8' });
+  const r = runScript(CLI, [wt, '--base', 'main']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^Test delta vs main: cases \+5 added, -2 removed/);
+});
+
+test('--scope counts only the test files under one folder, and suiteCases counts a scope at any commit (#145)', () => {
+  commitFiles({ 'pkg/test/a.test.mjs': "test('one', () => {});\n", 'pkg-two/test/b.test.mjs': "test('beside', () => {});\n", 'test/root.test.mjs': "test('root', () => {});\n" }, 'suite');
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  const purged = git(wt, 'rev-parse', 'HEAD');
+  git(wt, 'switch', '--quiet', '-c', 'work');
+  commitFiles({ 'pkg/test/a.test.mjs': "test('one', () => {});\ntest('two', () => {});\n", 'pkg/test/c.test.mjs': "test('three', () => {});\n", 'pkg-two/test/b.test.mjs': null }, 'work');
+  const d = testDelta(wt, { scope: 'pkg' });
+  assert.deepEqual({ ...d, mergeBase: undefined }, {
+    base: 'origin/main',
+    scope: 'pkg',
+    mergeBase: undefined,
+    files: { added: 1, deleted: 0, changed: 1 },
+    cases: { added: 2, removed: 0, edited: 0 },
+    suite: { before: { files: 1, cases: 1 }, after: { files: 2, cases: 3 } },
+  });
+  assert.match(deltaLine(d), /^Test delta vs origin\/main in pkg: cases \+2 added/);
+  assert.deepEqual([suiteCases(wt, purged, 'pkg'), suiteCases(wt, 'HEAD', 'pkg'), suiteCases(wt, 'HEAD', '.')], [{ files: 1, cases: 1 }, { files: 2, cases: 3 }, { files: 3, cases: 4 }]);
+  assert.equal(suiteCases(wt, 'f'.repeat(40), 'pkg'), null, 'a commit this clone lacks');
 });
 
 test('a testify suite counts its methods and s.Run subtests: added, removed and edited (#228)', () => {
@@ -186,6 +206,30 @@ test('a testify suite counts its methods and s.Run subtests: added, removed and 
   );
 });
 
+test("with no --base, the profile's `base branch` on origin is the base, and origin's default when origin lacks it", () => {
+  const profile = (extra) => `## Factory profile\n\n\`\`\`\ntracker: github-issues\nhost: github${extra}\n\`\`\`\n`;
+  commitFiles({ 'CLAUDE.md': profile('\nbase branch: next'), 'test/a.test.mjs': "test('on main', () => {});\n" }, 'profile');
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', '-c', 'next');
+  commitFiles({ 'test/a.test.mjs': "test('on main', () => {});\ntest('on next', () => {});\n" }, 'next work');
+  git(wt, 'push', '--quiet', 'origin', 'next');
+  git(wt, 'switch', '--quiet', '-c', 'work');
+  commitFiles({ 'test/a.test.mjs': "test('on main', () => {});\ntest('on next', () => {});\ntest('on the branch', () => {});\n" }, 'work');
+
+  const d = testDelta(wt);
+  assert.equal(d.base, 'origin/next');
+  assert.deepEqual(d.cases, { added: 1, removed: 0, edited: 0 });
+
+  git(wt, 'switch', '--quiet', 'next');
+  const release = testDelta(wt);
+  assert.equal(release.base, 'origin/main', 'on the base branch itself, as a release PR is, origin main is the base');
+  assert.deepEqual(release.cases, { added: 1, removed: 0, edited: 0 });
+  git(wt, 'switch', '--quiet', 'work');
+
+  git(wt, 'push', '--quiet', 'origin', '--delete', 'next');
+  assert.equal(testDelta(wt).base, 'origin/main');
+});
+
 test('the CLI exits 1 with the reason outside a repo, for an unknown base and for an unknown option', () => {
   const outside = mkdtempSync(join(tmpdir(), 'swf-test-delta-norepo-'));
   try {
@@ -195,8 +239,11 @@ test('the CLI exits 1 with the reason outside a repo, for an unknown base and fo
       [[wt, '--base'], /--base needs a branch or ref/],
       [[wt, '--base', '--json'], /--base needs a branch or ref/],
       [[wt, '--since'], /unknown option --since/],
+      [[wt, '--scope'], /--scope needs a repo-relative folder/],
+      [[wt, '--scope', '../x'], /scope \.\.\/x is not "\." or a repo-relative folder/],
+      [[wt, '--scope', 'pkg\\a'], /is not "\." or a repo-relative folder/],
     ]) {
-      const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+      const r = runScript(CLI, args);
       assert.equal(r.status, 1, args.join(' '));
       assert.match(r.stderr, reason, args.join(' '));
     }

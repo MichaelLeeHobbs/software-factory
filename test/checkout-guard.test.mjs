@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { GUARDS } from '../hooks/pre-tool-use.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(ROOT, 'hooks', 'checkout-guard.mjs');
@@ -112,10 +113,8 @@ test('the hook fails open on bad input', () => {
   assert.equal(r.stdout, '');
 });
 
-test('hooks.json runs the guard before every shell call, after the archive guard, through the plugin root', () => {
-  const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
-  const entries = hooks.PreToolUse.filter((m) => m.hooks.some((h) => h.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/checkout-guard.mjs"'));
+test('the dispatcher runs the guard before every shell call', () => {
+  const entries = GUARDS.filter((g) => g.hook === 'checkout-guard');
   assert.equal(entries.length, 1);
-  assert.deepEqual(['Bash', 'PowerShell', 'Write', 'mcp__x__Bash'].filter((t) => new RegExp(entries[0].matcher).test(t)), ['Bash', 'PowerShell']);
-  assert.notEqual(hooks.PreToolUse[0], entries[0]);
+  assert.deepEqual(['Bash', 'PowerShell', 'Write', 'mcp__x__Bash'].filter((t) => entries[0].tools.test(t)), ['Bash', 'PowerShell']);
 });

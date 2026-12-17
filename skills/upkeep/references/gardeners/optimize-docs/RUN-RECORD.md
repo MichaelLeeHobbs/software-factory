@@ -7,9 +7,16 @@ can see when the pass last ran and whether it succeeded.
 
 Use `clean-code/` inside your agent's project configuration folder, or `.clean-code/` at the repo root if
 your agent has none. If a `clean-code/` folder already exists in another folder at the repo root, use that
-one; if two exist, stop and name both. This skill keeps no files in `clean-code/optimize-docs/` and
-creates no such folder. Besides the doc edits the pass itself makes, write only the shared
-`clean-code/ledger.jsonl` and nothing else in the repo; never commit.
+one; if two exist, stop and name both. This skill keeps no catalog in `clean-code/optimize-docs/`: the
+folder holds only the settled decisions (SKILL.md R12), when there are any. Besides the doc edits the
+pass itself makes, write only that file and the shared `clean-code/ledger.jsonl` and nothing else in
+the repo; never commit.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `settled.jsonl` | record |
 
 ## Run record
 
@@ -17,7 +24,7 @@ Append the line only after step 6's report is done. Append exactly one line to `
 pass or fail:
 
 ```
-{"skill":"optimize-docs","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":null,"value":null,"comparable":"mode=full","report":null}
+{"skill":"optimize-docs","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":null,"value":null,"comparable":"mode=full","report":null,"tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |

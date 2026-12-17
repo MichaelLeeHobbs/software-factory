@@ -57,4 +57,13 @@ after deletion, or a test added with a bug fix was deleted.
 
 After step 8, append one line to the ledger as optimize-comments'
 [RUN-RECORD.md](optimize-comments/RUN-RECORD.md#run-record) shows, with `skill` `test-purge`, `metric`
-and `value` null, `comparable` `mode=full`, and `report` null.
+and `value` null, `comparable` `mode=full`, and `report` null. Add `cases`, the scope's test cases the purge left:
+`suite.after.cases` from `node ~/.claude/swf/bin/swf-test-delta.mjs <branch agent's worktree> --base <recorded commit> --scope <scope> --json`
+once step 7 passes. The next due point counts growth from it (survey.md "Due"), so the tests a purge
+deletes never raise it.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `settled.jsonl` | record |

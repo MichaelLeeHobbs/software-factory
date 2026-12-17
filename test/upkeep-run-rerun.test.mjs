@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ctx, temp, jsonl, text, git, stage, rowsOf, eligibleRows, callsSince, RULES, judgeAnswers, grouped, judgeRun, askedIn, CANARIES, CANARY_RULES, judgedRun, planPairs, recordFile, finishedRun, fileHash, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
+import { applyRecords, ctx, temp, jsonl, text, git, stage, rowsOf, eligibleRows, callsSince, RULES, judgeAnswers, grouped, judgeRun, askedIn, CANARIES, CANARY_RULES, judgedRun, planPairs, recordFile, finishedRun, fileHash, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
 
 describe('upkeep-run finish: method shortfalls, failing runs and partial files', () => {
   it('records a canary shortfall, not a failed run, when no canary was planted, after writing everything', () => {
@@ -55,6 +55,7 @@ describe('upkeep-run finish: method shortfalls, failing runs and partial files',
     assert.deepEqual([...new Set(unjudged)], ['src/pads.ts']);
     const fin = stage(['finish', '--work', work, '--run-cap', RUN_CAP]);
     assert.deepEqual([fin.status, fin.summary.failing, fin.summary.method], [0, [], ['canary', 'coverage']], JSON.stringify(fin.summary));
+    applyRecords(root, work);
     const judge = jsonl(join(root, '.claude', 'clean-code', 'find-reinvention', 'files.jsonl')).filter((l) => l.check === 'judge');
     assert.deepEqual(judge.filter((l) => l.result !== 'ungrouped').map((l) => [l.path, l.result]), [
       ['src/dates.ts', 'judged'],
@@ -79,12 +80,13 @@ describe('upkeep-run finish: method shortfalls, failing runs and partial files',
   });
 
   it('leaves a file ungrouped in files.jsonl when its split left each of its rows alone in a part', () => {
-    const { work, entry } = finishedRun();
+    const { root, work, entry } = finishedRun();
     const groupsPath = join(work, 'groups.jsonl');
     const [date, label] = ['src/dates.ts:1:formatDate', 'src/dates.ts:3:toDateLabel'];
     const parts = [date, label].map((id, i) => JSON.stringify({ t: 'part', group: 'G0003', id: `G0003.0${i + 1}`, members: [id], anchor: id }));
     writeFileSync(groupsPath, `${text(groupsPath)}${parts.join('\n')}\n`);
     stage(['finish', '--work', work, '--run-cap', RUN_CAP]);
+    applyRecords(root, work);
     const dates = jsonl(join(entry, 'files.jsonl')).find((l) => l.path === 'src/dates.ts' && l.check === 'judge');
     assert.equal(dates.result, 'ungrouped');
   });
@@ -145,6 +147,7 @@ describe('a re-run', () => {
     assert.deepEqual([runs.status, runs.summary.pairs, runs.summary.stored], [0, 0, 34]);
     const again = stage(['finish', '--work', work2, '--run-cap', RUN_CAP]);
     assert.deepEqual([again.status, again.summary.tokens, again.summary.failing], [0, 0, []]);
+    applyRecords(root, work2);
     assert.equal(text(join(root, '.claude', 'clean-code', 'find-reinvention', 'judgments.jsonl')), catalog);
     assert.equal(text(join(work2, 'verdicts.jsonl')), text(join(work, 'verdicts.jsonl')));
   });

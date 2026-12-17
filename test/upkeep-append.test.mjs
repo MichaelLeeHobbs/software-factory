@@ -1,18 +1,18 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { git, isolateGit } from './fixtures/git-sandbox.mjs';
+import { commitAll, fromTemplate, git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-append.mjs');
 const append = (args, input) => {
-  const r = spawnSync(process.execPath, [tool, ...args], { input, encoding: 'utf8' });
+  const r = runScript(tool, args, { input });
   return { exit: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
 };
-const RECORD = '{"skill":"optimize-comments","scope":".","check":"pass"}';
+const RECORD = '{"skill":"optimize-comments","scope":".","check":"pass","tokens":null,"tokens_why":"test","files":null}';
 
 // A main checkout at <dir>/main whose .gitignore is `ignore`, and a linked worktree at <dir>/wt.
 function checkouts(ignore) {
@@ -20,11 +20,11 @@ function checkouts(ignore) {
   isolateGit(dir);
   const main = join(dir, 'main');
   const wt = join(dir, 'wt');
-  mkdirSync(main);
-  git(main, 'init', '--quiet');
-  writeFileSync(join(main, '.gitignore'), ignore);
-  git(main, 'add', '.gitignore');
-  git(main, 'commit', '--quiet', '-m', 'base');
+  fromTemplate(ignore, main, (folder) => {
+    initRepo(folder);
+    writeFileSync(join(folder, '.gitignore'), ignore);
+    commitAll(folder, 'base');
+  });
   git(main, 'worktree', 'add', '--quiet', wt, '-b', 'wt');
   return { main, wt };
 }
@@ -128,6 +128,9 @@ test('appends nothing for input that is not one object with its key, a bad entry
     [['write', '--root', main, '--entry', 'find-reinvention', '--file', 'accepted.jsonl'], RECORD, 'usage'],
     [['line', '--root', main, '--entry', 'triage-todos', '--file', 'keep.jsonl'], RECORD, 'usage'],
     [['write', '--root', main, '--entry', 'theme-parity', '--file', 'allowlist.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'test-garden', '--file', 'ignore.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'type-rhythm', '--file', 'tally.jsonl'], RECORD, 'usage'],
+    [['write', '--root', main, '--entry', 'asset-garden', '--file', 'appendix.md'], 'x', 'usage'],
     [['settled', '--root', main, '--entry', 'a', '--empty'], '{"decision":"x"}', 'usage'],
   ];
   for (const [args, input, reason, line] of refused) {
@@ -142,4 +145,51 @@ test('appends nothing for input that is not one object with its key, a bad entry
   const two = append(['ledger', '--root', main], RECORD);
   assert.deepEqual([two.exit, two.out.reason], [2, 'two_homes']);
   assert.match(two.stderr, /two clean-code catalog folders/);
+});
+
+test('a ledger line says its tokens and files, or why the spend is unknown; a measured run is logged for the R8 estimate', () => {
+  const { main } = checkouts('');
+  const config = join(main, '..', 'swf', 'config.json');
+  const runs = join(main, '..', 'swf', 'upkeep', 'runs.jsonl');
+  const ledger = (fields) => {
+    const r = runScript(tool, ['ledger', '--root', main], { input: JSON.stringify({ skill: 'debt-ledger', scope: '.', at: '2026-12-16T10:00:00Z', check: 'pass', degraded: false, comparable: 'mode=full', ...fields }), env: { ...process.env, SWF_CONFIG: config } });
+    return { exit: r.status, out: r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), stderr: r.stderr };
+  };
+  const refused = [
+    [{ files: 3 }, 'missing_field'],
+    [{ tokens: 9 }, 'missing_field'],
+    [{ tokens: null, files: 3 }, 'bad_field'],
+    [{ tokens: null, tokens_why: ' ', files: 3 }, 'bad_field'],
+    [{ tokens: '9', files: 3 }, 'bad_field'],
+    [{ tokens: 1.5, files: 3 }, 'bad_field'],
+    [{ tokens: 1e300, files: 3 }, 'bad_field'],
+    [{ tokens: 9, files: -1 }, 'bad_field'],
+    [{ tokens: 9, files: '3' }, 'bad_field'],
+    [{ tokens: 9, tokens_why: '', files: 3 }, 'bad_field'],
+  ];
+  for (const [fields, reason] of refused) {
+    const r = ledger(fields);
+    assert.deepEqual([r.exit, r.out[0]?.reason], [2, reason], JSON.stringify(fields));
+    assert.match(r.stderr, /a ledger line needs "(tokens|files)"|"tokens_why" is a non-empty reason/);
+  }
+  assert.equal(existsSync(join(main, '.claude')), false, 'a refused line writes nothing');
+  assert.deepEqual(ledger({ tokens: null, tokens_why: 'no transcripts in this runtime', files: 3 }).out.map((r) => r.t), ['appended']);
+  assert.deepEqual(ledger({ tokens: 0, files: 30, value: 0 }).out.map((r) => r.t), ['appended'], "R0's no-candidates line spends 0 and is not logged");
+  assert.deepEqual(ledger({ tokens: 9000, files: null }).out.map((r) => r.t), ['appended'], 'no file count is recorded, not logged');
+  const notFull = [{ carried: 'abc1234' }, { check: 'fail' }, { check: 'partial' }, { degraded: 'parser' }, { comparable: 'mode=full;empty=1', value: 0 }];
+  for (const fields of notFull) assert.deepEqual(ledger({ tokens: 9000, files: 30, ...fields }).out.map((r) => r.t), ['appended'], `${JSON.stringify(fields)} is not a full run of the entry`);
+  assert.equal(existsSync(runs), false);
+  const logged = ledger({ tokens: 120000, files: 40 });
+  assert.deepEqual(logged.out.map((r) => r.t), ['appended', 'run_logged']);
+  const [line] = readFileSync(runs, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual({ ...line, repo: typeof line.repo }, { at: '2026-12-16T10:00:00Z', entry: 'debt-ledger', scope: '.', repo: 'string', files: 40, tokens: 120000 });
+
+  writeFileSync(runs, `{"at":\nnull\n${JSON.stringify(line)}\n`);
+  assert.deepEqual(ledger({ tokens: 120000, files: 40 }).out.map((r) => r.t), ['appended'], 'the same run is appended as asked and not logged again (#286)');
+  for (const other of [{ at: '2026-12-16T12:00:00Z' }, { skill: 'triage-todos' }, { skill: 'triage-todos', scope: 'apps/web' }]) {
+    assert.deepEqual(ledger({ tokens: 120000, files: 40, ...other }).out.map((r) => r.t), ['appended', 'run_logged'], `${JSON.stringify(other)} is another run`);
+  }
+  for (const time of ['first', 'second']) assert.deepEqual(ledger({ tokens: 120000, files: 40, at: undefined }).out.map((r) => r.t), ['appended', 'run_logged'], `a run with no at is always logged (${time})`);
+  writeFileSync(runs, `${JSON.stringify({ ...line, repo: 'another repo' })}\n`);
+  assert.deepEqual(ledger({ tokens: 120000, files: 40 }).out.map((r) => r.t), ['appended', 'run_logged'], "another repo's run is another run");
 });

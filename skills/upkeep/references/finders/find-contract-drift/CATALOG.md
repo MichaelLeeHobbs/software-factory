@@ -11,7 +11,7 @@ Use `clean-code/` inside your agent's project configuration folder, or `.clean-c
 Replace `report.md` only after this run's own checks are done. Then append exactly one line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"find-contract-drift","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"breaking","value":<n>,"comparable":"mode=full;unparsed=<languages or none>","report":"<path to report.md>"}
+{"skill":"find-contract-drift","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"breaking","value":<n>,"comparable":"mode=full;unparsed=<languages or none>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |
@@ -36,7 +36,7 @@ Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, 
 |---|---|---|---|
 | `verdicts.jsonl` | per judged group: the `gdiff` record (members with hash and eff string), member verdicts, cell verdicts and evidence | group | the skill |
 | `accepted.jsonl` | `accept` records (CONTRACT.md, `diff`): differences the team marked intended | anchor, member, field | the user, by pasting an accept line from the report's appendix; to accept a reopened cell again, its new line replaces the old one (two lines for one cell are `duplicate` and stop the run) |
-| `configs.jsonl` | the `config` rows of this run | scope, setting | the skill |
+| `configs.jsonl` | the `config` rows of this run; in the work folder, not the catalog | scope, setting | the skill |
 | `report.md` | the last report | | the skill |
 | `history.jsonl` | one line per run: date, commit, shapes, groups, BREAKING cells, CONFIRMED cells | date | the skill |
 
@@ -46,6 +46,17 @@ Shape and field rows are not kept; the parser regenerates them each run.
 **Never in the catalog:** the built tool, worker outputs, harnesses, run output and anything else
 temporary. Those live in the work folder outside the repo. Rebuild the tool from the spec and prove it
 against the fixtures on every run.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `verdicts.jsonl` | state |
+| `history.jsonl` | state |
+| `configs.jsonl` | output |
+| `accepted.jsonl` | owner |
 
 ## Re-running
 

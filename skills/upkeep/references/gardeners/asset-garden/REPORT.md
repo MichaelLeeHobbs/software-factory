@@ -55,7 +55,7 @@ Also drafted, for the user to apply:
 - A size budget for the bundler the repo already uses, set from this run's largest confirmed findings.
 - Lines for the repo's agent context file: where icons come from and where new assets go.
 
-## Appendix (`appendix.md` in the catalog folder, not the report)
+## Appendix (`appendix.md` in the work folder)
 
 Every finding row with its verdict, the blocked rows, the `refs` patterns and their matches, and the
 label sample results.

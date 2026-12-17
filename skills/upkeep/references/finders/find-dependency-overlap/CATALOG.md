@@ -13,7 +13,7 @@ Ask the user once before the first write, naming the folder and the shared `clea
 Replace `report.md` only after this run's own checks are done. Then append exactly one line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"find-dependency-overlap","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"real_families","value":<n>,"comparable":"mode=full;apps=<measured apps>","report":"<path to report.md>"}
+{"skill":"find-dependency-overlap","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"real_families","value":<n>,"comparable":"mode=full;apps=<measured apps>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |
@@ -45,6 +45,17 @@ Append it with `node ~/.claude/swf/bin/upkeep-append.mjs ledger --root <repo>`, 
 Write every JSONL file sorted, one object per line, so a re-run's changes show as a readable diff. Never
 write tool outputs, extractor output, build output, canaries or harnesses here; they stay in the work
 folder.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `jobs.jsonl` | state |
+| `packages.jsonl` | state |
+| `verdicts.jsonl` | state |
+| `history.jsonl` | state |
 
 ## Re-running
 

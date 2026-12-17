@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
+import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'bin', 'swf-rules-scan.mjs');
@@ -80,6 +81,31 @@ test('sessions: a refused start_session counts as read-first; a start with no re
   assert.deepEqual(r.rules.sessions, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
 });
 
+test('sessions started before the plugin was last updated are kept out of the since-the-update count (#256)', async () => {
+  const write = (at) => call('Write', { file_path: 'D:/src/app/a.test.ts' }, at, `w${at}`);
+  const start = (at) => ({ type: 'user', timestamp: at, message: { content: 'go' } });
+  transcript('p/old.jsonl', [start(ago(30)), write(ago(20))]);
+  transcript('p/old/subagents/agent-1.jsonl', [start(ago(10)), write(ago(9))]);
+  transcript('p/long.jsonl', [start(ago(30)), write(ago(2))]);
+  transcript('p/new.jsonl', [start(ago(5)), call('Write', { file_path: 'D:/src/app/a.test.ts' }, ago(4), 'n1'), delivered('n1', 'tests')]);
+  transcript('p/new2.jsonl', [start(ago(5)), call('Write', { file_path: 'D:/src/app/a.test.ts' }, ago(4), 'n2'), delivered('n2', 'tests')]);
+  transcript('p/new2/subagents/agent-1.jsonl', [start(ago(3)), call('Write', { file_path: 'D:/src/app/b.test.ts' }, ago(3), 'n3')]);
+  const none = await scanRules({ projectsDir: projects, home: HOME });
+  assert.equal(none.sinceUpdate, null, 'no install record');
+  assert.match(renderMarkdown(none), /no record of the plugin's last update/);
+
+  mkdirSync(join(work, 'plugins'));
+  const installs = { 'swf@acme-market': [{ lastUpdated: ago(40) }, { lastUpdated: ago(12) }], 'other@acme-market': [{ lastUpdated: ago(1) }] };
+  writeFileSync(join(work, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: installs }));
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.equal(r.rules.tests.triggered, 6);
+  assert.deepEqual(r.sinceUpdate.rules.tests, { triggered: 3, sessions: 2, 'read-first': 2 });
+  assert.deepEqual(r.misses.filter((m) => m.sinceUpdate).map((m) => [m.session, m.subagent]), [['new2', true]]);
+  const md = renderMarkdown(r);
+  assert.match(md, /^\| tests \|.*\| 33% \| 2\/3 \(67%\), 2 sessions \|$/m);
+  assert.equal(md.match(/, session started before the update$/gm).length, 3);
+});
+
 test('leftovers: closing, merging or filing a card counts; reading a card or a PR does not', async () => {
   for (const [i, c] of [
     'gh pr merge 12 --merge',
@@ -140,6 +166,67 @@ test('dependency commands: changes count, plain installs and other verbs do not'
     'yarn',
   ])
     assert.equal(isDependencyCommand(c), false, c);
+});
+
+test('machine-load: text that starts several processes running a loop that only burns CPU matches; a near miss in any one of the three does not (#292)', () => {
+  const call = (name, text) => RULES['machine-load'].call({ name, input: name === 'Write' ? { file_path: 'D:/t/burn.mjs', content: text } : { command: text } });
+  const forked = "for (let i = 0; i < 8; i++) fork('w.js');\n";
+  const served = "for (let i = 0; i < 3; i++) spawn('node', ['server.js', String(ports[i])]);\n";
+  const pyProcs = 'procs = [Process(target=f) for p in range(3)]\n';
+  const matching = [
+    ['workers sized by the core count', 'Write', ["import { cpus } from 'node:os';", "new Worker('let x = 0; while (true) { x += Math.sqrt(x + 1); }', { eval: true });", 'const n = cpus().length;'].join('\n')],
+    ['spawns of an endless loop in a for', 'Write', "for (let i = 0; i < 8; i++) spawn('node', ['-e', 'while(true){}']);"],
+    ['a timed burner with maths in a nested loop', 'Write', "Array.from({ length: 4 }, () => new Worker('const end = Date.now() + 3e4; let x = 0; while (Date.now() < end) { for (let i = 0; i < 1e6; i++) { x += Math.sqrt(i); } }', { eval: true }));"],
+    ['an endless for with a clocked break', 'Write', "Array.from({ length: 4 }, () => new Worker('let x = 1; for (;;) { if (Date.now() > end) break; x += Math.sqrt(x); }', { eval: true }));"],
+    ['a backgrounded burner in a shell loop', 'Bash', 'for i in $(seq 8); do while true; do :; done & done'],
+    ['python multiprocessing', 'Write', ['import multiprocessing', 'def burn():', '    x = 1', '    while True:', '        x = x * 3 + 1', 'procs = [multiprocessing.Process(target=burn) for _ in range(8)]'].join('\n')],
+    ['PowerShell jobs', 'PowerShell', '1..16 | % { Start-Job { $x = 1; while ($true) { $x = [Math]::Sqrt($x + 2) } } }'],
+    ['a bare for(;;); under a core-sized Array.from', 'Bash', `node -e "const { spawn } = require('child_process'); Array.from({ length: require('os').cpus().length * 2 }, () => spawn(process.execPath, ['-e', 'for(;;);']))"`],
+    ['a bare timed while under a plain counted Array.from', 'Write', "Array.from({ length: 8 }, () => spawn(process.execPath, ['-e', 'const t=Date.now();while(Date.now()-t<60000);']));"],
+    ['an unbraced endless statement', 'Write', "for (let i = 0; i < 4; i++) fork('-e', ['let x=0;for(;;) x++;']);"],
+    ['a for head that reads a clock, with Array and fill in the body', 'Write', "Array.from({ length: 4 }, () => spawn(process.execPath, ['-e', 'for (const t = Date.now(); Date.now() - t < 5e3;) { const a = new Array(1e5).fill(t); }']));"],
+    ['a subshell burner backgrounded', 'Bash', 'for i in $(seq 8); do (while :; do :; done) & done'],
+    ['a braced burner backgrounded', 'Bash', 'for i in 1 2 3 4; do { while true; do :; done; } & done'],
+    ['a burner inside a quoted bash -c', 'Bash', 'for i in {1..8}; do timeout 30 bash -c "while true; do :; done" & done'],
+    ['a timed shell burner in a subshell', 'Bash', 'for i in 1 2 3 4; do (end=$((SECONDS+30)); while [ $SECONDS -lt $end ]; do :; done) & done'],
+    ['PowerShell foreach over a range', 'PowerShell', 'foreach ($i in 1..8) { Start-Job { while ($true) { $x = 1 } } }'],
+    ['PowerShell counted for', 'PowerShell', 'for ($i = 0; $i -lt 8; $i++) { Start-Job { while ($true) { $x = 1 } } }'],
+    ['a PowerShell clock in parentheses', 'PowerShell', '1..8 | % { Start-Job { $e = (Get-Date).AddSeconds(60); while ((Get-Date) -lt $e) { } } }'],
+    ['a JS clock in parentheses', 'Write', "for (let i = 0; i < 8; i++) spawn('node', ['-e', 'const t=Date.now(); while ((Date.now() - t) < 60000) {}']);"],
+  ];
+  const unmatched = (rows, want) => rows.filter(([, name, text]) => Boolean(call(name, text)) !== want).map(([what]) => what);
+  assert.deepEqual(unmatched(matching, true), []);
+  assert.equal(call('Write', matching[0][2]), 'Write burn.mjs');
+  assert.equal(call('Bash', matching[4][2]), 'Bash load script');
+
+  const nearMisses = [
+    ['several processes whose loop is a do-while poll', 'Write', "for (let i = 0; i < cpus().length; i++) fork('w.js');\ndo { await sleep(5); } while (Date.now() < end);"],
+    ['a loop that calls a function', 'Write', forked + 'while (true) { poll(); }'],
+    ['a loop that awaits', 'Write', forked + 'while (true) { await tick; }'],
+    ['a loop that breaks on a flag', 'Write', forked + 'while (true) { if (done) break; i++; }'],
+    ['PowerShell jobs that sleep', 'PowerShell', '1..4 | % { Start-Job { while ($true) { Start-Sleep 1 } } }'],
+    ['a regex exec in a counted repeat', 'Write', 'Array.from({ length: 4 }, () => re.exec(s));\nwhile (true) { x++; }'],
+    ['a database pool in a counted repeat', 'Write', 'for (let i = 0; i < 4; i++) pools.push(new Pool({ max: 2 }));\nwhile (true) { x++; }'],
+    ['a timed loop that awaits in its condition', 'Write', served + 'while (Date.now() < deadline && !(await allUp(ports)));'],
+    ['a do-while whose condition awaits', 'Write', served + 'do { tries++; } while (Date.now() < deadline && !(await allUp()));'],
+    ['a do-while tail with a statement after it', 'Write', served + 'do {\n  await sleep(50)\n} while (Date.now() < deadline)\nconst ok = true'],
+    ['a python loop with a blank line before its sleep', 'Write', pyProcs + 'while True:\n    n += 1\n\n    time.sleep(1)'],
+    ['a python body whose only call is past the sixth line', 'Write', pyProcs + 'while True:\n' + '    n += 1\n'.repeat(6) + '    f(n)'],
+    ['a shell loop that sleeps', 'Bash', 'for i in $(seq 8); do while true; do sleep 1; done & done'],
+    ['one spawned endless loop with a timeout, a sandbox fixture', 'Write', "spawn('node', ['-e', 'while(true){}'], { timeout: 1000 });"],
+    ['a core-sized worker pool doing real work', 'Write', ["const n = availableParallelism();", "for (let i = 0; i < n; i++) new Worker('./w.js');", 'while (true) { const item = queue.shift(); if (!item) break; handle(item); }'].join('\n')],
+    ['spawnSync of timeout fixtures in a loop', 'Write', "for (let i = 0; i < 8; i++) spawnSync('node', ['-e', 'while(true){}'], { timeout: 500 });"],
+    ['a core count and an endless loop in a script that starts nothing', 'Write', 'const n = cpus().length;\nwhile (true) { x += Math.sqrt(x); }'],
+    ['one worker at a time, awaited in a counted loop', 'Write', "const src = 'while (true) {}';\nfor (let i = 0; i < 5; i++) {\n  await new Promise((resolve) => {\n    const w = new Worker(src, { eval: true });\n    w.on('exit', resolve);\n  });\n}"],
+    ['one fork at a time, awaited over a list of cases', 'Write', "const burn = 'while(true){}';\nfor (const k of ['message', 'stack']) {\n  await new Promise((r) => {\n    const c = fork(process.argv[1], [k]);\n    c.on('exit', r);\n  });\n}"],
+    ['a fixture string just above a single worker', 'Write', "const src = 'while(true){}';\n\n\nconst w = new Worker(src, { eval: true });"],
+    ['a counted loop closed above a single worker', 'Write', "for (let i=0;i<50;i++) keep.push(i);\nconst src = 'while (true) {}';\nconst w = new Worker(src, { eval: true });"],
+    ['a shell for loop that ends before an unrelated backgrounded loop', 'Bash', "for i in $(seq 1 120); do gh pr checks 12 && break; sleep 30; done\nwhile true; do sleep 1; done &\nnode -e 'while(1){}'"],
+  ];
+  assert.deepEqual(unmatched(nearMisses, false), []);
+
+  for (const c of [{}, { name: 'Write' }, { name: 'Write', input: { content: 42 } }, { name: 'Bash', input: { command: ['x'] } }, { name: 'Edit', input: { content: matching[1][2] } }])
+    assert.equal(RULES['machine-load'].call(c), null, JSON.stringify(c));
 });
 
 test('repo config paths: repo or worktree settings, .gitignore or .mcp.json; not skills or the user .claude', () => {
@@ -211,6 +298,16 @@ test('a Jira transition through the twg-json helper counts on a JSON finish stat
   assert.deepEqual(r.rules.leftovers, { triggered: 1, sessions: 1, 'read-first': 0, 'read-late': 0, missed: 1 });
 });
 
+test('search: the first big output counts, with a transition in the same call counted too; smaller outputs never do', async () => {
+  const big = 'x'.repeat(BIG_OUTPUT_CHARS);
+  transcript('p/big.jsonl', [call('Grep', { pattern: 'x' }, ago(1), 'g1'), result('g1', big), delivered('g1', 'search')]);
+  transcript('p/both.jsonl', [call('Bash', { command: 'twg jira workitem transition --id APP-1 --transition-id 31' }, ago(1), 'b1'), result('b1', `Transitioned APP-1 → Done\n${big}`)]);
+  transcript('p/small.jsonl', [call('Read', { file_path: 'a.ts' }, ago(1), 'r1'), result('r1', big.slice(1))]);
+  const { rules } = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(rules.search, { triggered: 2, sessions: 2, 'read-first': 1, 'read-late': 0, missed: 1 });
+  assert.equal(rules.leftovers.missed, 1);
+});
+
 test('a read made before the window still counts for a trigger inside it', async () => {
   transcript('p/span.jsonl', [call('Read', { file_path: 'C:/Users/dev/.claude/swf/on-demand/deps.md' }, ago(200)), bash('pnpm add zod')]);
   const r = await scanRules({ projectsDir: projects, hours: 168, home: HOME });
@@ -226,7 +323,9 @@ test('calls before the window are ignored, and a bad line is counted without los
 });
 
 test('a GitHub issue close counts without a result; a trigger label skips cd and variable setup', async () => {
-  transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; gh issue close 12 --comment done')]);
+  transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; T="C:/my notes"; U="a b" gh issue close 12 --comment done')]);
+  for (const c of ['A="x y" pnpm add z', 'CI=1 A="x y" pnpm add z', 'A1="x" B2=3 pnpm add z', 'sudo A="x" pnpm add z', "timeout 60 npx A='x' pnpm add z"]) assert.equal(isDependencyCommand(c), true, c);
+  assert.equal(isDependencyCommand('A="pnpm add z" node x.mjs'), false);
   const result = await scanRules({ projectsDir: projects, home: HOME });
   assert.equal(result.rules.leftovers.missed, 1);
   assert.equal(result.misses[0].trigger, 'gh issue close');
@@ -277,10 +376,10 @@ test("the report counts the end-of-turn report check's refusals by day and by ch
 test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
   transcript('p/s5.jsonl', [bash('pnpm add a')]);
   const out = join(work, 'out');
-  const run = spawnSync(process.execPath, [SCRIPT, '--projects', projects, '--out', out], { encoding: 'utf8' });
+  const run = runScript(SCRIPT, ['--projects', projects, '--out', out]);
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /On-demand rules, last 168h/);
   assert.equal(existsSync(join(out, `${localDate()}.json`)), true);
   assert.equal(JSON.parse(readFileSync(join(out, `${localDate()}.json`), 'utf8')).rules.deps.missed, 1);
-  assert.equal(spawnSync(process.execPath, [SCRIPT, '--hours', '0'], { encoding: 'utf8' }).status, 2);
+  assert.equal(runScript(SCRIPT, ['--hours', '0']).status, 2);
 });

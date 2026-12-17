@@ -22,7 +22,7 @@ Replace `report.md` only after this run's own checks are done. Then append exact
 `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"find-component-reinvention","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"families_2plus","value":<n>,"comparable":"mode=full;states=<n>","report":"<path to report.md>"}
+{"skill":"find-component-reinvention","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"families_2plus","value":<n>,"comparable":"mode=full;states=<n>","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |
@@ -59,6 +59,18 @@ Never write payloads or adapters holding anything copied from real data (STATES.
 **Never in the catalog:** screenshots, sheets, pixel files, the built tool, the harness, the build
 configuration, the export, logs, environment values, and URLs with query strings. They live in the work
 folder outside the repo. Rebuild the tool from the spec and prove it against the fixtures on every run.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `components.jsonl` | state |
+| `adapters.jsonl` | state |
+| `verdicts.jsonl` | state |
+| `states.jsonl` | state |
+| `history.jsonl` | state |
 
 ## Re-running
 

@@ -112,7 +112,7 @@ cache, and they stay out of coverage, `accepted`, `tally` and the catalog.
 Exit 1 names an `accepted.jsonl` line or canaries to replant: fix that and run `init` again. Short
 coverage files (`short`) are worth fixing first too, with an exclusion or a pattern record (ROWS.md), since
 a run that keeps them is unproven. `union: missing` in the summary gives the `.gitattributes` lines the report drafts
-(`union_lines`, CATALOG.md "What is committed").
+(`union_lines`, CATALOG.md "Kept and committed").
 
 ## 2. Describe
 
@@ -124,7 +124,7 @@ rows`. Rejected rows go back once in the same invocation, each problem named. Ro
 BLOCKED (`describe.blocked.jsonl`), counted in `blocked` and never dropped; they alone leave exit 0.
 A BLOCKED row is stored as such (a `describe` line with answer `{"blocked":[...]}`), so a re-run does
 not ask it again and it stays BLOCKED until its code changes. To have it asked again anyway, delete
-that line from `judgments.jsonl` (the work folder's, and the catalog's once `finish` copied it).
+that line from `judgments.jsonl` (the work folder's, and the catalog's once the run's records were applied).
 If `left` is not 0, run `describe` again: only the unanswered slices are asked.
 
 ## 3. Map domains
@@ -177,15 +177,16 @@ and store it with `runs --record <file>`, which plans again.
 
 ## 7. Finish, report and run record
 
-`finish` runs `accepted` and `tally`, writes the catalog (CATALOG.md), `canaries.result.jsonl` and
+`finish` runs `accepted` and `tally`, stages the catalog's state files in `<work folder>/records`
+(CATALOG.md "Where"), writes `canaries.result.jsonl` and
 `jobs.ranked.jsonl` (every open job by reach, REPORT.md "Header"), checks
 this entry's Check, and prints the report's headline numbers and `tokens`: the model-weighted tokens all
 stages of this run spent. Run it as `finish --work <work folder> --run-cap <run cap>`, the run cap the
 owner approved plus any later approval: `tally` sums `spend.jsonl` per stage against it, and `over_cap`
-is true when `tokens` passed it. Exit 1 means the run failed; `failing` says how, and the catalog is
-still written. `method` is `ok` or the method shortfalls (R9), and `method_why` names each condition
+is true when `tokens` passed it. Exit 1 means the run failed; `failing` says how, and the state files are
+still staged. `method` is `ok` or the method shortfalls (R9), and `method_why` names each condition
 that held; record `method` as printed. Then R10: the report from [REPORT.md](find-reinvention/REPORT.md), and the run record with
-`tokens` from `finish`. Neither `finish` nor you commit anything.
+`tokens` from `finish`. `finish` writes nothing in the repo and commits nothing.
 
 At any time, free, `coverage --root <repo> [--package <dir>] [--file <path>]` (no `--work`) says per
 check which files are current, changed or never covered (CATALOG.md "Coverage").

@@ -1,11 +1,11 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ledgerText } from '../bin/swf-manager-ledger.mjs';
+import { closeAsk, ledgerText } from '../bin/swf-manager-ledger.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const hook = join(here, '..', 'hooks', 'manager-open-asks.mjs');
@@ -41,7 +41,7 @@ const MANAGER_SCHEDULED_TURN = { type: 'user', uuid: 'u-sched', timestamp: '2026
 const MANAGER_HUMAN_TURN = { type: 'user', uuid: 'u-human', timestamp: '2026-12-04T15:40:00.000Z', origin: { kind: 'human' }, message: { role: 'user', content: 'check-in' } };
 const MANAGER_WAKE_TURN = { type: 'user', uuid: 'u-wake', timestamp: '2026-12-04T15:50:00.000Z', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>child idle</task-notification>' } };
 
-// children: [{ transcript: string | null, archived?, state?, ledger?: 'own' | 'own-yesterday' | 'other-manager', startedBy? }]
+// children: [{ transcript: string | null, archived?, state?, notes?, ledger?: 'own' | 'own-yesterday' | 'other-manager', startedBy? }]
 const setup = (children) => {
   const root = mkdtempSync(join(tmpdir(), 'moa-'));
   const orgDir = join(root, 'app', 'account', 'org');
@@ -66,7 +66,7 @@ const setup = (children) => {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${cli}.jsonl`), c.transcript);
     }
-    rows[c.ledger ?? 'own'].push(`| APP-${i + 1} Card | app | [child-${i + 1}](#${id}) | | claude | pr | ${c.state ?? 'running'} | | | |`);
+    rows[c.ledger ?? 'own'].push(`| APP-${i + 1} Card | app | [child-${i + 1}](#${id}) | | claude | pr | ${c.state ?? 'running'} | | | ${c.notes ?? ''} |`);
   });
   const ledger = (date, slug, owner, lines) => {
     mkdirSync(join(home, date), { recursive: true });
@@ -76,7 +76,7 @@ const setup = (children) => {
   ledger(DATE, 'general', MANAGER_LOCAL, rows.own);
   if (rows['own-yesterday'].length) ledger(YESTERDAY, 'general', MANAGER_LOCAL, rows['own-yesterday']);
   if (rows['other-manager'].length) ledger(DATE, 'general-2', OTHER_MANAGER, rows['other-manager']);
-  return { root, sessionsDir, projectsDir, config };
+  return { root, sessionsDir, projectsDir, config, home };
 };
 
 const run = (env, { transcript = [MANAGER_START], lastMessage, stateDir = join(env.root, 'state') } = {}) => {
@@ -84,7 +84,7 @@ const run = (env, { transcript = [MANAGER_START], lastMessage, stateDir = join(e
   writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join('\n') + '\n');
   const input = { session_id: MANAGER_CLI, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: false };
   if (lastMessage !== undefined) input.last_assistant_message = lastMessage;
-  const result = spawnSync(process.execPath, [hook], {
+  const result = runScript(hook, [], {
     input: JSON.stringify(input),
     env: {
       ...process.env,
@@ -95,15 +95,14 @@ const run = (env, { transcript = [MANAGER_START], lastMessage, stateDir = join(e
       SWF_HOOK_PROJECTS_DIR: env.projectsDir,
       SWF_HOOK_STATE_DIR: stateDir,
     },
-    encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout ? JSON.parse(result.stdout) : null;
 };
 
-const needsYou = (...ids) => `Two PRs came back.\n\n**Needs you**\n${ids.map((id, i) => `${i + 1}. Merge? in [child](#${id})`).join('\n')}\n\n**Worth knowing**\n- nothing`;
+const needsYou = (...ids) => `Two PRs came back.\n\n**Waiting on you**\n${ids.map((id, i) => `${i + 1}. Merge? in [child](#${id})`).join('\n')}\n\n**Worth knowing**\n- nothing`;
 
-test('an open wrap_up ask that is not blocked must be listed under Needs you', () => {
+test('an open wrap_up ask that is not blocked must be listed under Waiting on you', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
   const out = run(env, { lastMessage: 'Nothing needs you.' });
   assert.equal(out?.decision, 'block');
@@ -118,7 +117,7 @@ test('a blocked wrap_up ask must be listed too', () => {
   assert.match(out?.reason ?? '', /Deploy app-auth to prod\?.*wrap_up, blocked/);
 });
 
-test('open asks listed under Needs you pass', () => {
+test('open asks listed under Waiting on you pass', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }, { transcript: fixture('wrapup-blocked') }]);
   assert.equal(run(env, { lastMessage: needsYou(localId(1), localId(2)) }), null);
 });
@@ -129,15 +128,41 @@ test("an ask on the Needs you label's own line, or under Decide, counts as liste
   assert.equal(run(env, { lastMessage: msg }), null);
 });
 
-test('a session link under Done is not listed under Needs you or Decide', () => {
+test("an ask on the Waiting on you label's own line counts as listed", () => {
+  const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
+  const msg = `**Waiting on you:** merge PR 12 in [child](#${localId(1)})? Green, diff read (asked 12-08).\n**Done:** nothing new.`;
+  assert.equal(run(env, { lastMessage: msg }), null);
+});
+
+test('a Parked line carries a child ask the human has already been shown, and never a new one', () => {
+  const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
+  const human = { transcript: [MANAGER_START, MANAGER_HUMAN_TURN] };
+  const parked = `All quiet.\n\n**Parked:** the PR 12 merge, in [child](#${localId(1)}) (since 12-08).`;
+  assert.equal(run(env, { ...human, lastMessage: parked })?.decision, 'block', 'never shown');
+  assert.equal(run(env, { ...human, lastMessage: needsYou(localId(1)) }), null);
+  assert.equal(run(env, { ...human, lastMessage: parked }), null);
+  assert.equal(run(env, { ...human, lastMessage: 'All quiet.' })?.decision, 'block', 'neither listed nor parked');
+});
+
+test("a Parked line carries an ask a handed-over row says is snoozed, but not one asked after the snooze", () => {
+  const human = { transcript: [MANAGER_START, MANAGER_HUMAN_TURN] };
+  const lastMessage = `All quiet.\n\n**Parked:** the PR 12 merge, in [child](#${localId(1)}) (since 12-04, back 12-20).`;
+  const fresh = (notes) => run(setup([{ transcript: fixture('wrapup-not-blocked'), notes }]), { ...human, lastMessage });
+  assert.equal(fresh('from 2026-12-04/general, snoozed 12-05, back 12-20'), null);
+  assert.equal(fresh('snoozed 01-02'), null, 'a snooze after the new year');
+  assert.equal(fresh('snoozed 12-01, back 12-20')?.decision, 'block', 'asked since the snooze');
+  assert.equal(fresh('acked 12-05')?.decision, 'block');
+});
+
+test('a session link under Done is not listed under Waiting on you or Decide', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
   const msg = `**Decide:** something else? Pick: yes.\n**Done:** [child](#${localId(1)}) is green`;
   assert.equal(run(env, { lastMessage: msg })?.decision, 'block');
 });
 
-test('a session link outside the Needs you section does not count', () => {
+test('a session link outside the Waiting on you section does not count', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }]);
-  const msg = `**Needs you**\n1. something else\n\n**Worth knowing**\n- [child](#${localId(1)}) is green`;
+  const msg = `**Waiting on you**\n1. something else\n\n**Worth knowing**\n- [child](#${localId(1)}) is green`;
   assert.equal(run(env, { lastMessage: msg })?.decision, 'block');
 });
 
@@ -186,7 +211,7 @@ test("a line naming a child's session title without its link is blocked", () => 
 
 test("a digest asking the human to archive a verified finished child is blocked (issue #107)", () => {
   const env = setup([{ transcript: null, state: 'finished, archive pending', title: 'APP-1 Card run' }]);
-  const asked = `Two runs merged.\n\n**Needs you**\n1. Archive the 1 finished children: [APP-1 Card run](#${localId(1)})?`;
+  const asked = `Two runs merged.\n\n**Waiting on you**\n1. Archive the 1 finished children: [APP-1 Card run](#${localId(1)})?`;
   const out = run(env, { transcript: [MANAGER_START, MANAGER_SCHEDULED_TURN], lastMessage: asked });
   assert.equal(out?.decision, 'block');
   assert.match(out.reason, /archiving them is yours/);
@@ -198,7 +223,7 @@ test("a digest asking the human to archive a verified finished child is blocked 
 test('a digest reporting an archive, or asking about a child not yet finished, passes', () => {
   const env = setup([{ transcript: null, state: 'finished, archive pending', title: 'APP-1 Card run' }, { transcript: null, state: 'merged', title: 'APP-2 Card run' }]);
   assert.equal(run(env, { lastMessage: `**Merged / done**\n- APP-1 Card: merged; archived [APP-1 Card run](#${localId(1)}).` }), null);
-  assert.equal(run(env, { lastMessage: `**Needs you**\n1. [APP-2 Card run](#${localId(2)}) left 2 commits on no remote: push them, or drop them and archive it?` }), null);
+  assert.equal(run(env, { lastMessage: `**Waiting on you**\n1. [APP-2 Card run](#${localId(2)}) left 2 commits on no remote: push them, or drop them and archive it?` }), null);
 });
 
 test('a short title, or a title inside a longer word, does not count as naming the child', () => {
@@ -216,9 +241,9 @@ test('a line saying nothing waits on the human is not a line they act from', () 
   assert.equal(run(env, { lastMessage: '- **State:** APP-1 merged and verified; nothing waiting on you.' }), null);
 });
 
-test('a numbered Needs you item naming a child without its link is blocked', () => {
+test('a numbered Waiting on you item naming a child without its link is blocked', () => {
   const env = setup([{ transcript: null }]);
-  const msg = '**Needs you**\n1. Keep the old upload URL for APP-1?\n   a. yes   b. no\n\n**Worth knowing**\n- x';
+  const msg = '**Waiting on you**\n1. Keep the old upload URL for APP-1?\n   a. yes   b. no\n\n**Worth knowing**\n- x';
   assert.equal(run(env, { lastMessage: msg })?.decision, 'block');
 });
 
@@ -348,6 +373,12 @@ test("the manager's nudge does not answer the ask; its relay of the human's answ
   assert.equal(run(relay, { lastMessage: 'All quiet.' }), null);
 });
 
+test("the manager's relay through its socket answers the ask; a subagent's hand-back in the same words does not", () => {
+  const relayed = (origin) => setup([{ transcript: withLines('wrapup-not-blocked', userLine(`Human's answer: "merge it"`, { kind: 'peer', fromSession: MANAGER_LOCAL, ...origin })) }]);
+  assert.equal(run(relayed({ from: 'uds:acme.sock' }), { lastMessage: 'All quiet.' }), null);
+  assert.equal(run(relayed({ from: 'a1b2c3', handback: true }), { lastMessage: 'All quiet.' })?.decision, 'block');
+});
+
 const APPROVER = localId(99);
 
 test("a run started elsewhere and adopted into the ledger has its ask answered by the manager's relay, not a stranger's (#190)", () => {
@@ -386,9 +417,9 @@ test('an AskUserQuestion that errored is still open', () => {
   assert.equal(run(env, { lastMessage: 'All quiet.' })?.decision, 'block');
 });
 
-test('bold numbering inside Needs you does not end the section', () => {
+test('bold numbering inside Waiting on you does not end the section', () => {
   const env = setup([{ transcript: fixture('wrapup-not-blocked') }, { transcript: fixture('wrapup-blocked') }]);
-  const msg = `**Needs you**\n**1.** Merge? in [a](#${localId(1)})\n   **a.** yes\n**2.** Deploy? in [b](#${localId(2)})\n\n**Worth knowing**\n- x`;
+  const msg = `**Waiting on you**\n**1.** Merge? in [a](#${localId(1)})\n   **a.** yes\n**2.** Deploy? in [b](#${localId(2)})\n\n**Worth knowing**\n- x`;
   assert.equal(run(env, { lastMessage: msg }), null);
 });
 
@@ -429,8 +460,131 @@ test('a linked open-asks line never says an ask the human has not been shown', (
   const link = '**3 open asks:** [asks page](https://claude.ai/artifact/0f3c9a1e)';
   const child = `[child](#${localId(1)})`;
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_WAKE_TURN], lastMessage: `**Still running:** 1: ${child}\n\n${link}` })?.decision, 'block', 'a woken turn naming the child outside a change line');
-  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `Done: ${child} opened PR 3.\n\n${link}` })?.decision, 'block', 'a human turn naming the child outside Needs you');
-  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `+ deploy app-auth? in ${child}\n\n${link}` })?.decision, 'block', "a human turn's asks go under Needs you");
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `Done: ${child} opened PR 3.\n\n${link}` })?.decision, 'block', 'a human turn naming the child outside Waiting on you');
+  assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `+ deploy app-auth? in ${child}\n\n${link}` })?.decision, 'block', "a human turn's asks go under Waiting on you");
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: `${needsYou(localId(1))}\n\n${link}` }), null);
   assert.equal(run(env, { transcript: [MANAGER_START, MANAGER_HUMAN_TURN], lastMessage: 'All good.\n\n```\n0 open asks: [asks page](b)\n```' })?.decision, 'block', 'a line in a code fence links nothing');
+});
+
+// A message that reaches a session mid-turn is logged as an attachment.
+const queuedLine = (prompt, origin) =>
+  JSON.stringify({ type: 'attachment', timestamp: '2026-12-04T15:30:00.000Z', attachment: { type: 'queued_command', prompt, ...(origin && { origin }), isMeta: origin?.kind === 'peer' } });
+const MANAGER_SENT = (message, { to = localId(1), name = 'SendMessage', at = '2026-12-04T15:35:00.000Z', error = false } = {}) => [
+  { type: 'assistant', timestamp: at, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'm1', name, input: name === 'SendMessage' ? { to, message } : { session_id: to, message } }] } },
+  { type: 'user', timestamp: at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'm1', is_error: error, content: error ? 'refused' : 'sent' }] } },
+];
+
+test("the relay closes the ask in the words managers really use, and a message that only mentions an answer doesn't (#261)", () => {
+  const relays = [
+    `Human's answers: 1 "a", 2 "no"`,
+    `Human’s answer, from the manager's chat: "merge it"`,
+    `The human answered: "merge it"`,
+    `The human's answer, verbatim: "merge it"`,
+    `acme/app: the human answered "merge it" in my session.`,
+    `Human's answer here: "merge it"`,
+    `Human's answer to your question about PR 12: "merge it"`,
+    'From the brief: "merge once green"',
+  ];
+  for (const text of relays) {
+    assert.equal(run(setup([{ transcript: withLines('wrapup-not-blocked', userLine(text, PARENT)) }]), { lastMessage: 'All quiet.' }), null, text);
+  }
+  const nudges = ["Still waiting on the human's answer: hold PR 12.", "Hold until the human answers.", 'You need the human\'s answer: ask in your session.',
+    "Hold PR 12 until the human's answer to your question arrives. Meanwhile: run the suite.",
+    'The human answered, but only about APP-5: yours is still open.',
+    "Once the human's answer on PR 12 is in, do two things: merge, deploy.",
+    "I'll pass on the human's answer to you by 10:30.",
+  ];
+  for (const text of nudges) {
+    assert.equal(run(setup([{ transcript: withLines('wrapup-not-blocked', userLine(text, PARENT)) }]), { lastMessage: 'All quiet.' })?.decision, 'block', text);
+  }
+});
+
+test('an answer that reached the child while it was working closes the ask (#261)', () => {
+  const ok = (line) => run(setup([{ transcript: withLines('wrapup-not-blocked', line) }]), { lastMessage: 'All quiet.' });
+  assert.equal(ok(queuedLine(`Human's answer: "merge it"`, PARENT)), null, 'relayed');
+  assert.equal(ok(queuedLine([{ type: 'text', text: 'yes merge' }], { kind: 'human' })), null, 'typed in the child');
+  assert.equal(ok(queuedLine('status?', PARENT))?.decision, 'block', 'a nudge');
+  assert.equal(ok(queuedLine('pipeline done', { kind: 'task-notification' }))?.decision, 'block', 'a notification');
+  assert.equal(ok(queuedLine('yes merge'))?.decision, 'block', 'no origin says who sent it');
+});
+
+test("an answer the manager just sent closes the ask before it shows in the child's transcript (#261)", () => {
+  const child = [{ transcript: fixture('wrapup-not-blocked') }];
+  const after = (...sent) => run(setup(child), { transcript: [MANAGER_START, ...sent], lastMessage: 'Relayed.' });
+  const answer = `Human's answer: "merge it"`;
+  assert.equal(after(...MANAGER_SENT(answer)), null);
+  assert.equal(after(...MANAGER_SENT(answer, { name: 'mcp__ccd_session_mgmt__send_message' })), null);
+  assert.equal(after(...MANAGER_SENT(answer, { error: true }))?.decision, 'block', 'the send failed');
+  assert.equal(after(...MANAGER_SENT(answer, { to: localId(2) }))?.decision, 'block', 'sent to another child');
+  assert.equal(after(...MANAGER_SENT(answer, { at: '2026-12-04T10:00:00.000Z' }))?.decision, 'block', 'sent before this ask');
+  assert.equal(after(...MANAGER_SENT('status?'))?.decision, 'block', 'a nudge');
+});
+
+test("a question a child sent the manager is the manager's to answer, in any words (#253)", () => {
+  const lines = fixture('send-message-and-superseded').split('\n').slice(0, 3).join('\n');
+  const env = setup([{ transcript: lines }]);
+  const asked = run(env, { lastMessage: 'All quiet.' });
+  assert.match(asked?.reason ?? '', /These children asked you/);
+  assert.doesNotMatch(asked.reason, /wait on the human's answer/);
+  assert.equal(run(env, { transcript: [MANAGER_START, ...MANAGER_SENT('Yes, restart it once the suite is done.')], lastMessage: 'Answered.' }), null);
+});
+
+const childCall = (name, input, at) => JSON.stringify({ type: 'assistant', timestamp: at, message: { role: 'assistant', content: [{ type: 'tool_use', id: `c-${at}`, name, input }] } });
+
+test("a question the manager settled does not refuse a later ask about that child", () => {
+  const lines = fixture('send-message-and-superseded').split('\n').slice(0, 3).join('\n');
+  const transcript = [MANAGER_START, ...MANAGER_SENT('APP-1 first.')];
+  assert.equal(run(setup([{ transcript: lines }]), { transcript, lastMessage: `🟠 You: merge app PR 12 from [child 1](#${localId(1)})?` }), null);
+});
+
+test("a question to the manager does not hide the child's open question for the human", () => {
+  const toParent = childCall('SendMessage', { to: MANAGER_LOCAL, message: 'Which card goes first?' }, '2026-12-04T15:20:00.000Z');
+  const env = setup([{ transcript: withLines('wrapup-blocked', toParent) }]);
+  assert.match(run(env, { lastMessage: 'All quiet.' })?.reason ?? '', /wait on the human's answer.*Deploy app-auth to prod\?.*These children asked you.*Which card goes first\?/s);
+  const answered = run(env, { transcript: [MANAGER_START, ...MANAGER_SENT('APP-1 first.')], lastMessage: 'All quiet.' });
+  assert.match(answered?.reason ?? '', /Deploy app-auth to prod\?/);
+  assert.doesNotMatch(answered.reason, /Which card goes first/);
+});
+
+test('a message sent to a child that holds a question dialog open does not close the question', () => {
+  const env = setup([{ transcript: fixture('ask-user-question') }]);
+  const transcript = [MANAGER_START, ...MANAGER_SENT(`Human's answer: "yes"`)];
+  assert.equal(run(env, { transcript, lastMessage: 'Relayed.' })?.decision, 'block');
+});
+
+test("a child's question for the human is pointed at, not asked again (#253)", () => {
+  const env = setup([{ transcript: fixture('wrapup-blocked') }]);
+  const out = run(env, { lastMessage: 'All quiet.' });
+  assert.match(out?.reason ?? '', /Waiting on you in \[title\]/);
+  assert.match(out.reason, /don't re-ask it/);
+  assert.equal(run(env, { lastMessage: `**Waiting on you**\n1. Waiting on you in [child 1](#${localId(1)}): the prod deploy` }), null);
+});
+
+test('close-ask, with the id the hook printed, closes that ask and not a later one (#261)', () => {
+  for (const how of ["answered via the manager's chat", 'superseded by APP-12']) {
+    const env = setup([{ transcript: fixture('wrapup-blocked'), ledger: 'own-yesterday' }]);
+    const reason = run(env, { lastMessage: 'All quiet.' })?.reason ?? '';
+    assert.ok(reason.includes(`close-ask --owner ${MANAGER_LOCAL}`));
+    const [ask] = /q-[0-9a-f]{8}/.exec(reason);
+    closeAsk({ home: env.home, owner: MANAGER_LOCAL, ask, how, time: '16:10' });
+    assert.equal(run(env, { lastMessage: 'All quiet.' }), null, how);
+    const restated = run(env, { lastMessage: `🟠 You: deploy in [child 1](#${localId(1)})` });
+    assert.match(restated?.reason ?? '', /already settled/);
+    assert.ok(restated.reason.includes(how));
+
+    const dir = join(env.projectsDir, CHILD_CWD.replace(/[^a-zA-Z0-9]/g, '-'));
+    const again = JSON.stringify({ type: 'assistant', timestamp: '2026-12-04T17:00:00.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'w9', name: 'mcp__ccd_turn__wrap_up', input: { recap: 'x', ask: 'Roll back?', blocked: true } }] } });
+    writeFileSync(join(dir, 'cli-child-1.jsonl'), withLines('wrapup-blocked', again));
+    assert.match(run(env, { lastMessage: 'All quiet.' })?.reason ?? '', /Roll back\?/);
+  }
+});
+
+test('two children answered through the manager are not asked for again (the #261 case)', () => {
+  const env = setup([
+    { transcript: withLines('wrapup-blocked', userLine('The human answered: "deploy it"', PARENT)) },
+    { transcript: withLines('wrapup-not-blocked', queuedLine(`Human's answer, from the manager's chat: "not now"`, PARENT)) },
+  ]);
+  for (const turn of [MANAGER_HUMAN_TURN, MANAGER_WAKE_TURN]) {
+    assert.equal(run(env, { transcript: [MANAGER_START, turn], lastMessage: 'Both answers are with the runs.' }), null);
+  }
 });

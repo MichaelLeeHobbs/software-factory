@@ -60,7 +60,8 @@ present and graded only at the measured widths.
 Build the screen list and set up the environment as [CAPTURE.md](type-rhythm/CAPTURE.md) says: route
 patterns from the router, routes that act on load excluded, an independent route count, the user's
 confirmation of the list; a test environment the user starts and signs in to once in a dedicated browser
-profile, or a `no_signin` record when the app has no sign-in; navigation by URL only.
+profile, or a `no_signin` record when the app has no sign-in; navigation by URL only. The instance is
+the one [render.md](../render.md) picks: the run's own build only for an app with no sign-in.
 
 ## 3. Pilot
 
@@ -100,7 +101,8 @@ R10, with REPORT.md. Give the work folder's path and size and offer to delete it
 Beyond R9, **the run fails** when:
 - the collector's source contains a banned name (COLLECTOR.md "Limits");
 - `verify --check captures` does not pass after the recapture;
-- the user named an inconsistency they see, and no finding in the report covers it.
+- the user named an inconsistency they see, and no finding in the report covers it;
+- the repo changed during the run (render.md "After the last render").
 
 **Method** (R9) falls short when:
 - `canary`: `verify --check canaries` reports any failed entry: a signed-out capture (on an app with a

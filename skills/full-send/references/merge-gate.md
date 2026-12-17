@@ -22,7 +22,7 @@ All of these hold on the change's latest head commit. `ci wait`, `review`, `merg
 2. Every required check is green (`ci-wait`, then `read-change`). A repo with `ci wait: none` has no CI: the gate is a full local run of its checks (every test, not a subset) on that exact head commit, run again after any new commit, rebase or base merge; the report names the head SHA and the pass count. There, a host saying no checks were reported is expected and says nothing about conflicts (item 5 reads those).
 3. The pre-PR review is done (rules.md, or the base profile's `review:` path), and every must-change review finding or bot finding is fixed or answered with `comment-change` giving the reason it's dismissed. In a `merge: open` repo, a bot that isn't a required check asking for "human review" can be dismissed when your proof is complete.
 4. No human review requests changes.
-5. The branch is up to date with its base and the host reports it mergeable. A change stacked on another change's branch merges only after that one has merged and it's retargeted to the default branch.
+5. The branch is up to date with its base and the host reports it mergeable. A change stacked on another change's branch merges only after that one has merged and it's retargeted to the base branch (swf:verbs, Step 0).
 6. Every approval the host requires is present. When that is the only thing missing, the verdict is **waiting on approval only**.
 7. The diff, not the card or the change description, is checked against [the risk flags](#risk-flags), and the change description has one line per flag it hits: `Risk: <flag>, <files>`. With `risk gate: ask` (the default), a hit means the merge needs a yes for this change, as `merge: gated` does ([Asking](#asking)); with `risk gate: note`, the line is all.
 
@@ -69,4 +69,4 @@ Decide everything else yourself, settling a non-obvious one (a real either/or, o
 - **Waiting on approval only:** a required human approval is the one thing left, confirmed against the host.
 - **Blocked:** what stops it, what you tried, and what's needed.
 
-Report, under **Needs you** (`swf:where-we-stand`'s `references/end-of-turn.md`): the merge ask with the change link, its final head commit and the verdict, its `Risk:` lines if any, proof and review in one clause, and that it's still open and unmerged. The remaining risks go under **Heads up**; the full proof and the review outcome stay in the change description.
+Report, under **Waiting on you** (`swf:where-we-stand`'s `references/end-of-turn.md`): the merge ask with the change link, its final head commit and the verdict, its `Risk:` lines if any, proof and review in one clause, and that it's still open and unmerged. The remaining risks go under **Heads up**; the full proof and the review outcome stay in the change description.

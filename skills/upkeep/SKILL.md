@@ -52,7 +52,8 @@ Before any wide run, ask once and wait, unless the user already said:
    at `.` or at the one folder or file the user names; neither runs per package.
    `node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>`
    exits 2 for a scope the entry may not run at or that doesn't exist; every write the run makes
-   refuses a repo-unit entry at any scope but `.`.
+   refuses a repo-unit entry at any scope but `.`. It also exits 2 while a decision from the last run
+   is open (`unsettled`, R12) and for a unit that is not due (`not_due`, with the facts; Recommend).
 3. **What they already know**: known copies, a known flaky test. Entries fail the run
    when a known item goes missing, so this list is a free check.
 
@@ -145,6 +146,11 @@ before package scope. List `needs_setup` units apart with what is missing; they 
 When nothing is due, say so: "Nothing is due; the last change to a measured scope was <date>." Then
 name the row nearest its threshold.
 
+"Keep going", "run everything" and a batch launch only due units. When the owner names a unit that is
+not due, ask once with the launch check's facts ("not due: 3 commits touched apps/web since 2026-11-25
+(threshold 25); run anyway?"); only their yes for that unit adds `--not-due` to its launch check, and
+its run record carries `"forced": true`. A threshold the owner changed in chat goes in as `--due <n>`.
+
 ### Hand off
 
 For the pick (or the unit the user chose), give one line and ask the scope question for it:
@@ -162,8 +168,8 @@ block, filled in, and that nothing in the brief contradicts:
 
 ```
 Upkeep run: <entry> at scope <scope> in <repo>.
-First command: node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope>
-On exit 2 (wrong_scope or no_scope) run nothing and report the refusal.
+First command: node ~/.claude/swf/bin/upkeep-append.mjs check --root <repo> --entry <entry> --package <scope> [--due <n>] [--not-due]
+On exit 2 (wrong_scope, no_scope, unsettled or not_due) run nothing and report the refusal with its stderr.
 Approval (R8): from the user in session <session id> at <UTC time>: "<the user's words>"; cap <cap> weighted tokens.
 Copy the Approval line unchanged into the report (with no report file, the report you return).
 Read the entry's reference file and follow it unchanged.
@@ -194,6 +200,32 @@ find-reinvention first where it applies, and draft the `.gitattributes` line fro
 Each entry's file names only what differs from these steps. Where an entry says "R5" it means the
 section below.
 
+**R0. Candidates first.** Before building a tool or spending model time, count what the run would
+examine, with the check [survey.md](references/survey.md) "Candidates" names (`upkeep-probe.mjs
+candidates` where it is code). It reads files only; R8's approval is not needed yet. Entries that
+record no metric (evidence `none` or `suite`) skip this step.
+
+1. **Delta.** For a `source` entry whose latest ledger line for the unit passed on a clean tree with
+   `degraded` `false` (`comparable` `mode=full`), `method` `ok`, a commit that is an ancestor of HEAD
+   and a report the Survey doesn't show `unverified`, check only the files changed in the scope since
+   that commit (`--since <commit> --work <work folder>`), at both commits. The probe carries (`carry`
+   true) only when none is a candidate at either and its canary was found; then the last result still
+   stands: carry it forward. Write a report whose header has the current commit, the last
+   value and today's date, then `Carried from <last commit>: no candidate changed (<the probe's why>).`,
+   then the previous report's body; append a ledger line copying the last line's `metric`, `value`,
+   `comparable`, `check`, `degraded` and `method`, with the current `commit` and `at`, `"carried":
+   "<last commit>"`, `"tokens": 0` and `files` R8's file count. No model time, no canaries beyond the probe canary. The run is done there: append
+   no settled lines, since the carried body's decisions were appended when they were made. Otherwise
+   go on.
+2. **Count.** Check the whole scope, with the probe canary (`--work <work folder>`): a known candidate
+   the check writes into the work folder and must find. A missed canary is a `canary` shortfall (R9);
+   the full run goes on.
+3. **Zero.** When the scope holds no candidate and the canary was found, the run is done: write a
+   report whose header has the commit, value 0 and the date, then `No candidates: <the check's
+   evidence>. Probe canary: found.`, and append a ledger line with `check` `pass`, `degraded` `false`,
+   `method` `ok`, `value` 0, `comparable` `mode=full`, `"tokens": 0` and `files` R8's file count. That is a real 0, shown as clean; it is not
+   the empty condition (R9), so add no `empty=1`. A line with `tokens` 0 is never logged for R8's estimate.
+
 **R1. What a run writes.** In the target repo, only the entry's catalog folder (under the ledger home,
 LEDGER.md "Where") and one ledger line. It edits no code and commits nothing, unless the entry says it
 edits (the gardeners that edit do so only within the scope and permission the user gave). On the
@@ -201,6 +233,25 @@ owner's yes it may also add guard rules and lint entries (R12): rule lines go in
 `clean-code/guard/rules.jsonl` only through `swf-guard.mjs add`. `accepted.jsonl` stays the user's; a
 run never writes it. Everything temporary goes in a work folder outside the repo; at the end, delete it
 or give its path and what it holds.
+
+**Records reach the repo in one PR per batch.** A run stages its records instead of writing them into
+the ledger home: every `upkeep-append.mjs` write R10 names takes `--stage <work folder>/records`. The
+entry's "Kept and committed" table (its CATALOG.md, or the file that lists its catalog files) says what
+to stage: `record` files, the ledger line, and the `state` files a later run reads, staged from where
+the entry's tool wrote them. `output` files (rows, sheets, appendices) stay in the work folder, and the
+report gives its path and what they hold; `owner` files are the user's own PR. After the batch (a single
+run is a batch of one), the coordinator makes one worktree in its work folder from the base branch
+(`git -C <repo> worktree add <work folder>/batch -b <branch> origin/<base branch>`, swf:verbs Step 0),
+runs `node ~/.claude/swf/bin/upkeep-append.mjs apply --root <work folder>/batch --from <a run's
+records folder>` with one `--from` per run, commits there and opens one PR for the batch with the
+verbs. `apply` checks the staged records first and writes nothing on exit 2 (its `problems` name each);
+exit 1 means what it wrote is not record-only. Before opening the PR, `upkeep-append.mjs check-records
+--root <work folder>/batch --base origin/<base branch> --canaries <records folder>/canaries.txt` (one
+`--canaries` per run) must exit 0: on a record-only batch that check replaces the pre-PR review
+(`rules.md`), and the PR body says so. A run that edits code, deletes tests or files cards keeps the
+review. Remove the worktree with `swf-worktree-remove.mjs --builder` once the PR is merged or dropped.
+When git ignores the ledger home, `apply` writes the records into it, prints `"committable": false`,
+and there is no PR.
 
 **Where an entry edits.** In a session that runs in a git worktree (the desktop app's default), Edit and
 Write refuse files in the main checkout and in every other worktree of the repo, a `git worktree add`
@@ -260,6 +311,12 @@ everything but a run of the whole suite, and run a whole suite or a build on its
 exit code through. A build, one file, a subset or a mutant's run would read light and teach the
 repo's load profile the wrong class; a whole suite beside another heavy step reads high.
 
+**Rendering entries get their instance one way.** theme-parity and type-rhythm follow
+[render.md](references/render.md): their own build of the recorded commit, served on a port the OS
+picks, when the app renders without a backend or sign-in; otherwise the instance the user names,
+behind a lock so two runs never render on it at once; and a check afterwards that the repo is
+unchanged, which fails the run when it is not.
+
 **R5. Build and prove the tool.** Each entry's bookkeeping is a deterministic tool. Where the entry's
 step 0 says the tool ships, don't build it or read its `ALGORITHM.md`. Prove the installed copy against
 this skill's fixtures, which takes seconds and no tokens:
@@ -287,7 +344,8 @@ the last run settled.
 
 **R7. Canaries.** Each entry plants known cases (its Check lists them) in the work folder, never in the
 repo, copied from real code so they look native. Write the expected results before the first tool pass.
-Keep canary IDs on a separate list: canaries go through every step but stay out of coverage, the
+Keep canary IDs on a separate list, `<work folder>/records/canaries.txt`, one per line, which R1's
+record check searches the staged catalog files for: canaries go through every step but stay out of coverage, the
 catalog, the decision list and every count except the report's Canaries line. A judge never sees the
 canaries during calibration. After the run, confirm no canary is left in the real tree.
 
@@ -298,7 +356,9 @@ is type-rhythm's logged-out canary, which its tool takes as a `no_signin` record
 canary needing such a construct adds that input to its tool with it.
 
 **R8. Budget and one approval.** Estimate cost as a range of weighted tokens from the real counts (plus
-build, render or query time where the entry has them). Lead the approval with the share of the weekly
+build, render or query time where the entry has them). **R8's file count** of a scope is the number of files git lists in it, the same for every entry whatever its candidates are: `git -C <repo> ls-files --cached --others --exclude-standard -- <scope>`, counted by line. An entry with no estimator of its own gets the range from
+`node ~/.claude/swf/bin/upkeep-plan.mjs estimate --entry <entry> --files <R8's file count> --weekly <pct>[@<reset>]`:
+its last runs on this machine, or before its first run survey.md's first-run figure, which is a guess: say so in the approval. Lead the approval with the share of the weekly
 usage limit the run takes, as a range, and what is left after it, and the same for the 5-hour window
 when it is listed. Read the usage from the desktop app's `get_usage` ("Weekly · all models"
 `percentUsed` and `resetsAt`, and the 5-hour window when listed); where nothing exposes it, ask the human
@@ -378,7 +438,7 @@ and add `empty=1` to `comparable`; the scorecard shows "nothing to compare", nev
 A condition that could not be checked counts as holding. There is no skipped state.
 
 **R10. Report, catalog and run record.** Write the report as the entry's `REPORT.md` lays out, every
-number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists, each in the work folder and then into the ledger home with `upkeep-append.mjs write` (a `history.jsonl` line with `line`), never Edit or Write ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"). The header's first
+number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists, each in the work folder and then staged with `upkeep-append.mjs write --stage <work folder>/records` (a `history.jsonl` line with `line`), never Edit or Write ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"; R1 says which files and how they reach the repo). Every `upkeep-append.mjs` write below takes the same `--stage`. A run that spent copies R8's Approval line into the report above the `## ` headings: from a launch block, unchanged; a run started here writes it in the same form, with this session's id, the time of the user's yes and their words. R0's carried and no-candidates reports spent nothing and need none; R1's record check refuses any other report without it. The header's first
 line is the share of each usage window the run took (find-reinvention's `finish` prints it as
 `plan_line`), when the owner gave the end reading. Its Spend line starts with the `line` that R8's
 `upkeep-spend.mjs` prints when the work is done (weighted tokens, with dollars only under `--usd`); this
@@ -386,8 +446,8 @@ rule replaces any other model-spend figure or unit an entry's `REPORT.md` shows 
 from tokens"). Keep after it the cap and any costs the tool cannot see (queries, bytes scanned, machine
 time). Then append the run record with `upkeep-append.mjs ledger`, never Edit or Write
 ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"), one line in the format LEDGER.md "The record" gives, with the entry's own metric and
-`comparable` fields, R9's `method`, and the tool's `cents` (left out when the tool printed `null`). Hand back the report path, its
-header and the decision list, each decision as a **Decide** line with its choices, your pick and the why
+`comparable` fields, R9's `method`, the tool's `weighted` as `tokens` and its `cents` (left out when the tool printed `null`), and R8's file count of the scope as `files` (`null` only when git could not list it). `tokens` is `null` only when the spend tool failed, with that failure in `tokens_why`. Then append each item of the report's decision list to `settled.jsonl` as `{"decision": "<its first line>", "date": "<today>", "open": true}` with `upkeep-append.mjs settled`: the next launch check refuses the scope until each is settled (R12 step 4). Hand back the report path, its
+header and the decision list, each decision as a **Waiting on you** entry with its choices, your pick and the why
 (`swf:where-we-stand`'s `references/end-of-turn.md`).
 
 **R11. Without parallel work.** Run the same steps in order, one unit (slice, group, query, screen) at a
@@ -414,13 +474,16 @@ stopped instead of told:
 4. Record each settled decision as one line of `settled.jsonl` in the entry's catalog folder, appended with
    `node ~/.claude/swf/bin/upkeep-append.mjs settled --root <repo> --entry <entry> [--package <scope>]`
    (LEDGER.md "Writing"), never Edit or Write: `decision`
-   (the decision list item's first line), `date`, and whichever of `rule` (the guard rule's name),
-   `lint` (the config file and the rule's id) and `reason` apply. The owner commits the rules file, the
+   (the decision list item's first line, exactly as R10 recorded it open), `date`, and whichever of `rule` (the guard rule's name),
+   `lint` (the config file and the rule's id) and `reason` apply; the tool refuses a line with none of
+   them. "Deferred, because ..." is a valid `reason`. A decision is settled once its latest line is not
+   `open`; until then `upkeep-append check` refuses the scope (`unsettled`, naming each), and nothing
+   overrides that. The owner commits the rules file, the
    lint entry and this line together in one reviewed PR; the run commits nothing.
 
 The check runs at the start of the next run of that entry, at R6, not in this one: the run record is
 written at R10, before this step. Name, above the new report's header, every `settled.jsonl` line with
-none of `rule`, `lint` or `reason`; every `rule` with no line in the rules file at the pinned commit;
+none of `rule`, `lint` or `reason` that is not `open` (written before the tool required one); every `rule` with no line in the rules file at the pinned commit;
 every `lint` entry missing from its config; and every item of the previous report's decision list with
 no `settled.jsonl` line, as still open or settled without a record, for the owner to say which.
 

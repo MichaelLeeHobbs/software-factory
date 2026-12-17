@@ -14,7 +14,8 @@ the disagreement is a bug to report.
    3. `t` absent, not a string, or not one of `now`, `unit`, `ledger`, `report`, `git`: `unknown_type`.
    4. For each required field of that type, in the order CONTRACT.md lists them: absent is
       `missing_field`; present with the wrong type or form is `bad_field`. An `absent` array that repeats
-      a value is `duplicate`.
+      a value is `duplicate`. Then each optional field of that type that is present (`floor` for a
+      `unit`; `cases_before`, then `cases_after` for a `git`): not an `int` is `bad_field`.
 3. Only when every line passed step 2, run the semantic checks (CONTRACT.md "Input records") in input
    order. The first failing record decides the error, using that record's line number. Then, if there
    is no `now` record, print `{"t":"error","line":0,"reason":"no_now"}`. Exit 2 on either.
@@ -56,7 +57,7 @@ Take the `ledger` records in `line` order. For each, remove one trailing CR from
 1. **Duplicates.** A text equal to an earlier record's text is a duplicate: print a `problem` with
    `reason` `duplicate` and `of` set to the smallest earlier `line` with that text. It takes no further
    part.
-2. **Rejection.** Check the rest as CONTRACT.md "Ledger records" says (`method`, `tokens` then `cents` last, each only when present). A failure is a `problem` with its
+2. **Rejection.** Check the rest as CONTRACT.md "Ledger records" says (`method`, `tokens`, `tokens_why`, `files` then `cents` last, each only when present). A failure is a `problem` with its
    reason (and `field` for `missing_field` and `bad_field`). Rejected records take no further part.
 3. The rest are **valid records**. A valid record is **dirty** when `commit` ends in `+dirty`. Its
    **base commit** is `commit` without `+dirty`.
@@ -76,6 +77,11 @@ For each key:
 3. **Age.** Without L, `days` and `commits` are `null`. With L, `days` is the days since L's `at`.
    `commits` is the `commits` of L's `git` fact when that fact exists, has `ancestor` true, and L's
    commit is not `none`; otherwise `null` ("age unknown").
+   For a row whose unit's kind is `suite`, `cases_before`, `cases_added` and `cases_need` are `null`
+   unless `commits` is not `null` and L's `git` fact has both `cases_before` and `cases_after`
+   (otherwise its age is unknown too). Then `cases_before` is the fact's `cases_before`, `cases_added`
+   is `cases_after - cases_before`, and `cases_need` is the largest of the unit's `floor` (0 when
+   absent), `floor((due * cases_before + 99) / 100)`, and 1.
 4. **Report check**, for L with a non-null `report` and `check` not `fail`. Take the `report` fact for
    L's line. Strip a trailing `+dirty` from the fact's `commit`. In this order, the first that applies is
    the mismatch: no fact is `unchecked`; `found` false is `missing`; `commit` when L's commit is `none` and the
@@ -115,21 +121,23 @@ For each key:
    **Differing key.** Split each `comparable` on `;` into pairs, and each pair at its first `=` into key
    and value. Over the union of keys in byte order, the first key present in only one of the two, or
    with different values, is `trend_key`. If there is none, `trend_key` is `comparable`.
-8. **Ratio**, only for an `applies` row of kind `source` or `runtime` with status `empty`, `clean`,
+8. **Ratio**, only for an `applies` row of kind `source`, `runtime` or `suite` with status `empty`, `clean`,
    `was_clean` or `measured`: for `source`, `commits / due` when `commits` is not `null`; for `runtime`,
-   `days / due`. Otherwise `null`. Keep the basis-point integer for ranking.
-9. **Due**, only for an `applies` row of kind `source` or `runtime` whose unit's `absent` is empty;
+   `days / due`; for `suite`, `max(cases_added, 0) / cases_need` when `cases_added` is not `null`.
+   Otherwise `null`. Keep the basis-point integer for ranking.
+9. **Due**, only for an `applies` row of kind `source`, `runtime` or `suite` whose unit's `absent` is empty;
    every other row is not due:
    - status `unmeasured`, `unproven`, `unverified` or `failed`: due;
-   - `commits` is `null`: due (age unknown);
+   - age unknown (`commits` is `null`, or for `suite` `cases_added` is `null`): due;
    - kind `source`: due when `commits >= due` and `days >= 7`;
-   - kind `runtime`: due when `days >= due`.
+   - kind `runtime`: due when `days >= due`;
+   - kind `suite`: due when `cases_added >= cases_need`.
 
 ### 3. Rank
 
 Sort the due rows by, in order:
 1. Tier: 1 for `unmeasured` and `unproven`; 2 for `failed` and `unverified`; 3 for the rest.
-2. Within tier 3: `commits` `null` first, then the ratio's basis points, larger first.
+2. Within tier 3: age unknown first, then the ratio's basis points, larger first.
 3. Skill `find-reinvention` before any other skill.
 4. Scope `.` before any other scope.
 5. `skill`, then `scope`, in byte order.
@@ -138,7 +146,8 @@ Sort the due rows by, in order:
 
 ### 4. Print
 
-1. Every `row`, sorted by `skill` then `scope`, with the fields in CONTRACT.md order.
+1. Every `row`, sorted by `skill` then `scope`, with the fields in CONTRACT.md order (the three case
+   fields only on a `suite` row).
 2. For each scope with at least one `applies` row, sorted, a `coverage` record over its `applies` rows:
    `units` (count), `measured` (status `empty`, `clean`, `was_clean` or `measured`), `clean` (status `clean`),
    `due`, `needs_setup` (status `needs_setup`).

@@ -7,9 +7,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, afterEach } from 'node:test';
+import { runScript } from '../run-script.mjs';
 import { fakeClaudeEnv } from '../swf-model/model-env.mjs';
 
 export const CLI = fileURLToPath(new URL('../../../bin/upkeep-run.mjs', import.meta.url));
+const APPEND = fileURLToPath(new URL('../../../bin/upkeep-append.mjs', import.meta.url));
 export const TOOL = fileURLToPath(new URL('../../../bin/upkeep-find-reinvention.mjs', import.meta.url));
 export const FIXTURE = fileURLToPath(new URL('./', import.meta.url));
 export const ROWS_MD = fileURLToPath(new URL('../../../skills/upkeep/references/finders/find-reinvention/ROWS.md', import.meta.url));
@@ -42,6 +44,11 @@ export const jsonl = (path) => (existsSync(path) ? readFileSync(path, 'utf8').sp
 export const text = (path) => readFileSync(path, 'utf8');
 export const git = (cwd, ...args) => assert.equal(spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
 
+export function commit(root) {
+  git(root, 'add', '-A');
+  git(root, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'fixture');
+}
+
 const linkTypescript = (root) => {
   mkdirSync(join(root, 'node_modules'));
   symlinkSync(TYPESCRIPT, join(root, 'node_modules', 'typescript'), 'junction');
@@ -57,6 +64,21 @@ export function setup(state = {}) {
   git(root, 'add', '-A');
   freshCtx(state);
   return { root, work: join(temp, 'work'), catalog: join(root, '.claude', 'clean-code') };
+}
+
+// A linked worktree (`root`) of a main checkout whose catalog git ignores, so the ledger home is the main checkout's.
+export function setupLinked() {
+  freshTemp();
+  const main = join(temp, 'main');
+  const root = join(temp, 'wt');
+  cpSync(join(FIXTURE, 'pkg'), main, { recursive: true });
+  writeFileSync(join(main, '.gitignore'), 'node_modules/\n.claude/clean-code/\n');
+  git(main, 'init', '-q');
+  commit(main);
+  git(main, 'worktree', 'add', '-q', root, '-b', 'wt');
+  for (const dir of [main, root]) linkTypescript(dir);
+  freshCtx();
+  return { main, root, work: join(temp, 'work'), catalog: join(main, '.claude', 'clean-code') };
 }
 
 // A pipeline state is built once per file and copied back for each test that starts from it (#133). It goes back to
@@ -88,13 +110,22 @@ function snapshot(key, build) {
   return value;
 }
 
+export const cli = (args) => runScript(CLI, args, { env: ctx.env, threadChildren: true });
+
 // Every invocation that prints a summary prints exactly one line of at most 1200 characters (about 300 tokens).
 export function stage(args) {
-  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: ctx.env });
+  const r = cli(args);
   const lines = r.stdout.split('\n').filter(Boolean);
   assert.equal(lines.length, 1, `${args[0]} printed ${lines.length} lines: ${r.stdout}${r.stderr}`);
   assert.ok(lines[0].length <= 1200, `${args[0]} printed ${lines[0].length} characters`);
   return { status: r.status, stderr: r.stderr, summary: JSON.parse(lines[0]) };
+}
+
+// The batch step after a run: its staged records, written into the ledger home of `root`.
+export function applyRecords(root, work) {
+  const r = runScript(APPEND, ['apply', '--root', root, '--from', join(work, 'records')], { env: ctx.env });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  return r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
 
 export const rowsOf = (work) => [...jsonl(join(work, 'inventory.jsonl')), ...jsonl(join(work, 'canary-inventory.jsonl'))].filter((r) => r.t === 'row');
@@ -259,13 +290,13 @@ export const CANARY_RULES = { ...RULES, verdicts: { ...RULES.verdicts, humanRead
 
 // init with the canaries, then every model stage through judge. `files` adds source files to the fixture package.
 export function judgedRun(opts = {}) {
-  if (opts.before) return buildJudged(opts);
-  const { rules = CANARY_RULES, canaries = CANARIES, files = {}, extra } = opts;
-  return snapshot(`judged ${JSON.stringify({ rules, canaries, files, extra })}`, () => buildJudged(opts));
+  if (opts.before || opts.linked) return buildJudged(opts);
+  const { rules = CANARY_RULES, canaries = CANARIES, files = {}, extra, package: pkg } = opts;
+  return snapshot(`judged ${JSON.stringify({ rules, canaries, files, extra, pkg })}`, () => buildJudged(opts));
 }
 
-function buildJudged({ rules = CANARY_RULES, canaries = CANARIES, files = {}, extra, before = () => {} } = {}) {
-  const paths = setup();
+function buildJudged({ rules = CANARY_RULES, canaries = CANARIES, files = {}, extra, package: pkg = '.', linked = false, before = () => {} } = {}) {
+  const paths = linked ? setupLinked() : setup();
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(dirname(join(paths.root, path)), { recursive: true });
     writeFileSync(join(paths.root, path), body);
@@ -273,7 +304,7 @@ function buildJudged({ rules = CANARY_RULES, canaries = CANARIES, files = {}, ex
   git(paths.root, 'add', '-A');
   const file = join(temp, 'canaries.jsonl');
   writeFileSync(file, canaries.map((c) => JSON.stringify(c)).join('\n'));
-  const init = stage(['init', '--root', paths.root, '--work', paths.work, ...(canaries.length ? ['--canaries', file] : [])]);
+  const init = stage(['init', '--root', paths.root, '--package', pkg, '--work', paths.work, ...(canaries.length ? ['--canaries', file] : [])]);
   assert.equal(init.status, 0, init.stderr);
   answer(paths.work, { strings: canaries.length ? canaryStrings : REAL_STRINGS, extra });
   for (const s of ['describe', 'map', 'group']) {
@@ -284,7 +315,7 @@ function buildJudged({ rules = CANARY_RULES, canaries = CANARIES, files = {}, ex
   judgeAnswers(paths.work, rules);
   const judged = judgeRun(paths.work, writeCalibration(paths.work));
   assert.equal(judged.status, 0, judged.stderr);
-  return { ...paths, entry: join(paths.catalog, 'find-reinvention'), judged };
+  return { ...paths, entry: join(paths.catalog, 'find-reinvention', pkg), judged };
 }
 
 export const HUMAN_READABLE = 'src/lib/humanReadableSize.ts:1:humanReadableSize';
@@ -298,7 +329,7 @@ export function recordFile(pairs, result = 'CONFIRMED') {
   return path;
 }
 
-// Every planned pair recorded as run, then finish: the whole run a session drives.
+// Every planned pair recorded as run, then finish, then its records applied: the whole run a session drives.
 export function finishedRun(opts = {}) {
   assert.equal(opts.before, undefined, 'a run with a before hook is built afresh: use judgedRun');
   return snapshot(`finished ${JSON.stringify(opts)}`, () => {
@@ -307,6 +338,7 @@ export function finishedRun(opts = {}) {
     const recorded = stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]);
     assert.equal(recorded.status, 0, recorded.stderr);
     const finish = stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]);
+    applyRecords(paths.root, paths.work);
     return { ...paths, finish };
   });
 }

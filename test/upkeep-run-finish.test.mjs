@@ -1,10 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { storeLine } from '../bin/upkeep-run.mjs';
-import { CLI, SPLIT, JUDGE, ctx, jsonl, text, stage, rowsOf, eligibleRows, writeConfig, sameAs, storeOf, rowId, CANARIES, CANARY_RULES, judgedRun, HUMAN_READABLE, planOf, planPairs, recordFile, finishedRun, catalogFiles, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
+import { applyRecords, cli, commit, git, SPLIT, JUDGE, ctx, temp, jsonl, text, stage, rowsOf, eligibleRows, writeConfig, sameAs, storeOf, rowId, CANARIES, CANARY_RULES, judgedRun, HUMAN_READABLE, planOf, planPairs, recordFile, finishedRun, catalogFiles, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
 
 describe('upkeep-run runs', () => {
   it('plans the top open groups, the canary pairs of a closed group holding one, and each positive canary beside its source', () => {
@@ -48,7 +47,7 @@ describe('upkeep-run runs', () => {
 
     const judgments = text(join(work, 'judgments.jsonl'));
     for (const bad of [dates, { group: 'G0003', anchor: dates.anchor, member: rowId(work, 'humanSize') }]) {
-      const refused = spawnSync(process.execPath, [CLI, 'runs', '--work', work, '--record', recordFile([pairs[0], bad])], { encoding: 'utf8', env: ctx.env });
+      const refused = cli(['runs', '--work', work, '--record', recordFile([pairs[0], bad])]);
       assert.equal(refused.status, 2);
       assert.match(refused.stderr, /^run results line 2 names no planned pair/);
       assert.equal(text(join(work, 'judgments.jsonl')), judgments, 'a refused file stored a line');
@@ -128,12 +127,13 @@ describe('upkeep-run finish', () => {
     assert.deepEqual([finish.summary.canaries, finish.summary.canaries_ok], [3, 3]);
   });
 
-  it('writes each catalog file, merges judgments without duplicates, keeps canaries out, prints the tokens spent, and tallies them per stage against --run-cap', () => {
+  it('stages each state file, merges judgments without duplicates, keeps canaries out, prints the tokens spent, and tallies them per stage against --run-cap', () => {
     const paths = judgedRun();
     const old = storeLine({ check: 'describe', inputs: ['0'.repeat(64)], method: 'describe-1', tier: 'sonnet', answer: {}, path: 'src/gone.ts:1:gone', tokens: 3 });
     const kept = text(join(paths.work, 'judgments.jsonl')).split('\n')[0];
     mkdirSync(paths.entry, { recursive: true });
-    writeFileSync(join(paths.entry, 'judgments.jsonl'), `${kept}\n${old}\n`);
+    const before0 = `${String.fromCharCode(0xfeff)}${kept}\nnot json\n${old}\n`;
+    writeFileSync(join(paths.entry, 'judgments.jsonl'), before0);
     assert.equal(stage(['runs', '--work', paths.work]).status, 0);
     assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]).status, 0);
     const before = ctx.calls().length;
@@ -147,10 +147,18 @@ describe('upkeep-run finish', () => {
       [spent, 40, 4, 2, 2, 4, 4, { CONFIRMED: 32, REFUTED: 0, BLOCKED: 0 }, [], 'ok', []],
     );
 
-    for (const name of ['rows.jsonl', 'domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'files.jsonl']) sameAs(join(paths.entry, name), name);
+    assert.equal(r.summary.out, join(paths.work, 'records'));
+    assert.equal(r.summary.bad_lines, 2, 'the line after the byte order mark and the malformed one');
+    assert.deepEqual(catalogFiles(paths.catalog), [join(paths.entry, 'judgments.jsonl')], 'finish wrote into the ledger home');
+    assert.equal(text(join(paths.entry, 'judgments.jsonl')), before0);
+    applyRecords(paths.root, paths.work);
+
+    sameAs(join(paths.work, 'rows.jsonl'), 'rows.jsonl');
+    assert.equal(existsSync(join(paths.entry, 'rows.jsonl')), false, 'rows.jsonl is an output file: it stays in the work folder');
+    for (const name of ['domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'files.jsonl']) sameAs(join(paths.entry, name), name);
     const work = text(join(paths.work, 'judgments.jsonl')).split('\n').filter(Boolean);
     const catalog = text(join(paths.entry, 'judgments.jsonl')).split('\n').filter(Boolean);
-    assert.deepEqual(catalog, [...work, old].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))));
+    assert.deepEqual(catalog, [...work, 'not json', old].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))));
     assert.equal(text(join(paths.entry, 'calibration.jsonl')), text(join(paths.work, 'calibration.jsonl')));
     assert.equal(text(join(paths.catalog, 'find-reinvention', 'judge-tier.jsonl')), text(join(paths.work, 'judge-tier.jsonl')));
     assert.equal(existsSync(join(paths.entry, 'accepted.jsonl')), false, 'finish wrote accepted.jsonl');
@@ -175,6 +183,7 @@ describe('upkeep-run finish', () => {
 
     const again = stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]);
     assert.equal(again.status, 0);
+    applyRecords(paths.root, paths.work);
     assert.deepEqual(text(join(paths.entry, 'judgments.jsonl')).split('\n').filter(Boolean), catalog, 'a second finish changed the judgments');
 
     const over = stage(['finish', '--work', paths.work, '--run-cap', String(spent - 1)]);
@@ -182,10 +191,59 @@ describe('upkeep-run finish', () => {
     assert.deepEqual([over.summary.run_cap, over.summary.over_cap, over.summary.failing], [spent - 1, true, []]);
     assert.equal(jsonl(join(paths.work, 'tally.out.jsonl')).find((t) => t.t === 'spend').over_cap, true);
     for (const args of [[], ['--run-cap', '0']]) {
-      const refused = spawnSync(process.execPath, [CLI, 'finish', '--work', paths.work, ...args], { encoding: 'utf8', env: ctx.env });
+      const refused = cli(['finish', '--work', paths.work, ...args]);
       assert.equal(refused.status, 2);
       assert.match(refused.stderr, /--run-cap/);
     }
+  });
+
+  it('leaves the main checkout untouched when run from a linked worktree, until its records are applied (#276)', () => {
+    const held = storeLine({ check: 'describe', inputs: ['0'.repeat(64)], method: 'describe-1', tier: 'sonnet', answer: {}, path: 'src/gone.ts:1:gone', tokens: 3 });
+    const tree = (main) => Object.fromEntries(catalogFiles(main).filter((f) => !/[\\/](\.git|node_modules)[\\/]/.test(f.slice(main.length))).map((f) => [f, text(f)]));
+    const paths = judgedRun({
+      linked: true,
+      before: (s, { catalog, main }) => {
+        if (s !== 'describe') return;
+        assert.deepEqual(Object.keys(tree(main)).filter((f) => f.startsWith(catalog)), [], 'init wrote into the main checkout');
+        mkdirSync(join(catalog, 'find-reinvention'), { recursive: true });
+        writeFileSync(join(catalog, 'find-reinvention', 'judgments.jsonl'), `${held}\n`);
+      },
+    });
+    const before = tree(paths.main);
+    assert.ok(Object.keys(before).length > 1);
+    assert.equal(stage(['runs', '--work', paths.work]).status, 0);
+    const r = stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]);
+    assert.equal(r.status, 0, JSON.stringify(r.summary));
+    assert.deepEqual(tree(paths.main), before);
+    assert.equal(existsSync(join(paths.root, '.claude')), false, 'the run wrote a second home in the worktree');
+
+    applyRecords(paths.root, paths.work);
+    const judgments = text(join(paths.entry, 'judgments.jsonl')).split('\n');
+    assert.ok(judgments.includes(held) && judgments.length > 2);
+  });
+
+  it('a package run\'s records land in the batch worktree as a record-only change, the judge tier at the repo\'s own folder (#276)', () => {
+    const paths = judgedRun({ package: 'src' });
+    commit(paths.root);
+    assert.equal(stage(['runs', '--work', paths.work]).status, 0);
+    assert.equal(stage(['finish', '--work', paths.work, '--run-cap', RUN_CAP]).status, 0);
+    assert.equal(existsSync(paths.catalog), false, 'finish wrote into the checkout it ran in');
+    const batch = join(temp, 'batch');
+    git(paths.root, 'worktree', 'add', '-q', batch, '-b', 'batch');
+    const later = storeLine({ check: 'describe', inputs: ['1'.repeat(64)], method: 'describe-1', tier: 'sonnet', answer: {}, path: 'src/later.ts:1:later', tokens: 3 });
+    const landed = join(batch, '.claude', 'clean-code', 'find-reinvention', 'src', 'judgments.jsonl');
+    mkdirSync(join(landed, '..'), { recursive: true });
+    writeFileSync(landed, `${later}\n`);
+    commit(batch);
+    const checked = applyRecords(batch, paths.work).at(-1);
+    const judgments = text(landed).split('\n').filter(Boolean);
+    assert.ok(judgments.includes(later), 'apply dropped an answer the base gained after the run');
+    assert.equal(judgments.length, jsonl(join(paths.work, 'judgments.jsonl')).length + 1);
+    assert.deepEqual([checked.t, checked.committable, checked.problems], ['records', true, []]);
+    const home = join(batch, '.claude', 'clean-code', 'find-reinvention');
+    const state = ['calibration.jsonl', 'domains.jsonl', 'files.jsonl', 'judgments.jsonl', 'mapping.jsonl', 'nojob.jsonl'].map((f) => join(home, 'src', f));
+    assert.deepEqual(catalogFiles(home).sort(), [join(home, 'judge-tier.jsonl'), ...state].sort());
+    assert.equal(existsSync(paths.catalog), false);
   });
 
   it('judges a renamed copy that infers its return type against its source when a split would part them (issue #149)', () => {

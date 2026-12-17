@@ -16,7 +16,8 @@ import { runningSessions } from './swf-sessions.mjs';
 
 export const EXIT_NO_ROOM = 3;
 const GB = 1024 ** 3;
-
+// A URL because the installed copy of this script has no docs folder beside it.
+const HIGH_CPU_DOCS = 'high CPU with no busy process to blame: https://github.com/MichaelLeeHobbs/software-factory/tree/main/docs/performance';
 
 export function limits(config, { cores, totalBytes }) {
   const c = config.capacity ?? {};
@@ -175,7 +176,8 @@ export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, pro
   const workingOthers = working.filter((s) => s !== self).length;
   const freeMemoryGB = round1(freeBytes / GB);
   const checks = [];
-  if (cpuPercent > lim.maxCpuPercent) {
+  const cpuOver = cpuPercent > lim.maxCpuPercent;
+  if (cpuOver) {
     checks.push({ reason: `CPU at ${cpuPercent}% over ${lim.sampleSeconds}s (limit ${lim.maxCpuPercent}%)`, plain: `the machine is busy (CPU ${cpuPercent}%)` });
   }
   if (freeMemoryGB < lim.minFreeMemoryGB) {
@@ -196,6 +198,7 @@ export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, pro
     machineFull,
     reasons,
     summary: checks.map((c) => c.plain).join(' and '),
+    ...(cpuOver && { see: HIGH_CPU_DOCS }),
     ...(loadOthers && { load: loadSummary(loadOthers) }),
     cpuPercent,
     cores,

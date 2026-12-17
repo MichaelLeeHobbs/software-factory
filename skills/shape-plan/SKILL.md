@@ -13,7 +13,7 @@ metadata:
 
 The human brings a problem, a feature or a feeling that something is wrong. Together you turn it into a plan they understand and agree with, then record it as cards a separate session can build without having been in this conversation.
 
-**Change nothing in the repo.** Research is fine: read code and history, search the tracker, write throwaway scripts in your scratchpad. The only writes are to the tracker (step 6), plus the project's decision record and SRS when it keeps them, through its own process (often a docs PR), and the idea folder you started from, if any: its status line, and a copy when it came from another repo (step 1). Commit only in a worktree; in the main checkout, make one first (the EnterWorktree tool, or `git worktree add`), never switching the main checkout's branch.
+**Change nothing in the repo.** Research is fine: read code and history, search the tracker, write throwaway scripts in your scratchpad. The only writes are to the tracker (step 6), plus the project's decision record and SRS when it keeps them, through its own process (often a docs PR), and the idea folder you started from, if any: its status line, and a copy when it came from another repo (step 1). The plan's [overview page](../plan-overview/SKILL.md) is the one thing published outside them. Commit only in a worktree; in the main checkout, make one first (the EnterWorktree tool, or `git worktree add`), never switching the main checkout's branch.
 
 Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI or API directly.
 
@@ -51,10 +51,12 @@ Each reply fits on one screen:
 
 Keep the details in `<scratchpad>/shape/draft.md` and expand a part when asked ("more on X"). Don't paste the draft into the conversation. Ask about a house convention as soon as the shape depends on one. A loop reply is conversation: it ends on its questions, with no **Where we stand** block; that block closes the report.
 
+Once the plan needs more than one card, end each round that changed it by running [swf:plan-overview](../plan-overview/SKILL.md) before you reply, and keep the page's link in the draft. A session that [can't publish](../plan-overview/SKILL.md#when-the-session-cant-publish) has no link.
+
 ## 3. Bring in other skills when they earn it
 
 - **`swf:thinking`** when the option space is open (brainstorm mode) or one either/or is expensive to get wrong (steelman mode).
-- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the vision rules, the Horizon lines and the conventions sheet word for word. Bring its report back in the short-loop shape; the full report stays in the draft.
+- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the vision rules, the Horizon lines and the conventions sheet word for word, and the overview page's link, or say there is none yet. Bring its report back in the short-loop shape; the full report stays in the draft, with the page's link it hands back.
 - **`swf:explore`** when the goal is a number and the path to it is unknown ("cut load time 80%", "halve the test suite"): the plan becomes an explore card, and the distill cards come later. Steps 5 to 7 then take the [explore branch](#explore-card-instead).
 - **Project skills for grounding:** the UI, route, schema or worker skill tells you what is cheap and what is expensive here. Read them before sizing.
 - **`swf:triage-card`** for existing cards the idea touches: fold them in, supersede them or leave them, and say which.
@@ -84,9 +86,10 @@ Follow the project's card conventions for every field, and the verbs' rules for 
 
 1. `file` the epic (or the single card) first, then each child, and `nest` each child under the epic. Each child holds its goal, acceptance criteria, the files or areas it owns, and the project skills it must follow.
 2. `link` the children `blocks` in build order, matching the brief's `Needs` column.
-3. `edit` the epic's description to hold the [run brief](references/run-brief.md), with the real keys in its slices table.
-4. Record architecture decisions where the project keeps them, then `comment` the full design on the epic and point the brief's **Design** line at it. Write SRS rows per section 6 of the conventions pass.
+3. `edit` the epic's description to hold the [run brief](references/run-brief.md), with the real keys in its slices table and the overview page's link, when there is one, on its **Overview:** line.
+4. Record architecture decisions where the project keeps them, then `comment` the full design on the epic (with its assumptions, user stories and failure modes) and point the brief's **Design** line at it. Write SRS rows per section 6 of the conventions pass.
 5. `read` everything back: each child's parent, each `blocks` link from both sides, the brief's [required parts](references/run-brief.md#rules). Only then make the epic plan-ready ([the steps](references/run-brief.md#making-a-card-plan-ready)).
+6. Update the [overview page](../plan-overview/SKILL.md), when there is one: the cards are filed, and each slice links to its card.
 
 ### Explore card instead
 
@@ -98,8 +101,8 @@ When the plan is an explore (step 3), file **one card** and no children. Its des
 
 ## Report
 
-Under **Done** (`swf:where-we-stand`'s `references/end-of-turn.md`; an ask the build waits on goes above it, under **Needs you**): the plan in two or three lines; the epic as a link with its key and title, and how many children it lists in build order; where the decisions are recorded. A single card is its own link. Leave out the children's titles, how the plan was researched and how it was filed.
+Under **Done** (`swf:where-we-stand`'s `references/end-of-turn.md`; an ask the build waits on goes above it, under **Waiting on you**): the plan in two or three lines; the epic as a link with its key and title, and how many children it lists in build order; the overview page as a link, when there is one; where the decisions are recorded. A single card is its own link. Leave out the children's titles, how the plan was researched and how it was filed.
 
 ## Check
 
-Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`, and its size and `ready status` where the profile sets them. For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; an `idea.md` this plan started from reads `handed off` with the epic's or card's key, committed and pushed; no main checkout's branch was switched; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.
+Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`, and its size and `ready status` where the profile sets them; a plan of more than one card has its overview page's link in the brief, and the page passes [its own check](../plan-overview/SKILL.md#check) (a session that [can't publish](../plan-overview/SKILL.md#when-the-session-cant-publish) has no link, and may have no page). For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; an `idea.md` this plan started from reads `handed off` with the epic's or card's key, committed and pushed; no main checkout's branch was switched; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.

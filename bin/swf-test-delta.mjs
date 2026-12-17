@@ -2,9 +2,10 @@
 // The test delta of a branch: test cases added and removed since it left its base, and the suite's size at
 // both ends. A number for the PR body and the pre-PR review, not a limit (issue #142).
 //
-//   node ~/.claude/swf/bin/swf-test-delta.mjs [<dir>] [--base <branch or ref>] [--json]
+//   node ~/.claude/swf/bin/swf-test-delta.mjs [<dir>] [--base <branch or ref>] [--scope <repo folder>] [--json]
 //
-// The base defaults to origin's default branch; the whole repo is counted from any folder in it. Cases are
+// The base defaults to the profile's `base branch`, else origin's default branch; the whole repo is counted from any folder in it,
+// or only the test files under `--scope` (a repo-relative folder with `/` separators; upkeep's test-purge due check, #145). Cases are
 // counted by their declaration line, so the count is an estimate for suites that generate cases in a loop,
 // and a test-named fixture counts as a test file. Exit 1: it couldn't count (not a repo, no base).
 //
@@ -13,6 +14,7 @@
 // A table-driven `t.Run(tc.name, ...)` has no literal and is not counted: Go's common loop-generated case.
 import { execFileSync } from 'node:child_process';
 import { isMain } from './swf-cli.mjs';
+import { profiledBase } from './swf-profile.mjs';
 import { isTestPath } from './swf-rule-triggers.mjs';
 
 export class DeltaError extends Error {}
@@ -50,8 +52,13 @@ const tryRun = (git, ...args) => {
   }
 };
 
-function resolveBase(git, base) {
-  const candidates = base ? [base, `origin/${base}`] : [tryRun(git, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'), 'origin/main', 'origin/master', 'main', 'master'];
+// A HEAD already on the profiled base (the base branch itself, as in a release PR) would show an empty delta
+// against it, so origin's default branch is its base.
+const onBase = (git, ref) => tryRun(git, 'merge-base', '--is-ancestor', 'HEAD', ref) !== null;
+
+function resolveBase(git, base, profiled) {
+  const fromProfile = profiled && !onBase(git, `origin/${profiled}`) ? `origin/${profiled}` : null;
+  const candidates = base ? [base, `origin/${base}`] : [fromProfile, tryRun(git, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'), 'origin/main', 'origin/master', 'main', 'master'];
   for (const ref of candidates.filter(Boolean)) {
     const sha = tryRun(git, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
     if (sha) return { ref, sha };
@@ -59,13 +66,24 @@ function resolveBase(git, base) {
   throw new DeltaError(base ? `base ${base} not found.` : 'no base branch found; pass --base.');
 }
 
-// Test cases in the whole tree at `rev` (blobs only: a submodule named like a test is not one), read in one
-// batch by object id, so a path's spelling never reaches cat-file.
-function suiteAt(git, top, rev) {
+// `scope` is a repo-relative folder with `/` separators, `.` for the whole repo.
+const inScope = (scope) => (path) => scope === '.' || path === scope || path.startsWith(`${scope}/`);
+
+function checkScope(scope) {
+  if (scope === '.') return scope;
+  if (!scope || /\\|^\/|\/$|^[A-Za-z]:/.test(scope) || scope.split('/').some((s) => s === '' || s === '.' || s === '..')) {
+    throw new DeltaError(`scope ${scope} is not "." or a repo-relative folder with / separators.`);
+  }
+  return scope;
+}
+
+// Test cases in the tree at `rev` under `scope` (blobs only: a submodule named like a test is not one), read in
+// one batch by object id, so a path's spelling never reaches cat-file.
+function suiteAt(git, top, rev, scope = '.') {
   const blobs = git('ls-tree', '-r', '--full-tree', '-z', rev)
     .split('\0')
     .map((entry) => /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(entry))
-    .filter((m) => m && isTestPath(m[2]))
+    .filter((m) => m && isTestPath(m[2]) && inScope(scope)(m[2]))
     .map((m) => m[1]);
   if (!blobs.length) return { files: 0, cases: 0 };
   const out = execFileSync('git', ['-C', top, 'cat-file', '--batch'], { input: blobs.join('\n') + '\n', maxBuffer: 1 << 30, windowsHide: true });
@@ -131,17 +149,33 @@ function changedFiles(text) {
   return out;
 }
 
-export function testDelta(dir = process.cwd(), { base } = {}) {
+const repoTop = (dir) => {
   const top = tryRun(run(dir), 'rev-parse', '--show-toplevel');
   if (!top) throw new DeltaError(`${dir} is not a git repo.`);
+  return top;
+};
+
+// The test files and cases under `scope` at `rev`, or null when `rev` isn't a commit here.
+export function suiteCases(dir, rev, scope = '.') {
+  const top = repoTop(dir);
   const git = run(top);
-  const { ref, sha } = resolveBase(git, base);
+  const sha = tryRun(git, 'rev-parse', '--verify', '--quiet', `${rev}^{commit}`);
+  return sha ? suiteAt(git, top, sha, checkScope(scope)) : null;
+}
+
+export function testDelta(dir = process.cwd(), { base, scope = '.' } = {}) {
+  checkScope(scope);
+  const top = repoTop(dir);
+  const git = run(top);
+  const { ref, sha } = resolveBase(git, base, base ? null : profiledBase(top));
   const from = tryRun(git, 'merge-base', sha, 'HEAD');
   if (!from) throw new DeltaError(`HEAD shares no history with ${ref}.`);
-  const diff = git('diff', '--no-color', '--no-ext-diff', '--unified=0', '-M', from, 'HEAD');
-  const touched = changedFiles(git('diff', '--raw', '-z', '-M', from, 'HEAD')).filter(({ path }) => isTestPath(path));
+  const paths = scope === '.' ? [] : ['--', scope];
+  const diff = git('diff', '--no-color', '--no-ext-diff', '--unified=0', '-M', from, 'HEAD', ...paths);
+  const touched = changedFiles(git('diff', '--raw', '-z', '-M', from, 'HEAD', ...paths)).filter(({ path }) => isTestPath(path) && inScope(scope)(path));
   return {
     base: ref,
+    ...(scope === '.' ? {} : { scope }),
     mergeBase: from.slice(0, 12),
     files: {
       added: touched.filter(({ status }) => status === 'A' || status === 'C').length,
@@ -149,7 +183,7 @@ export function testDelta(dir = process.cwd(), { base } = {}) {
       changed: touched.filter(({ status }) => !'ACD'.includes(status)).length,
     },
     cases: diffCases(diff),
-    suite: { before: suiteAt(git, top, from), after: suiteAt(git, top, 'HEAD') },
+    suite: { before: suiteAt(git, top, from, scope), after: suiteAt(git, top, 'HEAD', scope) },
   };
 }
 
@@ -159,24 +193,27 @@ export function deltaLine(d) {
   const { added, removed, edited } = d.cases;
   const { before, after } = d.suite;
   return (
-    `Test delta vs ${d.base}: cases +${added} added, -${removed} removed, ${edited} edited (net ${signed(added - removed)}); ` +
+    `Test delta vs ${d.base}${d.scope ? ` in ${d.scope}` : ''}: cases +${added} added, -${removed} removed, ${edited} edited (net ${signed(added - removed)}); ` +
     `files +${d.files.added} new, -${d.files.deleted} deleted, ${d.files.changed} changed; ` +
     `suite ${before.cases} -> ${after.cases} cases in ${before.files} -> ${after.files} files.`
   );
 }
 
 export function main(argv = process.argv.slice(2)) {
-  const opts = { base: undefined, json: false, dir: process.cwd() };
+  const opts = { base: undefined, scope: '.', json: false, dir: process.cwd() };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--base') {
       if (!argv[i + 1] || argv[i + 1].startsWith('-')) throw new DeltaError('--base needs a branch or ref.');
       opts.base = argv[++i];
+    } else if (argv[i] === '--scope') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('-')) throw new DeltaError('--scope needs a repo-relative folder, or "." for the whole repo.');
+      opts.scope = argv[++i];
     }
     else if (argv[i] === '--json') opts.json = true;
     else if (!argv[i].startsWith('-')) opts.dir = argv[i];
     else throw new DeltaError(`unknown option ${argv[i]}.`);
   }
-  const d = testDelta(opts.dir, { base: opts.base });
+  const d = testDelta(opts.dir, { base: opts.base, scope: opts.scope });
   return opts.json ? JSON.stringify(d, null, 2) : deltaLine(d);
 }
 

@@ -67,7 +67,7 @@ Also drafted, for the user to apply:
 - **The cause**, if a context file or contributing guide uses a retired name or tells contributors to
   name things per feature: quote the line and draft the replacement.
 
-## Appendix (catalog folder, not the report)
+## Appendix (work folder)
 
 - Every claim with its cites and sense counts (`claims.jsonl`).
 - Resolved since last run: concepts `reuse` reported removed.

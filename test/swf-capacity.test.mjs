@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ancestors, assess, countProcesses, EXIT_NO_ROOM, gatherLoad, limits, loadChecks, parsePs, parseVmStat, settleCpu } from '../bin/swf-capacity.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-capacity.mjs');
 const GB = 1024 ** 3;
@@ -171,7 +172,7 @@ const runCli = ({ snapshot, sessions = [], config = {}, args = [] }) => {
   sessions.forEach((s) => writeFileSync(join(sessionsDir, `${s.pid}.json`), JSON.stringify(s)));
   writeFileSync(join(root, 'snapshot.json'), JSON.stringify(snapshot));
   writeFileSync(join(root, 'config.json'), JSON.stringify(config));
-  return spawnSync(process.execPath, [CLI, ...args], {
+  return runScript(CLI, args, {
     env: {
       ...process.env,
       SWF_CONFIG: join(root, 'config.json'),
@@ -179,7 +180,6 @@ const runCli = ({ snapshot, sessions = [], config = {}, args = [] }) => {
       SWF_HOOK_SESSIONS_DIR: sessionsDir,
       SWF_HOOK_SKIP_PID_CHECK: '1',
     },
-    encoding: 'utf8',
   });
 };
 
@@ -248,6 +248,24 @@ test('the asking session never counts against its own class cap, and the summary
   assert.equal(busyMachine.machineFull, true);
   assert.equal(busyMachine.summary, 'the machine is busy (CPU 90%) and 2 sessions are already working in heavy repos (a, b)');
   assert.equal(assess(machine()).summary, '');
+});
+
+test('only a refusal on CPU points at the performance docs, and never inside the summary people are shown', () => {
+  const pointer = 'high CPU with no busy process to blame: https://github.com/MichaelLeeHobbs/software-factory/tree/main/docs/performance';
+  const classCap = { candidate: repo('x', 'heavy'), working: [at('a', 'heavy'), at('b', 'heavy')] };
+  const cases = [
+    [{ cpuPercent: 90 }, pointer, 'the machine is busy (CPU 90%)'],
+    [{ cpuPercent: 90, freeBytes: 2 * GB }, pointer, 'the machine is busy (CPU 90%) and memory is low (2 GB free)'],
+    [{ freeBytes: 2 * GB }, undefined, 'memory is low (2 GB free)'],
+    [{ load: classCap }, undefined, '2 sessions are already working in heavy repos (a, b)'],
+    [{}, undefined, ''],
+  ];
+  for (const [over, see, summary] of cases) {
+    const out = assess(machine(over));
+    assert.equal(out.summary, summary);
+    assert.equal(out.see, see, summary || 'room');
+    assert.equal('see' in out, see !== undefined, summary || 'room');
+  }
 });
 
 const profiledRepo = (root, name, lines) => {

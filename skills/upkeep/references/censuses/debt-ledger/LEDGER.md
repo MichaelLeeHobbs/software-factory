@@ -13,7 +13,7 @@ Use `clean-code/` inside your agent's project configuration folder, or `.clean-c
 Replace `report.md` only after this run's own checks are done. Then append exactly one line to `clean-code/ledger.jsonl` with the append tool (below), pass or fail:
 
 ```
-{"skill":"debt-ledger","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"blanket","value":<n>,"comparable":"mode=full;patterns=<64 hex>;spec=1","report":"<path to report.md>"}
+{"skill":"debt-ledger","scope":".","at":"2026-11-15T14:02:00Z","commit":"<full hash>","check":"pass","degraded":false,"metric":"blanket","value":<n>,"comparable":"mode=full;patterns=<64 hex>;spec=1","report":"<path to report.md>","tokens":<n>,"files":<n>}
 ```
 
 | Field | Value |
@@ -48,6 +48,18 @@ Write every JSONL file sorted, one compact object per line, so a re-run's change
 **Never in the ledger:** comment text, blame output, author names or emails, the built tool, canaries,
 and anything else temporary. The hash identifies an item without its text, so a token or hostname left in
 a comment is not copied into a second file.
+
+## Kept and committed
+
+| File | Kind |
+|---|---|
+| `report.md` | record |
+| `settled.jsonl` | record |
+| `items.jsonl` | state |
+| `baselines.jsonl` | state |
+| `ruleoffs.jsonl` | state |
+| `patterns.jsonl` | state |
+| `history.jsonl` | state |
 
 ## Re-running
 

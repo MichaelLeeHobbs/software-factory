@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { branchPrune, main } from '../bin/swf-branch-prune.mjs';
 import { globToRegExp } from '../bin/swf-cli.mjs';
-import { branchWork, gitRunner, parseMergeTree } from '../bin/swf-branch-work.mjs';
+import { branchWork, commonAncestor, gitRunner, parseMergeTree } from '../bin/swf-branch-work.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
 
 let dir;
@@ -57,6 +57,78 @@ test('squash, rebase and merge-commit merges all count as merged; unmerged work 
   assert.equal(res.skipped.base, 1);
 });
 
+test('a cherry-picked branch counts as merged when every fork point carries the same second', (t) => {
+  process.env.GIT_COMMITTER_DATE = `@${git(wt, 'log', '-1', '--format=%ct')} +0000`;
+  t.after(() => delete process.env.GIT_COMMITTER_DATE);
+  const tip = branch('picked', ['r.txt', 'r1\n']);
+  commit('other.txt', 'o\n', 'main moves on before the pick');
+  git(wt, 'cherry-pick', tip);
+  commit('r.txt', 'changed on main\n', 'main moves r.txt on');
+  branch('parked', ['p.txt', 'p1\n']);
+  pushMain();
+  const res = prune();
+  assert.deepEqual([res.wouldDelete, res.how['patch-id']], [['picked'], 1]);
+  assert.deepEqual(res.unmerged.map((b) => b.name), ['parked']);
+});
+
+test('a cherry-picked branch counts as merged when a later fork point is stamped before its ancestor, in either branch order', (t) => {
+  process.env.GIT_COMMITTER_DATE = `@${Number(git(wt, 'log', '-1', '--format=%ct')) - 100} +0000`;
+  t.after(() => delete process.env.GIT_COMMITTER_DATE);
+  const picked = { name: 'picked', sha: branch('picked', ['r.txt', 'r1\n']) };
+  commit('other.txt', 'o\n', 'main moves on before the pick');
+  git(wt, 'cherry-pick', picked.sha);
+  commit('r.txt', 'changed on main\n', 'main moves r.txt on');
+  const parked = { name: 'parked', sha: branch('parked', ['p.txt', 'p1\n']) };
+  const run = gitRunner(wt, Date.now() + 60000);
+  for (const tips of [[picked, parked], [parked, picked]]) {
+    const { results } = branchWork({ run, baseRef: 'main', tips });
+    const order = tips.map((b) => b.name).join(', ');
+    assert.equal(results.get('picked').how, 'patch-id', order);
+    assert.equal(results.get('parked').verdict, 'work', order);
+  }
+});
+
+test('the common ancestor of many commits is the same however few go into each git call', () => {
+  const expected = commit('b.txt', 'b\n', 'where the first branch starts');
+  const tips = ['one', 'two', 'three', 'four'].map((name) => {
+    const tip = branch(name, [`${name}.txt`, 'x\n']);
+    commit('b.txt', `after ${name}\n`, `main moves on after ${name}`);
+    return tip;
+  });
+  const real = gitRunner(wt, Date.now() + 60000);
+  for (const shas of [tips, tips.toReversed()]) {
+    for (const [chunk, calls] of [[1, 3], [2, 2], [400, 1]]) {
+      let made = 0;
+      const run = (args) => {
+        made++;
+        return real(args);
+      };
+      assert.equal(commonAncestor(run, shas, chunk), expected, `chunk ${chunk}`);
+      assert.equal(made, calls, `git calls at chunk ${chunk}`);
+    }
+  }
+});
+
+test('commits from unrelated histories have no common ancestor, also when a later call would follow', () => {
+  const base = git(wt, 'rev-parse', 'main');
+  git(wt, 'switch', '--quiet', '--orphan', 'pages');
+  const pages = commit('index.html', 'x\n', 'pages');
+  git(wt, 'switch', '--quiet', '--force', 'main');
+  const next = commit('b.txt', 'b\n', 'main moves on');
+  assert.equal(commonAncestor(gitRunner(wt, Date.now() + 60000), [base, pages, next], 1), null);
+});
+
+test('the commits of one common-ancestor call fit a Windows command line, SHA-256 ids included', () => {
+  const ids = Array.from({ length: 1000 }, (_, i) => i.toString(16).padStart(64, '0'));
+  const sent = [];
+  commonAncestor((args) => {
+    sent.push(args);
+    return ids[0];
+  }, ids);
+  assert.deepEqual([...new Set(sent.flatMap((args) => args.slice(2)))], ids);
+  for (const args of sent) assert.ok(args.join(' ').length < 32000, `${args.join(' ').length} characters`);
+});
+
 test('a squash merge that main later rewrote is found only through the merged change head', () => {
   const tip = branch('sq', ['c.txt', 'c1\n'], ['c.txt', 'c1\nc2\n']);
   squash('sq');
@@ -79,6 +151,23 @@ test('a branch made from origin/main tracks origin/main and is still a candidate
   const res = prune({ fetch: true });
   assert.deepEqual(res.wouldDelete.sort(), ['from-main', 'gone']);
   assert.equal(res.skipped.liveUpstream, 1);
+});
+
+test("the profile's base branch is the base, and neither it nor origin's default branch is ever a candidate", () => {
+  commit('CLAUDE.md', '## Factory profile\n\n```\ntracker: github-issues\nhost: github\nbase branch: next\n```\n', 'profile');
+  pushMain();
+  git(wt, 'switch', '--quiet', '-c', 'next');
+  commit('n.txt', 'n\n', 'next moves on');
+  git(wt, 'push', '--quiet', 'origin', 'next');
+  git(wt, 'branch', '--quiet', 'done', 'next');
+  git(wt, 'switch', '--quiet', 'main');
+  git(wt, 'branch', '--quiet', 'trunk', 'main');
+  git(wt, 'push', '--quiet', 'origin', 'trunk');
+  git(wt, 'remote', 'set-head', 'origin', 'trunk');
+  const res = prune();
+  assert.equal(res.base, 'origin/next');
+  assert.deepEqual(res.wouldDelete, ['done']);
+  assert.equal(res.skipped.base, 3, 'main, next and trunk, the default branch');
 });
 
 test('checked-out, recently touched and kept-by-pattern branches are never candidates', () => {
