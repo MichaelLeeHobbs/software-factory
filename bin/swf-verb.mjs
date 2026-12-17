@@ -114,7 +114,7 @@ export class VerbRun {
     }
   }
 
-  // `record` describes the write once it is made: { did: '<past tense>', ... }.
+  // `record` describes the write once twg accepts it: { sent: '<noun phrase>', ... }.
   write(name, flags, record) {
     const r = runTwg(this.args(name, flags), { env: this.env });
     const command = `twg ${this.calls[name].command}`;
@@ -142,9 +142,9 @@ export async function runVerb({ argv, usage, act, ...options }) {
     line = `OK ${detail.verb} ${detail.key} ${truth}`;
   } catch (e) {
     exit = e instanceof VerbError ? e.exit : EXIT.twg;
-    const done = detail.writes.map((w) => w.did).join(', ');
+    const done = detail.writes.map((w) => w.sent).join(', ');
     Object.assign(detail, { step: run.step, error: e.message }, e instanceof VerbError ? e.detail : { stack: e.stack });
-    line = `FAIL ${detail.verb ?? '-'} step=${run.step} ${detail.key ?? '-'} ${done ? `already done: ${done}; then ` : ''}${e.message}`;
+    line = `FAIL ${detail.verb ?? '-'} step=${run.step} ${detail.key ?? '-'} ${done ? `already sent: ${done}; then ` : ''}${e.message}`;
   }
   process.stdout.write(`${oneLine(line)}\n${JSON.stringify(detail, null, 2)}\n`);
   return exit;

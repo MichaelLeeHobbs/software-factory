@@ -12,6 +12,7 @@
 // For swf-card, whose shapes are written by hand, not recorded:
 //   comments: { KEY: [{ body, created }] }, commentShape: 'plain' | 'html' | 'adf'
 //   transitions: { KEY: [{ id, name, toName, category, ...screen fields }] }
+//   storedAs: { <fieldId>: value }   what a field sent with a transition is kept as, null to lose it; else { name: <sent> }
 //   statuses: { PROJECT: [{ name, category }] }
 //   blocked: [[issue, ...], ...]   the pages a query answers with
 //   refuse / drop: [{ call: '<command words>', flag, nth, status, stderr }]   fail, or silently lose, the calls of that
@@ -127,6 +128,12 @@ if (cmd === 'jira workitem get') {
   else {
     const chosen = transitions.find((t) => t.id === opt('--transition-id')) ?? fail(1, 'fake twg: no such transition');
     if (!dropped) state.fields[key].status = { name: chosen.toName, statusCategory: chosen.category };
+    for (const field of opts('--field')) {
+      const [, name, value] = /^([^=]+)=([\s\S]*)$/.exec(field);
+      const known = [...(chosen.requirements ?? []), ...(state.meta?.[key] ?? [])].find((f) => [f.id, f.name].some((n) => n.toLowerCase() === name.toLowerCase()));
+      const id = known?.id ?? fail(1, `Field "${name}" is not on the screen`);
+      state.fields[key][id] = id in (state.storedAs ?? {}) ? state.storedAs[id] : { name: value };
+    }
     save();
     process.stdout.write(`Transitioned ${key} → ${chosen.toName} (transition-id: ${chosen.id}).\n`);
   }

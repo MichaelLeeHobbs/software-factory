@@ -1,8 +1,8 @@
 ---
 name: jira
 description: >-
-  The Jira tracker adapter: maps the factory's card verbs onto twg, with read-back, transition
-  discovery and claims; the only home of twg commands. Use when a skill does a card step "with the
+  The Jira tracker adapter: maps the factory's card verbs onto twg, with read-back, checked
+  status changes and claims; the only home of twg commands. Use when a skill does a card step "with the
   verbs" and the profile says `tracker: jira`. NOT for PRs or CI.
 metadata:
   group: "Adapters"
@@ -47,17 +47,17 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 
 ## Status verbs
 
-`swf-card.mjs` checks everything that can refuse before it writes, and reads back what it wrote. Its first line is the verdict, `OK …` or `FAIL … step=<step> …`; the JSON under it has every write already on the card (`writes`), `unblocks`, `notes` and twg's full error. Run it from the repo, or pass `--repo <dir>`; a reason with quotes or several lines goes in a file, with `--reason-file <f>`. By exit code:
+`swf-card.mjs` checks everything that can refuse before it writes, and reads back what it wrote. Its first line is the verdict, `OK …` or `FAIL … step=<step> …`; the JSON under it has every write twg accepted (`writes`), what the card now holds (`readBack`), `unblocks`, `notes` and twg's full error. Run it from the repo, or pass `--repo <dir>`; a reason with quotes or several lines goes in a file, with `--reason-file <f>`. By exit code:
 
 - **0:** done. Pass on what the verdict says it skipped, and the cards it unblocked.
 - **1:** refused. Never work around it with twg or another status.
-  - A required field: ask the human for its value and pass it with `--field "<name>=<value>"`. Never choose one, a Resolution above all.
+  - A required field: ask the human for its value and pass it with `--field "<name>=<value>"`. Never choose one, a Resolution above all. A name no screen lists: correct it from the list in the verdict.
   - A status the board lacks: tell the human. For Review with `finish: review`, offer `finish: done` or adding the status.
   - Several statuses to reopen to: ask which, and pass `--to "<status>"`.
   - Archived: put the note on the card you're working, naming the refused key.
-  - A refused write or a read-back that doesn't match: quote the error and say what `writes` shows is already done. Once the cause is fixed, run the same command again; it skips what is there.
+  - A refused write or a read-back that doesn't match: quote the error and say what was already sent (`writes`) and what the card holds. Once the cause is fixed, run the same command again; it skips what is there.
 - **2:** fix the arguments, the profile or the config it names.
-- **4:** a twg read failed, or twg changed (a missing flag, output it can't read). Quote it, and don't make the move by hand.
+- **4:** a twg read failed, or twg changed (a missing flag, output it can't read). Quote it, and don't make the move by hand. At `step=read-back` the writes were sent, but a field's value couldn't be compared: tell the human which field to check on the card.
 - **77:** as in [Refusals and check](#refusals-and-check).
 
 ## Sizes

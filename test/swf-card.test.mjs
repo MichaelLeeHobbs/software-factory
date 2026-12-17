@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bodyIs, categoryOf, screenFields } from '../bin/swf-card.mjs';
+import { bodyIs, bodyRepeats, categoryOf, fieldHolds, screenFields } from '../bin/swf-card.mjs';
 import { localDate } from '../bin/swf-cli.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 import { fakeTwgEnv } from './fixtures/twg-env.mjs';
@@ -186,7 +186,7 @@ describe('start', () => {
   it('a refused Start date exits 1 and says the card did move; a rerun sets only the date', () => {
     card('To Do', { refuse: [{ call: 'jira workitem update', nth: 1, stderr: 'Field refused\nby the screen\n' }] });
     const r = run('start', KEY);
-    refuses(r, 1, 'start-date', /already done: moved to In Progress; then .*Field refused by the screen/);
+    refuses(r, 1, 'start-date', /already sent: the move to In Progress; then .*Field refused by the screen/);
     assert.deepEqual(r.json.writes.map((w) => w.step), ['transition']);
     assert.equal(r.json.twg, 'Field refused\nby the screen\n\n');
     const again = run('start', KEY);
@@ -204,8 +204,34 @@ describe('the transition', () => {
 
   it('prefers one whose screen lists every given field, and passes the values on', () => {
     card('In Progress', { transitions: { [KEY]: [to('41', 'Done'), to('42', 'Done', needs('Resolution'))] } });
-    assert.equal(run('close', KEY, 'done', '--reason', WHY, '--field', 'Resolution=Fixed').exit, 0);
+    const r = run('close', KEY, 'done', '--reason', WHY, '--field', 'Resolution=Fixed');
+    assert.equal(r.exit, 0, r.line);
     assert.equal(writes()[1], `${moved(42)} --field Resolution=Fixed`);
+    const { id, name } = { id: 'resolution', name: 'Resolution' };
+    assert.deepEqual(ctx.state().fields[KEY].resolution, { name: 'Fixed' });
+    assert.deepEqual(r.json.writes[1].fields, [{ id, name, value: 'Fixed' }]);
+    assert.deepEqual(r.json.readBack.fields, [{ id, name, value: { name: 'Fixed' } }]);
+  });
+
+  it('refuses a field no screen lists, by name, before it writes', () => {
+    card('In Progress', { transitions: { [KEY]: [to('41', 'Done'), to('42', 'Done', { requirements: [{ id: 'resolution', name: 'Resolution', required: false }] })] } });
+    refuses(run('close', KEY, 'done', '--reason', WHY, '--field', 'Resolutoin=Fixed'), 1, 'transition', /no transition to "Done" takes "Resolutoin": the screen lists "Resolution"$/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('makes a move whose screen twg does not describe, says so, and still reads a given field back', () => {
+    const transitions = { [KEY]: [to('41', 'Done', { hasScreen: true })] };
+    card('In Progress', { transitions, meta: { [KEY]: [{ id: 'customfield_5', name: 'Team' }] }, storedAs: { customfield_5: null } });
+    const r = run('close', KEY, 'done', '--reason', WHY, '--field', 'Team=A');
+    refuses(r, 1, 'read-back', /"Team" reads null, not A/);
+    assert.match(r.json.notes.join(), /transition 41 has fields twg's output didn't list/);
+  });
+
+  it('exits 4 when a field reads back in a form it cannot compare', () => {
+    card('In Progress', { transitions: { [KEY]: [to('41', 'Done', needs('Resolution'))] }, storedAs: { resolution: { accountId: 'a1' } } });
+    const r = run('close', KEY, 'done', '--reason', WHY, '--field', 'Resolution=Fixed');
+    refuses(r, 4, 'read-back', /already sent: the reason as a comment, the move to Done with "Resolution"; then can't tell whether "Resolution" was set/);
+    assert.equal(r.json.readBack.status, 'Done');
   });
 
   it("matches a given field's name in any case", () => {
@@ -313,9 +339,16 @@ describe('close', () => {
 
   it('a rerun after a refused move does not post the reason twice', () => {
     card('In Progress', { refuse: [{ call: 'jira workitem transition', flag: '--transition-id', nth: 1 }] });
-    refuses(run('close', KEY, 'done', '--reason', WHY), 1, 'transition', /already done: commented the reason/);
+    refuses(run('close', KEY, 'done', '--reason', WHY), 1, 'transition', /already sent: the reason as a comment;/);
     assert.equal(run('close', KEY, 'done', '--reason', WHY).exit, 0);
     assert.deepEqual(writes(), [commented(), moved(14), moved(14)]);
+  });
+
+  it('posts a reason that differs from the newest comment only in punctuation', () => {
+    card('In Progress', { comments: { [KEY]: [{ body: '-1', created: '2026-01-01' }] } });
+    const r = run('close', KEY, 'done', '--reason', '+1');
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(r.json.writes[0].sent, 'the reason as a comment');
   });
 
   for (const commentShape of ['html', 'adf']) {
@@ -370,16 +403,20 @@ it('an archived card is refused before any write, system fields counted', () => 
 
 describe('a write twg accepts but Jira loses exits 1 at the read-back', () => {
   for (const [call, flag, args, why] of [
-    ['jira workitem transition', '--transition-id', ['start', KEY], /the status reads "To Do", not "In Progress"/],
+    ['jira workitem transition', '--transition-id', ['start', KEY], /already sent: the move to In Progress, .* the status reads "To Do", not "In Progress"/],
+    [null, undefined, ['close', KEY, 'done', '--reason', WHY, '--field', 'Resolution=Fixed'], /"Resolution" reads null, not Fixed/],
     ['jira workitem update', undefined, ['start', KEY], /the Start date reads null, not /],
     ['jira workitem comment create', undefined, ['close', KEY, 'done', '--reason', WHY], /the comment is not there/],
     ['jira workitem link workitem', undefined, ['close', KEY, 'duplicate-of', 'PROJ-9', '--reason', WHY], /the link to PROJ-9 is not there/],
   ]) {
-    it(call, () => {
+    it(call ?? 'a field sent with the transition', () => {
       // An older copy of the same comment must not pass for the new one.
       const comments = { [KEY]: [{ body: WHY, created: '2025-01-01' }, { body: 'Later', created: '2025-01-02' }] };
-      card('To Do', { drop: [{ call, flag }], comments });
-      refuses(run(...args), 1, 'read-back', why);
+      const transitions = { [KEY]: [to('12', 'In Progress'), to('14', 'Done', { requirements: [{ id: 'resolution', name: 'Resolution', required: false }] })] };
+      card('To Do', { drop: call ? [{ call, flag }] : [], storedAs: { resolution: null }, comments, transitions });
+      const r = run(...args);
+      refuses(r, 1, 'read-back', why);
+      assert.equal(r.json.to, statusNow());
     });
   }
 });
@@ -414,7 +451,7 @@ describe('auth failures exit 77', () => {
     it(`part way through, known ${how}, listing the writes already made`, () => {
       card('To Do', { refuse: [{ call: 'jira workitem comment create', ...failure }] });
       const r = run('close', KEY, 'duplicate-of', 'PROJ-9', '--reason', WHY);
-      refuses(r, 77, 'comment', /already done: linked as a duplicate of PROJ-9/);
+      refuses(r, 77, 'comment', /already sent: the Duplicate link to PROJ-9;/);
       assert.deepEqual(r.json.writes.map((w) => w.step), ['link']);
     });
   }
@@ -471,17 +508,44 @@ it('categoryOf reads a category as a string or an object, by key or name', () =>
   ]) assert.equal(categoryOf(carrier), expected, JSON.stringify(carrier));
 });
 
-it('bodyIs matches the whole text in any body format, not a part of it', () => {
+it('bodyIs matches the whole text in any body format, not a part of it; bodyRepeats lets only white space differ', () => {
   const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'See ' }, { type: 'inlineCard', attrs: { url: 'https://example.com/1' } }] }] };
-  for (const [body, text, expected] of [
+  for (const [body, text, expected, repeats = expected] of [
     ['a <b> c', 'a <b> c', true],
+    ['<p>a  b</p><p>c<br/>d</p>', 'a b\nc\nd', true],
     ['<p>a &lt;b&gt; &amp;&#233;</p>', 'a <b> &é', true],
     [doc, 'See https://example.com/1', true],
     [JSON.stringify(doc), 'See https://example.com/1', true],
-    [{ html: '<p>Done.</p>' }, 'Done', true],
+    [{ html: '<p>Done.</p>' }, 'Done', true, false],
+    ['Works in v1.12', 'Works in v11.2', true, false],
     ['Not done', 'done', false],
-    ['+1', '-1', true],
+    ['+1', '-1', true, false],
     ['--', '!!', false],
     [undefined, 'done', false],
-  ]) assert.equal(bodyIs(body, text), expected, JSON.stringify([body, text]));
+  ]) assert.deepEqual([bodyIs(body, text), bodyRepeats(body, text)], [expected, repeats], JSON.stringify([body, text]));
+});
+
+it('fieldHolds compares a value as Jira prints it with the one given, and is null when it cannot tell', () => {
+  for (const [actual, given, expected] of [
+    ['Fixed', 'fixed', true],
+    ['Fixed', 'Open', false],
+    ['1.1', '1.10', false],
+    [3, '3.0', true],
+    [null, 'Fixed', false],
+    [undefined, 'Fixed', null],
+    [{ id: '1', name: 'Fixed' }, 'Fixed', true],
+    [{ id: '1', name: 'Fixed' }, '1', true],
+    [{ id: '1', name: 'Fixed' }, 'Open', false],
+    [{ id: '1' }, 'Fixed', null],
+    [{ id: '1', value: 'A', child: { value: 'B' } }, '{"value":"A","child":{"value":"C"}}', false],
+    ['Fixed', '{"name":"Fixed"}', true],
+    ['x', '"x"', true],
+    ['{x', '{x', true],
+    [[{ name: 'web' }, { name: 'api' }], 'api, web', true],
+    [[{ name: 'web' }, { name: 'api' }], '["api"]', false],
+    [['a,b'], 'a,b', true],
+    [[], 'web', false],
+    [[{ accountId: 'a1' }], 'me', null],
+    [{ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Note' }] }] }, 'Note', true],
+  ]) assert.equal(fieldHolds(actual, given), expected, JSON.stringify([actual, given]));
 });

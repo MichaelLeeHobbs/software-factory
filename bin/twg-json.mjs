@@ -38,8 +38,14 @@ export function runTwg(args, { env = process.env, timeout } = {}) {
 export function runTwgAsync(args, { env = process.env } = {}) {
   const [cmd, prefix] = twgCommand(env);
   return new Promise((resolve) => {
-    const child = spawn(cmd, [...prefix, ...args], { env, windowsHide: true });
     const result = { status: null, stdout: '', stderr: '' };
+    let child;
+    try {
+      child = spawn(cmd, [...prefix, ...args], { env, windowsHide: true });
+    } catch (error) {
+      // Windows refuses a .cmd or .bat file before the process exists.
+      return resolve({ ...result, error });
+    }
     for (const name of ['stdout', 'stderr']) {
       child[name].setEncoding('utf8');
       child[name].on('data', (text) => (result[name] += text));

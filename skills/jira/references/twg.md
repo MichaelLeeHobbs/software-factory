@@ -1,6 +1,6 @@
 # twg: command forms and traps
 
-The only place in the factory that names `twg` commands. These forms are known good for twg 1.4.8. Look up `twg <command> --help` only for a command not listed here.
+The only skill page that names Jira's `twg` commands; the scripts named below run others themselves. These forms are known good for twg 1.4.8. Look up `twg <command> --help` only for a command not listed here.
 
 `<KEY>` is a card key (`APP-123`); `<BOARD>` is the project key from the profile's `tracker: jira <BOARD>` line. `TJ` below stands for `node ~/.claude/swf/bin/twg-json.mjs`: use it for every twg call whose output you parse.
 

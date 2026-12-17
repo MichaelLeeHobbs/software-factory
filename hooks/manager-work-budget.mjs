@@ -65,9 +65,18 @@ const isCheckSegment = (segment) => {
   return CHECK_SCRIPTS.has(script);
 };
 
-// Separators inside a quoted argument (a close's reason) don't start a command; a double-quoted `$(...)` does run one.
-const withoutQuotedSeparators = (command) =>
-  command.replace(/"(?:[^"\\]|\\[\s\S])*"|'[^']*'/g, (quoted) => (quoted[0] === '"' && /\$\(|`/.test(quoted) ? quoted : quoted.replace(/[;&|\r\n]/g, ' ')));
+// Separators inside a quoted argument (a close's reason) don't start a command. Where Bash and PowerShell could read the
+// quotes differently, or a string could run a command, every separator counts: calling a chore work is the safe mistake.
+const withoutQuotedSeparators = (command) => {
+  // PowerShell takes a curly quote for a straight one.
+  if (/\$\(|[`\r\n‘-„]|\\["']/.test(command)) return command;
+  let unsure = false;
+  const blanked = command.replace(/"[^"]*"?|'[^']*'?/g, (quoted, at) => {
+    if ((at && !/[\s=]/.test(command[at - 1])) || quoted.length < 2 || quoted.at(-1) !== quoted[0]) unsure = true;
+    return quoted.replace(/[;&|]/g, ' ');
+  });
+  return unsure ? command : blanked;
+};
 
 const isCheckCommand = (command) =>
   withoutQuotedSeparators(String(command ?? ''))

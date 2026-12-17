@@ -28,14 +28,15 @@ export const USAGE = `Usage: swf-card.mjs <verb> <KEY> ... [--repo <dir>] [--fie
   --reason-file <file>  the reason from a file, instead of --reason
 
 Prints one line, \`OK <verb> <KEY> <what is now true>\` or \`FAIL <verb> step=<step> <KEY> <why>\`, then the detail as
-JSON: every write made, the read-back, the cards a close unblocks, and twg's full error.
+JSON: every write twg accepted, the read-back, the cards a close unblocks, and twg's full error.
 
 Exit codes:
   0   done, or nothing to do
-  1   refused: a check failed, Jira or twg rejected a write, or the read-back doesn't match. \`writes\` lists what is
-      already on the card
+  1   refused: a check failed, Jira or twg rejected a write, or the read-back doesn't match. \`writes\` lists what was
+      already sent; only \`readBack\` says what is on the card
   2   usage error, or a missing or broken profile or swf config
-  4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag
+  4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag.
+      At step=read-back, the writes were sent but a --field value came back in a form that can't be compared
   77  twg auth failed: run \`twg doctor\` once, then ask the human to run \`twg setup jira --force\``;
 
 export const CALLS = {
@@ -122,26 +123,72 @@ const isField = (field, name) => same(field.id, name) || same(field.name, name);
 
 // Letters and digits only, or the visible characters of a text that has none.
 const essence = (s) => s.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '') || s.replace(/\s/g, '');
+const evenSpaces = (s) => s.replace(/\s+/g, ' ').trim();
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const withoutHtml = (s) =>
-  s.replace(/<\/?[a-z][^>]*>/gi, '').replace(/&(?:#(\d{1,6})|#x([0-9a-f]{1,5})|\w+);/gi, (_, dec, hex) => (dec || hex ? String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16)) : ''));
+  s
+    .replace(/<\/?([a-z][a-z0-9]*)[^>]*>/gi, (_, tag) => (/^(?:br|p|div|li|h\d)$/i.test(tag) ? ' ' : ''))
+    .replace(/&(?:#(\d{1,6})|#x([0-9a-f]{1,5})|(\w+));/gi, (_, dec, hex, name) => (name ? ENTITIES[name] ?? '' : String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16))));
+const BLOCKS = new Set(['paragraph', 'heading', 'listItem', 'hardBreak']);
 const documentText = (node) =>
-  Array.isArray(node) ? node.map(documentText).join('') : isObject(node) ? `${node.text ?? ''}${node.attrs?.text ?? node.attrs?.url ?? ''}${documentText(node.content)}` : '';
+  Array.isArray(node)
+    ? node.map(documentText).join('')
+    : isObject(node)
+      ? `${node.text ?? ''}${node.attrs?.text ?? node.attrs?.url ?? ''}${documentText(node.content)}${BLOCKS.has(node.type) ? ' ' : ''}`
+      : '';
 
-// Whether a comment's body is this text, however twg prints bodies: plain, HTML or Atlassian's document JSON.
-export function bodyIs(body, text) {
-  const wanted = essence(text);
+// The texts a comment's body can stand for, however twg prints bodies: plain, HTML or Atlassian's document JSON.
+function bodyTexts(body) {
   if (typeof body === 'string') {
-    if (body.trimStart().startsWith('{')) {
-      try {
-        if (bodyIs(JSON.parse(body), text)) return true;
-      } catch {
-        // Plain text that happens to open with a brace.
-      }
+    const texts = [body, withoutHtml(body)];
+    if (!body.trimStart().startsWith('{')) return texts;
+    try {
+      return [...texts, ...bodyTexts(JSON.parse(body))];
+    } catch {
+      return texts;
     }
-    return essence(body) === wanted || essence(withoutHtml(body)) === wanted;
   }
-  if (!isObject(body)) return false;
-  return 'content' in body ? essence(documentText(body)) === wanted : Object.values(body).some((v) => bodyIs(v, text));
+  if (!isObject(body)) return [];
+  return 'content' in body ? [documentText(body)] : Object.values(body).flatMap(bodyTexts);
+}
+
+// Whether a body reads back as this text: loose, since Jira can reword punctuation.
+export const bodyIs = (body, text) => bodyTexts(body).some((t) => essence(t) === essence(text));
+// Whether posting this text would repeat the body: only white space may differ, or "-1" would pass for "+1".
+export const bodyRepeats = (body, text) => bodyTexts(body).some((t) => evenSpaces(t) === evenSpaces(text));
+
+const anyAgrees = (verdicts) => verdicts.includes(true) || (verdicts.includes(null) ? null : false);
+const allAgree = (verdicts) => !verdicts.includes(false) && (verdicts.includes(null) ? null : true);
+function agrees(actual, wanted) {
+  if (actual === undefined) return null;
+  if (actual === null || wanted === null) return actual === wanted;
+  if (Array.isArray(actual) || Array.isArray(wanted)) {
+    const held = [actual].flat();
+    const readings = Array.isArray(wanted) ? [wanted] : [[wanted], ...(typeof wanted === 'string' ? [wanted.split(',')] : [])];
+    return anyAgrees(readings.map((list) => held.length === list.length && allAgree(list.map((w) => anyAgrees(held.map((h) => agrees(h, w)))))));
+  }
+  if (isObject(actual) && isObject(wanted)) return allAgree(Object.entries(wanted).map(([k, w]) => agrees(actual[k], w)));
+  if (isObject(wanted)) return agrees(wanted, actual);
+  if (isObject(actual)) {
+    const { name, value, id, key } = actual;
+    if ([name, value, id, key, documentText(actual)].some((v) => typeof v !== 'object' && v !== undefined && same(v, wanted))) return true;
+    // An id that differs says nothing about a name.
+    return [name, value].some((v) => typeof v === 'string' || typeof v === 'number') ? false : null;
+  }
+  return typeof actual === 'number' ? Number(wanted) === actual : same(evenSpaces(String(actual)), evenSpaces(String(wanted)));
+}
+// Whether a field reads back as the value given to --field, which twg parses as JSON where it can: true, false, or null
+// when the two can't be compared.
+export function fieldHolds(actual, given) {
+  let wanted = given;
+  if (/^\s*[{["]/.test(given)) {
+    try {
+      wanted = JSON.parse(given);
+    } catch {
+      // Plain text that opens like JSON.
+    }
+  }
+  return agrees(actual, wanted);
 }
 
 // twg's JSON, or exit 4 when the part a verb needs isn't there.
@@ -152,18 +199,21 @@ function part(run, value, what, ok) {
 
 const listFields = (names) => names.map((n) => `"${n}"`).join(', ');
 
-async function checkWritable({ run, key }) {
+async function checkWritable(c) {
+  const { run, key } = c;
   run.step = 'flags';
   await run.checkFlags(VERBS[run.detail.verb].calls);
   run.step = 'archived';
   const meta = run.read('editFields', { '--id': key, '--include-system-fields': true, '-o': 'json' });
   const fields = part(run, meta?.data?.fields, 'the edit metadata has no data.fields', Array.isArray);
+  c.editable = fields;
   if (!fields.length) run.refuse(`${key} is archived, or you have no permission to edit it: put the note on the card you are working, naming ${key}`);
   return fields;
 }
 
-function readCard({ run, key }, fields) {
-  const items = run.read('card', { '--field': fields, '-o': 'json' }, [key]);
+// An `optional` field missing from the answer is undefined; any other is an error.
+function readCard({ run, key }, fields, optional = []) {
+  const items = run.read('card', { '--field': [...fields, ...optional], '-o': 'json' }, [key]);
   const item = Array.isArray(items) ? items[0] : null;
   if (!item?.ok || !isObject(item.data)) run.twgFailed(`reading ${key} failed`, item?.error ?? items ?? null);
   const card = {};
@@ -171,6 +221,7 @@ function readCard({ run, key }, fields) {
     const from = f in item.data ? item.data : part(run, item.data.fields, `${key} came back without ${f}`, (v) => isObject(v) && f in v);
     card[f] = from[f];
   }
+  for (const f of optional) card[f] = item.data[f] ?? item.data.fields?.[f];
   if (typeof card.status === 'string') card.status = { name: card.status };
   part(run, card.status?.name, `${key}'s status has no name`, (v) => typeof v === 'string' && v);
   return card;
@@ -221,8 +272,9 @@ function listTransitions({ run, key }) {
 
 const destinations = (transitions) => listFields(unique(transitions.map((t) => t.toName))) || 'nowhere';
 
+// The transition to `target` as { id, toName, fields }, `fields` being the given ones with their ids.
 function pickTransition(c, transitions, from, target) {
-  const { run, given } = c;
+  const { run, given, editable } = c;
   const reaching = transitions.filter((t) => same(t.toName, target));
   if (!reaching.length) {
     const board = unique(boardStatuses(c).map((s) => s.name));
@@ -233,8 +285,9 @@ function pickTransition(c, transitions, from, target) {
     const fields = part(run, screenFields(t), `can't read which fields transition ${t.id} requires`, Boolean);
     return {
       transition: t,
+      fields,
+      unlisted: t.hasScreen === true && FIELD_KEYS.every((k) => t[k] === undefined || t[k] === null),
       missing: fields.filter((f) => f.required && !given.some((g) => isField(f, g.name))).map((f) => f.name),
-      takesAll: given.every((g) => fields.some((f) => isField(f, g.name))),
     };
   });
   const usable = options.filter((o) => !o.missing.length);
@@ -242,7 +295,17 @@ function pickTransition(c, transitions, from, target) {
     const needs = unique(options.map((o) => listFields(o.missing))).join(', or ');
     run.refuse(`moving to "${target}" requires ${needs}: ask the human for the value and pass it with --field "<name>=<value>"`, { requiredFields: options.map((o) => ({ transition: o.transition.id, fields: o.missing })) });
   }
-  return (usable.find((o) => o.takesAll) ?? usable[0]).transition;
+  const takes = (o, g) => o.fields.some((f) => isField(f, g.name));
+  const chosen = usable.find((o) => !o.unlisted && given.every((g) => takes(o, g))) ?? usable.find((o) => o.unlisted);
+  if (!chosen) {
+    const stray = given.filter((g) => !usable.some((o) => takes(o, g)));
+    const screens = listFields(unique(usable.flatMap((o) => o.fields.map((f) => f.name)))) || 'no field';
+    run.refuse(`no transition to "${target}" takes ${listFields((stray.length ? stray : given).map((g) => g.name))}${stray.length ? '' : ' together'}: the screen lists ${screens}`);
+  }
+  if (chosen.unlisted) run.note(`the screen of transition ${chosen.transition.id} has fields twg's output didn't list, so a required one could not be checked`);
+  const { id, toName } = chosen.transition;
+  const idOf = (name) => [...chosen.fields, ...editable].find((f) => isField(f, name))?.id ?? name;
+  return { id, toName, fields: given.map((g) => ({ ...g, id: idOf(g.name) })) };
 }
 
 // The transition to `target`, or null when the card is already there.
@@ -255,21 +318,23 @@ function move(c, transition) {
     return;
   }
   run.step = 'transition';
-  const { id, toName } = transition;
-  run.write('move', { '--id': key, '--transition-id': id, '--field': given.map((g) => `${g.name}=${g.value}`) }, { did: `moved to ${toName}`, transition: id });
+  const { id, toName, fields } = transition;
+  const record = { sent: `the move to ${toName}${fields.length ? ` with ${listFields(fields.map((f) => f.name))}` : ''}`, transition: id, ...(fields.length ? { fields } : {}) };
+  run.write('move', { '--id': key, '--transition-id': id, '--field': fields.map((f) => `${f.name}=${f.value}`) }, record);
   run.detail.to = toName;
+  c.sentFields = fields;
 }
 
 function planComment(c) {
   c.run.step = 'comment';
   const bodies = readComments(c);
-  return { before: bodies.filter((b) => bodyIs(b, c.reason)).length, post: !bodies.length || !bodyIs(bodies.at(-1), c.reason) };
+  return { before: bodies.filter((b) => bodyIs(b, c.reason)).length, post: !bodies.length || !bodyRepeats(bodies.at(-1), c.reason) };
 }
 
 function postComment({ run, key, reason }, plan) {
   if (!plan.post) return run.note('the newest comment already gives this reason, so it was not posted again');
   run.step = 'comment';
-  run.write('comment', { '--issue-id': key, '--body': reason, '--body-format': 'plain' }, { did: 'commented the reason' });
+  run.write('comment', { '--issue-id': key, '--body': reason, '--body-format': 'plain' }, { sent: 'the reason as a comment' });
 }
 
 const duplicates = (links, other) => links.some((l) => same(l?.type?.name, 'Duplicate') && l.outwardIssue?.key === other);
@@ -277,22 +342,29 @@ const linksOf = ({ run, key }, card) => part(run, card.issuelinks, `${key}'s iss
 
 // Reads back all this run wrote. `date` is { field, value }.
 function confirm(c, { comment, other, date } = {}) {
-  const { run, key } = c;
+  const { run, key, sentFields = [] } = c;
   const { detail } = run;
   if (!detail.writes.length) return;
   run.step = 'read-back';
-  const card = readCard(c, ['status', ...(other ? ['issuelinks'] : []), ...(date ? [date.field] : [])]);
+  const card = readCard(c, ['status', ...(other ? ['issuelinks'] : []), ...(date ? [date.field] : [])], sentFields.map((f) => f.id));
+  const target = detail.to;
+  detail.to = card.status.name;
   detail.readBack.status = card.status.name;
+  if (sentFields.length) detail.readBack.fields = sentFields.map(({ id, name }) => ({ id, name, value: card[id] }));
   if (date) detail.readBack.startDate = card[date.field];
   if (other) detail.readBack.duplicateOf = duplicates(linksOf(c, card), other) ? other : null;
   if (comment?.post) detail.readBack.reasonComments = readComments(c).filter((b) => bodyIs(b, c.reason)).length;
 
   const wrong = [];
-  if (!same(card.status.name, detail.to)) wrong.push(`the status reads "${card.status.name}", not "${detail.to}"`);
+  if (!same(card.status.name, target)) wrong.push(`the status reads "${card.status.name}", not "${target}"`);
+  const checked = sentFields.map((f) => ({ ...f, holds: fieldHolds(card[f.id], f.value) }));
+  for (const f of checked) if (f.holds === false) wrong.push(`"${f.name}" reads ${JSON.stringify(card[f.id])}, not ${f.value}`);
   if (date && String(card[date.field] ?? '').slice(0, 10) !== date.value) wrong.push(`the ${START_DATE_FIELD_NAME} reads ${JSON.stringify(card[date.field])}, not ${date.value}`);
   if (other && !detail.readBack.duplicateOf) wrong.push(`the link to ${other} is not there`);
   if (comment?.post && detail.readBack.reasonComments <= comment.before) wrong.push('the comment is not there');
   if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
+  const unsure = checked.filter((f) => f.holds === null);
+  if (unsure.length) run.twgFailed(`can't tell whether ${listFields(unsure.map((f) => f.name))} was set: check it on the card`, unsure.map((f) => ({ id: f.id, value: card[f.id] ?? null })));
 }
 
 async function ready(c) {
@@ -339,7 +411,7 @@ async function start(c) {
   move(c, transition);
   if (date) {
     run.step = 'start-date';
-    run.write('setField', { '--id': key, '--field': `${field}=${date.value}` }, { did: `set the ${START_DATE_FIELD_NAME}`, field, value: date.value });
+    run.write('setField', { '--id': key, '--field': `${field}=${date.value}` }, { sent: `the ${START_DATE_FIELD_NAME}`, field, value: date.value });
   }
   confirm(c, { date });
   const dated = date ? `is ${date.value}` : field ? `stays ${card[field]}` : `not set: ${why}`;
@@ -399,7 +471,7 @@ async function close(c) {
   if (linked) run.note(`the Duplicate link to ${other} was already there`);
   else if (other) {
     run.step = 'link';
-    run.write('link', { '--id': key, '--target-id': other, '--link-type-id': 'Duplicate' }, { did: `linked as a duplicate of ${other}` });
+    run.write('link', { '--id': key, '--target-id': other, '--link-type-id': 'Duplicate' }, { sent: `the Duplicate link to ${other}` });
   }
   postComment(c, comment);
   move(c, transition);
