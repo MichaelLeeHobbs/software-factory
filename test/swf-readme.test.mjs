@@ -78,6 +78,7 @@ const FINE = [
   ['a link to a heading in view whose anchor a fold repeats', `${INTRO}[use](#use)\n\n## Use\n\nText.\n\n${fold('Use from Deno', '<a id="use"></a>')}`],
   ['a link to no heading at all, under a fold on the first line', `${fold('Every flag and its default')}${INTRO}[a](#nowhere)\n`],
   ['the results of an install, under the install heading',`${INTRO}## Install\n\nRun it.\n\n### Results\n\nIt prints a list.\n`],
+  ['a banner wrapped in <p> that stands in for the title', `<p>\n${picture('assets/banner-dark.svg', 'assets/banner-light.svg')}</p>\n\nacme finds the routes nobody calls.\n\n${INSTALL}${fold('Every flag, with its default')}`],
   ['a theme pair written light source first', `${INTRO}${picture('assets/banner-light.svg', 'assets/banner-dark.svg').replace('dark)', 'light)')}`],
 ];
 for (const [name, readme] of FINE) {

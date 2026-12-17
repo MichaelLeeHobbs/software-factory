@@ -23,8 +23,8 @@ Write a fact sheet, `facts.md`, in your scratch folder, not the repo. One line p
 
 - what it is, what it runs on, its licence, where it is published;
 - how to install it, and what a first success prints;
-- every command, option and default;
-- every claim in the current README, marked: true, contradicted by the code, or can't tell.
+- every command, option and default. For a long list, save the `--help` output and point at it;
+- every claim in the current README, marked: true, contradicted by the code, or can't tell. In a large README, mark claims in groups if you like, but check each one holding a number, command, flag, version or path on its own, and list those you didn't check.
 
 ## 2. Ask what the code can't say
 
@@ -41,23 +41,23 @@ Then offer three hooks written for this repo, from plain to funny, each two to f
 
 ## 3. Write it
 
-Scale it to the project. A tool with a story and numbers gets every part below. A small library may need only the banner, the pitch, one code example, install and the licence. In this order:
+Scale it to the project. A tool with a story and numbers gets every part below; a small library may need only the banner, pitch, one code example, install and licence. In this order:
 
-1. **Banner**, with the facts: the name, what it is, what you get, and the best sourced number if there is one.
-2. **One line on what it is**, directly under the title, when there is no banner. Facts come before the hook: a joke above them leaves a visitor not knowing what they are looking at.
+1. **Banner**, with the facts: the name, what it is, what you get, and the best sourced number if there is one. It stands in for the title: put no heading above it.
+2. **One line on what it is**, directly under the title, when there is no banner. Facts come before the hook, or a visitor meets a joke about something they don't know yet.
 3. **Hook**, the one the Dev picked.
 4. **Pitch**: what it does in two or three sentences, with one concrete example.
 5. **Link row** to the sections in view, in a README long enough to scroll.
 6. **Proof**, before install: each number with its source, whose use and which dates, and at least one thing that didn't work if there is one. With no sourced numbers, leave the section out and tell the Dev you did.
 7. **How it works**, as one table.
-8. **Install**: the fewest steps that work, then what a first success looks like.
-9. **Reference**, under a visible heading, in `<details>` blocks. Each `<summary>` says what is inside, such as "Every flag, with its default". Skip it if there is little to look up.
+8. **Install**: the fewest steps that work, then what a first success looks like. A feature the Dev wants near the top goes right after it, as its own visible section.
+9. **Reference**, under a visible heading, in `<details>` folds. Each `<summary>` says what is inside, such as "Every flag, with its default". Skip it if there is little to look up. If there is a lot, give each topic a visible `###` heading, which also keeps old links working, with one or more folds under it.
 
-Don't add a quick-start block or a loop diagram by default. Both were tried under a judge, and neither raised the score.
+Don't add a quick-start block or a loop diagram by default: neither raised a judge's score.
 
-In a rework, every fact in the old README stays, reworded or folded. List for the Dev each claim the code contradicts and what you changed it to. Ask about one whose right wording the code doesn't settle.
+In a rework, every fact in the old README stays, reworded or folded. List for the Dev each claim the code contradicts and what you changed it to. Ask about one whose right wording the code doesn't settle. Before you rename or remove a heading, search the repo for links to it, the tool's own help text included.
 
-GitHub doesn't open a fold when a link points inside it. Link to the visible heading above the fold instead, and name the fold in the text.
+GitHub doesn't open a fold when a link points inside it. Link to the visible heading above it, and name the fold in the text.
 
 ## 4. Make the images
 
@@ -66,7 +66,7 @@ Copy the pair you need from this skill's `assets/` folder into the repo, in `doc
 - the banner: [banner-light.svg](assets/banner-light.svg) and [banner-dark.svg](assets/banner-dark.svg);
 - the number tiles, for three or four sourced numbers: [stats-light.svg](assets/stats-light.svg) and [stats-dark.svg](assets/stats-dark.svg).
 
-Read [references/images.md](references/images.md) first: how to fill them in, serve each pair, write the alt text, and what npm does with them. Skip an image that would only repeat the text.
+Read [references/images.md](references/images.md) first: how to fill them in, serve each pair, write the alt text, and what npm does with them. Skip an image that shows nothing faster than the text does.
 
 ## 5. Check it
 
@@ -74,25 +74,25 @@ Read [references/images.md](references/images.md) first: how to fill them in, se
 node ~/.claude/swf/bin/swf-readme.mjs check README.md
 ```
 
-It prints one line per problem, with how to fix it, and exits 1 until none is left. It checks what is folded, the summaries, the order of proof and install, links into folds, and every image. It can't tell whether a sentence is true, so read the README against the fact sheet line by line yourself, and follow the install steps in an empty folder where that is safe.
+It prints one line per problem, with how to fix it, and exits 1 until none is left. It can't tell whether a sentence is true, so read the README against the fact sheet line by line yourself, and follow the install steps in an empty folder where that is safe.
 
 Show the Dev the result, with the list of contradicted claims. On a public repo the next step makes it public, so wait for their yes.
 
 ## 6. Judge it once
 
 1. Commit on a branch and push it.
-2. Take the screenshots into your scratch folder. Use the file's page on that branch, where the README is on the first screen:
+2. Take the screenshots into your scratch folder. Use the file's page at the full SHA you just pushed, since a branch page can still show the old commit right after a push:
 
    ```
-   node ~/.claude/swf/bin/swf-readme.mjs shots https://github.com/acme/app/blob/<branch>/README.md <scratch folder>/shots
+   node ~/.claude/swf/bin/swf-readme.mjs shots https://github.com/acme/app/blob/<commit sha>/README.md <scratch folder>/shots
    ```
 
-   It needs Chrome, Edge or Chromium; `SWF_BROWSER` names another one. A private repo can't be opened signed out: there, take the same light and dark screenshots with the session's browser tools. With neither, tell the Dev the images weren't seen as GitHub shows them, and have the judge score the rest.
+   It needs Chrome, Edge or Chromium; `SWF_BROWSER` names another one. It can't open a private repo: there, take the same light and dark screenshots with the session's browser tools. With neither, tell the Dev the images weren't seen as GitHub shows them, and have the judge score the rest.
 3. Look at the screenshots yourself, and fix anything broken before spending a judge on it.
 4. Start one fresh agent that had no part in the writing, with the brief in [references/judge.md](references/judge.md).
 5. Make one fix pass on what it found. A finding the fact sheet contradicts is refuted, not followed. Run the check again and push.
 
-Then stop. One judge's score is noisy, so don't chase it with a second round. If the Dev wants to go further and has the `hill-climb` skill installed, offer that.
+Then stop. One judge's score is noisy, so don't chase it with a second round. If the Dev wants more and has the `hill-climb` skill, offer that.
 
 ## 7. Hand it over
 

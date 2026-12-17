@@ -1,6 +1,6 @@
 # The README judge
 
-Give one fresh agent the brief below, with the parts in `{braces}` filled in. Put the evidence in one folder: the screenshots, a copy of the README and the fact sheet. Tell it nothing else: not your reasoning, not what you are proud of, not which criterion worries you.
+Give one fresh agent the brief below, with the parts in `{braces}` filled in. Put the evidence in one folder: the screenshots, a copy of the README, and the fact sheet with any saved output it points at. Tell it nothing else: not your reasoning, not what you are proud of, not which criterion worries you.
 
 Before you send it, decide which criteria can't apply and name them in `{NOT_APPLICABLE}` with the reason. Proof can't apply when the fact sheet has no numbers. Install can't apply to a repo nobody installs. Don't use it to skip a criterion the README is weak on.
 
