@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="60" viewBox="0 0 200 60" role="img" aria-labelledby="t">
+  <title id="t">acme</title>
+  <!-- No <script>, no href="https://example.com/x" and no onload="x()" outside this comment. -->
+  <style>/* url(https://example.com/font.woff2) */ text { font-family: system-ui, sans-serif; }</style>
+  <defs><linearGradient id="g"><stop offset="0" stop-color="#f6f8fa"/></linearGradient><rect id="dot" width="4" height="4"/></defs>
+  <rect width="200" height="60" fill="url(#g)"/>
+  <use href="#dot" x="4"/><use xlink:href="#dot" x="10"/>
+  <image href="data:image/png;base64,iVBORw0KGgo=" width="1" height="1"/>
+  <text x="20" y="36">acme scan --onload=warn url(https://example.com)</text>
+</svg>

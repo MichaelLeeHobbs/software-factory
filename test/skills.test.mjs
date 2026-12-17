@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join, dirname, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { githubSlug } from '../bin/swf-readme.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const skills = join(root, 'skills');
@@ -26,22 +27,13 @@ function prose(text) {
   return withoutFences(text).replace(/`[^`\n]*`/g, '');
 }
 
-function slug(heading) {
-  return heading
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
-    .replace(/ /g, '-');
-}
-
 const anchorCache = new Map();
 function anchors(file) {
   if (!anchorCache.has(file)) {
     const seen = new Map();
     const set = new Set();
     for (const [, heading] of withoutFences(readFileSync(file, 'utf8')).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
-      const base = slug(heading);
+      const base = githubSlug(heading);
       const n = seen.get(base) ?? 0;
       seen.set(base, n + 1);
       set.add(n === 0 ? base : `${base}-${n}`);
@@ -50,12 +42,6 @@ function anchors(file) {
   }
   return anchorCache.get(file);
 }
-
-test('slug follows GitHub heading anchors', () => {
-  assert.equal(slug('Step 0: read the profile'), 'step-0-read-the-profile');
-  assert.equal(slug('Decided, don\'t reopen'), 'decided-dont-reopen');
-  assert.equal(slug('R5. Build and `prove` the tool'), 'r5-build-and-prove-the-tool');
-});
 
 test('every relative link under skills/ resolves, anchors included', () => {
   const broken = [];

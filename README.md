@@ -187,6 +187,7 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 | `plan.weeklyReset` | `upkeep-plan.mjs` | Any one instant the weekly limit resets, ISO with `Z`, for when nothing shows the usage reading; stepped by 7 days to the next reset, so `--weekly <pct>` needs no reset time |
 | `upkeep/plan.jsonl` (file, no key) | `upkeep-run.mjs` | One line per window an upkeep run measured: the start and end readings of one window (the same reset within 10 minutes, a rising percent) and what the run spent after the start reading, written once per run by `finish --weekly`/`--session`. Tokens per percent come from the last 20 lines; a reading includes other sessions' use, so this overstates a run's share. Delete it to start over |
 | `SWF_CLAUDE` (environment) | `swf-model.mjs` | Path to the `claude` executable, for when `claude` on the path is an npm `.cmd` shim that a spawn without a shell cannot start. Point it at `claude.exe` or at the JS file the shim runs (a `.js` path runs under node), never at the `.cmd` itself. An unrecognised failure quotes claude's first output line with only email addresses scrubbed; the sign-in status is never quoted |
+| `SWF_BROWSER` (environment) | `swf-readme.mjs` | Path to the Chrome, Edge or Chromium executable that `shots` runs, when it isn't in a usual install folder (Windows, macOS) or on the path (Linux). Point it at the browser's own executable, never at a `.cmd`, which a spawn without a shell cannot start |
 
 ## Layout
 
