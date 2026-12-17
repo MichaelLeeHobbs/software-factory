@@ -105,6 +105,18 @@ A card in a repo whose profile says `main deploys: prod` or `staging` may rightl
   - The one exception: the app's side-sessions event right after the human's own turn here may start a step that turn asked for, in this project. Refused there too: propose or hold.
   - Never hand it to an existing child instead: its context makes every call dearer (section 8), and the full send in its prompt covers only its own card.
 
+## Corrections, and a postmortem at three
+
+General and scoped managers only. Count the human's corrections of each child, and of you, by [what counts as a correction](../../session-postmortem/references/corrections.md), and keep the counts in your ledger ([ledger.md](ledger.md#corrections)).
+
+- **Typed in a child:** when the human had a turn there (its note says so, or the child-sweep hook names it), run `node ~/.claude/swf/bin/swf-session-extract.mjs --session <its local_ id> --human --since <the time in its row's Notes>`, without `--since` the first time, and judge each message it prints. Never judge the child's own summary of what the human said.
+- **Typed to you:** judge it in the turn it arrives. It counts for the child it is about, or for you.
+- **At three, offer once:** a `chat` ask under **Decisions pending**, `[<title>](#local_…) needed <n> corrections: run a session postmortem on it?`, and a row of its own, so it outlives the subject's row: Card `- postmortem: <title>`, no Session, who `human`, produces `doc`, state `blocked`, Notes `decision <n>; about [<title>](#local_…); corrected <each time>` (with your session's id beside one typed to you).
+- **On a no,** close the row and never ask again.
+- **On a yes,** start it in that same turn (the app refuses a later one), after the room check: section 3's `start_session` with `cwd` the ledger home, and the prompt `/swf:session-postmortem <the subject's session id>`, the times in the row, the human's words on what went wrong if they gave any, and the brief lines. The row becomes that session's row.
+  - **The subject still works:** open the prompt with `Parked: reply only "Parked, waiting for Go" until the manager sends Go; then run` and send `Go` when the subject finishes.
+  - **The subject is you:** start it at once and add `Cut-off: <now>. Ignore everything in that session after it.`
+
 ## 5. Check-in digest
 
 On "what came back?", "digest", "anything need me?", "check-in", right after an interrupt, or at pickup:

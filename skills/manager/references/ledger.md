@@ -22,7 +22,8 @@ type: general
 | APP-990 Retire old upload page | app | [app-990](#local_…) | C:\src\app\.claude\worktrees\app-990 | human | pr | blocked | | 11:05 | answer in child: the old upload URL [ask 4c11f0 todo done v1] |
 | APP-1001 Archive old report jobs | app | [app-1001](#local_…) | | human | decision | blocked | | 11:15 | decision 2 |
 | - dashboard-timeout | reports | - | | claude | pr | held | | 11:25 | dashboard times out on 90 days; done: loads under 2 s; start in the human's next turn |
-| - flaky-login-test | app | [flaky-login-test](#local_…) | | claude | doc | running | | 11:10 | child, not a card; from 2026-12-05/acme-rebuild |
+| - flaky-login-test | app | [flaky-login-test](#local_…) | | claude | doc | running | | 11:10 | child, not a card; corrections 3 to 2026-12-06T17:02:41.118Z, offered; from 2026-12-05/acme-rebuild |
+| - postmortem: flaky-login-test | - | | | human | doc | blocked | | 11:12 | decision 3; about [flaky-login-test](#local_…); corrected 2026-12-05T21:40:03.551Z, 2026-12-06T16:48:09.007Z, 2026-12-06T17:02:41.118Z |
 | APP-1002 Vendor feed format | app | [app-1002](#local_…) | | outside | doc | waiting outside | | 11:20 | vendor support ticket; answer expected 2026-12-09 |
 | APP-1010 Add export button | app | [app-1010](#local_…) | | claude | pr | queued | | 11:30 | queue 1 |
 
@@ -40,6 +41,11 @@ told 11:30
 
 1. APP-1003 and APP-1004 change the same screen: which runs first? a. APP-1003, b. APP-1004. My pick: a, APP-1004 reads its new field. Unblocks both runs. [ask a7f3c1 choice a,b v1]
 2. APP-1001: keep the card? yes or no. My pick: no, the jobs stopped running in October. Unblocks the APP-1001 triage. [ask 9e02bd yesno yes,no v1]
+3. [flaky-login-test](#local_…) needed 3 corrections: run a session postmortem on it? yes or no. My pick: yes, all three were about the same missed limit. [ask 77d0aa chat v1]
+
+## Corrections
+
+- this manager: 1
 
 ## Decided for you
 
@@ -101,6 +107,12 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 
 - **Put off** (the human said snooze, later or park): the row keeps who `human`, and its Notes, or the line under **Decisions pending**, gain `snoozed <today MM-DD>`, with `, back <MM-DD>` when they gave a date. It is out of the open-asks count and off "Anything need me?" until that date, until it blocks a run, or until the human brings it up; then remove the note and count it again. A page row stays open there, so an answer can still come in.
 - **Acked** (the human said ack to an `(ACK)` line under Left open): Notes gain `acked <MM-DD>`. The row stays open and is still checked, but no Where we stand block lists it. Remove the note when it blocks one of your runs. A handover carries both notes with the row.
+
+### Corrections
+
+- **A child's** (runs.md, Corrections): its row's Notes hold `corrections <n> to <time>`, after the who reason and before `from <date>/<slug>`. The time is the last message judged in the child, exactly as the command printed it; a correction typed to you raises `<n>` and leaves the time alone.
+- **Yours:** the line `this manager: <n>` under **Corrections**. It ends with this ledger.
+- Either gains `, offered` once the postmortem is offered, and a no makes that `, declined`. Never offer again on a count with either word.
 
 ## States
 
