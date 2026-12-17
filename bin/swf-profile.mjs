@@ -577,7 +577,7 @@ export function readProfile(repoDir = process.cwd()) {
   return { root, source: result.source, file: join(root, result.source), ok: false, errors: [{ message }], proposal: proposeProfile(remoteUrl) };
 }
 
-const originDefault = (root) => (git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || null;
+export const originDefault = (root) => (git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || null;
 
 // The profile's `base branch`, or null when the profile doesn't set one or can't be read.
 export function profiledBase(repoDir = process.cwd()) {
@@ -600,7 +600,7 @@ const CLOSED_GATE = { merge: 'gated', pace: 'careful', riskGate: 'ask', mainDepl
 const gateOf = (profile) => Object.fromEntries(Object.keys(GATE_KEYS).map((k) => [k, profile[k] ?? null]));
 const stricter = (key, a, b) => (STRICTNESS[key].indexOf(b) > STRICTNESS[key].indexOf(a) ? b : a);
 
-const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+export const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
 
 class Unreadable extends Error {}
 

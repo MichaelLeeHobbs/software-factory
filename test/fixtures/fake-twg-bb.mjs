@@ -1,0 +1,111 @@
+// fake-twg.mjs's `bb` commands, over `state.bb`. Shapes not recorded in the bitbucket skill's notes are written by hand.
+//   prs: { <n>: <Bitbucket pull request> }   conflicts: { <n>: <what the command answers> }   comments: { <n>: [comment] }
+//   pipelines: [pipeline]   logs, diff: '<text>'   me: <user>   mergeCommit: <sha>
+//   prints: { '<command words>': '<text>' }   a write's answer, instead of the usual one
+//   before / after: [{ call: '<command words>', nth, pr, set }]   pull request fields set just before that command runs,
+//     or just after, to stand for another person's push or for a value Bitbucket changed; each nth call, or every one
+// `refuse`, `drop` and `hideFlags` work as in fake-twg.mjs, and `failAfter`, shaped like `refuse`, fails a call whose
+// write went through.
+import { readFileSync } from 'node:fs';
+
+const REPO = ['-w, --workspace <slug>', '-r, --repo <slug>'];
+export const BB_OPTIONS = Object.fromEntries(
+  Object.entries({
+    'pull-requests get': ['--batch-concurrency <n>', '--strict', '--statuses', '--diff', '--comments', '--full'],
+    'pull-requests query': ['--scope <scope>', '--state <state>', '--author <user>', '--reviewer <user>', '--source <branch>', '--dest <branch>', '--query <text>', '--updated-since <date>', '--merged-since <date>', '-n, --limit <count>', '--page <number>'],
+    'pull-requests conflicts': ['-n, --limit <count>'],
+    'pull-requests diff': [],
+    'pull-requests create': ['-t, --title <title>', '--source <branch>', '--dest <branch>', '-d, --description <text>', '--description-file <path>', '--reviewer <users...>', '--close-source-branch', '--draft'],
+    'pull-requests update': ['--pull-request <id>', '--title <title>', '--description <text>', '--description-file <path>', '--dest <branch>', '--add-reviewer <users...>', '--remove-reviewer <users...>', '--draft', '--ready'],
+    'pull-requests merge': ['--pull-request <id>', '--merge-strategy <strategy>', '--merge-message <text>', '--close-source-branch', '--keep-source-branch', '--wait', '--wait-timeout <seconds>', '--timeout <seconds>'],
+    'pull-requests approve': [],
+    'pull-requests comment create': ['--pull-request <id>', '--text <text>', '--reply-to <id>', '--pending', '--path <path>', '--line <line>'],
+    'pull-requests comment query': ['-n, --limit <count>'],
+    'pipeline get': ['--pipeline <id>', '--logs', '--test-reports', '--step <step>', '--failed-steps', '--lines <count>'],
+    'pipeline query': ['--state <state>', '--status <status>', '--branch <branch>', '-n, --limit <count>'],
+  }).map(([command, options]) => [`bb ${command}`, [...options, ...REPO]]),
+);
+
+const user = (name) => ({ nickname: name, account_id: `id-${name}` });
+
+export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, fail }) {
+  const { bb } = state;
+  const call = cmd.slice('bb '.length);
+  const id = /^\d+$/.test(args[cmd.split(' ').length] ?? '') ? args[cmd.split(' ').length] : opt('--pull-request');
+  if (opt('--repo') !== 'acme/app') fail(1, 'fake twg: --repo is not acme/app');
+  const asJson = used.has('-o') && opt('-o') === 'json';
+  if (asJson && opt('--output-summary') !== 'none') fail(1, 'fake twg: -o json without --output-summary none prints a pointer file');
+
+  const seen = { ...state.seen, [cmd]: (state.seen?.[cmd] ?? 0) + 1 };
+  state.seen = seen;
+  const inject = (rules) => {
+    for (const r of rules ?? []) if (r.call === cmd && (!r.nth || r.nth === seen[cmd])) Object.assign(bb.prs[r.pr], r.set);
+  };
+  inject(bb.before);
+  save();
+
+  const json = (value) => process.stdout.write(JSON.stringify(value));
+  const said = (text) => process.stdout.write(`${bb.prints?.[cmd] ?? text}\n`);
+  const pr = () => bb.prs[id] ?? fail(1, '{"ok":false,"error":{"message":"no such pull request","statusCode":404}}');
+  const wrote = () => {
+    inject(bb.after);
+    save();
+    const failing = hits(state.failAfter, 'failAfter');
+    if (failing) fail(failing.status ?? 1, failing.stderr ?? 'fake failure after the write');
+  };
+  const branch = (name) => ({ branch: { name } });
+  const body = () => (used.has('--description-file') ? readFileSync(opt('--description-file'), 'utf8') : undefined);
+
+  if (call === 'pull-requests get') {
+    const { _statuses, ...rest } = pr();
+    const shown = used.has('--statuses') ? { ...rest, _statuses: _statuses ?? [] } : rest;
+    if (asJson) json(shown);
+    else process.stdout.write(`Loaded 1 pull request\nPR #${id}\n${JSON.stringify(shown, null, 2)}\n`);
+  } else if (call === 'pull-requests query') {
+    const keep = { '--state': (p) => p.state, '--author': (p) => p.author.nickname, '--source': (p) => p.source.branch.name, '--dest': (p) => p.destination.branch.name };
+    const rows = Object.values(bb.prs)
+      .filter((p) => Object.entries(keep).every(([flag, of]) => !used.has(flag) || of(p) === opt(flag)))
+      .filter((p) => !used.has('--query') || `${p.title} ${p.description}`.includes(opt('--query')))
+      .sort((a, b) => Date.parse(b.updated_on) - Date.parse(a.updated_on));
+    json(rows.slice(0, Math.min(Number(opt('-n')), bb.cap ?? Infinity)).map(({ description, participants, reviewers, ...row }) => row));
+  } else if (call === 'pull-requests conflicts') json(bb.conflicts?.[id] ?? []);
+  else if (call === 'pull-requests diff') process.stdout.write(bb.diff ?? '');
+  else if (call === 'pull-requests create') {
+    const n = Math.max(0, ...Object.keys(bb.prs).map(Number)) + 1;
+    if (!dropped) {
+      const draft = used.has('--draft');
+      const url = `https://bitbucket.org/acme/app/pull-requests/${n}`;
+      const source = { ...branch(opt('--source')), commit: { hash: 'c'.repeat(12) } };
+      bb.prs[n] = { id: n, title: opt('--title'), description: body(), state: 'OPEN', draft, source, destination: branch(opt('--dest')), participants: [], reviewers: [], author: bb.me, links: { html: { href: url } } };
+      wrote();
+    }
+    said(`Created pull request ${opt('--title')}\nhttps://bitbucket.org/acme/app/pull-requests/${n}`);
+  } else if (call === 'pull-requests update') {
+    const p = pr();
+    if (!dropped) {
+      if (used.has('--title')) p.title = opt('--title');
+      if (used.has('--description-file')) p.description = body();
+      if (used.has('--dest')) p.destination = branch(opt('--dest'));
+      if (used.has('--draft') || used.has('--ready')) p.draft = used.has('--draft');
+      p.reviewers = [...(p.reviewers ?? []), ...opts('--add-reviewer').map(user)];
+    }
+    wrote();
+    said('updated');
+  } else if (call === 'pull-requests merge') {
+    Object.assign(pr(), dropped ? {} : { state: 'MERGED', merge_commit: { hash: bb.mergeCommit } });
+    wrote();
+    said('merged');
+  } else if (call === 'pull-requests approve') {
+    if (!dropped) pr().participants.push({ user: bb.me, role: 'PARTICIPANT', approved: true, state: 'approved' });
+    wrote();
+    said(JSON.stringify({ user: bb.me, approved: true }));
+  } else if (call === 'pull-requests comment create') {
+    const list = (bb.comments ??= {})[id] ?? [];
+    if (!dropped) bb.comments[id] = [...list, { id: 900 + list.length, content: { raw: opt('--text') }, created_on: new Date(Date.UTC(2026, 5, 1) + list.length * 1000).toISOString(), user: bb.me }];
+    wrote();
+    said('commented');
+  } else if (call === 'pull-requests comment query') json([...(bb.comments?.[id] ?? [])].reverse());
+  else if (call === 'pipeline query') json((bb.pipelines ?? []).map(({ steps, ...p }) => p));
+  else if (used.has('--logs')) process.stdout.write(bb.logs ?? '');
+  else json((bb.pipelines ?? []).find((p) => String(p.build_number) === opt('--pipeline')) ?? fail(1, '{"ok":false,"error":{"message":"no such pipeline","statusCode":404}}'));
+}
