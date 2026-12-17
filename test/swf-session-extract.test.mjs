@@ -140,30 +140,36 @@ test('the reason typed when refusing or stopping a tool call is kept, and a refu
   ]);
 });
 
-test("another session's message is told apart from a subagent's report, and a notification is dropped", () => {
+test("a message is another session's unless something says a subagent sent it, and a notification is dropped", () => {
   const { timeline, briefs } = extractOf([
     human('Start'),
     peer(PARENT, 'Use the old template'),
-    peer('agent-7', 'Built it'),
+    peer('a7b8c9', 'Built it', { fromSession: PARENT }),
     peer(PARENT, 'Child is done', { handback: true }),
     peer('uds:acme.sock', 'Skip the docs', { fromSession: GRANDPARENT, verifiedLocal: true }),
-    peer('a1b2c3', 'Tests pass', { senderTaskId: 'a1b2c3', fromSession: PARENT }),
+    peer(PARENT, 'Tests pass', { senderTaskId: 'a1b2c3', fromSession: PARENT }),
+    peer('uds:acme.sock', 'Hold the release'),
+    peer('0f0f-acme', 'Ship the release'),
+    peer(undefined, 'Never mind'),
     queued('<task-notification>idle</task-notification>', { kind: 'task-notification' }),
   ]);
   assert.deepEqual(labelled(timeline).slice(1), [
     [`message from session "The starter" (${PARENT})`, 'Use the old template'],
-    ['subagent report from "The starter" (agent-7)', 'Built it'],
+    ['subagent report from "The starter" (a7b8c9)', 'Built it'],
     [`subagent report from "The starter" (${PARENT})`, 'Child is done'],
     [`message from session "The starter" (${GRANDPARENT})`, 'Skip the docs'],
-    ['subagent report from "The starter" (a1b2c3)', 'Tests pass'],
+    [`subagent report from "The starter" (${PARENT})`, 'Tests pass'],
+    ['message from session "The starter" (uds:acme.sock)', 'Hold the release'],
+    ['message from session "The starter" (0f0f-acme)', 'Ship the release'],
+    ['message from session "The starter" (unknown)', 'Never mind'],
   ]);
-  assert.deepEqual(labelled(briefs).map(([label]) => label), ['human [opening brief]', `message from session "The starter" (${PARENT})`, `message from session "The starter" (${GRANDPARENT})`]);
+  assert.deepEqual(labelled(briefs).map(([, text]) => text), ['Start', 'Use the old template', 'Skip the docs', 'Hold the release', 'Ship the release', 'Never mind']);
 });
 
 test("the human's page points to other sessions' messages, which can relay the human's words, and only to those", () => {
-  const relayed = extractOf([unsigned('Summarize acme/app', { turnOrigin: 'sdk' }), peer(PARENT, 'The human says: stop'), peer('agent-7', 'Built it'), peer(PARENT, 'Carry on')]);
+  const relayed = extractOf([unsigned('Summarize acme/app', { turnOrigin: 'sdk' }), peer(PARENT, 'The human says: stop'), peer('a7b8c9', 'Built it'), peer(PARENT, 'Carry on')]);
   assert.match(relayed.human, /2 message\(s\) came from other sessions[^\n]*briefs\.md[^\n]*: 2, 4\./);
-  assert.doesNotMatch(extractOf([human('Start'), peer('agent-7', 'Built it')]).human, /other sessions/);
+  assert.doesNotMatch(extractOf([human('Start'), peer('a7b8c9', 'Built it')]).human, /other sessions/);
 });
 
 test('each brief the session sent is kept with its receiver, and a failed send says so', () => {
@@ -246,6 +252,16 @@ test('a reminder tag the human typed about is their own words; one that opens a 
   assert.equal(withoutReminders('<system-reminder>a <system-reminder>b</system-reminder> c</system-reminder>mine'), 'mine');
 });
 
+test('the time of a message with a reminder tag that never closes is listed as a guess', () => {
+  const typed = human('why is there a <system-reminder> in my log?');
+  const lost = human('<system-reminder>cut off here, then my words');
+  const relayed = peer(PARENT, '<system-reminder>cut off too');
+  const wake = human('<wake>a <system-reminder> in an app note</wake>');
+  const { chain, stdout } = extractOf([human(`${reminder('a note')}Start`), typed, lost, relayed, wake, unsigned('<system-reminder> in an app note', { isMeta: true })]);
+  assert.match(chain, new RegExp(`never closes[^\\n]*: ${[typed, lost, relayed].map((e) => e.timestamp).join(', ')}\\n`));
+  assert.match(stdout, /Guesses: 3 /);
+});
+
 test('stdout gives counts and never message text', () => {
   const { stdout } = extractOf([human('Fix the login page'), says('Fixed the login page')]);
   assert.match(stdout, /human 1, assistant 1/);
@@ -264,6 +280,29 @@ test('a plain message with no author is left out and its time reported, but is t
 
   const old = extractOf([unsigned('Caveat: the app wrote this'), unsigned('So did it write this', { isMeta: true }), unsigned('Start, the old way')]);
   assert.deepEqual(labelled(old.timeline), [['human [opening brief]', 'Start, the old way']]);
+});
+
+test("in a session older than the app's signatures, an unsigned message before the first signed one is the human's, and its time is listed as a guess", () => {
+  const start = unsigned('Start, the old way');
+  const later = unsigned('Maybe the app wrote this');
+  const { timeline, chain, stdout } = extractOf([start, unsigned('<command-name>/swf:done</command-name>'), human('Signed now'), later]);
+  assert.deepEqual(labelled(timeline), [['human [opening brief]', 'Start, the old way'], ['human, slash command', '/swf:done'], ['human', 'Signed now']]);
+  assert.match(chain, new RegExp(`taken as the human's: ${start.timestamp}\\n`));
+  assert.match(chain, new RegExp(`taken as notes the app wrote: ${later.timestamp}\\n`));
+  assert.match(stdout, /Guesses: 1 /);
+  assert.match(extractOf([human('Start')]).chain, /## Guesses\n\nNone\.\n/);
+});
+
+test("a message sent mid-turn that names no author is the human's until the transcript names one, then the app's", () => {
+  const start = unsigned('Start, the old way');
+  const midTurn = queued('Wait, use the old template', null);
+  const old = extractOf([start, midTurn, queued('<task-notification>idle</task-notification>', null)]);
+  assert.deepEqual(labelled(old.human), [['human [opening brief]', 'Start, the old way'], ['human [sent while the session worked]', 'Wait, use the old template']]);
+  assert.match(old.chain, new RegExp(`taken as the human's: ${start.timestamp}, ${midTurn.timestamp}\\n`));
+  const note = queued('Maybe the app wrote this', null);
+  const signed = extractOf([human('Start'), note, queued('<command-name>/swf:done</command-name>', null)]);
+  assert.deepEqual(labelled(signed.timeline), [['human [opening brief]', 'Start']]);
+  assert.match(signed.chain, new RegExp(`taken as notes the app wrote: ${note.timestamp}`));
 });
 
 test('every transcript of the session is read, oldest first, with no entry twice', () => {
@@ -327,6 +366,15 @@ test('the opening brief of a session another one started is its first entry, and
     assert.deepEqual(labelled(r.timeline), messages, name);
     assert.match(r.chain, /Nothing is missing/, name);
     assert.doesNotMatch([r.timeline, r.human, r.briefs, r.chain, r.stdout].join('\n'), /FAKE-SECRET|system-reminder/, name);
+  }
+});
+
+test('a host message after the session has begun is not credited to its starter, in a later transcript either', () => {
+  const w = (transcripts, priorCliSessionIds) => world({ records: [{ ...STARTED_BY_PARENT[0], priorCliSessionIds }, STARTED_BY_PARENT[1]], transcripts: { 'cli-p': [human('Plan')], ...transcripts } });
+  const late = started('The app says something new');
+  for (const r of [extractFrom(w({ 'cli-a': [started('Build APP-12'), late] })), extractFrom(w({ 'cli-z': [started('Build APP-12')], 'cli-a': [late] }, ['cli-z']))]) {
+    assert.deepEqual(labelled(r.timeline), [[`message from session "The starter" (${PARENT}) [opening brief]`, 'Build APP-12']]);
+    assert.match(r.chain, new RegExp(`${late.timestamp} \\(turn origin host_synthetic\\)`));
   }
 });
 
@@ -528,12 +576,14 @@ test('--out in a repo, in a worktree, in a folder not made yet or through a link
   const within = repoWith('folder');
   const outside = tempRoot();
   symlinkSync(outside, join(within, 'out'), 'junction');
+  symlinkSync(outside, join(linked, 'docs', 'out'), 'junction');
   const cases = {
     repo: [repoWith('folder')],
     worktree: [repoWith('file')],
     'not made yet': [repoWith('folder'), 'notes', 'deep'],
     'a link into a repo': [link, 'notes'],
     'a link in a repo that leads out of it': [within, 'out'],
+    'in through one link and out through another': [link, 'out', 'notes'],
   };
   for (const [name, parts] of Object.entries(cases)) {
     const r = run(w, '--session', SESSION, '--out', join(...parts));
@@ -614,6 +664,7 @@ test('--list --calls gives each session once with its matching calls, its subage
   const loaded = `${GRANDPARENT}  ${dayOf(1)}  Loaded it  1 matching call(s), 1 by subagent bb`;
   assert.deepEqual(list('--calls', 'node tidy\\.mjs$'), [loaded, `${SESSION}  ${dayOf(2)}  Tidy up  2 matching call(s), 1 by subagent aa`]);
   assert.deepEqual(list('--calls', '"go"\\nnode'), [`${SESSION}  ${dayOf(4)}  Tidy up  1 matching call(s)`]);
+  for (const anchored of ['^node tidy\\.mjs$', '^command: node tidy']) assert.equal(list('--calls', anchored)[0], loaded, anchored);
   assert.deepEqual(list('--calls', 'tidy', '--skill', 'swf:batch'), [loaded]);
   assert.deepEqual(list('--calls', 'untidy'), ['No session made a call matching untidy in the last 30 days.']);
 });

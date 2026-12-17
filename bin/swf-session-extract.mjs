@@ -13,7 +13,8 @@
 // file. With --agent it gets only agent-<id>.md: one subagent's brief, text and tool calls, long inputs cut short, and
 // never a tool result.
 // --list gives the sessions that loaded the skill, and that made a tool call, themselves or through a subagent, whose
-// input matches the regex (any case, ^ and $ at each line). The session running the search is left out.
+// input matches the regex (any case, ^ and $ at each line). It is tried on each field's value alone, and on the whole
+// input with a `field: value` line for each. The session running the search is left out.
 // Exit 0: done, or --check-out is outside every git repo. Exit 2: --out or --check-out is inside one, or can't be
 // shown not to be; nothing was written. Exit 1: anything else, such as an unknown session.
 import { lstatSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -22,7 +23,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { expandHome } from './swf-config.mjs';
 import { appRecord, appRecords } from './swf-sessions.mjs';
-import { asUserEntry, blocks, forEachEntry, isOwnText, isTool, peerSession, readTitle, resultText, transcriptFiles, transcriptInfo, transcriptsNamed, userTexts } from './swf-transcripts.mjs';
+import { asUserEntry, blocks, forEachEntry, isHandback, isOwnText, isTool, peerSession, readTitle, resultText, transcriptFiles, transcriptInfo, transcriptsNamed, userTexts } from './swf-transcripts.mjs';
 
 export class ExtractError extends Error {}
 
@@ -53,12 +54,12 @@ const ancestors = (path) => {
 };
 
 // True when the path, which need not exist yet, is in a git repo or worktree, as typed or through links. True too when
-// that can't be decided: the caller is about to write private text there. Both views count, because Windows git
-// follows a junction inside a repo out of it.
+// that can't be decided: the caller is about to write private text there. The typed path and the real path of each
+// folder on it all count, because Windows git follows a junction inside a repo out of it.
 export function insideGitRepo(path) {
   try {
     const typed = ancestors(resolve(expandHome(path)));
-    const real = ancestors(realpathSync.native(typed.find(exists)));
+    const real = typed.filter(exists).flatMap((dir) => ancestors(realpathSync.native(dir)));
     return [...typed, ...real].some((dir) => exists(join(dir, '.git')));
   } catch {
     return true;
@@ -68,8 +69,8 @@ export function insideGitRepo(path) {
 const REMINDER_TAG = /<(\/?)system-reminder\b[^>]*>/g;
 
 // Reminders can quote the tag themselves, so spans are matched by depth. An opening tag that never closes is an
-// app note when it leads the text, and the human's own words about the tag anywhere else.
-export function withoutReminders(text) {
+// app note when it leads the text, and the human's own words about the tag anywhere else: a guess, so `closed` is false.
+function splitReminders(text) {
   let kept = '';
   let depth = 0;
   let from = 0;
@@ -86,12 +87,19 @@ export function withoutReminders(text) {
       from = tag.index + tag[0].length;
     }
   }
-  if (depth === 0) return kept + text.slice(from);
-  return kept.trim() ? kept + text.slice(openedAt) : '';
+  if (depth === 0) return { kept: kept + text.slice(from), closed: true };
+  return { kept: kept.trim() ? kept + text.slice(openedAt) : '', closed: false };
 }
+
+export const withoutReminders = (text) => splitReminders(text).kept;
 
 // The app writes these into entries it marks as the human's.
 const APP_WRITTEN = /^<(?:create-pr-command|wake|task-notification|local-command|side-sessions-event|ci-monitor-event|bash-stdout|bash-stderr)/;
+
+const guessedReminder = (text) => {
+  const { kept, closed } = splitReminders(text);
+  return !closed && !APP_WRITTEN.test(kept.trim());
+};
 
 const ownWords = (text) => {
   const s = withoutReminders(text).trim();
@@ -169,6 +177,8 @@ const inputText = (input, cap = Infinity) =>
     })
     .join('\n');
 
+const inputMatches = (input, pattern) => [...Object.values(input ?? {}).map(asText), inputText(input)].some((text) => pattern.test(text));
+
 const toSubagent = (i) => `a subagent${named(i.description)}`;
 const SENT = [
   ['SendMessage', (i) => oneLine(i.to), (i) => i.message],
@@ -217,18 +227,24 @@ const readSkillFolder = (entry, items) => {
 
 const numbered = (items) => items.map((item, i) => Object.assign(item, { number: i + 1 }));
 
-const peerText = (entry) => {
+// A peer message's own text, without the wrapping the app puts around it in the entry.
+const peerBody = (entry) => {
   const { body } = entry.origin;
-  return withoutReminders(typeof body === 'string' && body.trim() ? body : userTexts(entry).join('\n\n')).trim();
+  return typeof body === 'string' && body.trim() ? body : userTexts(entry).join('\n\n');
 };
+const peerText = (entry) => withoutReminders(peerBody(entry)).trim();
 
 // Turns transcript entries into items, oldest transcript first. `starter` is the start chain's entry for the session
-// that started this one: the brief a session was started with names no sender. `leftOut` holds the time of each plain
-// message that names no author this script knows, in a transcript that names them elsewhere: taken as the app's, but
-// reported, since that is a guess.
+// that started this one: the brief a session was started with names no sender. Older app versions named no authors, and
+// a session can span the update, so a message that names none is the human's until its transcript first names one, and
+// the app's after that. Both are guesses, so their times are kept: `unsigned` for the human's, `leftOut` for the app's,
+// with those whose author this script doesn't know. `unclosed` has the times of messages with a reminder tag that
+// never closes.
 export function conversationReader(starter) {
   const items = [];
   const leftOut = [];
+  const unsigned = [];
+  const unclosed = [];
   const seen = new Set();
   const tools = new Map();
   const sent = new Map();
@@ -265,9 +281,10 @@ export function conversationReader(starter) {
   };
 
   const readPeer = (entry) => {
-    const { from, name } = entry.origin;
-    const session = peerSession(entry.origin);
-    add(entry, session ? 'peer' : 'report', peerText(entry), { from: oneLine(session ?? from), name: oneLine(name) });
+    const { from, fromSession, name } = entry.origin;
+    const report = isHandback(entry.origin);
+    const id = report ? from : peerSession(entry.origin) || fromSession || from;
+    add(entry, report ? 'report' : 'peer', peerText(entry), { from: oneLine(id), name: oneLine(name) });
   };
 
   const leaveOut = (entry) => {
@@ -279,12 +296,12 @@ export function conversationReader(starter) {
   const authorOf = (entry) => {
     const kind = entry.origin?.kind;
     if (kind) return kind === 'human' ? 'human' : null;
-    if (!namesAuthors) return 'human';
+    if ((!entry.turnOrigin || entry.turnOrigin === 'human') && contentBlocks(entry).some((b) => b.type === 'text' && slashCommand(b.text))) return 'human';
+    if (!namesAuthors) return 'unsigned';
     if (!blocks(entry, 'tool_result').length) {
       if (entry.turnOrigin === 'sdk') return 'program';
-      if (entry.turnOrigin === 'host_synthetic') return 'starter';
+      if (entry.turnOrigin === 'host_synthetic' && !items.length) return 'starter';
     }
-    if ((!entry.turnOrigin || entry.turnOrigin === 'human') && contentBlocks(entry).some((b) => b.type === 'text' && slashCommand(b.text))) return 'human';
     leaveOut(entry);
     return null;
   };
@@ -306,15 +323,27 @@ export function conversationReader(starter) {
       if (text) add(entry, 'peer', text, { from: starter?.id, name: starter?.title, brief: true });
       return;
     }
-    for (const part of typedParts(entry, entry.origin ? () => true : (t) => isOwnText(withoutReminders(t)))) {
+    const parts = typedParts(entry, entry.origin ? () => true : (t) => isOwnText(withoutReminders(t)));
+    if (author === 'unsigned' && parts.length) unsigned.push(entry.timestamp ?? NO_TIME);
+    for (const part of parts) {
       const kind = author === 'program' ? 'program' : part.command ? 'command' : 'human';
       add(entry, kind, partText(part), { queued, skill: part.command?.name });
     }
   };
 
+  const readUser = (entry, queued) => {
+    const isPeer = entry.origin?.kind === 'peer';
+    if (entry.isMeta && !isPeer) return;
+    if ((isPeer ? [peerBody(entry)] : userTexts(entry)).some(guessedReminder)) unclosed.push(entry.timestamp ?? NO_TIME);
+    if (isPeer) readPeer(entry);
+    else readPrompt(entry, queued);
+  };
+
   return {
     items,
     leftOut,
+    unsigned,
+    unclosed,
     startTranscript() {
       namesAuthors = false;
     },
@@ -331,9 +360,13 @@ export function conversationReader(starter) {
       else if (entry.type === 'user') {
         readResults(entry);
         readSkillFolder(entry, items);
-        if (entry.origin?.kind === 'peer') readPeer(entry);
-        else if (!entry.isMeta) readPrompt(entry, queued);
-      } else if (queued) leaveOut({ timestamp: raw.timestamp, message: { content: raw.attachment.prompt } });
+        readUser(entry, queued);
+      } else if (queued) {
+        const { prompt, isMeta } = raw.attachment;
+        const plain = { type: 'user', timestamp: raw.timestamp, isMeta, message: { role: 'user', content: prompt } };
+        if (namesAuthors) leaveOut(plain);
+        else readUser(plain, queued);
+      }
     },
   };
 }
@@ -490,7 +523,11 @@ const chainProblems = (chain) =>
     ...(s.transcripts && s.missing.length ? [`part of ${s.id}, which this session was started from: transcript ${s.missing.join(', ')}`] : []),
   ]);
 
-const chainPage = ({ id, record, chain, files, subagents, notFound, leftOut }) => {
+const chainPage = ({ id, record, chain, files, subagents, notFound, leftOut, unsigned, unclosed }) => {
+  const guesses = [
+    ...(unsigned.length ? [`- Messages that name no author, in a transcript that had named none yet, taken as the human's: ${unsigned.join(', ')}`] : []),
+    ...(unclosed.length ? [`- Messages with a reminder tag that never closes, so words may be missing or an app note kept: ${unclosed.join(', ')}`] : []),
+  ];
   const lines = [
     `# Start chain of ${id}`,
     '',
@@ -511,7 +548,11 @@ const chainPage = ({ id, record, chain, files, subagents, notFound, leftOut }) =
     '',
     '## Left out',
     '',
-    leftOut.length ? `Plain messages that name no known author, taken as notes the app wrote: ${leftOut.join(', ')}` : 'Nothing.',
+    leftOut.length ? `Plain messages that name no known author, in a transcript that had named one by then, taken as notes the app wrote: ${leftOut.join(', ')}` : 'Nothing.',
+    '',
+    '## Guesses',
+    '',
+    ...(guesses.length ? guesses : ['None.']),
     '',
   ];
   return lines.join('\n');
@@ -575,7 +616,7 @@ export async function extract({ session, out, projectsDir }) {
       notFound.push(`the rest of transcript ${transcriptInfo(file).sessionId}: reading it failed (${err.code ?? err.message})`);
     }
   }
-  const { items, leftOut } = reader;
+  const { items, leftOut, unsigned, unclosed } = reader;
   numbered(items);
   const opening = files.length ? openingOf(items, record, firstIsMissing, notFound) : null;
   if (opening) opening.opening = true;
@@ -583,14 +624,14 @@ export async function extract({ session, out, projectsDir }) {
   const subagents = await subagentsOf(files, items, notFound);
 
   const pages = {
-    'chain.md': chainPage({ id, record, chain, files, subagents, notFound, leftOut }),
+    'chain.md': chainPage({ id, record, chain, files, subagents, notFound, leftOut, unsigned, unclosed }),
     'human.md': page(`The human's side of ${id}`, `What the human typed, answered, refused or stopped.${relayedNote(items)}`, items.filter((i) => HUMAN_KINDS.includes(i.kind))),
     'briefs.md': page(`Briefs and messages of ${id}`, 'The opening brief, messages from other sessions, and what this session sent.', items.filter((i) => i.opening || BRIEF_KINDS.includes(i.kind))),
     'timeline.md': page(`Timeline of ${id}`, 'The conversation in order.', items),
   };
   mkdirSync(out, { recursive: true });
   for (const [name, text] of Object.entries(pages)) writeFileSync(join(out, name), text);
-  return { id, files, items, subagents, leftOut, notFound, written: Object.keys(pages).map((name) => join(out, name)) };
+  return { id, files, items, subagents, leftOut, guesses: new Set([...unsigned, ...unclosed]).size, notFound, written: Object.keys(pages).map((name) => join(out, name)) };
 }
 
 const loadsSkill = (raw, skill) => {
@@ -623,7 +664,7 @@ export async function findSessions({ skill, calls, except = [], days, projectsDi
         if (skill && !isSubagent && loadsSkill(entry, skill)) session.loadedAt = Math.max(session.loadedAt, at);
         if (!calls) return;
         for (const use of blocks(entry, 'tool_use')) {
-          if (!calls.test(inputText(use.input))) continue;
+          if (!inputMatches(use.input, calls)) continue;
           session.calls.set(use.id, isSubagent ? agentId(file) : null);
           session.calledAt = Math.max(session.calledAt, at);
         }
@@ -717,6 +758,7 @@ export async function main(argv, { out = (s) => process.stdout.write(`${s}\n`), 
     out(`Subagents: ${result.subagents.length}${result.subagents.length ? ', listed in chain.md' : ''}.`);
     out(result.notFound.length ? `Not found:\n${result.notFound.map((n) => `  - ${n}`).join('\n')}` : 'Not found: nothing is missing.');
     if (result.leftOut.length) out(`Left out: ${result.leftOut.length} plain message(s) that name no known author; their times are in chain.md.`);
+    if (result.guesses) out(`Guesses: ${result.guesses} message(s) whose author or text is a guess; their times are in chain.md.`);
     return 0;
   } catch (e) {
     if (!(e instanceof ExtractError)) throw e;
