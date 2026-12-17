@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ledgerText } from '../bin/swf-manager-ledger.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const hook = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'manager-timer-guard.mjs');
 const MANAGER_CLI = 'cli-manager';
@@ -61,10 +61,9 @@ const run = ({ transcript, children = [], rows = [], stopHookActive = false, sta
   live.forEach((s) => writeFileSync(join(sessionsDir, `${s.pid}.json`), JSON.stringify(s)));
   const transcriptPath = join(root, 'transcript.jsonl');
   writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join('\n') + '\n');
-  const result = spawnSync(process.execPath, [hook], {
+  const result = runScript(hook, [], {
     input: JSON.stringify({ session_id: MANAGER_CLI, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: stopHookActive }),
     env: { ...process.env, SWF_CONFIG: config, SWF_HOOK_SESSIONS_DIR: sessionsDir, SWF_HOOK_APP_DIR: join(root, 'app'), SWF_HOOK_SKIP_PID_CHECK: '1', SWF_HOOK_STATE_DIR: stateDir ?? join(root, 'state') },
-    encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout ? JSON.parse(result.stdout) : null;

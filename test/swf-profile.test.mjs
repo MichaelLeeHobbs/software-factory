@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,6 +19,8 @@ import {
   readProfile,
   readProfileAt,
 } from '../bin/swf-profile.mjs';
+import { fromTemplate, initRepo, pointOrigin } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO_ROOT, 'bin', 'swf-profile.mjs');
@@ -439,7 +441,7 @@ describe('readProfile and the CLI', () => {
 
   const git = (...args) => execFileSync('git', ['-C', work, ...args], { stdio: 'ignore' });
   const cli = (...args) => {
-    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const r = runScript(CLI, args);
     return { status: r.status, json: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
   };
 
@@ -529,7 +531,7 @@ describe('readProfile and the CLI', () => {
   });
 
   test('CLI --base-branch prints the profile\'s base branch, and exits 1 when neither the profile nor origin names one', () => {
-    const branch = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const branch = (...args) => runScript(CLI, args);
     writeFileSync(join(work, 'CLAUDE.md'), doc('tracker: github-issues\nhost: github\nbase branch: next'));
     const r = branch('--repo', work, '--base-branch');
     assert.equal(r.status, 0, r.stderr);
@@ -556,22 +558,25 @@ describe('readGate: the merge gate comes from the base branch', () => {
 
   const gitIn = (dir, ...args) =>
     execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' });
-  const commit = (file, text) => {
-    writeFileSync(join(work, file), text);
-    gitIn(work, 'add', file);
-    gitIn(work, 'commit', '-q', '--no-verify', '-m', `edit ${file}`);
+  const commit = (file, text, wt = work) => {
+    writeFileSync(join(wt, file), text);
+    gitIn(wt, 'add', file);
+    gitIn(wt, 'commit', '-q', '--no-verify', '-m', `edit ${file}`);
   };
   const base = (block, file = 'CLAUDE.md') => {
-    mkdirSync(work);
-    gitIn(tmp, 'init', '-q', '--bare', '-b', 'main', origin);
-    gitIn(work, 'init', '-q', '-b', 'main');
-    gitIn(work, 'remote', 'add', 'origin', origin);
-    commit(file, block === null ? '# app\n' : doc(block));
-    gitIn(work, 'push', '-q', 'origin', 'main');
-    gitIn(work, 'checkout', '-q', '-b', 'change');
+    fromTemplate(JSON.stringify([block, file]), tmp, (folder) => {
+      const [bare, wt] = [join(folder, 'origin.git'), join(folder, 'work')];
+      gitIn(folder, 'init', '-q', '--bare', '-b', 'main', bare);
+      initRepo(wt);
+      gitIn(wt, 'remote', 'add', 'origin', bare);
+      commit(file, block === null ? '# app\n' : doc(block), wt);
+      gitIn(wt, 'push', '-q', 'origin', 'main');
+      gitIn(wt, 'checkout', '-q', '-b', 'change');
+    });
+    pointOrigin(work, origin);
   };
   const cli = (...args) => {
-    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const r = runScript(CLI, args);
     return { status: r.status, json: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
   };
   const PROFILE = 'tracker: github-issues\nhost: github';

@@ -1,10 +1,10 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { storeLine } from '../bin/upkeep-run.mjs';
-import { CLI, TOOL, SPLIT, ctx, temp, jsonl, text, git, setup, stage, rowsOf, eligibleRows, answer, initAndAnswer, callsSince, sameAs, RULES, judgeAnswers, writeCalibration, writeTier, grouped, isCalibration, modelOf, judgeRun, storeOf, askedIn, rowId, planPairs } from './fixtures/upkeep-run/harness.mjs';
+import { runScript } from './fixtures/run-script.mjs';
+import { cli, TOOL, SPLIT, ctx, temp, jsonl, text, git, setup, stage, rowsOf, eligibleRows, answer, initAndAnswer, callsSince, sameAs, RULES, judgeAnswers, writeCalibration, writeTier, grouped, isCalibration, modelOf, judgeRun, storeOf, askedIn, rowId, planPairs } from './fixtures/upkeep-run/harness.mjs';
 
 describe('upkeep-run group', () => {
   it('merges, keeps, splits by signature and verb, adds the cross-part group, and passes verify --check groups', () => {
@@ -20,7 +20,7 @@ describe('upkeep-run group', () => {
     );
     assert.equal(ctx.calls().length, before, 'no rule-made split calls a model');
     sameAs(join(work, 'groups.jsonl'), 'groups.jsonl');
-    const verify = spawnSync(process.execPath, [TOOL, 'verify', '--check', 'groups'], { input: text(join(work, 'groups.jsonl')), encoding: 'utf8' });
+    const verify = runScript(TOOL, ['verify', '--check', 'groups'], { input: text(join(work, 'groups.jsonl')) });
     assert.equal(verify.status, 0, verify.stdout);
   });
 
@@ -90,7 +90,7 @@ describe('upkeep-run group', () => {
     assert.equal(stage(['describe', '--work', paths.work, '--cap', '100000']).status, 0);
     const pads = eligibleRows(paths.work).filter((row) => row.name.startsWith('padLeft')).map((row) => row.id).sort();
     writeFileSync(join(paths.work, 'groups.jsonl'), `${JSON.stringify({ t: 'group', id: 'G0001', key: 'job:D0005>text', members: pads })}\n`);
-    const r = spawnSync(process.execPath, [CLI, 'judge', '--work', paths.work, '--cap', '100000'], { encoding: 'utf8', env: ctx.env });
+    const r = cli(['judge', '--work', paths.work, '--cap', '100000']);
     assert.equal(r.status, 2, r.stdout);
     assert.match(r.stderr, new RegExp(`^groups\\.jsonl unit G0001 holds ${pads.length} functions, .*: run group again\\n$`));
   });
@@ -100,7 +100,7 @@ describe('upkeep-run judge', () => {
   it('calibrates both tiers, chooses sonnet when they agree, judges each member against its anchor, and writes the tally inputs', () => {
     const { work, cal } = grouped();
     const before = ctx.calls().length;
-    const missing = spawnSync(process.execPath, [CLI, 'judge', '--work', work], { encoding: 'utf8', env: ctx.env });
+    const missing = cli(['judge', '--work', work]);
     assert.equal(missing.status, 2);
     assert.match(missing.stderr, /no calibration set at /);
     const plan = judgeRun(work, cal, null);
@@ -140,11 +140,11 @@ describe('upkeep-run judge', () => {
     sameAs(join(work, 'verdicts.jsonl'), 'verdicts.jsonl');
     sameAs(join(work, 'units.jsonl'), 'units.jsonl');
 
-    const tally = spawnSync(process.execPath, [TOOL, 'tally'], { input: text(join(work, 'verdicts.jsonl')), encoding: 'utf8' });
+    const tally = runScript(TOOL, ['tally'], { input: text(join(work, 'verdicts.jsonl')) });
     assert.equal(tally.status, 0, tally.stdout);
     assert.match(tally.stdout, /\{"t":"verdicts","SAME":31,"VARIANT":1,"DIFFERENT":1\}\n\{"t":"evidence".*\n\{"t":"jobs","reinvented":4,"closed":0\}/);
     const news = rowsOf(work).map((row) => `${JSON.stringify({ t: 'new', id: row.id, hash: row.hash })}\n`).join('');
-    const accepted = spawnSync(process.execPath, [TOOL, 'accepted'], { input: `${news}${text(join(work, 'units.jsonl'))}`, encoding: 'utf8' });
+    const accepted = runScript(TOOL, ['accepted'], { input: `${news}${text(join(work, 'units.jsonl'))}` });
     assert.equal(accepted.status, 0, accepted.stdout);
     assert.match(accepted.stdout, /"t":"summary","lines":0,"units":4,/);
   });
@@ -246,7 +246,7 @@ describe('upkeep-run judge', () => {
     assert.equal(stage(['init', '--root', root, '--work', work]).status, 0);
     judgeAnswers(work, RULES);
     for (const s of ['describe', 'map', 'group']) assert.equal(stage([s, '--work', work, '--cap', '100000']).status, 0, s);
-    const changed = spawnSync(process.execPath, [CLI, 'judge', '--work', work, '--cap', '100000'], { encoding: 'utf8', env: ctx.env });
+    const changed = cli(['judge', '--work', work, '--cap', '100000']);
     assert.equal(changed.status, 2);
     assert.match(changed.stderr, /^calibration line 2 names src\/format\.ts:16:getBytes, which is not a described row: write the set again/);
   });

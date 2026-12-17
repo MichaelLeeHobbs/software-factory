@@ -1,11 +1,11 @@
 import { existsSync, mkdtempSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixtureProblem, fixtureStems, runFixture, toolScript } from '../bin/upkeep-prove.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = join(root, 'skills', 'upkeep', 'assets', 'fixtures');
@@ -59,7 +59,7 @@ for (const tool of ported) {
 }
 
 const proveRun = (...args) => {
-  const res = spawnSync(process.execPath, [prove, ...args], { encoding: 'utf8' });
+  const res = runScript(prove, args);
   return { status: res.status, stdout: res.stdout };
 };
 

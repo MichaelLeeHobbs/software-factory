@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,6 +6,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
 import { callPattern, defaultOutDir, FLOOR_JUMP, floorTrend, PRICES, previousScans, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-usage-scan.mjs');
 let work;
@@ -274,7 +274,7 @@ test('a missing projects folder gives an empty scan, not a crash', async () => {
 test('the CLI writes <local date>.json into --out and prints the table', async () => {
   transcript('work-a/s1.jsonl', [assistant('m1', { input_tokens: 5000 })]);
   const out = join(work, 'out');
-  const run = spawnSync(process.execPath, [SCRIPT, '--projects', projects, '--out', out, '--hours', '12'], { encoding: 'utf8' });
+  const run = runScript(SCRIPT, ['--projects', projects, '--out', out, '--hours', '12']);
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /last 12h: 1 sessions/);
   const file = join(out, `${localDate(new Date())}.json`);
@@ -283,9 +283,9 @@ test('the CLI writes <local date>.json into --out and prints the table', async (
 });
 
 test('the CLI exits 2 on a bad argument', async () => {
-  assert.equal(spawnSync(process.execPath, [SCRIPT, '--nope'], { encoding: 'utf8' }).status, 2);
-  assert.equal(spawnSync(process.execPath, [SCRIPT, '--hours', 'x'], { encoding: 'utf8' }).status, 2);
-  assert.match(spawnSync(process.execPath, [SCRIPT, '--out'], { encoding: 'utf8' }).stderr, /needs a value/);
+  assert.equal(runScript(SCRIPT, ['--nope']).status, 2);
+  assert.equal(runScript(SCRIPT, ['--hours', 'x']).status, 2);
+  assert.match(runScript(SCRIPT, ['--out']).stderr, /needs a value/);
 });
 
 test('a main transcript joins its subagents by file name, whatever session id its entries carry', async () => {
@@ -321,7 +321,7 @@ test('the default --out folder follows maintenance.home in the config', async ()
   writeFileSync(config, JSON.stringify({ maintenance: { home: join(work, 'maint') } }));
   assert.equal(defaultOutDir({ SWF_CONFIG: config }), join(work, 'maint', 'efficiency', 'data'));
   transcript('work-a/s1.jsonl', [assistant('m1', { input_tokens: 5000 })]);
-  const run = spawnSync(process.execPath, [SCRIPT, '--projects', projects], { encoding: 'utf8', env: { ...process.env, SWF_CONFIG: config } });
+  const run = runScript(SCRIPT, ['--projects', projects], { env: { ...process.env, SWF_CONFIG: config } });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(existsSync(join(work, 'maint', 'efficiency', 'data', `${localDate()}.json`)), true);
 });
@@ -483,7 +483,7 @@ test('the CLI compares the floor with the saved scans in --out and flags a jump'
   mkdirSync(out);
   const yesterday = localDate(new Date(Date.now() - 86_400_000 * 2));
   writeFileSync(join(out, `${yesterday}.json`), JSON.stringify(floorOf(90_000, { 'system prompt': 10_000 })));
-  const run = spawnSync(process.execPath, [SCRIPT, '--projects', projects, '--out', out], { encoding: 'utf8' });
+  const run = runScript(SCRIPT, ['--projects', projects, '--out', out]);
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /\*\*Floor up:\*\* \+10\.0k against the previous 1 days' median \(90k\)\. Grew: skill listing \+\d+\.\dk, tools: built-in \+\d+\.\dk, system prompt \+\d+\.\dk\./);
   const saved = JSON.parse(readFileSync(join(out, `${localDate(new Date())}.json`), 'utf8'));

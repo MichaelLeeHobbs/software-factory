@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,6 +6,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkReadme, findBrowser, githubSlug, svgProblems, takeShots } from '../bin/swf-readme.mjs';
 import { LINEAR_BOUND, growth } from './fixtures/growth.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'bin', 'swf-readme.mjs');
@@ -157,7 +157,7 @@ test('every template image is a light and dark pair that shows the same words an
   for (const f of names) assert.deepEqual(svgProblems(read(f)), [], f);
 });
 
-const run = (args, env = {}) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
+const run = (args, env = {}) => runScript(SCRIPT, args, { env: { ...process.env, ...env } });
 
 test('check exits 0 and says so for a clean README', () => {
   const r = run(['check', repo()]);

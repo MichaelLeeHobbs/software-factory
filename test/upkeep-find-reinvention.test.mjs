@@ -1,16 +1,17 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runScript } from './fixtures/run-script.mjs';
 
 // The fixtures (test/upkeep-tools.test.mjs) are the spec's cases; these cover what no fixture reaches.
 const tool = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'bin', 'upkeep-find-reinvention.mjs');
 const MAX = 9007199254740991;
 
 const run = (args, records) => {
-  const res = spawnSync(process.execPath, [tool, ...args], { input: records.map((r) => `${JSON.stringify(r)}\n`).join('') });
-  return { status: res.status, lines: res.stdout.toString('utf8').split('\n').filter(Boolean), stderr: res.stderr.toString('utf8') };
+  const res = runScript(tool, args, { input: records.map((r) => `${JSON.stringify(r)}\n`).join('') });
+  return { status: res.status, lines: res.stdout.split('\n').filter(Boolean), stderr: res.stderr };
 };
 
 test('sums past 2^53 stay exact (CONTRACT.md "Output format")', () => {

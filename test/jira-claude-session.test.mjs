@@ -1,17 +1,17 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
 import { fakeTwgEnv } from './fixtures/twg-env.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/jira-claude-session.mjs', import.meta.url));
 const F = 'customfield_1';
 let ctx;
 afterEach(() => ctx?.cleanup());
 
-const run = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: ctx.env });
+const run = (args) => runScript(CLI, args, { env: ctx.env, threadChildren: true });
 const writeConfig = (config) => {
   mkdirSync(dirname(ctx.env.SWF_CONFIG), { recursive: true });
   writeFileSync(ctx.env.SWF_CONFIG, JSON.stringify(config));

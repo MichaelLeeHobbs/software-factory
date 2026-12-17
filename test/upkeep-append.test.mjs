@@ -1,15 +1,15 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { git, isolateGit } from './fixtures/git-sandbox.mjs';
+import { commitAll, fromTemplate, git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-append.mjs');
 const append = (args, input) => {
-  const r = spawnSync(process.execPath, [tool, ...args], { input, encoding: 'utf8' });
+  const r = runScript(tool, args, { input });
   return { exit: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
 };
 const RECORD = '{"skill":"optimize-comments","scope":".","check":"pass","tokens":null,"tokens_why":"test","files":null}';
@@ -20,11 +20,11 @@ function checkouts(ignore) {
   isolateGit(dir);
   const main = join(dir, 'main');
   const wt = join(dir, 'wt');
-  mkdirSync(main);
-  git(main, 'init', '--quiet');
-  writeFileSync(join(main, '.gitignore'), ignore);
-  git(main, 'add', '.gitignore');
-  git(main, 'commit', '--quiet', '-m', 'base');
+  fromTemplate(ignore, main, (folder) => {
+    initRepo(folder);
+    writeFileSync(join(folder, '.gitignore'), ignore);
+    commitAll(folder, 'base');
+  });
   git(main, 'worktree', 'add', '--quiet', wt, '-b', 'wt');
   return { main, wt };
 }
@@ -152,7 +152,7 @@ test('a ledger line says its tokens and files, or why the spend is unknown; a me
   const config = join(main, '..', 'swf', 'config.json');
   const runs = join(main, '..', 'swf', 'upkeep', 'runs.jsonl');
   const ledger = (fields) => {
-    const r = spawnSync(process.execPath, [tool, 'ledger', '--root', main], { input: JSON.stringify({ skill: 'debt-ledger', scope: '.', at: '2026-12-16T10:00:00Z', check: 'pass', degraded: false, comparable: 'mode=full', ...fields }), encoding: 'utf8', env: { ...process.env, SWF_CONFIG: config } });
+    const r = runScript(tool, ['ledger', '--root', main], { input: JSON.stringify({ skill: 'debt-ledger', scope: '.', at: '2026-12-16T10:00:00Z', check: 'pass', degraded: false, comparable: 'mode=full', ...fields }), env: { ...process.env, SWF_CONFIG: config } });
     return { exit: r.status, out: r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), stderr: r.stderr };
   };
   const refused = [

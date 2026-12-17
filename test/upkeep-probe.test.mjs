@@ -1,11 +1,12 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { expandBraces, listFiles, manifestRegExp, pnpmWorkspaceGlobs, probeRepo, workspacePackages } from '../bin/upkeep-probe.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-probe.mjs');
 
@@ -242,13 +243,13 @@ test('workspace globs match the manifest path: * stays in one folder, ** crosses
 });
 
 test('the CLI refuses an entry that is not package-scope', () => {
-  const r = spawnSync(process.execPath, [CLI, monorepo(), '--entry', 'debt-ledger'], { encoding: 'utf8' });
+  const r = runScript(CLI, [monorepo(), '--entry', 'debt-ledger']);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /no probe for debt-ledger/);
 });
 
 test('the CLI prints one JSON line per entry and package', () => {
-  const r = spawnSync(process.execPath, [CLI, monorepo(), '--entry', 'find-reinvention'], { encoding: 'utf8' });
+  const r = runScript(CLI, [monorepo(), '--entry', 'find-reinvention']);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(
     r.stdout.trim().split('\n').map((l) => JSON.parse(l).scope),

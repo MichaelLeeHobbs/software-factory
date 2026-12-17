@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -23,6 +22,7 @@ import {
   repoFromProfile,
   selectPipeline,
 } from '../bin/swf-wait-bitbucket-logic.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURES = join(ROOT, 'test', 'fixtures', 'swf-wait-bitbucket');
@@ -188,7 +188,7 @@ function runWaiter(scenario, args, { profile, profileExit = 0 } = {}) {
       writeFileSync(join(dir, 'profile.mjs'), `console.log(${JSON.stringify(JSON.stringify(profile, null, 2))});\nprocess.exitCode = ${profileExit};\n`);
       env.SWF_PROFILE_BIN = join(dir, 'profile.mjs');
     }
-    const r = spawnSync(process.execPath, [WAITER, ...args, '--interval', '0.01'], { env, encoding: 'utf8', timeout: 30_000 });
+    const r = runScript(WAITER, [...args, '--interval', '0.01'], { env, timeout: 30_000 });
     let calls = [];
     try {
       calls = readFileSync(join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -362,7 +362,7 @@ test('CLI names the profile reader first error when it exits 1', () => {
 });
 
 test('CLI --help prints the exit codes and exits 0', () => {
-  const r = spawnSync(process.execPath, [WAITER, '--help'], { encoding: 'utf8' });
+  const r = runScript(WAITER, ['--help']);
   assert.equal(r.status, 0);
   assert.match(r.stdout, /5 {2}STOPPED/);
 });

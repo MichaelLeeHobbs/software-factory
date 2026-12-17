@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-Part of #124; fixes #111, #209, #251, #252, #253, #254, #255, #256, #257, #258, #259, #260, #261, #262, #281 and #292.
+Part of #124; fixes #111, #209, #251, #252, #253, #254, #255, #256, #257, #258, #259, #260, #261, #262, #271, #281 and #292.
 
 - **New skill: `/swf:readme`** writes or reworks a repo's README (#111). It reads the code, asks you only what the code can't say, and offers three hooks for you to pick from. Every number has a source, what it is, why and install stay out of folds, and facts from an existing README are kept. It comes with light and dark templates for a banner and a row of number tiles. One fresh agent scores the result from screenshots, one fix pass follows, and it stops there.
   - `swf-readme.mjs check <README>` checks any README: content a first-time reader needs hidden in a fold, vague fold titles, proof after install, links into a closed fold, missing images or alt text, SVGs without a light and dark pair, and SVGs that load or run anything.

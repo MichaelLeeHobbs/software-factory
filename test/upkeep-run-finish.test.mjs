@@ -1,10 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { storeLine } from '../bin/upkeep-run.mjs';
-import { CLI, SPLIT, JUDGE, ctx, jsonl, text, stage, rowsOf, eligibleRows, writeConfig, sameAs, storeOf, rowId, CANARIES, CANARY_RULES, judgedRun, HUMAN_READABLE, planOf, planPairs, recordFile, finishedRun, catalogFiles, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
+import { cli, SPLIT, JUDGE, ctx, jsonl, text, stage, rowsOf, eligibleRows, writeConfig, sameAs, storeOf, rowId, CANARIES, CANARY_RULES, judgedRun, HUMAN_READABLE, planOf, planPairs, recordFile, finishedRun, catalogFiles, RUN_CAP } from './fixtures/upkeep-run/harness.mjs';
 
 describe('upkeep-run runs', () => {
   it('plans the top open groups, the canary pairs of a closed group holding one, and each positive canary beside its source', () => {
@@ -48,7 +47,7 @@ describe('upkeep-run runs', () => {
 
     const judgments = text(join(work, 'judgments.jsonl'));
     for (const bad of [dates, { group: 'G0003', anchor: dates.anchor, member: rowId(work, 'humanSize') }]) {
-      const refused = spawnSync(process.execPath, [CLI, 'runs', '--work', work, '--record', recordFile([pairs[0], bad])], { encoding: 'utf8', env: ctx.env });
+      const refused = cli(['runs', '--work', work, '--record', recordFile([pairs[0], bad])]);
       assert.equal(refused.status, 2);
       assert.match(refused.stderr, /^run results line 2 names no planned pair/);
       assert.equal(text(join(work, 'judgments.jsonl')), judgments, 'a refused file stored a line');
@@ -182,7 +181,7 @@ describe('upkeep-run finish', () => {
     assert.deepEqual([over.summary.run_cap, over.summary.over_cap, over.summary.failing], [spent - 1, true, []]);
     assert.equal(jsonl(join(paths.work, 'tally.out.jsonl')).find((t) => t.t === 'spend').over_cap, true);
     for (const args of [[], ['--run-cap', '0']]) {
-      const refused = spawnSync(process.execPath, [CLI, 'finish', '--work', paths.work, ...args], { encoding: 'utf8', env: ctx.env });
+      const refused = cli(['finish', '--work', paths.work, ...args]);
       assert.equal(refused.status, 2);
       assert.match(refused.stderr, /--run-cap/);
     }

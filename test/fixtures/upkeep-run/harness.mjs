@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, afterEach } from 'node:test';
+import { runScript } from '../run-script.mjs';
 import { fakeClaudeEnv } from '../swf-model/model-env.mjs';
 
 export const CLI = fileURLToPath(new URL('../../../bin/upkeep-run.mjs', import.meta.url));
@@ -88,9 +89,11 @@ function snapshot(key, build) {
   return value;
 }
 
+export const cli = (args) => runScript(CLI, args, { env: ctx.env, threadChildren: true });
+
 // Every invocation that prints a summary prints exactly one line of at most 1200 characters (about 300 tokens).
 export function stage(args) {
-  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: ctx.env });
+  const r = cli(args);
   const lines = r.stdout.split('\n').filter(Boolean);
   assert.equal(lines.length, 1, `${args[0]} printed ${lines.length} lines: ${r.stdout}${r.stderr}`);
   assert.ok(lines[0].length <= 1200, `${args[0]} printed ${lines[0].length} characters`);

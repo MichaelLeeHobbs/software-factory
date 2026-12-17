@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } fro
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, crossPartLinks, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
-import { CLI, FIXTURE, ROWS_MD, JUDGE_MD, TYPESCRIPT, DERIVE, MAP, REVIEW, ctx, temp, freshTemp, freshCtx, jsonl, text, git, setup, stage, eligibleRows, describeReplies, DERIVED, mapReplies, REAL_STRINGS, answer, initAndAnswer, callsSince, expected, sameAs } from './fixtures/upkeep-run/harness.mjs';
+import { cli, FIXTURE, ROWS_MD, JUDGE_MD, TYPESCRIPT, DERIVE, MAP, REVIEW, ctx, temp, freshTemp, freshCtx, jsonl, text, git, setup, stage, eligibleRows, describeReplies, DERIVED, mapReplies, REAL_STRINGS, answer, initAndAnswer, callsSince, expected, sameAs } from './fixtures/upkeep-run/harness.mjs';
 
 describe('upkeep-run init', () => {
   it('pins the commit, checks coverage, writes run.json, the .gitignore line, and reports the missing union lines', () => {
@@ -80,7 +80,7 @@ describe('upkeep-run init', () => {
     const plan = stage(['describe', '--work', work]);
     assert.deepEqual([plan.status, plan.summary.plan, plan.summary.calls], [0, true, 1]);
     assert.equal(stage(['estimate', '--work', work]).status, 0);
-    const capped = spawnSync(process.execPath, [CLI, 'describe', '--work', work, '--cap', '100000'], { encoding: 'utf8', env: ctx.env });
+    const capped = cli(['describe', '--work', work, '--cap', '100000']);
     assert.equal(capped.status, 2, capped.stdout);
     assert.equal(capped.stderr, "init's sign-in check stopped (auth): sign the command-line tool in, then run init again\n");
     assert.equal(ctx.calls().length, 0);
@@ -141,7 +141,6 @@ describe('upkeep-run init', () => {
 
   it('refuses a work folder inside the repo and a package path outside it, and drops a trailing slash', () => {
     const { root, work } = setup();
-    const cli = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: ctx.env });
     for (const inside of [root, join(root, 'work')]) {
       const r = cli(['init', '--root', root, '--work', inside]);
       assert.equal(r.status, 2, inside);
@@ -162,7 +161,7 @@ describe('upkeep-run init', () => {
     const dates = join(root, 'src', 'dates.ts');
     writeFileSync(dates, text(dates).replace('slice(0, 10)', 'slice(0, 7)'));
     const before = ctx.calls().length;
-    const r = spawnSync(process.execPath, [CLI, 'describe', '--work', work, '--cap', '100000'], { encoding: 'utf8', env: ctx.env });
+    const r = cli(['describe', '--work', work, '--cap', '100000']);
     assert.equal(r.status, 2, r.stdout);
     assert.equal(r.stderr, 'the package changed since init (src/dates.ts): run init again\n');
     assert.deepEqual(callsSince(before), []);

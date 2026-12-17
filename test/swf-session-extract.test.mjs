@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,6 +6,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { localDate } from '../bin/swf-cli.mjs';
 import { insideGitRepo, withoutReminders } from '../bin/swf-session-extract.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-session-extract.mjs');
 const SESSION = 'local_aaaa';
@@ -55,7 +55,7 @@ const world = ({ records = [{ sessionId: SESSION, cliSessionId: 'cli-a', title: 
 };
 
 const run = (w, ...args) => {
-  const r = spawnSync(process.execPath, [script, ...args, '--projects', w.projects], { encoding: 'utf8', env: { ...process.env, SWF_HOOK_APP_DIR: join(w.root, 'app'), ...w.env } });
+  const r = runScript(script, [...args, '--projects', w.projects], { env: { ...process.env, SWF_HOOK_APP_DIR: join(w.root, 'app'), ...w.env } });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
 

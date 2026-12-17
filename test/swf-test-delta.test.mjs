@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,6 +6,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { caseName, deltaLine, diffCases, suiteCases, testDelta } from '../bin/swf-test-delta.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-test-delta.mjs');
 
@@ -149,7 +149,7 @@ test('the delta counts the branch since it left its base, from any folder: adds,
     deltaLine(d),
     'Test delta vs origin/main: cases +5 added, -2 removed, 1 edited (net +3); files +3 new, -1 deleted, 2 changed; suite 7 -> 10 cases in 4 -> 6 files.'
   );
-  const r = spawnSync(process.execPath, [CLI, wt, '--base', 'main'], { encoding: 'utf8' });
+  const r = runScript(CLI, [wt, '--base', 'main']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^Test delta vs main: cases \+5 added, -2 removed/);
 });
@@ -243,7 +243,7 @@ test('the CLI exits 1 with the reason outside a repo, for an unknown base and fo
       [[wt, '--scope', '../x'], /scope \.\.\/x is not "\." or a repo-relative folder/],
       [[wt, '--scope', 'pkg\\a'], /is not "\." or a repo-relative folder/],
     ]) {
-      const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+      const r = runScript(CLI, args);
       assert.equal(r.status, 1, args.join(' '));
       assert.match(r.stderr, reason, args.join(' '));
     }

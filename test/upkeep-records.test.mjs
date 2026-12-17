@@ -1,16 +1,16 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { git, isolateGit } from './fixtures/git-sandbox.mjs';
+import { commitAll, fromTemplate, git, headCommit, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
 import { reportProblems } from '../bin/upkeep-records.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-append.mjs');
 const cli = (args, input = '') => {
-  const r = spawnSync(process.execPath, [tool, ...args], { input, encoding: 'utf8', env: { ...process.env, SWF_CONFIG: join(dir, 'swf', 'config.json') } });
+  const r = runScript(tool, args, { input, env: { ...process.env, SWF_CONFIG: join(dir, 'swf', 'config.json') } });
   return { exit: r.status, out: r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), stderr: r.stderr };
 };
 
@@ -31,14 +31,15 @@ beforeEach(() => {
   isolateGit(dir);
   repo = join(dir, 'repo');
   work = join(dir, 'work');
-  mkdirSync(join(repo, HOME), { recursive: true });
-  mkdirSync(join(repo, 'src'));
-  writeFileSync(join(repo, 'src', 'a.ts'), 'export const a = 1;\n');
-  writeFileSync(join(repo, HOME, 'ledger.jsonl'), '{"skill":"debt-ledger","scope":".","check":"pass"}\n');
-  git(dir, 'init', '--quiet', repo);
-  git(repo, 'add', '.');
-  git(repo, 'commit', '--quiet', '-m', 'base');
-  commit = git(repo, 'rev-parse', 'HEAD');
+  fromTemplate('base', repo, (folder) => {
+    mkdirSync(join(folder, HOME), { recursive: true });
+    mkdirSync(join(folder, 'src'));
+    writeFileSync(join(folder, 'src', 'a.ts'), 'export const a = 1;\n');
+    writeFileSync(join(folder, HOME, 'ledger.jsonl'), '{"skill":"debt-ledger","scope":".","check":"pass"}\n');
+    initRepo(folder);
+    commitAll(folder, 'base');
+  });
+  commit = headCommit(repo);
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

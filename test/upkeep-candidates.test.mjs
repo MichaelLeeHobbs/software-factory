@@ -1,5 +1,4 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CANDIDATE_ENTRIES, candidates } from '../bin/upkeep-probe.mjs';
 import { SCOPE_UNITS } from '../bin/upkeep-lib.mjs';
-import { git, isolateGit } from './fixtures/git-sandbox.mjs';
+import { commitAll, git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const WORK = mkdtempSync(join(tmpdir(), 'upkeep-work-'));
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-probe.mjs');
@@ -33,13 +33,10 @@ function gitRepo(files) {
   const dir = mkdtempSync(join(tmpdir(), 'upkeep-delta-'));
   isolateGit(dir);
   const root = join(dir, 'repo');
-  mkdirSync(root);
-  git(root, 'init', '--quiet');
+  initRepo(root);
   const commit = (changes, message = 'change') => {
     put(root, changes);
-    git(root, 'add', '-A');
-    git(root, 'commit', '--quiet', '--allow-empty', '-m', message);
-    return git(root, 'rev-parse', 'HEAD');
+    return commitAll(root, message, '--allow-empty');
   };
   return { root, commit, first: commit(files, 'base') };
 }
@@ -189,13 +186,13 @@ test('a delta from a commit that is not an ancestor runs in full', () => {
 
 test('the candidates command prints one JSON line, and refuses an entry it has no check for', () => {
   const root = repo({ 'a.ts': '// FIXME\n' });
-  const ok = spawnSync(process.execPath, [CLI, 'candidates', '--root', root, '--entry', 'debt-ledger'], { encoding: 'utf8' });
+  const ok = runScript(CLI, ['candidates', '--root', root, '--entry', 'debt-ledger']);
   assert.equal(ok.status, 0, ok.stderr);
   assert.deepEqual(JSON.parse(ok.stdout), { t: 'candidates', entry: 'debt-ledger', scope: '.', unit: 'file', count: 1, examples: ['a.ts'], zero: false, canary: null });
-  const bad = spawnSync(process.execPath, [CLI, 'candidates', '--root', root, '--entry', 'vocabulary-drift'], { encoding: 'utf8' });
+  const bad = runScript(CLI, ['candidates', '--root', root, '--entry', 'vocabulary-drift']);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /no candidate check for vocabulary-drift: its R0 step is in survey\.md/);
-  const noGit = spawnSync(process.execPath, [CLI, 'candidates', '--root', root, '--entry', 'debt-ledger', '--since', 'abc'], { encoding: 'utf8' });
+  const noGit = runScript(CLI, ['candidates', '--root', root, '--entry', 'debt-ledger', '--since', 'abc']);
   assert.equal(noGit.status, 2);
   assert.match(noGit.stderr, /--since and --at need a git repo/);
 });

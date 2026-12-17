@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENTRIES } from '../bin/upkeep-probe.mjs';
 import { CATALOG_KINDS, SCOPE_UNITS, scopeUnitProblem } from '../bin/upkeep-lib.mjs';
-import { git, isolateGit } from './fixtures/git-sandbox.mjs';
+import { git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tool = join(here, '..', 'bin', 'upkeep-append.mjs');
@@ -27,7 +27,7 @@ function surveyUnits() {
 }
 
 const append = (args, input = '') => {
-  const r = spawnSync(process.execPath, [tool, ...args], { input, encoding: 'utf8' });
+  const r = runScript(tool, args, { input });
   return { exit: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
 };
 
@@ -36,7 +36,7 @@ function repo() {
   isolateGit(dir);
   const root = join(dir, 'repo');
   mkdirSync(join(root, 'apps', 'web'), { recursive: true });
-  git(root, 'init', '--quiet');
+  initRepo(root);
   return root;
 }
 

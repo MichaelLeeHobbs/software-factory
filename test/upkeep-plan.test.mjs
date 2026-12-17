@@ -1,5 +1,4 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
 import { RATE_PRIOR, costLogPath, estimateLine, estimateTokens, finishLine, parseReading, planCli, planLine, planLogPath, planView, recordMeasurement, runRate, runsLogPath, tokensPerPercent } from '../bin/upkeep-plan.mjs';
 import { FIRST_RUN } from '../bin/upkeep-lib.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/upkeep-plan.mjs', import.meta.url));
 const HOUR = 3_600_000;
@@ -154,7 +154,7 @@ describe('upkeep-plan CLI', () => {
   });
 
   it('exits 2 with the usage on a bad token range', () => {
-    const r = spawnSync(process.execPath, [CLI, '--tokens', '5-2'], { encoding: 'utf8', env: { ...process.env, ...env() } });
+    const r = runScript(CLI, ['--tokens', '5-2'], { env: { ...process.env, ...env() } });
     assert.equal(r.status, 2);
     assert.match(r.stderr, /^--tokens is <low>-<high> weighted tokens/);
     assert.match(r.stderr, /Usage: upkeep-plan\.mjs/);
@@ -218,7 +218,7 @@ describe('the R8 estimate for an entry with no estimator of its own', () => {
       'Weekly limit: 1% to 4% of it for this run, 56% to 59% left after; resets 2026-12-14T09:00:00Z.',
     ]);
     assert.throws(() => planCli(['estimate', '--files', '3'], e, NOW), /estimate needs --entry <entry>/);
-    const r = spawnSync(process.execPath, [CLI, 'estimate', '--entry', 'my-audit', '--files', '3'], { encoding: 'utf8', env: { ...process.env, ...env() } });
+    const r = runScript(CLI, ['estimate', '--entry', 'my-audit', '--files', '3'], { env: { ...process.env, ...env() } });
     assert.equal(r.status, 2);
     assert.match(r.stderr, /^no runs of my-audit in .* and no first-run figure for it in survey\.md: estimate by hand/);
   });

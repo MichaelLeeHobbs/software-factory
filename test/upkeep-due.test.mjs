@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { main } from '../bin/upkeep-due.mjs';
-import { git, isolateGit } from './fixtures/git-sandbox.mjs';
+import { commitAll, git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const bin = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin');
 
@@ -16,8 +16,7 @@ beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'upkeep-due-')));
   isolateGit(dir);
   root = join(dir, 'app');
-  mkdirSync(root);
-  git(root, 'init', '--quiet');
+  initRepo(root);
   writeFileSync(join(root, '.gitignore'), '.claude/\n');
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -26,15 +25,11 @@ const cases = (path, n) => {
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), Array.from({ length: n }, (_, i) => `test('case ${i}', () => {});\n`).join(''));
 };
-const commit = () => {
-  git(root, 'add', '-A');
-  git(root, 'commit', '--quiet', '-m', 'c');
-  return git(root, 'rev-parse', 'HEAD');
-};
+const commit = () => commitAll(root, 'c');
 const purged = (scope, commitSha, check = 'pass') => {
   const line = { skill: 'test-purge', scope, at: new Date().toISOString().slice(0, 19) + 'Z', commit: commitSha, check, degraded: false, metric: null, value: null, comparable: 'mode=full', report: null, tokens: 90000, files: 40 };
   const env = { ...process.env, SWF_CONFIG: join(dir, 'swf', 'config.json') };
-  const r = spawnSync(process.execPath, [join(bin, 'upkeep-append.mjs'), 'ledger', '--root', root], { input: JSON.stringify(line), encoding: 'utf8', env });
+  const r = runScript(join(bin, 'upkeep-append.mjs'), ['ledger', '--root', root], { input: JSON.stringify(line), env });
   assert.equal(r.status, 0, r.stderr);
 };
 
@@ -95,7 +90,7 @@ test('a worktree counts as its main checkout, and a folder that is gone or no re
 
 test('the CLI names its usage on a bad argument', () => {
   for (const args of [[], ['--all']]) {
-    const r = spawnSync(process.execPath, [join(bin, 'upkeep-due.mjs'), ...args], { encoding: 'utf8' });
+    const r = runScript(join(bin, 'upkeep-due.mjs'), args);
     assert.equal(r.status, 1, args.join(' '));
     assert.match(r.stderr, /usage: upkeep-due\.mjs \[<repo>\.\.\.\] \[--recent\]/);
   }

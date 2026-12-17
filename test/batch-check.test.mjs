@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { keysIn, parseArgs, runChecks } from '../bin/batch-check.mjs';
+import { fromTemplate, git as gitIn, isolateGit } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'batch-check.mjs');
 
+let dir;
 let repo;
-const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+const git = (...args) => gitIn(repo, ...args);
 const commit = (file, msg) => {
   writeFileSync(join(repo, file), `${msg}\n`);
   git('add', file);
@@ -25,9 +27,6 @@ const PROFILE = '# app\n\n## Factory profile\n\n```\ntracker: jira APP\nhost: gi
 /** A batch with two cards merged --no-ff: every check passes. */
 function buildBatch() {
   git('init', '-q', '-b', 'main');
-  git('config', 'user.email', 't@example.com');
-  git('config', 'user.name', 't');
-  git('config', 'commit.gpgsign', 'false');
   writeFileSync(join(repo, 'CLAUDE.md'), PROFILE);
   git('add', 'CLAUDE.md');
   mkdirSync(join(repo, 'snapshots'));
@@ -46,10 +45,15 @@ function buildBatch() {
 
 describe('batch-check', () => {
   beforeEach(() => {
-    repo = mkdtempSync(join(tmpdir(), 'batch-check-'));
-    buildBatch();
+    dir = mkdtempSync(join(tmpdir(), 'batch-check-'));
+    isolateGit(dir);
+    fromTemplate('batch', join(dir, 'repo'), (folder) => {
+      repo = folder;
+      buildBatch();
+    });
+    repo = join(dir, 'repo');
   });
-  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   test('a clean batch passes 7 to 10', () => {
     assert.deepEqual(failures(runChecks(opts())), []);
@@ -255,7 +259,7 @@ describe('batch-check', () => {
   });
 
   test('the CLI exits 0 on pass, 1 on a failed check, 2 on bad arguments', () => {
-    const run = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const run = (args) => runScript(CLI, args);
     const base = ['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1]];
     const pass = run(base);
     assert.equal(pass.status, 0, pass.stderr);
