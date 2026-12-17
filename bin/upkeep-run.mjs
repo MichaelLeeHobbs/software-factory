@@ -570,6 +570,9 @@ async function init(opts, env) {
   const work = resolve(opts.work);
   const inRepo = relative(root, work);
   if (!inRepo || !(inRepo === '..' || inRepo.startsWith(`..${sep}`) || isAbsolute(inRepo))) throw usage(`--work ${work} is inside the repo: use a folder outside it`);
+  // upkeep-append stages for the repo's top level, so a run from a subfolder would read one ledger home and fill another.
+  const below = git(root, ['rev-parse', '--show-prefix']).stdout?.trim();
+  if (below) throw usage(`--root ${root} is a folder inside the repo: give the repo's top folder, and --package ${below.replace(/\/$/, '')} for that folder alone`);
   rmSync(join(work, 'run.json'), { force: true });
   const base = { stage: 'init', weighted: 0, cap: null };
   let home;

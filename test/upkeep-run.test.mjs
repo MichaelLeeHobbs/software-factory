@@ -119,8 +119,11 @@ describe('upkeep-run init', () => {
     assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, `${head}+dirty`);
   });
 
-  it('refuses a work folder inside the repo and a package path outside it, and drops a trailing slash', () => {
+  it('refuses a root below the repo\'s top folder, a work folder inside the repo and a package path outside it, and drops a trailing slash', () => {
     const { root, work } = setup();
+    const below = cli(['init', '--root', join(root, 'src'), '--work', work]);
+    assert.equal(below.status, 2);
+    assert.match(below.stderr, /give the repo's top folder, and --package src for that folder alone\n$/);
     for (const inside of [root, join(root, 'work')]) {
       const r = cli(['init', '--root', root, '--work', inside]);
       assert.equal(r.status, 2, inside);
