@@ -263,7 +263,8 @@ an edit to HTML, CSS or a component file, tests aside (ui), a repo config change
 state or a follow-up filed (leftovers: a Jira transition twg reports as Done, Review, Closed
 or Resolved, a GitHub issue closed, a GitHub PR merged, a card created), a write to a test
 file (tests), another session started (sessions), a subagent started to review a change
-whose brief lacks the repeated-finding checks (review), or a first big output from a read,
+whose brief lacks the repeated-finding checks (review), a script that burns CPU on several
+processes or workers (machine-load), or a first big output from a read,
 search, listing or shell call (search). The swf hook's
 delivery of a rule counts as reading it. Main and subagent
 transcripts are checked separately; Bash and PowerShell calls both count.

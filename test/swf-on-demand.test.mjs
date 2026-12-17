@@ -154,6 +154,17 @@ test("review: a change reviewer's brief without the repeated-finding checks is r
   ].entries()) assert.equal(run('Agent', input, { session_id: `rv${i}` }), null, JSON.stringify(input));
 });
 
+const LOAD_SCRIPT = "import { cpus } from 'node:os';\nfor (let i = 0; i < cpus().length; i++) new Worker('while (true) {}', { eval: true });";
+
+test('machine-load: a script that burns CPU on several workers is refused once with the rule as the reason, then passes; a subagent is refused too (#292)', () => {
+  const write = { file_path: 'D:/t/burn.mjs', content: LOAD_SCRIPT };
+  const reason = refused('Write', write, { session_id: 'ml1' });
+  assert.deepEqual([...reason.matchAll(REFUSED)].map((m) => m[1]), ['machine-load']);
+  assert.match(reason, /This machine is shared/);
+  assert.equal(run('Write', write, { session_id: 'ml1' }), null);
+  assert.match(refused('Write', write, { session_id: 'ml1', agent_id: 'a1' }), /This machine is shared/);
+});
+
 test('one call matching two rules gets both; a test file gets the tests rule, not ui; other tools and bad input get nothing', () => {
   assert.deepEqual(rulesIn(bash('pnpm add zod && gh pr merge 3', { session_id: 's4' })).sort(), ['deps', 'leftovers']);
   assert.deepEqual(rulesIn(run('Write', { file_path: 'D:/src/app/page.test.tsx' }, { session_id: 's5' })), ['tests']);
@@ -232,6 +243,7 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
     tests: ['Edit', { file_path: 'D:/r/test/a.test.mjs' }],
     sessions: ['mcp__ccd_session__start_session', { title: 'x', prompt: 'y' }],
     review: ['Agent', { description: 'Review the diff', prompt: 'Review the diff of branch x.' }],
+    'machine-load': ['Write', { file_path: 'D:/r/burn.mjs', content: LOAD_SCRIPT }],
     search: ['Read', { file_path: 'a.log' }, { hook_event_name: 'PostToolUse', tool_response: 'x'.repeat(BIG_OUTPUT_CHARS) }],
   };
   for (const file of readdirSync(join(ROOT, 'rules', 'on-demand')).filter((f) => f.endsWith('.md'))) {
