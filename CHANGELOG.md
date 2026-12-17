@@ -5,6 +5,8 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 ## Unreleased
 
 - **A release no longer deletes the base branch** (#305). On a repo that deletes head branches on merge, a release PR opened from `next` took `next` with it. The GitHub adapter now checks before a merge: when the PR's head is the profile's base branch, not the default branch, and the repo auto-deletes, it doesn't merge unless that branch is protected, and offers to reopen the change from a throwaway branch at the same commit. This repo's own release steps and `docs/profile.md` say to open it that way from the start.
+- **One command moves a Jira card** (#310, part of #309). `swf-card.mjs` does `ready`, `start`, `review`, `close` and `reopen`, which agents used to piece together from twg calls. It runs every check that can refuse before the first write: an archived card, a status the board lacks, a required field (which it names and never fills in), and a twg missing a flag it needs. Then it writes, reads the card back, and prints one verdict line with the detail as JSON, including what is already on the card when a step fails. A close names the cards it unblocks. The Jira adapter's steps for finding a transition by hand are gone.
+  - A manager's `swf-card.mjs` calls don't count against its work budget, and a `;`, `&` or `|` inside a quoted argument no longer makes a tracker call count as research.
 
 By hand: nothing.
 
