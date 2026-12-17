@@ -51,10 +51,10 @@ write one, coverage cannot be checked: a `coverage` shortfall (R9).
 
 Look for find-reinvention's catalog in `clean-code/find-reinvention/` beside this skill's folder
 (for a package scope, `clean-code/find-reinvention/<repo path of the package>/`). Without one, say so in
-the report header and skip this cross-check; never read a legacy `reinvention/` folder. With one, read
-`rows.jsonl` from a find-reinvention work folder for this commit, never from the catalog: run its `init`,
-then `describe` without `--cap`, which asks the model nothing and writes the file. Run `reuse` with its `component` rows as `old` and this inventory
-as `new`. Every `removed` record whose file still exists at this commit is a component one of the two
+the report header and skip this cross-check; never read a legacy `reinvention/` folder. With one, print
+find-reinvention's inventory of this commit, which is free: `node ~/.claude/swf/bin/upkeep-inventory.mjs --root
+<repo> --package <scope>`. If it exits 4 (no parser), say so in the report header and skip this cross-check. Run
+`reuse` with its `component` rows as `old` and this inventory as `new`. Every `removed` record whose file still exists at this commit is a component one of the two
 inventories missed: name it and fail the coverage check. Its hashes may come from another definition,
 so expect `changed` records and ignore them.
 

@@ -324,6 +324,9 @@ export const readLines = (path) =>
         .filter((l) => l.trim() !== '')
     : [];
 
+// The file's lines and `lines`, each once, in byte order. The trim also drops a byte order mark and a CR.
+export const mergeLines = (path, lines) => byteSort(new Set([...readLines(path), ...lines].map((l) => l.trim()).filter(Boolean)));
+
 export function readJsonl(path) {
   return readLines(path).flatMap((l) => {
     try {

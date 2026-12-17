@@ -132,7 +132,7 @@ describe('upkeep-run finish', () => {
     const old = storeLine({ check: 'describe', inputs: ['0'.repeat(64)], method: 'describe-1', tier: 'sonnet', answer: {}, path: 'src/gone.ts:1:gone', tokens: 3 });
     const kept = text(join(paths.work, 'judgments.jsonl')).split('\n')[0];
     mkdirSync(paths.entry, { recursive: true });
-    const before0 = `${kept}\nnot json\n${old}\n`;
+    const before0 = `${String.fromCharCode(0xfeff)}${kept}\nnot json\n${old}\n`;
     writeFileSync(join(paths.entry, 'judgments.jsonl'), before0);
     assert.equal(stage(['runs', '--work', paths.work]).status, 0);
     assert.equal(stage(['runs', '--work', paths.work, '--record', recordFile(planPairs(paths.work))]).status, 0);
@@ -148,7 +148,7 @@ describe('upkeep-run finish', () => {
     );
 
     assert.equal(r.summary.out, join(paths.work, 'records'));
-    assert.equal(r.summary.bad_lines, 1);
+    assert.equal(r.summary.bad_lines, 2, 'the line after the byte order mark and the malformed one');
     assert.deepEqual(catalogFiles(paths.catalog), [join(paths.entry, 'judgments.jsonl')], 'finish wrote into the ledger home');
     assert.equal(text(join(paths.entry, 'judgments.jsonl')), before0);
     applyRecords(paths.root, paths.work);
@@ -158,7 +158,7 @@ describe('upkeep-run finish', () => {
     for (const name of ['domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'files.jsonl']) sameAs(join(paths.entry, name), name);
     const work = text(join(paths.work, 'judgments.jsonl')).split('\n').filter(Boolean);
     const catalog = text(join(paths.entry, 'judgments.jsonl')).split('\n').filter(Boolean);
-    assert.deepEqual(catalog, [...work, old].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))));
+    assert.deepEqual(catalog, [...work, 'not json', old].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))));
     assert.equal(text(join(paths.entry, 'calibration.jsonl')), text(join(paths.work, 'calibration.jsonl')));
     assert.equal(text(join(paths.catalog, 'find-reinvention', 'judge-tier.jsonl')), text(join(paths.work, 'judge-tier.jsonl')));
     assert.equal(existsSync(join(paths.entry, 'accepted.jsonl')), false, 'finish wrote accepted.jsonl');
@@ -230,7 +230,15 @@ describe('upkeep-run finish', () => {
     assert.equal(existsSync(paths.catalog), false, 'finish wrote into the checkout it ran in');
     const batch = join(temp, 'batch');
     git(paths.root, 'worktree', 'add', '-q', batch, '-b', 'batch');
+    const later = storeLine({ check: 'describe', inputs: ['1'.repeat(64)], method: 'describe-1', tier: 'sonnet', answer: {}, path: 'src/later.ts:1:later', tokens: 3 });
+    const landed = join(batch, '.claude', 'clean-code', 'find-reinvention', 'src', 'judgments.jsonl');
+    mkdirSync(join(landed, '..'), { recursive: true });
+    writeFileSync(landed, `${later}\n`);
+    commit(batch);
     const checked = applyRecords(batch, paths.work).at(-1);
+    const judgments = text(landed).split('\n').filter(Boolean);
+    assert.ok(judgments.includes(later), 'apply dropped an answer the base gained after the run');
+    assert.equal(judgments.length, jsonl(join(paths.work, 'judgments.jsonl')).length + 1);
     assert.deepEqual([checked.t, checked.committable, checked.problems], ['records', true, []]);
     const home = join(batch, '.claude', 'clean-code', 'find-reinvention');
     const state = ['calibration.jsonl', 'domains.jsonl', 'files.jsonl', 'judgments.jsonl', 'mapping.jsonl', 'nojob.jsonl'].map((f) => join(home, 'src', f));

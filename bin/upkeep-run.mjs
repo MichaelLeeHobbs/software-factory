@@ -16,7 +16,7 @@ import { parse as parseAppend, run as runAppend } from './upkeep-append.mjs';
 import { PRICES, WEIGHTS } from './swf-usage-scan.mjs';
 import { modelName } from './upkeep-spend.mjs';
 import { inventory, loadTypescript, scopeFiles } from './upkeep-inventory.mjs';
-import { CatalogHomeError, byteCompare, byteSort, catalogHome, entryFolder, isIgnored, readJsonl, readLines } from './upkeep-lib.mjs';
+import { CatalogHomeError, byteCompare, byteSort, catalogHome, entryFolder, isIgnored, mergeLines, readJsonl, readLines } from './upkeep-lib.mjs';
 
 export const USAGE = `Usage: upkeep-run.mjs <stage> --work <work folder> [options]
 
@@ -179,8 +179,6 @@ export function storeFinder(stores) {
 }
 
 export const storeLine = ({ check, inputs, method, tier, answer, path, tokens }) => JSON.stringify({ check, inputs, method, tier, answer, path, tokens });
-
-const mergeLines = (path, lines) => byteSort(new Set([...readLines(path), ...lines]));
 
 export function writeStore(path, lines) {
   if (!lines.length) return;
@@ -2340,23 +2338,20 @@ function coverageLines(run, ctx) {
   return lines.sort((a, b) => byteCompare(a.path, b.path) || byteCompare(a.check, b.check));
 }
 
-function stageState(run, file, text, pkg = run.package) {
-  const parsed = parseAppend(['write', '--root', run.root, '--entry', ENTRY, `--package=${pkg}`, '--file', file, '--empty', '--stage', recordsFolder(run)]);
+function stageState(run, file, text, { pkg = run.package, merge = false } = {}) {
+  const parsed = parseAppend(['write', '--root', run.root, '--entry', ENTRY, `--package=${pkg}`, '--file', file, '--empty', ...(merge ? ['--merge'] : []), '--stage', recordsFolder(run)]);
   runAppend(parsed, Buffer.from(text));
 }
 
-function stageIfThere(run, file, pkg) {
+function stageIfThere(run, file, place) {
   const path = join(run.work, file);
-  if (existsSync(path)) stageState(run, file, readFileSync(path, 'utf8'), pkg);
+  if (existsSync(path)) stageState(run, file, readFileSync(path, 'utf8'), place);
 }
 
-// The catalog's lines with this run's. The staging refuses a .jsonl line that is not an object, so one malformed
-// catalog line, already counted in bad_lines, would stop finish.
+// Only this run's answers, merged when applied: by then the catalog may hold answers this run never saw.
 function stageJudgments(run) {
-  const mine = readLines(join(run.work, 'judgments.jsonl'));
-  if (!mine.length) return;
-  const all = mergeLines(join(run.entry, 'judgments.jsonl'), mine).filter((l) => parseLines(l).length === 1);
-  stageState(run, 'judgments.jsonl', all.map((l) => `${l}\n`).join(''));
+  const { entries } = readStore(join(run.work, 'judgments.jsonl'));
+  if (entries.length) stageState(run, 'judgments.jsonl', entries.map((e) => `${e.raw}\n`).join(''), { merge: true });
 }
 
 const JOB_SCOPES = ['cross-package', 'cross-file', 'same-file'];
@@ -2433,7 +2428,7 @@ async function finish(opts, env) {
 
   stageJudgments(run);
   for (const f of ['domains.jsonl', 'mapping.jsonl', 'nojob.jsonl', 'calibration.jsonl']) stageIfThere(run, f);
-  stageIfThere(run, 'judge-tier.jsonl', '.');
+  stageIfThere(run, 'judge-tier.jsonl', { pkg: '.' });
   stageState(run, 'files.jsonl', files.map((f) => `${JSON.stringify(f)}\n`).join(''));
 
   const canaries = canaryResults(run, ctx);

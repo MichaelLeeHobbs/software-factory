@@ -196,8 +196,10 @@ order, a `blocked` describe line only when no description is stored. Nothing is 
   functions, keeping each group's anchor (JUDGE.md "Order and reuse").
 - `runs` leaves out pairs whose result is stored for the current anchor and member hashes.
 
-The state files `finish` stages replace the catalog's, except `judgments.jsonl`, which keeps every line it had
-that is a JSON object. `accepted.jsonl` stays as the user left it. Add a line to `history.jsonl`.
+The state files `finish` stages replace the catalog's when applied, except `judgments.jsonl`, which keeps every
+line it has by then and gains this run's. So don't run a scope again until its earlier run's records are applied
+and in the checkout the new run reads: the later `domains.jsonl` and `mapping.jsonl` would replace the earlier
+ones. `accepted.jsonl` stays as the user left it. Add a line to `history.jsonl`.
 
 ## Coverage
 
