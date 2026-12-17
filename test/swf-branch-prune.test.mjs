@@ -57,6 +57,20 @@ test('squash, rebase and merge-commit merges all count as merged; unmerged work 
   assert.equal(res.skipped.base, 1);
 });
 
+test('a cherry-picked branch counts as merged when every fork point carries the same second', (t) => {
+  process.env.GIT_COMMITTER_DATE = `@${git(wt, 'log', '-1', '--format=%ct')} +0000`;
+  t.after(() => delete process.env.GIT_COMMITTER_DATE);
+  const tip = branch('picked', ['r.txt', 'r1\n']);
+  commit('other.txt', 'o\n', 'main moves on before the pick');
+  git(wt, 'cherry-pick', tip);
+  commit('r.txt', 'changed on main\n', 'main moves r.txt on');
+  branch('parked', ['p.txt', 'p1\n']);
+  pushMain();
+  const res = prune();
+  assert.deepEqual([res.wouldDelete, res.how['patch-id']], [['picked'], 1]);
+  assert.deepEqual(res.unmerged.map((b) => b.name), ['parked']);
+});
+
 test('a squash merge that main later rewrote is found only through the merged change head', () => {
   const tip = branch('sq', ['c.txt', 'c1\n'], ['c.txt', 'c1\nc2\n']);
   squash('sq');

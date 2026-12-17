@@ -8,7 +8,7 @@
   },
   "scripts": {
     "install-files": "node scripts/install.mjs",
-    "test": "node --test \"test/**/*.test.mjs\""
+    "test": "node --test --test-concurrency=3 \"test/**/*.test.mjs\""
   },
   "devDependencies": {
     "typescript": "6.0.3"

@@ -97,9 +97,14 @@ function fillPatchIds(run, shas, cache) {
   return true;
 }
 
+// Commit times are whole seconds, so forks made in one second tie: their common ancestor is older than each of them.
+// Null when they have none.
 function oldest(run, shas) {
   const stamped = lines(run(['rev-list', '--no-walk', '--timestamp', '--stdin'], { input: shas.join('\n') + '\n' })).map((l) => l.split(' '));
-  return stamped.sort((a, b) => Number(a[0]) - Number(b[0]))[0]?.[1] ?? null;
+  const first = Math.min(...stamped.map(([time]) => Number(time)));
+  const tied = stamped.filter(([time]) => Number(time) === first).map(([, sha]) => sha);
+  if (tied.length === 1) return tied[0];
+  return run(['merge-base', '--octopus', ...tied], { partial: true }).out.trim() || null;
 }
 
 // `git merge-tree --stdin -z` prints, per line: a status (1 clean, 0 conflict), the result tree, for a conflict the
@@ -176,7 +181,7 @@ export function branchWork({ run, baseRef, tips, exclude = [], mergedHeads = new
       const forks = [...new Set(open.flatMap((o) => [...o.fork]))];
       if (idsDone && forks.length) {
         const from = oldest(run, forks);
-        const onBase = lines(run(['rev-list', '--no-merges', baseSha, `^${from}`]));
+        const onBase = lines(run(['rev-list', '--no-merges', baseSha, ...(from ? [`^${from}`] : [])]));
         idsDone = fillPatchIds(run, onBase, cache);
         basePids = new Set(onBase.map((s) => cache.get(s)).filter(Boolean));
       }
