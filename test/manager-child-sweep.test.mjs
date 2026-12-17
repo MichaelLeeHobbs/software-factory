@@ -103,10 +103,12 @@ test('the app note about the child latest turn counts as a look', () => {
   assert.equal(run(env, [MANAGER_START, note(localId(1), '10:00'), CHECKIN]), null);
 });
 
-test('a peer message from the child counts as a look', () => {
+test("a peer message from the child counts as a look, through its socket too; a subagent's hand-back does not", () => {
   const env = setup([{ activity: '10:00' }]);
-  const peer = { type: 'user', timestamp: at('10:01'), isMeta: true, turnOrigin: 'peer', origin: { kind: 'peer', from: localId(1) }, message: { role: 'user', content: 'The human said yes in here; merging.' } };
-  assert.equal(run(env, [MANAGER_START, peer, CHECKIN]), null);
+  const peer = (origin) => ({ type: 'user', timestamp: at('10:01'), isMeta: true, turnOrigin: 'peer', origin: { kind: 'peer', ...origin }, message: { role: 'user', content: 'The human said yes in here; merging.' } });
+  assert.equal(run(env, [MANAGER_START, peer({ from: localId(1) }), CHECKIN]), null);
+  assert.equal(run(env, [MANAGER_START, peer({ from: 'uds:acme.sock', fromSession: localId(1) }), CHECKIN]), null, 'socket');
+  assert.equal(run(env, [MANAGER_START, peer({ from: 'a1b2c3', senderTaskId: 'a1b2c3', fromSession: localId(1) }), CHECKIN])?.decision, 'block', 'hand-back');
 });
 
 test('the linked-sessions reminder naming a child is not a look', () => {

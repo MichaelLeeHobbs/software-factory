@@ -9,7 +9,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { appRecord, blocks, clip, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, readTail, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
+import { appRecord, blocks, clip, hasOwnText, hookState, hostSessionId, humanStarted, isTool, lastAssistantText, ledgerChildren, loadsManager, log as logTo, mayBeManager, parseLines, peerSession, readTail, takeBlock, turnKey, turnStart, userTexts } from './lib/manager-session.mjs';
 import { childAskId, closedAsks, ledgerHome } from '../bin/swf-manager-ledger.mjs';
 import { asUserEntry, transcriptPath } from '../bin/swf-transcripts.mjs';
 import { OPEN_ASKS } from './lib/report-shape.mjs';
@@ -62,7 +62,7 @@ const answersInChild = (entry, parents, ask) => {
   if (entry.type !== 'user' || entry.isSidechain || entry.isCompactSummary) return false;
   const kind = entry.origin?.kind;
   // Peer messages are logged isMeta.
-  if (kind === 'peer') return parents.includes(String(entry.origin.from ?? '')) && settles(ask, userTexts(entry).join('\n'));
+  if (kind === 'peer') return parents.includes(peerSession(entry.origin)) && settles(ask, userTexts(entry).join('\n'));
   if (entry.isMeta) return false;
   if (kind === 'human') return hasOwnText(entry);
   if (kind) return false;
