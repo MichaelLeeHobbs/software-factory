@@ -270,6 +270,53 @@ test('bad input, a broken state file or a broken config says nothing beyond what
   assert.match(run(), /shared files/);
 });
 
+const FAKE_TWG = join(REPO_ROOT, 'test', 'fixtures', 'fake-twg.mjs');
+const twgCheck = () => JSON.parse(readFileSync(join(dataDir, 'twg-check.json'), 'utf8'));
+// A twg that is its own build: a copy of the fake, with its state.
+function twg(name, state = {}) {
+  const file = join(work, `${name}.mjs`);
+  writeFileSync(file, readFileSync(FAKE_TWG));
+  writeJson(join(work, `${name}.json`), state);
+  return { SWF_TWG: file, FAKE_TWG_STATE: join(work, `${name}.json`) };
+}
+// Waits for the detached check to save an answer; the test's timeout catches one that never does.
+async function checked(signal) {
+  for (;;) {
+    signal.throwIfAborted();
+    try {
+      if (twgCheck().result) return twgCheck();
+    } catch {}
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+test('a twg lacking a flag the Jira scripts send is checked once in the background, then told 3 times a day until a build without the gap', FETCH_WAIT, async (t) => {
+  stamp('1.0.0');
+  writeJson(join(work, 'config.json'), { jira: { sessionsField: null } });
+  const old = twg('old', { hideFlags: ['jira workitem update --fields-json-input'] });
+  assert.equal(run(old), null);
+  const { result } = await checked(t.signal);
+  assert.equal(result.version, '1.4.5');
+  assert.match(result.problems[0].why, /lacks --fields-json-input, used by .*jira-claude-session\.mjs/);
+  const started = twgCheck().startedAt;
+  for (let i = 0; i < 3; i++) assert.match(run(old), /the installed twg \(1\.4\.5\) lacks .*--fields-json-input/);
+  assert.equal(run(old), null);
+  assert.equal(twgCheck().startedAt, started);
+
+  const fixed = twg('fixed');
+  assert.equal(run(fixed), null);
+  assert.deepEqual((await checked(t.signal)).result.problems, []);
+  assert.equal(run(fixed), null);
+});
+
+test('no twg check where the factory uses no twg, or where twg is not installed', () => {
+  stamp('1.0.0');
+  assert.equal(run(twg('unused')), null);
+  writeJson(join(work, 'config.json'), { jira: { sessionsField: null } });
+  assert.equal(run({ SWF_TWG: join(work, 'missing.mjs') }), null);
+  assert.equal(existsSync(join(dataDir, 'twg-check.json')), false);
+});
+
 test('compareVersions and byHandSince', () => {
   assert.equal(compareVersions('0.10.0', '0.9.9'), 1);
   assert.equal(compareVersions('1.0.0', '1.0.0'), 0);

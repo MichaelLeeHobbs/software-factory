@@ -3,13 +3,13 @@
 // was written is read back.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { changeSession, findField, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
+import { changeSession, findField, CALLS as SESSION_CALLS, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readProfile } from './swf-profile.mjs';
-import { EXIT, oneLine, parseVerbArgs, runVerb, VerbError } from './swf-verb.mjs';
+import { EXIT, oneLine, parseVerbArgs, runVerb, VerbError, VerbRun } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
-import { parseTwgOutput } from './twg-json.mjs';
+import { parseTwgOutput, runTwg } from './twg-json.mjs';
 
 const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const FINISH_STATUS = { done: 'Done', review: 'Review' };
@@ -53,6 +53,11 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
                                                      \`finish\` status, not-planned to Done
   close <KEY> duplicate-of <OTHER> --reason <text>   the same, after linking it as a duplicate
   reopen <KEY> --reason <text> [--to <status>]       comment the reason, then move it to the To Do status
+  doctor [--flags-only]                              check the installed twg: its version, every command and flag
+                                                     this script and jira-claude-session.mjs send, the sign-in, and,
+                                                     in a repo whose profile says \`tracker: jira\`, that the board has
+                                                     the cached field ids, the size field and the statuses the profile
+                                                     needs; --flags-only stops after the flags
 
   --repo <dir>          the repo whose Factory profile to read (default: the current folder)
   --body-file <file>    the body, in markdown
@@ -98,7 +103,11 @@ export const CALLS = {
   edit: { command: 'jira workitem update', flags: ['--id', '--summary', '--description', '--description-format'], optional: ['--description-file'] },
   priority: { command: 'jira workitem update', flags: ['--id', '--priority'] },
   person: { command: 'user search', flags: ['--name', '--email', '--account-id', '-o'] },
+  // claim and release write the session mark through jira-claude-session.mjs.
+  markRead: SESSION_CALLS.get,
+  markWrite: SESSION_CALLS.update,
 };
+const MARKS = ['markRead', 'markWrite'];
 
 const string = { type: 'string' };
 const strings = { type: 'string', multiple: true };
@@ -117,11 +126,12 @@ export const VERBS = {
   label: { act: label, calls: [...WRITES, 'labels'] },
   unlabel: { act: label, calls: [...WRITES, 'labels'] },
   assign: { act: assign, calls: [...WRITES, 'me', 'person', 'assign'] },
-  claim: { act: claim, calls: [...WRITES, 'me', 'assign', ...COMMENTS], options: { session: string, 'mark-only': { type: 'boolean' }, beside: strings, link: string } },
-  release: { act: release, calls: WRITES, options: { session: string } },
+  claim: { act: claim, calls: [...WRITES, 'me', 'assign', ...COMMENTS, ...MARKS], options: { session: string, 'mark-only': { type: 'boolean' }, beside: strings, link: string } },
+  release: { act: release, calls: [...WRITES, ...MARKS], options: { session: string } },
   link: { act: link, calls: [...WRITES, 'link'] },
   nest: { act: nest, calls: [...WRITES, 'parent'], options: { replace: { type: 'boolean' } } },
   tie: { act: tie, calls: [...WRITES, 'remoteLinks', 'tie'], options: { change: string, title: string } },
+  doctor: { act: doctor, calls: [], options: { 'flags-only': { type: 'boolean' } } },
   file: { act: file, calls: ['person', 'editFields', 'create', 'priority', 'card'], options: { ...TEXT, assignee: string, labels: string, parent: string, priority: string, type: string } },
   edit: { act: edit, calls: ['editFields', 'edit', 'card'], options: TEXT },
   comment: { act: comment, calls: ['editFields', 'person', ...COMMENTS], options: { 'body-file': string, mention: strings } },
@@ -1341,6 +1351,124 @@ async function tie(c) {
   return `links ${change}. ${SEEN_BY_KEY}`;
 }
 
+// The scripts whose twg calls doctor checks, each with its CALLS.
+const CHECKED = { 'swf-card.mjs': CALLS, 'jira-claude-session.mjs': SESSION_CALLS };
+const PROBLEM_ORDER = [EXIT.twg, EXIT.auth, EXIT.refused];
+
+// Every command and flag the scripts send, each command's --help on its own so one failure hides none of the others.
+async function flagProblems(env) {
+  const wanted = new Map();
+  for (const [script, calls] of Object.entries(CHECKED)) {
+    for (const { command, flags } of Object.values(calls)) {
+      for (const flag of flags) {
+        const owner = flag === '-o' ? '' : command;
+        const flags = wanted.get(owner) ?? new Map();
+        flags.set(flag, (flags.get(flag) ?? new Set()).add(script));
+        wanted.set(owner, flags);
+      }
+    }
+  }
+  const results = await Promise.all(
+    [...wanted].map(async ([command, flags]) => {
+      const check = new VerbRun({ calls: { it: { command, flags: [...flags.keys()] } }, product: 'jira', env });
+      const usedBy = (names) => `used by ${[...new Set(names.flatMap((f) => [...flags.get(f)]))].join(', ')}`;
+      try {
+        await check.checkFlags(['it']);
+        return null;
+      } catch (e) {
+        if (!(e instanceof VerbError)) throw e;
+        const missing = e.detail?.missingFlags?.[0]?.flags;
+        return { exit: e.exit, check: `twg ${command}`.trim(), why: missing ? `lacks ${missing.join(', ')}, ${usedBy(missing)}` : `${e.message}, ${usedBy([...flags.keys()])}` };
+      }
+    }),
+  );
+  return { count: wanted.size, problems: results.filter(Boolean) };
+}
+
+function boardProblems(c, profile) {
+  const { run } = c;
+  const problems = [];
+  const lack = (check, why) => problems.push({ exit: EXIT.refused, check, why });
+  run.step = 'board';
+  const { issues } = query(c, `project = ${jqlString(c.project)} ORDER BY updated DESC`, 'summary', 5);
+  const sample = issues.map((i) => ({ key: i.key, fields: editableFields(run, i.key) })).find((s) => s.fields.length);
+  if (!sample) run.twgFailed(`no card of ${c.project} you can edit was found to read the board's fields from`);
+  const field = (id) => sample.fields.find((f) => same(f.id, id));
+  const jira = jiraConfig(run);
+  for (const key of ['sessionsField', 'startDateField'])
+    if (typeof jira[key] === 'string' && !field(jira[key])) lack(`jira.${key}`, `the swf config's ${jira[key]} is not on ${sample.key}'s edit screen: run \`node ~/.claude/swf/bin/jira-claude-session.mjs discover ${sample.key}\` again`);
+  if (profile.size?.kind === 'field') {
+    const meta = field(profile.size.field);
+    const type = meta?.schema?.type;
+    if (!meta) lack('size', `the profile's size field ${profile.size.field} is not on ${sample.key}'s edit screen`);
+    else if (type === 'option') {
+      const allowed = (meta.allowedValues ?? []).map((a) => String(a?.value ?? a?.name));
+      const absent = profile.sizes.filter((s) => !allowed.some((a) => same(a, s)));
+      if (absent.length) lack('size', `the size field ${profile.size.field} has no option for ${absent.join(', ')}; it allows ${listFields(allowed) || 'none'}`);
+    } else if (type !== 'string') lack('size', `the size field ${profile.size.field} is of type ${type ?? 'unknown'}, which can't hold a size name`);
+  }
+  const statuses = boardStatuses(c);
+  const need = [...(profile.finish === 'review' ? ['Review'] : []), ...(profile.readyStatus ? [profile.readyStatus] : [])];
+  for (const name of need)
+    if (!statuses.some((s) => same(s.name, name))) lack('statuses', `${c.project} has no "${name}" status, which the profile's ${name === 'Review' && profile.finish === 'review' ? '`finish: review`' : '`ready status`'} needs; it has ${listFields(statuses.map((s) => s.name))}`);
+  return problems;
+}
+
+async function doctor(c) {
+  const { run, flagsOnly } = c;
+  const checks = [];
+  const problems = [];
+  Object.assign(run.detail, { checks, problems });
+  const record = (area, found) => {
+    problems.push(...found.map((p) => ({ area, ...p })));
+    checks.push({ check: area, ok: !found.length });
+  };
+  const verdict = (what) => {
+    if (!problems.length) return what;
+    const exit = PROBLEM_ORDER.find((e) => problems.some((p) => p.exit === e)) ?? EXIT.twg;
+    run.step = problems.find((p) => p.exit === exit).area;
+    throw new VerbError(problems.map((p) => `${p.check}: ${p.why}`).join('; '), exit);
+  };
+
+  run.step = 'version';
+  const v = runTwg(['--version'], { env: run.env, timeout: 30_000 });
+  if (v.error || v.status !== 0) {
+    record('version', [{ exit: EXIT.twg, check: 'twg --version', why: `could not run twg: ${v.error?.message ?? (v.stderr || `exit ${v.status}`).trim()}` }]);
+    return verdict();
+  }
+  run.detail.version = v.stdout.trim();
+  checks.push({ check: 'version', ok: true, what: run.detail.version });
+
+  run.step = 'flags';
+  const flags = await flagProblems(run.env);
+  record('flags', flags.problems);
+  if (flagsOnly) return verdict(`twg ${run.detail.version} has every command and flag the scripts send`);
+
+  // A check that couldn't run is a problem too, never a pass.
+  const attempt = (check, fn) => {
+    try {
+      record(check, fn() ?? []);
+    } catch (e) {
+      if (!(e instanceof VerbError)) throw e;
+      record(check, [{ exit: e.exit === EXIT.auth ? EXIT.auth : EXIT.twg, check, why: e.message }]);
+    }
+  };
+  run.step = 'auth';
+  attempt('auth', () => void whoAmI(c));
+  if (problems.some((p) => p.exit === EXIT.auth)) return verdict();
+
+  run.step = 'profile';
+  const read = readProfile(c.repo);
+  if (!read.ok || read.profile.tracker.kind !== 'jira') {
+    run.note('not in a repo whose profile says `tracker: jira`, so no board was checked');
+    return verdict(`twg ${run.detail.version} has every command and flag the scripts send and is signed in; no board was checked`);
+  }
+  c.project = read.profile.tracker.project;
+  run.detail.key = c.project;
+  attempt('board', () => boardProblems(c, read.profile));
+  return verdict(`twg ${run.detail.version} has every command and flag the scripts send, is signed in, and ${c.project} has what the profile needs`);
+}
+
 const usage = (message) => {
   throw new VerbError(`${message} (--help prints the usage)`, EXIT.usage);
 };
@@ -1465,6 +1593,10 @@ function readArgs(run, original) {
     return { verb, repo: values.repo, ...readContent(verb, values) };
   }
   if (verb === 'search') return { verb, repo: values.repo, ...readSearch(values, positionals) };
+  if (verb === 'doctor') {
+    if (positionals.length) usage(`unexpected "${positionals[0]}"`);
+    return { verb, repo: values.repo, flagsOnly: Boolean(values['flags-only']) };
+  }
   if (verb === 'read') {
     if (!positionals.length) usage('no card key given');
     const bad = positionals.find((k) => !KEY.test(k));
@@ -1511,6 +1643,10 @@ function jiraProfile(run, repo) {
 
 async function act(run, argv) {
   const args = readArgs(run, argv);
+  if (args.verb === 'doctor') {
+    if (args.repo !== undefined && !existsSync(args.repo)) throw new VerbError(`no such directory: ${args.repo}`, EXIT.usage);
+    return doctor({ ...args, run });
+  }
   const profile = jiraProfile(run, args.repo);
   const project = args.key ? args.key.slice(0, args.key.lastIndexOf('-')) : profile.tracker.project;
   if (project !== profile.tracker.project) run.note(`${args.key} is on the board ${project}, not the profile's ${profile.tracker.project}`);

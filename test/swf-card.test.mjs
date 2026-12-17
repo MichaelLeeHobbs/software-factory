@@ -1360,6 +1360,78 @@ describe('tie', () => {
   });
 });
 
+describe('doctor', () => {
+  const SIZE = 'customfield_30';
+  const MARK = 'customfield_9';
+  const sized = { id: SIZE, name: 'Size', schema: { type: 'option' }, allowedValues: [{ value: 'S' }, { value: 'M' }, { value: 'L' }] };
+  const statuses = ['To Do', 'Ready', 'In Progress', 'Review', 'Done'].map((name) => ({ name, category: CATEGORY[name] }));
+  const board = ({ meta = [sized, { id: MARK, name: 'Claude Sessions' }], config = { jira: { sessionsField: MARK } }, ...state } = {}) =>
+    onBoard({}, { meta, config, blocked: [[issue(KEY)]], statuses: { PROJ: statuses }, profile: ['finish: review', `size: field ${SIZE}`, 'ready status: Ready'], ...state });
+  const outside = (...args) => {
+    const r = runScript(CLI, ['doctor', ...args, '--repo', ctx.dir], { env: ctx.env, threadChildren: true });
+    const [line, ...rest] = r.stdout.split('\n');
+    return { exit: r.status, line, json: JSON.parse(rest.join('\n')) };
+  };
+
+  it('passes a twg with every flag, signed in, on a board with what the profile needs', () => {
+    board();
+    const r = run('doctor');
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /^OK doctor PROJ twg 1\.4\.5 has every command and flag the scripts send, is signed in, and PROJ has what the profile needs$/);
+    assert.deepEqual(r.json.checks.map((c) => [c.check, c.ok]), [['version', true], ['flags', true], ['auth', true], ['board', true]]);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('outside a Jira repo checks twg and says the board was not checked', () => {
+    board();
+    const r = outside();
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /no board was checked$/);
+  });
+
+  it('exits 1 listing everything the board lacks', () => {
+    board({ meta: [{ ...sized, allowedValues: [{ value: 'S' }] }], statuses: { PROJ: statuses.filter((s) => s.name !== 'Review') }, config: { jira: { sessionsField: 'customfield_99' } } });
+    const r = run('doctor');
+    refuses(r, 1, 'board', /customfield_99 is not on PROJ-1's edit screen/);
+    assert.match(r.line, /has no option for M, L/);
+    assert.match(r.line, /PROJ has no "Review" status, which the profile's `finish: review` needs/);
+    assert.equal(r.json.problems.length, 3);
+  });
+
+  it('exits 4 for a missing flag or command, naming the script, and still checks the board', () => {
+    board({ hideFlags: ['jira workitem update --fields-json-input', 'jira workitem similar'], statuses: { PROJ: [] } });
+    const r = run('doctor');
+    refuses(r, 4, 'flags', /twg jira workitem update: lacks --fields-json-input, used by swf-card\.mjs, jira-claude-session\.mjs;/);
+    assert.match(r.line, /twg jira workitem similar: .*unknown command.*used by swf-card\.mjs/);
+    assert.ok(r.json.problems.some((p) => p.exit === 1 && p.area === 'board'));
+  });
+
+  it('exits 77 when twg is not signed in', () => {
+    board({ exitCode: 77 });
+    refuses(run('doctor'), 77, 'flags', /twg doctor/);
+  });
+
+  it('exits 4 when twg is not there, without saying anything is fine', () => {
+    board();
+    ctx.env.SWF_TWG = join(ctx.dir, 'no-such-twg');
+    const r = run('doctor');
+    refuses(r, 4, 'version', /could not run twg/);
+    assert.deepEqual(r.json.checks, [{ check: 'version', ok: false }]);
+  });
+
+  it('exits 4 when no card of the board can be read for its fields', () => {
+    board({ blocked: [[]] });
+    refuses(run('doctor'), 4, 'board', /no card of PROJ you can edit/);
+  });
+
+  it('--flags-only stops after the flags', () => {
+    board();
+    const r = run('doctor', '--flags-only');
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(ctx.state().log, [['--version']]);
+  });
+});
+
 describe('screenFields', () => {
   const team = { id: 'customfield_5', name: 'Team', required: true };
   const note = { id: 'customfield_6', name: 'Note', required: false };
