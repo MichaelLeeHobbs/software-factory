@@ -1,20 +1,29 @@
 #!/usr/bin/env node
-// Carries out swf:verbs' status verbs on a Jira card: every check that can refuse runs before the first write, and
-// what was written is read back.
+// Carries out swf:verbs' verbs that file, edit, comment on and move a Jira card: every check that can refuse runs before
+// the first write, and what was written is read back.
 import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { findField, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readProfile } from './swf-profile.mjs';
-import { EXIT, parseVerbArgs, runVerb, VerbError } from './swf-verb.mjs';
+import { EXIT, oneLine, parseVerbArgs, runVerb, VerbError } from './swf-verb.mjs';
+import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
+import { parseTwgOutput } from './twg-json.mjs';
 
 const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const FINISH_STATUS = { done: 'Done', review: 'Review' };
 const OUTCOMES = ['done', 'not-planned', 'duplicate-of'];
 const PAGE = 50;
 
-export const USAGE = `Usage: swf-card.mjs <verb> <KEY> ... [--repo <dir>] [--field <name=value>]...
+export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
 
+  file --title <text> --body-file <file> [--assignee me|<person>] [--labels <a,b>] [--parent <KEY>]
+       [--priority <name>] [--type <name>]           create a card on the profile's board, assigned to you, as a Task
+  edit <KEY> [--title <text>] [--body-file <file>]   replace the title, the body or both
+  comment <KEY> --body-file <file> [--mention <person>]...
+                                                     comment; each person is notified where the body has
+                                                     \`@<person>\`, else in a line at its top
   ready <KEY>                                        move it to the profile's \`ready status\`
   start <KEY>                                        move it to In Progress and set an empty Start date
   review <KEY> --reason <text>                       move it to Review and comment what waits there
@@ -24,11 +33,14 @@ export const USAGE = `Usage: swf-card.mjs <verb> <KEY> ... [--repo <dir>] [--fie
   reopen <KEY> --reason <text> [--to <status>]       comment the reason, then move it to the To Do status
 
   --repo <dir>          the repo whose Factory profile to read (default: the current folder)
-  --field <name=value>  a value the human gave for a field the move requires; repeatable
+  --body-file <file>    the body, in markdown
+  <person>              a name, an email address or an account id
+  --field <name=value>  with a verb that moves the card: a value the human gave for a field the move requires; repeatable
   --reason-file <file>  the reason from a file, instead of --reason
 
 Prints one line, \`OK <verb> <KEY> <what is now true>\` or \`FAIL <verb> step=<step> <KEY> <why>\`, then the detail as
-JSON: every write twg accepted, the read-back, the cards a close unblocks, and twg's full error.
+JSON: every write twg accepted, the read-back, the cards a close unblocks, and twg's full error. \`file\` also prints
+\`filed <KEY>\` on stderr as soon as the card exists.
 
 Exit codes:
   0   done, or nothing to do
@@ -36,7 +48,8 @@ Exit codes:
       already sent; only \`readBack\` says what is on the card
   2   usage error, or a missing or broken profile or swf config
   4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag.
-      At step=read-back, the writes were sent but a --field value came back in a form that can't be compared
+      At step=read-back, the writes were sent but a value came back in a form that can't be compared. At step=create,
+      the card may exist
   77  twg auth failed: run \`twg doctor\` once, then ask the human to run \`twg setup jira --force\``;
 
 export const CALLS = {
@@ -50,24 +63,33 @@ export const CALLS = {
   setField: { command: 'jira workitem update', flags: ['--id', '--field'] },
   comment: { command: 'jira workitem comment create', flags: ['--issue-id', '--body', '--body-format'] },
   link: { command: 'jira workitem link workitem', flags: ['--id', '--target-id', '--link-type-id'] },
+  create: { command: 'jira workitem create', flags: ['--space', '--type', '--summary', '--description', '--description-format', '--assignee', '--labels', '--parent', '-o'], optional: ['--description-file'] },
+  edit: { command: 'jira workitem update', flags: ['--id', '--summary', '--description', '--description-format'], optional: ['--description-file'] },
+  priority: { command: 'jira workitem update', flags: ['--id', '--priority'] },
+  person: { command: 'user search', flags: ['--name', '--email', '--account-id', '-o'] },
 };
 
 const string = { type: 'string' };
-const SHARED = { repo: string, field: { type: 'string', multiple: true } };
-const REASON = { reason: string, 'reason-file': string };
+const strings = { type: 'string', multiple: true };
+const SHARED = { repo: string };
+const FIELD = { field: strings };
+const REASON = { ...FIELD, reason: string, 'reason-file': string };
+const TEXT = { title: string, 'body-file': string };
 const MOVES = ['editFields', 'card', 'transitions', 'statuses', 'move'];
 const COMMENTS = ['comments', 'comment'];
 
 export const VERBS = {
-  ready: { act: ready, calls: MOVES },
-  start: { act: start, calls: [...MOVES, 'setField'] },
+  file: { act: file, calls: ['person', 'editFields', 'create', 'priority', 'card'], options: { ...TEXT, assignee: string, labels: string, parent: string, priority: string, type: string } },
+  edit: { act: edit, calls: ['editFields', 'edit', 'card'], options: TEXT },
+  comment: { act: comment, calls: ['editFields', 'person', ...COMMENTS], options: { 'body-file': string, mention: strings } },
+  ready: { act: ready, calls: MOVES, options: FIELD },
+  start: { act: start, calls: [...MOVES, 'setField'], options: FIELD },
   review: { act: review, calls: [...MOVES, ...COMMENTS], options: REASON },
   close: { act: close, calls: [...MOVES, ...COMMENTS, 'link', 'blocked'], options: REASON },
   reopen: { act: reopen, calls: [...MOVES, ...COMMENTS], options: { ...REASON, to: string } },
 };
 
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const unique = (names) => [...new Map(names.map((n) => [n.toLowerCase(), n])).values()];
 
 const CATEGORIES = { new: 'todo', todo: 'todo', indeterminate: 'doing', inprogress: 'doing', done: 'done' };
@@ -121,42 +143,6 @@ export function screenFields(transition) {
 
 const isField = (field, name) => same(field.id, name) || same(field.name, name);
 
-// Letters and digits only, or the visible characters of a text that has none.
-const essence = (s) => s.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '') || s.replace(/\s/g, '');
-const evenSpaces = (s) => s.replace(/\s+/g, ' ').trim();
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const withoutHtml = (s) =>
-  s
-    .replace(/<\/?([a-z][a-z0-9]*)[^>]*>/gi, (_, tag) => (/^(?:br|p|div|li|h\d)$/i.test(tag) ? ' ' : ''))
-    .replace(/&(?:#(\d{1,6})|#x([0-9a-f]{1,5})|(\w+));/gi, (_, dec, hex, name) => (name ? ENTITIES[name] ?? '' : String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16))));
-const BLOCKS = new Set(['paragraph', 'heading', 'listItem', 'hardBreak']);
-const documentText = (node) =>
-  Array.isArray(node)
-    ? node.map(documentText).join('')
-    : isObject(node)
-      ? `${node.text ?? ''}${node.attrs?.text ?? node.attrs?.url ?? ''}${documentText(node.content)}${BLOCKS.has(node.type) ? ' ' : ''}`
-      : '';
-
-// The texts a comment's body can stand for, however twg prints bodies: plain, HTML or Atlassian's document JSON.
-function bodyTexts(body) {
-  if (typeof body === 'string') {
-    const texts = [body, withoutHtml(body)];
-    if (!body.trimStart().startsWith('{')) return texts;
-    try {
-      return [...texts, ...bodyTexts(JSON.parse(body))];
-    } catch {
-      return texts;
-    }
-  }
-  if (!isObject(body)) return [];
-  return 'content' in body ? [documentText(body)] : Object.values(body).flatMap(bodyTexts);
-}
-
-// Whether a body reads back as this text: loose, since Jira can reword punctuation.
-export const bodyIs = (body, text) => bodyTexts(body).some((t) => essence(t) === essence(text));
-// Whether posting this text would repeat the body: only white space may differ, or "-1" would pass for "+1".
-export const bodyRepeats = (body, text) => bodyTexts(body).some((t) => evenSpaces(t) === evenSpaces(text));
-
 const anyAgrees = (verdicts) => verdicts.includes(true) || (verdicts.includes(null) ? null : false);
 const allAgree = (verdicts) => !verdicts.includes(false) && (verdicts.includes(null) ? null : true);
 function agrees(actual, wanted) {
@@ -199,13 +185,22 @@ function part(run, value, what, ok) {
 
 const listFields = (names) => names.map((n) => `"${n}"`).join(', ');
 
-async function checkWritable(c) {
-  const { run, key } = c;
+async function checkFlags({ run }) {
   run.step = 'flags';
   await run.checkFlags(VERBS[run.detail.verb].calls);
-  run.step = 'archived';
+}
+
+// The fields this account can edit on a card: none when it is archived or out of reach.
+function editableFields(run, key) {
   const meta = run.read('editFields', { '--id': key, '--include-system-fields': true, '-o': 'json' });
-  const fields = part(run, meta?.data?.fields, 'the edit metadata has no data.fields', Array.isArray);
+  return part(run, meta?.data?.fields, 'the edit metadata has no data.fields', Array.isArray);
+}
+
+async function checkWritable(c) {
+  const { run, key } = c;
+  await checkFlags(c);
+  run.step = 'archived';
+  const fields = editableFields(run, key);
   c.editable = fields;
   if (!fields.length) run.refuse(`${key} is archived, or you have no permission to edit it: put the note on the card you are working, naming ${key}`);
   return fields;
@@ -325,16 +320,20 @@ function move(c, transition) {
   c.sentFields = fields;
 }
 
+const reasonComment = ({ key, reason }) => ({ '--issue-id': key, '--body': reason, '--body-format': 'plain' });
+
 function planComment(c) {
+  c.run.checkLength('comment', reasonComment(c));
   c.run.step = 'comment';
   const bodies = readComments(c);
   return { before: bodies.filter((b) => bodyIs(b, c.reason)).length, post: !bodies.length || !bodyRepeats(bodies.at(-1), c.reason) };
 }
 
-function postComment({ run, key, reason }, plan) {
+function postReason(c, plan) {
+  const { run } = c;
   if (!plan.post) return run.note('the newest comment already gives this reason, so it was not posted again');
   run.step = 'comment';
-  run.write('comment', { '--issue-id': key, '--body': reason, '--body-format': 'plain' }, { sent: 'the reason as a comment' });
+  run.write('comment', reasonComment(c), { sent: 'the reason as a comment' });
 }
 
 const duplicates = (links, other) => links.some((l) => same(l?.type?.name, 'Duplicate') && l.outwardIssue?.key === other);
@@ -424,7 +423,7 @@ async function review(c) {
   const comment = planComment(c);
   const transition = planMove(c, status.name, 'Review');
   move(c, transition);
-  postComment(c, comment);
+  postReason(c, comment);
   confirm(c, { comment });
   return `is in ${c.run.detail.to}, with the reason commented`;
 }
@@ -473,7 +472,7 @@ async function close(c) {
     run.step = 'link';
     run.write('link', { '--id': key, '--target-id': other, '--link-type-id': 'Duplicate' }, { sent: `the Duplicate link to ${other}` });
   }
-  postComment(c, comment);
+  postReason(c, comment);
   move(c, transition);
   confirm(c, { comment, other });
   const unblocked = detail.unblocks.length ? `unblocks ${detail.unblocks.map((u) => u.key).join(', ')}` : 'unblocks nothing';
@@ -501,23 +500,241 @@ async function reopen(c) {
   const comment = planComment(c);
   const transitions = listTransitions(c);
   const transition = pickTransition(c, transitions, status.name, reopenTarget(c, transitions, finish));
-  postComment(c, comment);
+  postReason(c, comment);
   move(c, transition);
   confirm(c, { comment });
   return `is open again, in ${c.run.detail.to}`;
 }
 
+// The account a name, an email address or an account id stands for, as { id, name, given, exact }.
+function findPerson({ run }, given) {
+  const flag = /^[^\s@]+@[^\s@]+$/.test(given) ? '--email' : /^(?:[^\s@]+:[^\s@]+|(?=.*\d)[0-9a-z]{24,})$/i.test(given) ? '--account-id' : '--name';
+  const value = run.read('person', { [flag]: given, '-o': 'json' });
+  const data = value?.data;
+  const list = [data, data?.users, data?.items, data?.results, data?.people, data?.nodes].find(Array.isArray) ?? [data?.user ?? data];
+  part(run, list, 'the user search has no list of accounts with an accountId', (v) => v.every((u) => typeof u?.accountId === 'string' && u.accountId));
+  const people = [...new Map(list.map((u) => [u.accountId, { id: u.accountId, name: String(u.name ?? u.displayName ?? u.publicName ?? u.accountId), email: u.email ?? u.emailAddress }])).values()];
+  if (!people.length) run.refuse(`nobody matches "${given}": check the spelling, or pass an email address or an account id`);
+  if (people.length > 1) run.refuse(`"${given}" matches ${people.length} people, so pass one's account id instead: ${people.map((p) => `${p.name} (${p.id})`).join(', ')}`, { people });
+  const [{ id, name, email }] = people;
+  // twg also finds a part of a name and the start of an address.
+  const other = flag === '--name' ? !isNamed(name, given) : flag === '--email' && email && !same(email, given);
+  if (other) run.refuse(`"${given}" finds only ${name} (${id}${flag === '--email' ? `, ${email}` : ''}), who may be someone else: pass that account id if it is who you mean`, { people });
+  if (flag === '--email' && !email) run.note(`twg shows no address for ${name} (${id}), so ${given} could not be confirmed as theirs`);
+  if (flag === '--account-id' && !`/${given}`.endsWith(`/${id}`)) run.twgFailed(`twg answered for another account than ${given}`, value);
+  return { id, name, given, exact: flag !== '--name' };
+}
+
+// A markdown body for a call that takes one: as its file where the installed twg can read it.
+const description = ({ run, body, bodyFile }, name) =>
+  body === undefined ? {} : { ...(run.has(name, '--description-file') ? { '--description-file': bodyFile } : { '--description': body }), '--description-format': 'markdown' };
+
+// Reads back each thing given. An `assignee` with no id stands for whoever `me` is.
+function confirmCard(c, { title, type, body, labels, assignee, parent, priority }) {
+  const { run, key } = c;
+  run.step = 'read-back';
+  const wanted = { summary: title, issuetype: type, description: body, labels, assignee, priority };
+  // Jira leaves `parent` out of a card that has none.
+  const card = readCard(c, ['status', ...Object.keys(wanted).filter((f) => wanted[f] !== undefined)], parent ? ['parent'] : []);
+  const wrong = [];
+  const unsure = [];
+  const check = (holds, name, why) => {
+    if (holds !== true) (holds === false ? wrong : unsure).push({ name, why });
+  };
+  const { readBack } = run.detail;
+  if (title !== undefined) {
+    readBack.title = card.summary;
+    check(typeof card.summary === 'string' ? evenSpaces(card.summary) === evenSpaces(title) : null, 'the title', `reads ${JSON.stringify(card.summary)}`);
+  }
+  if (type) {
+    readBack.type = card.issuetype;
+    check(fieldHolds(card.issuetype, type), 'the type', `reads ${JSON.stringify(card.issuetype)}, not ${type}`);
+  }
+  if (body !== undefined) {
+    const gap = markdownGap(card.description, body);
+    const differs = gap === null ? strictGap(card.description, body) : null;
+    readBack.body = gap ?? (differs ? 'the words match, the punctuation differs' : 'as written');
+    if (differs) run.note(`the body has every word, but its punctuation, symbols, tick boxes or links differ: ${differs}`);
+    check(gap === null, 'the body', `doesn't read as written: ${gap}`);
+  }
+  if (labels) {
+    readBack.labels = card.labels;
+    const held = Array.isArray(card.labels) ? card.labels.map((l) => l?.name ?? l) : null;
+    const lost = labels.filter((l) => !held?.includes(l));
+    check(held && !lost.length, 'the labels', `lack ${listFields(lost)}`);
+  }
+  if (assignee) {
+    readBack.assignee = card.assignee;
+    const id = card.assignee?.accountId ?? card.assignee?.id;
+    check(!card.assignee ? false : !assignee.id || (id === undefined ? null : id === assignee.id), 'the assignee', card.assignee ? `is ${card.assignee.displayName ?? id}, not ${assignee.name}` : 'is nobody');
+  }
+  if (parent) {
+    readBack.parent = card.parent?.key ?? card.parent ?? null;
+    check(!card.parent ? false : typeof readBack.parent === 'string' ? readBack.parent === parent : null, 'the parent', card.parent ? `is ${readBack.parent}, not ${parent}` : 'is not set');
+  }
+  if (priority) {
+    readBack.priority = card.priority;
+    check(fieldHolds(card.priority, priority), 'the priority', `reads ${JSON.stringify(card.priority)}, not ${priority}`);
+  }
+  if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.map((w) => `${w.name} ${w.why}`).join('; ')}`);
+  if (unsure.length) run.twgFailed(`can't tell whether ${unsure.map((u) => u.name).join(' and ')} of ${key} was set: check it on the card`, card);
+}
+
+// The new card's key in what `create` printed, or null. In text, one the card's own texts name is never taken for it.
+function createdKey({ project, title, body, parent }, output) {
+  const ofBoard = (key) => (KEY.test(key ?? '') && key.startsWith(`${project}-`) ? key : null);
+  try {
+    const value = parseTwgOutput(output);
+    const data = value?.data ?? value;
+    const key = [data, data?.issue, data?.workitem, data?.workItem, data?.items?.[0]].map((v) => v?.key ?? v?.issueKey).find((k) => typeof k === 'string');
+    if (key) return key === parent ? null : ofBoard(key);
+  } catch {
+    // Text, not JSON.
+  }
+  const key = /^\W*created\b[^\n]{0,40}?\b([A-Z][A-Z0-9_]+-\d+)\b/im.exec(output)?.[1] ?? /\/browse\/([A-Z][A-Z0-9_]+-\d+)\b/.exec(output)?.[1];
+  if (!ofBoard(key)) return null;
+  return [title, body, parent].some((t) => new RegExp(`(?<![\\w-])${key}(?!\\d)`, 'i').test(t ?? '')) ? null : key;
+}
+
+const MAY_EXIST = 'the card may exist: search the board for the title before you file it again';
+// No output is what a killed process leaves on Windows, where it exits 1.
+const UNCERTAIN = /^\s*$|time[d -]*out|ETIMEDOUT|ECONNRESET|ECONNABORTED|EPIPE|abort|socket|other side closed|connection (?:was |is )?(?:closed|reset|lost|terminated)|premature close|unexpected end|terminated|network error|fetch failed|bad gateway|service unavailable|internal server error|\b5(?:0[0234]|2[0-4])\b/i;
+
+// The new card's key, and the error of a create that failed after it made the card.
+function create(c, assignee) {
+  const { run, project, title, labels, parent, type } = c;
+  run.step = 'create';
+  const flags = { '--space': project, '--type': type, '--summary': title, ...description(c, 'create'), '--assignee': assignee.id ?? 'me', '--labels': labels?.join(','), '--parent': parent, '-o': 'json' };
+  let output;
+  try {
+    output = run.write('create', flags, { sent: 'the card' });
+  } catch (e) {
+    const made = e.exit === EXIT.auth || !e.detail?.twg ? null : createdKey(c, e.detail.twg);
+    if (made) {
+      run.detail.writes.push({ step: run.step, sent: 'the card' });
+      return { key: made, error: e };
+    }
+    if (e.detail?.mayHaveWritten || (e.exit === EXIT.refused && e.detail.twg !== undefined && UNCERTAIN.test(e.detail.twg))) throw new VerbError(`${MAY_EXIST}. ${e.message}`, EXIT.twg, e.detail);
+    throw e;
+  }
+  const key = createdKey(c, output);
+  if (!key) run.twgFailed(`${MAY_EXIST}. twg exited 0, but its output shows no new key`, output);
+  return { key };
+}
+
+// Reads a new card back, then reports the calls that failed on the way, the first of them first.
+function confirmRest(c, given, failed) {
+  let rest = 'All else reads back as given';
+  try {
+    confirmCard(c, given);
+  } catch (e) {
+    if (!failed.length) throw e;
+    rest = e.exit === EXIT.refused ? e.message : `The rest could not be read back: ${e.message}`;
+  }
+  if (!failed.length) return;
+  const [{ step, error }] = failed;
+  c.run.step = step;
+  // twg's whole error is in the detail, and the verdict line has room for both.
+  error.message = [...failed.map((f) => oneLine(f.error.message, 250)), rest].join('. ');
+  throw error;
+}
+
+async function file(c) {
+  const { run, parent, priority } = c;
+  await checkFlags(c);
+  run.step = 'assignee';
+  const assignee = same(c.assignee, 'me') ? {} : findPerson(c, c.assignee);
+  if (parent) {
+    run.step = 'parent';
+    if (!editableFields(run, parent).length) run.refuse(`the parent ${parent} is archived, or you have no permission to edit it: pass another, or none`);
+  }
+  const { key, error } = create(c, assignee);
+  c.key = key;
+  run.detail.key = key;
+  const failed = error ? [{ step: run.step, error }] : [];
+  // On stderr, so that a run killed from here on still leaves the key.
+  process.stderr.write(`filed ${c.key}\n`);
+  try {
+    if (priority) {
+      run.step = 'priority';
+      try {
+        run.write('priority', { '--id': key, '--priority': priority }, { sent: 'the priority' });
+      } catch (e) {
+        if (e.exit === EXIT.auth) throw e;
+        failed.push({ step: run.step, error: e });
+      }
+    }
+    confirmRest(c, { ...c, assignee, priority: failed.some((f) => f.step === 'priority') ? undefined : priority }, failed);
+  } catch (e) {
+    e.message = `${c.key} exists, so don't run \`file\` again: finish it with \`edit\` and the other verbs. ${e.message}`;
+    throw e;
+  }
+  return `is filed, assigned to ${assignee.name ?? 'you'}`;
+}
+
+async function edit(c) {
+  const { run, key, title, body } = c;
+  await checkWritable(c);
+  const what = [title !== undefined && 'title', body !== undefined && 'body'].filter(Boolean).join(' and ');
+  run.step = 'edit';
+  run.write('edit', { '--id': key, '--summary': title, ...description(c, 'edit') }, { sent: `the new ${what}` });
+  confirmCard(c, { title, body });
+  return `has the new ${what}`;
+}
+
+async function comment(c) {
+  const { run, key } = c;
+  await checkWritable(c);
+  run.step = 'mention';
+  const people = c.mentions.map((m) => findPerson(c, m));
+  const text = addMentions(c.body, people, ({ name }, seen) =>
+    run.refuse(`"${seen}" in the body may be someone other than ${name}: write their full name there, or pass the account id to --mention. If the name ends before "${seen.split(' ').at(-1)}", put a comma after it`),
+  );
+  const readings = [text, withNames(text, people)];
+  const says = (body) => readings.some((t) => markdownGap(body, t) === null);
+
+  run.step = 'comment';
+  const before = readComments(c);
+  const repeats = before.length > 0 && readings.some((t) => markdownRepeats(before.at(-1), t));
+  if (repeats) run.note('the newest comment already says this, so it was not posted again');
+  else run.write('comment', { '--issue-id': key, '--body': text, '--body-format': 'markdown' }, { sent: 'the comment' });
+
+  run.step = 'read-back';
+  const after = repeats ? before : readComments(c);
+  const matching = after.filter(says);
+  const arrived = after.length > before.length || JSON.stringify(after.at(-1)) !== JSON.stringify(before.at(-1));
+  const gap = arrived ? markdownGap(after.at(-1), text) : null;
+  run.detail.readBack.comments = matching.length;
+  if (!repeats && matching.length <= before.filter(says).length) run.refuse(gap ? `the comment was posted, but reads differently: ${gap}. Don't post it again` : 'the comment is not there');
+  const shown = repeats ? after.at(-1) : matching.at(-1);
+  if (!repeats && !readings.some((t) => markdownRepeats(shown, t))) run.note(`the comment has every word, but its punctuation, symbols, tick boxes or links differ: ${strictGap(shown, text)}. Don't post it again`);
+  const mentions = [...new Map(people.map((p) => [p.id, p])).values()].map(({ id, name }) => ({ id, name, bound: mentionBound(shown, id) }));
+  if (mentions.length) run.detail.readBack.mentions = mentions;
+  const names = (bound) => mentions.filter((m) => m.bound === bound).map((m) => m.name).join(', ');
+  if (names(false)) run.refuse(`the comment is there, but without the notification to ${names(false)}: the mention is only text`);
+  if (names(null)) run.twgFailed(`the comment is there, but can't tell whether it notifies ${names(null)}: check it on the card`, shown);
+  return `${repeats ? 'already has' : 'has'} the comment${people.length ? `, mentioning ${names(true)}` : ''}`;
+}
+
+const usage = (message) => {
+  throw new VerbError(`${message} (--help prints the usage)`, EXIT.usage);
+};
+
+// A text file's content, less a byte order mark.
+function readText(flag, path) {
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
+  } catch (e) {
+    throw new VerbError(`can't read ${flag}: ${e.message}`, EXIT.usage);
+  }
+  if (text.includes('\0')) throw new VerbError(`can't read ${flag}: it is not a text file`, EXIT.usage);
+  return text;
+}
+
 function readReason({ reason, 'reason-file': file }) {
   if (reason !== undefined && file !== undefined) throw new VerbError('pass --reason or --reason-file, not both', EXIT.usage);
-  let text = reason;
-  if (file !== undefined) {
-    try {
-      text = readFileSync(file, 'utf8');
-    } catch (e) {
-      throw new VerbError(`can't read --reason-file: ${e.message}`, EXIT.usage);
-    }
-  }
-  // trim() also drops a byte order mark.
+  const text = file === undefined ? reason : readText('--reason-file', file);
   if (!text?.trim()) throw new VerbError('a reason is required: pass --reason <text> or --reason-file <file>', EXIT.usage);
   return text.trim();
 }
@@ -530,12 +747,30 @@ function readFields(fields = []) {
   });
 }
 
+// What `file`, `edit` and `comment` write.
+function readContent(verb, values) {
+  const { title, 'body-file': file, assignee = 'me', labels, parent, priority, type = 'Task', mention = [] } = values;
+  for (const [name, value] of Object.entries(values)) if ([value].flat().some((v) => !v.trim())) usage(`--${name} is empty`);
+  if (verb === 'file' && title === undefined) usage('file needs a --title');
+  if (verb !== 'edit' && file === undefined) usage(`${verb} needs a --body-file`);
+  if (title === undefined && file === undefined) usage('edit needs a --title, a --body-file or both');
+  if (/[\r\n]/.test(title ?? '')) usage('a title is one line');
+  const names = labels?.split(',').map((l) => l.trim());
+  const bad = names?.find((l) => !l || /\s/.test(l));
+  if (bad !== undefined) usage(`"${bad}" is not a label: a label has no white space, and commas separate them`);
+  if (parent !== undefined && !KEY.test(parent)) usage(`--parent takes a card key like PROJ-123, not "${parent}"`);
+  const body = file === undefined ? undefined : readText('--body-file', file);
+  if (body !== undefined && !body.trim()) usage('the --body-file is empty');
+  return { title, body, bodyFile: file && resolve(file), assignee: assignee.trim(), labels: names, parent, priority: priority?.trim(), type: type.trim(), mentions: mention.map((m) => m.trim().replace(/^@/, '')) };
+}
+
 function readArgs(run, argv) {
   if (Object.hasOwn(VERBS, argv[0] ?? '')) run.detail.verb = argv[0];
-  const usage = (message) => {
-    throw new VerbError(`${message} (--help prints the usage)`, EXIT.usage);
-  };
   const { verb, values, positionals } = parseVerbArgs(argv, VERBS, SHARED);
+  if (verb === 'file') {
+    if (positionals.length) usage(`unexpected "${positionals[0]}"`);
+    return { verb, repo: values.repo, ...readContent(verb, values) };
+  }
   const [key, ...rest] = positionals;
   if (!KEY.test(key ?? '')) usage(key ? `"${key}" is not a card key like PROJ-123` : 'no card key given');
   run.detail.key = key;
@@ -550,6 +785,7 @@ function readArgs(run, argv) {
     }
   }
   if (rest.length) usage(`unexpected "${rest[0]}"`);
+  if (verb === 'edit' || verb === 'comment') return { verb, key, repo: values.repo, ...readContent(verb, values) };
   if (values.to !== undefined && !values.to.trim()) usage('--to needs a status');
   const given = readFields(values.field);
   const reason = VERBS[verb].options?.reason ? readReason(values) : undefined;
@@ -568,7 +804,7 @@ function jiraProfile(run, repo) {
 async function act(run, argv) {
   const args = readArgs(run, argv);
   const profile = jiraProfile(run, args.repo);
-  const project = args.key.slice(0, args.key.lastIndexOf('-'));
+  const project = args.key ? args.key.slice(0, args.key.lastIndexOf('-')) : profile.tracker.project;
   if (project !== profile.tracker.project) run.note(`${args.key} is on the board ${project}, not the profile's ${profile.tracker.project}`);
   return VERBS[args.verb].act({ ...args, run, profile, project, env: run.env });
 }

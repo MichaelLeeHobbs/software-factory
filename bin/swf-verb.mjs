@@ -2,7 +2,7 @@
 // the check that the installed twg has each flag used, and twg calls whose failures are sorted into those codes.
 // Nothing here knows Jira or Bitbucket.
 import { parseArgs } from 'node:util';
-import { runTwg, runTwgAsync, twgJson } from './twg-json.mjs';
+import { runTwg, runTwgAsync, twgCommand, twgJson } from './twg-json.mjs';
 
 export const EXIT = Object.freeze({ ok: 0, refused: 1, usage: 2, twg: 4, auth: 77 });
 const MAX_LINE = 600;
@@ -42,13 +42,24 @@ export function parseVerbArgs([verb, ...args], verbs, shared) {
   }
 }
 
+// The most CreateProcess takes, in UTF-16 units; past it the process doesn't start (ENAMETOOLONG).
+export const WINDOWS_LINE_MAX = 32_766;
+// The length of the command line libuv builds on Windows: an argument with a space, a tab or a quote is quoted, and then
+// each quote, and each backslash before one, takes one more.
+export function windowsLineLength(args) {
+  const quoted = (a) => (a && !/[ \t"]/.test(a) ? a.length : a.length + 2 + [...a.matchAll(/(\\*)("|$)/g)].reduce((n, [, slashes, quote]) => n + slashes.length + quote.length, 0));
+  return args.reduce((n, a) => n + quoted(a) + 1, -1);
+}
+const TOO_LONG = new Set(['ENAMETOOLONG', 'E2BIG']);
+
 const isAuth = (status, text) => status === EXIT.auth || /\bAUTH_INVALID\b/.test(text);
 
-// One verb's run. `calls` declares every twg call the script makes, as { <name>: { command, flags } }; `product` is
-// what `twg setup` calls it. A failure is reported under the `step` set when it happened.
+// One verb's run. `calls` declares every twg call the script makes, as { <name>: { command, flags, optional } },
+// `optional` being flags only some twg versions have; `product` is what `twg setup` calls it. A failure is reported
+// under the `step` set when it happened.
 export class VerbRun {
   constructor({ calls, product, env = process.env }) {
-    Object.assign(this, { calls, product, env, step: 'args' });
+    Object.assign(this, { calls, product, env, step: 'args', declared: new Map() });
     this.detail = { verb: null, key: null, ok: false, from: null, to: null, writes: [], readBack: {}, notes: [] };
   }
 
@@ -72,7 +83,7 @@ export class VerbRun {
     const call = this.calls[name];
     const args = [...call.command.split(' '), ...positionals];
     for (const [flag, value] of Object.entries(flags)) {
-      if (!call.flags.includes(flag)) throw new Error(`${name} doesn't declare ${flag}`);
+      if (!call.flags.includes(flag) && !call.optional?.includes(flag)) throw new Error(`${name} doesn't declare ${flag}`);
       for (const v of [value].flat()) if (v !== undefined) args.push(flag, ...(v === true ? [] : [String(v)]));
     }
     return args;
@@ -90,7 +101,9 @@ export class VerbRun {
     const missing = await Promise.all(
       [...wanted].map(async ([command, flags]) => {
         const r = await runTwgAsync([...command.split(' ').filter(Boolean), '--help'], { env: this.env });
-        return { command: `twg ${command}`.trim(), r, flags: [...flags].filter((f) => !declaredFlags(r.stdout).has(f)) };
+        const declared = declaredFlags(r.stdout);
+        this.declared.set(command, declared);
+        return { command: `twg ${command}`.trim(), r, flags: [...flags].filter((f) => !declared.has(f)) };
       }),
     );
     for (const { command, r } of missing) {
@@ -105,6 +118,24 @@ export class VerbRun {
     }
   }
 
+  // Whether the installed twg has a call's `optional` flag; checkFlags reads them.
+  has(name, flag) {
+    return this.declared.get(this.calls[name].command)?.has(flag) ?? false;
+  }
+
+  // Refuses a write whose body makes the command line longer than Windows takes. Elsewhere only the system knows its limit.
+  checkLength(name, flags) {
+    if (process.platform !== 'win32') return;
+    const [cmd, prefix] = twgCommand(this.env);
+    const length = windowsLineLength([cmd, ...prefix, ...this.args(name, flags)]);
+    if (length > WINDOWS_LINE_MAX) this.tooLong(`the command line would be ${length} characters, ${length - WINDOWS_LINE_MAX} more than the ${WINDOWS_LINE_MAX} Windows takes`);
+  }
+
+  tooLong(why) {
+    this.step = 'body';
+    this.refuse(`the text is too long for one twg call, so this call wrote nothing: ${why}. Shorten it, or split a comment in two`);
+  }
+
   read(name, flags, positionals) {
     const args = this.args(name, flags, positionals);
     try {
@@ -114,15 +145,21 @@ export class VerbRun {
     }
   }
 
-  // `record` describes the write once twg accepts it: { sent: '<noun phrase>', ... }.
+  // `record` describes the write once twg accepts it: { sent: '<noun phrase>', ... }. Returns what twg printed. A failure
+  // that may have written all the same has `mayHaveWritten` in its detail.
   write(name, flags, record) {
+    this.checkLength(name, flags);
     const r = runTwg(this.args(name, flags), { env: this.env });
     const command = `twg ${this.calls[name].command}`;
-    if (r.error) this.twgFailed(`could not run \`${command}\`: ${r.error.message}`);
-    const output = r.stdout + r.stderr;
-    if (r.status === null) this.twgFailed(`\`${command}\` was stopped before it finished, so it may or may not have written`, output);
+    if (r.error && !r.pid) {
+      if (TOO_LONG.has(r.error.code)) this.tooLong(`the system refused its command line (${r.error.code})`);
+      this.twgFailed(`could not run \`${command}\`, so it wrote nothing: ${r.error.message}`);
+    }
+    const output = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+    if (r.error || r.status === null) throw new VerbError(`\`${command}\` was stopped before it finished, so it may or may not have written`, EXIT.twg, { twg: output, mayHaveWritten: true });
     if (r.status !== 0) this.twgFailed(`\`${command}\` was refused: ${r.stderr || r.stdout || `exit ${r.status}`}`, output, { status: r.status, exit: EXIT.refused });
     this.detail.writes.push({ step: this.step, ...record });
+    return r.stdout;
   }
 }
 
