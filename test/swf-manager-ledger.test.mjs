@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -20,6 +19,7 @@ import {
   parseLedger,
   scopeSlug,
 } from '../bin/swf-manager-ledger.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-manager-ledger.mjs');
 const DATE = '2026-12-06';
@@ -63,7 +63,7 @@ const writeLedger = (date, slug, header, rows) => {
   );
   return path;
 };
-const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8' });
+const cli = (...args) => runScript(CLI, args, { env });
 
 describe('ledger home', () => {
   test('comes from manager.ledgerHome in the SWF_CONFIG file', () => {

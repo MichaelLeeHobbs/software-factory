@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
 import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'bin', 'swf-rules-scan.mjs');
@@ -375,10 +376,10 @@ test("the report counts the end-of-turn report check's refusals by day and by ch
 test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
   transcript('p/s5.jsonl', [bash('pnpm add a')]);
   const out = join(work, 'out');
-  const run = spawnSync(process.execPath, [SCRIPT, '--projects', projects, '--out', out], { encoding: 'utf8' });
+  const run = runScript(SCRIPT, ['--projects', projects, '--out', out]);
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /On-demand rules, last 168h/);
   assert.equal(existsSync(join(out, `${localDate()}.json`)), true);
   assert.equal(JSON.parse(readFileSync(join(out, `${localDate()}.json`), 'utf8')).rules.deps.missed, 1);
-  assert.equal(spawnSync(process.execPath, [SCRIPT, '--hours', '0'], { encoding: 'utf8' }).status, 2);
+  assert.equal(runScript(SCRIPT, ['--hours', '0']).status, 2);
 });

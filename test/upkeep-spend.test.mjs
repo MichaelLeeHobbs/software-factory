@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spendCli } from '../bin/upkeep-spend.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-spend.mjs');
 const SESSION = '11111111-2222-3333-4444-555555555555';
@@ -189,7 +189,7 @@ test('a time without a zone, or a window with no calls, is an error rather than 
 
 test('the CLI exits 2 when the session has no transcript', () => {
   const dir = projects();
-  const r = spawnSync(process.execPath, [CLI, '--projects', dir, '--session', 'nope', '--since', SINCE], { encoding: 'utf8' });
+  const r = runScript(CLI, ['--projects', dir, '--session', 'nope', '--since', SINCE]);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /no transcript for session nope/);
 });

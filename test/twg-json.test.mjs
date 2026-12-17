@@ -1,11 +1,11 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
 import { normalize, parseTwgOutput, twgCommand, TwgError, unwrapData, withJsonOutput } from '../bin/twg-json.mjs';
 import { FAKE_TWG, fakeTwgEnv } from './fixtures/twg-env.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = fileURLToPath(new URL('../bin/twg-json.mjs', import.meta.url));
 let ctx;
@@ -82,7 +82,7 @@ describe('arguments', () => {
 });
 
 describe('CLI', () => {
-  const run = (args, env) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env });
+  const run = (args, env) => runScript(CLI, args, { env });
 
   it('runs twg with -o json added and prints items', () => {
     ctx = fakeTwgEnv({ fields: { 'APP-1': { customfield_1: ['a'] } } });

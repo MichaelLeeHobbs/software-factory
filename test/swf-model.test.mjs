@@ -1,5 +1,4 @@
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -8,6 +7,7 @@ import { afterEach, describe, it } from 'node:test';
 import { toolCommand } from '../bin/swf-cli.mjs';
 import { callArgs, classifyCall } from '../bin/swf-model.mjs';
 import { FAKE_CLAUDE, FIXTURES, fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/', import.meta.url));
 const HOOKS = fileURLToPath(new URL('../hooks/', import.meta.url));
@@ -18,7 +18,7 @@ const ORG = 'Example Org';
 let ctx;
 afterEach(() => ctx?.cleanup());
 
-const model = (args, env) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env });
+const model = (args, env) => runScript(CLI, args, { env });
 const fixture = (name) => readFileSync(join(FIXTURES, name), 'utf8');
 const signedIn = (extra = {}) => ({
   loggedIn: true,

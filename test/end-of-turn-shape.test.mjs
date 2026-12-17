@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,6 +7,7 @@ import assert from 'node:assert/strict';
 import { loadCases } from '../evals/end-of-turn/run.mjs';
 import { shapeRefusals } from '../bin/swf-rules-scan.mjs';
 import { appAsks, deferralProblems, shapeProblems } from '../hooks/lib/report-shape.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hook = join(root, 'hooks', 'end-of-turn-shape.mjs');
@@ -365,7 +365,7 @@ const run = (dir, { transcript = [TURN('u-1')], lastMessage, eol = '\n', slashes
   if (slashes) transcriptPath = transcriptPath.replace(/\\/g, '/');
   const input = { session_id: session, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: stopHookActive };
   if (lastMessage !== undefined) input.last_assistant_message = lastMessage;
-  const result = spawnSync(process.execPath, [hook], { input: raw ?? JSON.stringify(input), cwd, env: { ...process.env, SWF_HOOK_STATE_DIR: join(dir, 'state') }, encoding: 'utf8' });
+  const result = runScript(hook, [], { input: raw ?? JSON.stringify(input), cwd, env: { ...process.env, SWF_HOOK_STATE_DIR: join(dir, 'state') } });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
   return result.stdout ? JSON.parse(result.stdout) : null;

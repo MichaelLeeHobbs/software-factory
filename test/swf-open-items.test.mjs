@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { feedbackPath, main, parseItems, readFeedback, readState, statePath } from '../bin/swf-open-items.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-open-items.mjs');
 let home;
@@ -58,11 +58,11 @@ test('a dry run saves nothing', () => {
 });
 
 test('the CLI reads items on stdin and rejects a missing date', () => {
-  const ok = spawnSync(process.execPath, [SCRIPT, '--date', '2026-12-08', '--home', home], { input: '- [x] y\n', encoding: 'utf8' });
+  const ok = runScript(SCRIPT, ['--date', '2026-12-08', '--home', home], { input: '- [x] y\n' });
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /1\. \[x\] y/);
   assert.equal(JSON.parse(readFileSync(statePath(home), 'utf8')).x.since, '2026-12-08');
-  const bad = spawnSync(process.execPath, [SCRIPT, '--home', home], { input: '', encoding: 'utf8' });
+  const bad = runScript(SCRIPT, ['--home', home], { input: '' });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /usage: swf-open-items\.mjs --date/);
 });
@@ -216,7 +216,7 @@ test("--answers prints a step's answers with what each item said then, and --dry
 
 test('the CLI answers with no items on stdin, and a feedback file it cannot read stops the run unchanged', () => {
   night('2026-12-08', A);
-  const ok = spawnSync(process.execPath, [SCRIPT, '--answer', 'worktrees: kept app/a', '--verdict', 'wontfix', '--home', home], { encoding: 'utf8', timeout: 20_000 });
+  const ok = runScript(SCRIPT, ['--answer', 'worktrees: kept app/a', '--verdict', 'wontfix', '--home', home], { timeout: 20_000 });
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /won't do, answered \d{4}-\d\d-\d\d/);
   writeFileSync(feedbackPath(home), '{ not json');

@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { git, isolateGit } from './fixtures/git-sandbox.mjs';
+import { git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
 import { takeLock } from '../bin/upkeep-render.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tool = join(here, '..', 'bin', 'upkeep-render.mjs');
@@ -23,7 +24,7 @@ after(() => {
 });
 
 const run = (args, env = {}) => {
-  const r = spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
+  const r = runScript(tool, args, { env: { ...process.env, ...env } });
   const lines = r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
   return { exit: r.status, out: lines.at(-1), lines, stderr: r.stderr };
 };
@@ -61,8 +62,7 @@ function repo() {
   const dir = temp('upkeep-render-');
   isolateGit(dir);
   const root = join(dir, 'repo');
-  mkdirSync(root);
-  git(root, 'init', '--quiet');
+  initRepo(root);
   return { dir, root };
 }
 

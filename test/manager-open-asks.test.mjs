@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { closeAsk, ledgerText } from '../bin/swf-manager-ledger.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const hook = join(here, '..', 'hooks', 'manager-open-asks.mjs');
@@ -84,7 +84,7 @@ const run = (env, { transcript = [MANAGER_START], lastMessage, stateDir = join(e
   writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join('\n') + '\n');
   const input = { session_id: MANAGER_CLI, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: false };
   if (lastMessage !== undefined) input.last_assistant_message = lastMessage;
-  const result = spawnSync(process.execPath, [hook], {
+  const result = runScript(hook, [], {
     input: JSON.stringify(input),
     env: {
       ...process.env,
@@ -95,7 +95,6 @@ const run = (env, { transcript = [MANAGER_START], lastMessage, stateDir = join(e
       SWF_HOOK_PROJECTS_DIR: env.projectsDir,
       SWF_HOOK_STATE_DIR: stateDir,
     },
-    encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout ? JSON.parse(result.stdout) : null;

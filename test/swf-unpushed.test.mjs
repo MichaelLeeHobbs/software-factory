@@ -7,6 +7,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localOnlyBranches, localOnlyCommits } from '../bin/swf-unpushed.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-unpushed.mjs');
 
@@ -21,7 +22,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const cli = (...args) => {
   const config = join(dir, 'swf-config.json');
   writeFileSync(config, JSON.stringify({ maintenance: { home: join(dir, 'maintenance') } }));
-  return spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, SWF_CONFIG: config } });
+  return runScript(CLI, args, { env: { ...process.env, SWF_CONFIG: config } });
 };
 
 // The app archives a session by detaching its worktree's HEAD; the branch work sits on no branch.

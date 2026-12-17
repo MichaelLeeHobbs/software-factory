@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ledgerText } from '../bin/swf-manager-ledger.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const hook = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'manager-child-sweep.mjs');
 const DATE = '2026-12-08';
@@ -71,10 +71,9 @@ const setup = (children) => {
 const run = (env, transcript) => {
   const transcriptPath = join(env.root, `manager-${Math.random().toString(36).slice(2)}.jsonl`);
   writeFileSync(transcriptPath, transcript.map((e) => JSON.stringify(e)).join('\n') + '\n');
-  const result = spawnSync(process.execPath, [hook], {
+  const result = runScript(hook, [], {
     input: JSON.stringify({ session_id: MANAGER_CLI, transcript_path: transcriptPath, hook_event_name: 'Stop', stop_hook_active: false }),
     env: { ...process.env, SWF_CONFIG: env.config, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_APP_DIR: join(env.root, 'app'), SWF_HOOK_SKIP_PID_CHECK: '1', SWF_HOOK_STATE_DIR: join(env.root, 'state') },
-    encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout ? JSON.parse(result.stdout) : null;

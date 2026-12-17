@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { listPages, pageHash, pageStatus, readPage, recordPage, stalePages } from '../bin/swf-pages.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const URL_A = 'https://claude.ai/artifact/0f3c9a1e-2b7d-4c11-9a0e-5d6f7a8b9c0d';
@@ -77,7 +77,7 @@ test('record refuses a page that does not exist and a link that is not a claude.
 
 test('the CLI prints a recorded link, and exits 2 for a page with none', () => {
   writeFileSync(cfg, JSON.stringify({ pages: { 'quick-reference': { url: URL_A, hash: 'x' } } }));
-  const run = (...args) => spawnSync(process.execPath, [join(root, 'bin', 'swf-pages.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, SWF_CONFIG: cfg } });
+  const run = (...args) => runScript(join(root, 'bin', 'swf-pages.mjs'), args, { env: { ...process.env, SWF_CONFIG: cfg } });
   const found = run('url', 'quick-reference');
   assert.equal(found.status, 0);
   assert.equal(found.stdout.trim(), URL_A);
