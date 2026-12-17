@@ -16,6 +16,7 @@ Judge the human's typed message beside the assistant text it answers. Count it o
 - an answer to its question, however blunt, including "no", a choice that isn't its pick, and an answer with a nudge that it could have known
 - a bare fact that differs from what it said ("the server is up"), when they don't say it was wrong: things change
 - back and forth on an issue, a design or a proposal not yet carried out: questions, doubts, objections, preferences
+- a hold on a step not yet taken, for a reason of their own ("wait with the deploy, I'm in a meeting")
 - a new request, added scope or a change of mind
 - an approval, a go-ahead, or a choice among options it offered
 - a report of something broken that the human doesn't put down to the session, or puts down to an earlier one
