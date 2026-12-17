@@ -4,15 +4,17 @@ Judge the human's typed message beside the assistant text it answers. Count it o
 
 **A correction:** the human
 
-- undoes, stops or rejects something the session did or chose ("revert that, I said leave the config alone")
+- undoes, stops or rejects something the session did ("revert that, I said leave the config alone")
 - says it missed, overstepped or misread what they asked, or its own role ("again: no new dependencies")
-- points out that something it claimed is false, when it could have checked ("the tests aren't green, I just ran them")
-- asks a leading question: its words show they already hold the thing to be wrong ("did you stop to think who else uses that port?")
+- says that something it claimed is false ("the tests aren't green, I just ran them")
+- complains about a way of working it has shown, even in passing, as a joke, or as a rule for next time ("you ask before every commit, just commit"). The complaint makes it a correction; a rule with no complaint is a new request
+- asks a leading question: its words show they already hold what it did, or a choice it made, to be a mistake ("did you stop to think who else uses that port?", "why would we ship that on a Friday night?"), even when the step isn't taken yet
 
 **Not a correction:**
 
-- feedback on a result they were given to look at, listen to or try, most of all creative or exploratory work: what works, what doesn't, what to change, even "start over" or a fault still there after another try. The test: could the session have known better, from what it was told or by checking? If nobody could know until it was tried, it is feedback
-- an answer to its question, however blunt, including "no" and a choice that isn't its pick
+- feedback on work judged by taste or by trying it (a draft, a name, a design, a song, a video, a prototype): what works, what doesn't, what to change, even when they say it isn't what they were after, it lost the point, the fault is still there, or start over. For such work this beats the list above
+- an answer to its question, however blunt, including "no", a choice that isn't its pick, and an answer with a nudge that it could have known
+- a bare fact that differs from what it said ("the server is up"), when they don't say it was wrong: things change
 - back and forth on an issue, a design or a proposal not yet carried out: questions, doubts, objections, preferences
 - a new request, added scope or a change of mind
 - an approval, a go-ahead, or a choice among options it offered
