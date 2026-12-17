@@ -63,19 +63,20 @@ ${MAX_BASE_AGE_HOURS} hours with the base's (stderr says which).`;
 class UsageError extends Error {}
 class RunError extends Error {}
 
+export const section = (text, title) => {
+  const at = text.search(new RegExp(`^## ${title}\\r?$`, 'm'));
+  if (at < 0) return null;
+  const rest = text.slice(text.indexOf('\n', at) + 1);
+  const next = rest.search(/^## /m);
+  return (next < 0 ? rest : rest.slice(0, next)).trim();
+};
+
 export function parseCase(text) {
   const head = /^skill: *(\S+)\r?\ntoday: *(\S+)\r?\n/.exec(text);
   if (!head) throw new Error('a case starts with "skill:" and "today:" lines');
-  const section = (title) => {
-    const at = text.search(new RegExp(`^## ${title}\\r?$`, 'm'));
-    if (at < 0) return null;
-    const rest = text.slice(text.indexOf('\n', at) + 1);
-    const next = rest.search(/^## /m);
-    return (next < 0 ? rest : rest.slice(0, next)).trim();
-  };
-  const notes = section('Report as written');
+  const notes = section(text, 'Report as written');
   if (!notes) throw new Error('a case needs a "## Report as written" section');
-  return { skill: head[1], today: head[2], previous: section('Previous block'), notes };
+  return { skill: head[1], today: head[2], previous: section(text, 'Previous block'), notes };
 }
 
 export function fill(template, vars) {

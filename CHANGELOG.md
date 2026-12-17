@@ -5,6 +5,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 ## Unreleased
 
 - **A release no longer deletes the base branch** (#305). On a repo that deletes head branches on merge, a release PR opened from `next` took `next` with it. The GitHub adapter now checks before a merge: when the PR's head is the profile's base branch, not the default branch, and the repo auto-deletes, it doesn't merge unless that branch is protected, and offers to reopen the change from a throwaway branch at the same commit. This repo's own release steps and `docs/profile.md` say to open it that way from the start.
+- **A planning eval** (#213). `evals/planning/` has a model write plans for six cases under three wordings of the planning rules, and a second model check each plan against an answer key, with under-building and over-building scored apart. It is run by hand under one cap for the whole eval. No rule text changes.
 
 By hand: nothing.
 
