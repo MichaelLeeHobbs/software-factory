@@ -76,7 +76,7 @@ In this order:
 
 The report gives the decisions' count and the top three in one line. Called from `swf:shape-plan`, shape-plan presents them; otherwise present them one per reply, as that file says.
 
-KISS and YAGNI apply. A need the human stated stays in, even if large; a "we could" with no plan goes to deferred or is dropped. YAGNI trims features, not a foundation's shape. When the work is a platform piece other features will build on (a shared service, a domain, a registry, a foundation), the shared brief lists its likely consumers over the next one to two years: from the card, the product direction and any system it replaces, each with its source. Design the one-way doors for that list: data shape, who can change what without a deploy, extension points. Build only today's consumer, and defer the rest with their triggers. A decision that is a genuine either/or and expensive to get wrong: offer to settle it with `swf:thinking` in steelman mode.
+A need the human stated stays in, even if large. When the work is a platform piece other features will build on (a shared service, a domain, a registry, a foundation), the shared brief lists its likely consumers over the next one to two years: from the card, the product direction and any system it replaces, each with its source. Design the one-way doors for that list: data shape, who can change what without a deploy, extension points. Build only today's consumer, and defer the rest with their triggers. A decision that is a genuine either/or and expensive to get wrong: offer to settle it with `swf:thinking` in steelman mode.
 
 ## 6. Check the report before you send it
 

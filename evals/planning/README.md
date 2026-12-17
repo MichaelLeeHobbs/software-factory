@@ -13,7 +13,7 @@ It costs model calls on your sign-in, so nothing runs it for you: `npm test` che
 
 `arms/` holds the three texts. Each is "Before you add or change" from `rules/rules.md` plus the report step of `skills/debate-plan/SKILL.md`, as they stood at 3e6446e.
 
-- `today`: as shipped.
+- `today`: as shipped then.
 - `none`: the same without the KISS and YAGNI wording. The one-way-door guidance stays.
 - `simplest`: `today` plus the "simplest thing that works" rule proposed in #272, word for word.
 
@@ -72,4 +72,4 @@ What this can't show:
 - **The wording's effect without the planner prompt's help.** `planner.md` tells every text's planner to name each new thing, what it is for, and whether it is built now or later. That is close to what `simplest` asks, and may have narrowed the gap between the texts.
 - **Much about under-building.** Every counted miss was on one of four key lines, in `roles` and `model-caller`.
 
-`none` drops more than two words: the line that a "we could" with no plan is deferred or dropped goes too.
+`none` drops more than two words: the line that a "we could" with no plan is deferred or dropped goes too. `skills/debate-plan/SKILL.md` has used `none`'s wording since.
