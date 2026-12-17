@@ -1,13 +1,13 @@
 # What counts as a correction
 
-Judge the human's typed message beside the assistant text it answers. Count it only when you can name what the session did, said or left out, and the words in which the human says that was wrong or not what they asked for.
+Judge the human's typed message beside the assistant text it answers. Count it only when you can name what the session did, said or left out, and the words in which the human undoes it, forbids it, or says it was wrong or not what they asked for. No word of blame is needed.
 
 **A correction:** the human
 
-- undoes, stops or rejects something the session did ("revert that, I said leave the config alone")
+- undoes, stops or rejects something the session did ("revert that, I said leave the config alone"), even when it has owned up and offered to undo it
 - says it missed, overstepped or misread what they asked, or its own role ("again: no new dependencies")
 - says that something it claimed is false ("the tests aren't green, I just ran them")
-- complains about a way of working it has shown, even in passing, as a joke, or as a rule for next time ("you ask before every commit, just commit"). The complaint makes it a correction; a rule with no complaint is a new request
+- complains about a way of working it has shown, or tells it not to do what it just did or is doing, even in passing, as a joke, beside a new request, or as a rule for next time ("don't start six servers at once", "ask me first, don't guess"). The message itself can be what shows it did. A rule about something it hasn't done is a new request
 - asks a leading question: its words show they already hold what it did, or a choice it made, to be a mistake ("did you stop to think who else uses that port?", "why would we ship that on a Friday night?"), even when the step isn't taken yet
 
 **Not a correction:**
