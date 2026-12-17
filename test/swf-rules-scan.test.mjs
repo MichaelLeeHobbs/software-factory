@@ -172,13 +172,18 @@ test('machine-load: text that starts several processes running a loop that only 
   const matching = [
     ['workers sized by the core count', 'Write', ["import { cpus } from 'node:os';", "new Worker('let x = 0; while (true) { x += Math.sqrt(x + 1); }', { eval: true });", 'const n = cpus().length;'].join('\n')],
     ['spawns of an endless loop in a for', 'Write', "for (let i = 0; i < 8; i++) spawn('node', ['-e', 'while(true){}']);"],
-    ['a timed burner with maths in a nested loop', 'Write', "[1, 2, 3, 4].map(() => new Worker('const end = Date.now() + 3e4; let x = 0; while (Date.now() < end) { for (let i = 0; i < 1e6; i++) { x += Math.sqrt(i); } }', { eval: true }));"],
+    ['a timed burner with maths in a nested loop', 'Write', "Array.from({ length: 4 }, () => new Worker('const end = Date.now() + 3e4; let x = 0; while (Date.now() < end) { for (let i = 0; i < 1e6; i++) { x += Math.sqrt(i); } }', { eval: true }));"],
     ['an endless for with a clocked break', 'Write', "Array.from({ length: 4 }, () => new Worker('let x = 1; for (;;) { if (Date.now() > end) break; x += Math.sqrt(x); }', { eval: true }));"],
     ['a backgrounded burner in a shell loop', 'Bash', 'for i in $(seq 8); do while true; do :; done & done'],
     ['python multiprocessing', 'Write', ['import multiprocessing', 'def burn():', '    x = 1', '    while True:', '        x = x * 3 + 1', 'procs = [multiprocessing.Process(target=burn) for _ in range(8)]'].join('\n')],
     ['PowerShell jobs', 'PowerShell', '1..16 | % { Start-Job { $x = 1; while ($true) { $x = [Math]::Sqrt($x + 2) } } }'],
+    ['a bare for(;;); under a core-sized Array.from', 'Bash', `node -e "const { spawn } = require('child_process'); Array.from({ length: require('os').cpus().length * 2 }, () => spawn(process.execPath, ['-e', 'for(;;);']))"`],
+    ['a bare timed while under a plain counted Array.from', 'Write', "Array.from({ length: 8 }, () => spawn(process.execPath, ['-e', 'const t=Date.now();while(Date.now()-t<60000);']));"],
+    ['an unbraced endless statement', 'Write', "for (let i = 0; i < 4; i++) fork('-e', ['let x=0;for(;;) x++;']);"],
+    ['a for head that reads a clock, with Array and fill in the body', 'Write', "Array.from({ length: 4 }, () => spawn(process.execPath, ['-e', 'for (const t = Date.now(); Date.now() - t < 5e3;) { const a = new Array(1e5).fill(t); }']));"],
   ];
-  for (const [what, name, text] of matching) assert.ok(call(name, text), what);
+  const unmatched = (rows, want) => rows.filter(([, name, text]) => Boolean(call(name, text)) !== want).map(([what]) => what);
+  assert.deepEqual(unmatched(matching, true), []);
   assert.equal(call('Write', matching[0][2]), 'Write burn.mjs');
   assert.equal(call('Bash', matching[4][2]), 'Bash load script');
 
@@ -191,8 +196,13 @@ test('machine-load: text that starts several processes running a loop that only 
     ['a core-sized worker pool doing real work', 'Write', ["const n = availableParallelism();", "for (let i = 0; i < n; i++) new Worker('./w.js');", 'while (true) { const item = queue.shift(); if (!item) break; handle(item); }'].join('\n')],
     ['spawnSync of timeout fixtures in a loop', 'Write', "for (let i = 0; i < 8; i++) spawnSync('node', ['-e', 'while(true){}'], { timeout: 500 });"],
     ['a core count and an endless loop in a script that starts nothing', 'Write', 'const n = cpus().length;\nwhile (true) { x += Math.sqrt(x); }'],
+    ['one worker at a time, awaited in a counted loop', 'Write', "const src = 'while (true) {}';\nfor (let i = 0; i < 5; i++) {\n  await new Promise((resolve) => {\n    const w = new Worker(src, { eval: true });\n    w.on('exit', resolve);\n  });\n}"],
+    ['one fork at a time, awaited over a list of cases', 'Write', "const burn = 'while(true){}';\nfor (const k of ['message', 'stack']) {\n  await new Promise((r) => {\n    const c = fork(process.argv[1], [k]);\n    c.on('exit', r);\n  });\n}"],
+    ['a fixture string just above a single worker', 'Write', "const src = 'while(true){}';\n\n\nconst w = new Worker(src, { eval: true });"],
+    ['a counted loop closed above a single worker', 'Write', "for (let i=0;i<50;i++) keep.push(i);\nconst src = 'while (true) {}';\nconst w = new Worker(src, { eval: true });"],
+    ['a shell for loop that ends before an unrelated backgrounded loop', 'Bash', "for i in $(seq 1 120); do gh pr checks 12 && break; sleep 30; done\nwhile true; do sleep 1; done &\nnode -e 'while(1){}'"],
   ];
-  for (const [what, name, text] of nearMisses) assert.equal(call(name, text), null, what);
+  assert.deepEqual(unmatched(nearMisses, false), []);
 
   for (const c of [{}, { name: 'Write' }, { name: 'Write', input: { content: 42 } }, { name: 'Bash', input: { command: ['x'] } }, { name: 'Edit', input: { content: matching[1][2] } }])
     assert.equal(RULES['machine-load'].call(c), null, JSON.stringify(c));

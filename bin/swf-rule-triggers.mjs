@@ -193,20 +193,24 @@ const READS_OR_LISTS = /^(Read|Grep|Glob)$|(^|__)list_\w+$/;
 // and file write, so each pattern is bounded and the cheap tests come first.
 const CLOCK = '(?:Date\\.now\\(\\)|performance\\.now\\(\\)|process\\.hrtime(?:\\.bigint\\(\\)|\\(\\))?|time\\.(?:time|monotonic|perf_counter)\\(\\)|Get-Date|\\$SECONDS)';
 const START = '\\b(?:spawn|fork|exec|execFile|Popen|Process|Pool|ProcessPoolExecutor)\\s*\\(|\\bnew\\s+Worker\\s*\\(|\\bStart-(?:Job|ThreadJob|Process)\\b';
-const REPEAT = '\\bfor\\s*\\(|\\bfor\\s+\\w+\\s+in\\b|\\bwhile\\s*\\(|\\.map\\(|\\.forEach\\(|Array\\.from\\(|\\b\\d+\\.\\.\\d+\\s*\\|';
+// A counted repeat (for with a bound, Array.from with a length, Array(n), 1..n, range) encloses a start: its gap holds
+// no await, and no `;` or `}` that would end the repeated statement or block first.
+const COUNTED = '\\bfor\\s*\\([^;)\\n]{0,60};[^;)\\n]{0,60}<[^;)\\n]{0,40};[^)\\n]{0,40}\\)|\\bArray\\.from\\(\\s*\\{\\s*length\\s*:[^}\\n]{0,60}\\}|\\bArray\\([^)\\n]{1,40}\\)|\\b\\d+\\.\\.\\d+\\s*\\||\\bfor\\s+\\w+\\s+in\\s+range\\([^)\\n]{0,40}\\)';
 const STARTS = new RegExp(START);
 const CORES = /\bcpus\(\)|\b(?:availableParallelism|hardwareConcurrency|cpu_count|nproc|NUMBER_OF_PROCESSORS|ProcessorCount)\b/;
-const REPEATED = new RegExp(`(?:${REPEAT})[\\s\\S]{0,200}?(?:${START})|(?:${START})[^\\n]{0,100}\\bfor\\s+\\w+\\s+in\\b`);
-const BACKGROUNDED = /[;\n][ \t]*do\b(?![ \t]*\{)[\s\S]{0,300}?(?<![&>])&(?![&>])/;
+const REPEATED = new RegExp(`(?:${COUNTED})(?:(?!\\bawait\\b)[^;{}]){0,100}?(?:\\{(?:(?!\\bawait\\b)[^}]){0,200}?)?(?:${START})|(?:${START})[^\\n]{0,100}\\bfor\\s+\\w+\\s+in\\s+range\\(`);
+// A shell for loop whose own body backgrounds with a single &; a done not followed by & ends the search.
+const SHELL_FANOUT = /\bfor\s+\w+\s+in\s[^;\n]{0,100}[;\n]\s*do\b(?:(?!\bdone\b(?!\s*&))[\s\S]){0,300}?(?<![&>])&(?![&>])|\bfor\s*\(\([^)\n]{0,60}\)\)\s*[;\n]\s*do\b(?:(?!\bdone\b(?!\s*&))[\s\S]){0,300}?(?<![&>])&(?![&>])/;
 const CLOCK_READ = new RegExp(CLOCK);
-// Endless or clock-timed loops with the text of their body: braces (one nested level), indented lines, or do..done.
+// Endless or clock-timed loops with the text of their body: a braced block (one nested level), a bare `;` or one
+// unbraced statement (JS, PowerShell), indented lines (Python), do..done (shell).
 const LOOPS = [
-  [new RegExp(`\\b(?:while\\s*\\(\\s*(?:true|1|!0|\\$true)\\s*\\)|for\\s*\\(\\s*;\\s*;\\s*\\)|while\\s*\\([^)\\n]{0,80}${CLOCK}[^)\\n]{0,80}\\))\\s{0,20}\\{((?:[^{}]|\\{[^{}]*\\}){0,600})\\}`, 'g'), false],
-  [new RegExp(`\\bwhile\\s+(?:True|[^\\n:]{0,80}${CLOCK}[^\\n:]{0,80})\\s*:([^\\n]*(?:\\n[ \\t]+[^\\n]*){0,6})`, 'g'), false],
+  [new RegExp(`\\b(?:while\\s*\\(\\s*(?:true|1|!0|\\$true)\\s*\\)|for\\s*\\(\\s*;\\s*;\\s*\\)|while\\s*\\([^)\\n]{0,80}${CLOCK}[^)\\n]{0,80}\\)|for\\s*\\([^;\\n]{0,80};[^;\\n]{0,80}${CLOCK}[^;\\n]{0,80};[^;\\n]{0,40}\\))\\s{0,20}(?:\\{((?:[^{}]|\\{[^{}]{0,200}\\}){0,600})\\}|;|([^;"'\`\\n{}]{1,200})(?:[;\\n"'\`]|$))`, 'g'), false],
+  [new RegExp(`\\bwhile\\s{1,5}(?:True|[^\\n:]{0,80}${CLOCK}[^\\n:]{0,80})\\s{0,5}:([^\\n]{0,200}(?:\\n[ \\t]+[^\\n]{0,200}){0,6})`, 'g'), false],
   [new RegExp(`\\bwhile\\s+(?:true|:|\\[[^\\]\\n]{0,80}${CLOCK}[^\\]\\n]{0,80}\\])\\s*;?\\s*do\\b((?:(?!\\bdone\\b)[\\s\\S]){0,300})\\bdone\\b`, 'g'), true],
 ];
 // Maths, a clock read or hashing; any other call (a sleep, a read, a queue take) is work or waiting.
-const SAFE_CALL = /^(?:for|while|if|switch|range)$|^\[?[Mm]ath\]?(?:\.|::)|^hashlib\.|(?:^|[.:])(?:now|hrtime|bigint|time|monotonic|perf_counter|createHash|update|digest|pbkdf2Sync|scryptSync)$/;
+const SAFE_CALL = /^(?:for|while|if|switch|range|Array)$|^\[?[Mm]ath\]?(?:\.|::)|^hashlib\.|(?:^|[.:])(?:now|hrtime|bigint|time|monotonic|perf_counter|createHash|update|digest|pbkdf2Sync|scryptSync|fill)$/;
 const SHELL_MATHS = /^\s*(?::|true|\(\(.*\)\)|let\s.*|\w+=(?:\$\(\(.*\)\)|\S*))?\s*$/;
 
 function burnsCpu(whole, body, shell) {
@@ -217,10 +221,11 @@ function burnsCpu(whole, body, shell) {
 }
 
 function startsBurners(text) {
-  const backgrounded = BACKGROUNDED.test(text);
-  if (!backgrounded && !STARTS.test(text)) return false;
-  if (!backgrounded && !CORES.test(text) && !REPEATED.test(text)) return false;
-  return LOOPS.some(([re, shell]) => [...text.matchAll(re)].some((m) => burnsCpu(m[0], m[1], shell)));
+  const fanout = SHELL_FANOUT.test(text);
+  if (!fanout && !STARTS.test(text)) return false;
+  if (!fanout && !CORES.test(text) && !REPEATED.test(text)) return false;
+  const doWhileTail = (m) => m[0].startsWith('while') && m[1] === undefined && m[2] === undefined && /\}\s*$/.test(text.slice(Math.max(0, m.index - 20), m.index));
+  return LOOPS.some(([re, shell]) => [...text.matchAll(re)].some((m) => !doWhileTail(m) && burnsCpu(m[0], m[1] ?? m[2] ?? '', shell)));
 }
 
 // Each rule, keyed by its on-demand file's name, matches the tool calls the rule is for. `call` takes
