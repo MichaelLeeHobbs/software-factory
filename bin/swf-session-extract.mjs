@@ -22,7 +22,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { expandHome } from './swf-config.mjs';
 import { appRecord, appRecords } from './swf-sessions.mjs';
-import { asUserEntry, blocks, forEachEntry, isOwnText, isTool, readTitle, resultText, transcriptFiles, transcriptInfo, transcriptsNamed, userTexts } from './swf-transcripts.mjs';
+import { asUserEntry, blocks, forEachEntry, isOwnText, isTool, peerSession, readTitle, resultText, transcriptFiles, transcriptInfo, transcriptsNamed, userTexts } from './swf-transcripts.mjs';
 
 export class ExtractError extends Error {}
 
@@ -265,11 +265,9 @@ export function conversationReader(starter) {
   };
 
   const readPeer = (entry) => {
-    // A running session's `from` can be its socket, with its id in `fromSession`.
-    const { from, fromSession, name, handback, senderTaskId } = entry.origin;
-    const session = fromSession || (String(from ?? '').startsWith('local_') ? from : null);
-    const report = handback === true || senderTaskId || !session;
-    add(entry, report ? 'report' : 'peer', peerText(entry), { from: oneLine(report ? from : session), name: oneLine(name) });
+    const { from, name } = entry.origin;
+    const session = peerSession(entry.origin);
+    add(entry, session ? 'peer' : 'report', peerText(entry), { from: oneLine(session ?? from), name: oneLine(name) });
   };
 
   const leaveOut = (entry) => {

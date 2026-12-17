@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { hookStateDir } from '../../bin/swf-config.mjs';
 import { findLedgers, isOpen, ledgerHome } from '../../bin/swf-manager-ledger.mjs';
 import { appRecord, findAppDirs, runningSessions } from '../../bin/swf-sessions.mjs';
-import { blocks, hasOwnText, isTool, resultText, userTexts } from '../../bin/swf-transcripts.mjs';
+import { blocks, hasOwnText, isTool, peerSession, resultText, userTexts } from '../../bin/swf-transcripts.mjs';
 
-export { appRecord, blocks, findAppDirs, hasOwnText, isTool, resultText, userTexts };
+export { appRecord, blocks, findAppDirs, hasOwnText, isTool, peerSession, resultText, userTexts };
 
 const stateDir = hookStateDir();
 
