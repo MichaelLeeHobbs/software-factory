@@ -28,4 +28,4 @@ The output is counts and case ids. The messages and the model's reasons stay in 
 
 ## A private set
 
-The messages in this repo are invented or reworded. Keep real ones in a file outside every git repo and pass it with `--cases`; the runner refuses a set or an `--out` folder inside a repo. Never quote or paraphrase a real message in an issue, a PR, a commit or this folder: report a private run as its counts only.
+The messages in this repo are invented or reworded. Keep real ones in a file outside every git repo and pass it with `--cases`; the runner refuses a set or an `--out` folder inside a repo. Never quote a real message in an issue, a PR, a commit or this folder: report a private run as its counts only, and a case added here from a real one gets new wording, a new subject and no real names.
