@@ -39,7 +39,7 @@ const isBookkeepingPath = (name, path, ledgers) => {
 const RESEARCH_SUBCOMMANDS = { gh: /^(search|browse|gist|codespace)$/, git: /^(grep|show|blame|cat-file|ls-files|ls-tree)$/, twg: /^(?!jira$|bb$|setup$|user$|version$)/ };
 const NEUTRAL_COMMANDS = new Set(['cd', 'export', 'echo', 'set', 'true', 'set-location', 'write-output']);
 const PIPE_FILTERS = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'grep', 'cut', 'select-object', 'select-string', 'measure-object', 'out-string', 'convertfrom-json']);
-const CHECK_SCRIPTS = new Set(['swf-manager-ledger.mjs', 'swf-profile.mjs', 'twg-json.mjs', 'jira-claude-session.mjs', 'swf-wait-bitbucket.mjs', 'swf-capacity.mjs']);
+const CHECK_SCRIPTS = new Set(['swf-manager-ledger.mjs', 'swf-profile.mjs', 'twg-json.mjs', 'jira-claude-session.mjs', 'swf-card.mjs', 'swf-wait-bitbucket.mjs', 'swf-capacity.mjs']);
 
 const commandWords = (segment) => {
   const words = segment.trim().split(/\s+/).map((w) => w.replace(/^["']+|["']+$/g, ''));
@@ -65,8 +65,12 @@ const isCheckSegment = (segment) => {
   return CHECK_SCRIPTS.has(script);
 };
 
+// Separators inside a quoted argument (a close's reason) don't start a command; a double-quoted `$(...)` does run one.
+const withoutQuotedSeparators = (command) =>
+  command.replace(/"(?:[^"\\]|\\[\s\S])*"|'[^']*'/g, (quoted) => (quoted[0] === '"' && /\$\(|`/.test(quoted) ? quoted : quoted.replace(/[;&|\r\n]/g, ' ')));
+
 const isCheckCommand = (command) =>
-  String(command ?? '')
+  withoutQuotedSeparators(String(command ?? ''))
     .split(/&&|\|\||;|\r?\n/)
     .filter((s) => s.trim())
     .every((statement) => {

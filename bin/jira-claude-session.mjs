@@ -84,7 +84,7 @@ export function resolveSessionsField({ flag, env = process.env, key } = {}) {
   return jira.sessionsField;
 }
 
-function findField(fields, name) {
+export function findField(fields, name) {
   const hits = fields.filter((f) => String(f?.name ?? '').toLowerCase() === name.toLowerCase());
   if (hits.length > 1) throw new Failure(`More than one field is named "${name}": ${hits.map((f) => f.id).join(', ')}. Pass --field with the right id.`, EXIT.usage);
   return hits[0]?.id ?? null;

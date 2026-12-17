@@ -130,6 +130,7 @@ test('the Jira and Bitbucket adapters checks do not count, nor PowerShell call f
   const checks = [
     call('Bash', { command: 'node ~/.claude/swf/bin/twg-json.mjs jira workitem get APP-1' }),
     call('Bash', { command: 'node ~/.claude/swf/bin/jira-claude-session.mjs claim APP-1' }),
+    call('Bash', { command: 'node ~/.claude/swf/bin/swf-card.mjs close APP-1 done --reason "Shipped; tests & build pass | see #12"' }),
     call('Bash', { command: 'node ~/.claude/swf/bin/swf-wait-bitbucket.mjs acme/app 12' }),
     call('Bash', { command: 'twg jira workitem query "project = APP" | head -50' }),
     call('Bash', { command: 'twg bb pull-requests get 12' }),
@@ -147,6 +148,7 @@ const researchCommands = [
   'node C:/scratch/scan-transcripts.mjs',
   'grep -c list_events ~/.claude/projects/x/*.jsonl',
   'gh issue view 82 && node C:/scratch/compare.mjs',
+  'gh issue comment 82 --body "$(cat a.md | node C:/scratch/compare.mjs)"',
   'gh api repos/acme/app/pulls | node C:/scratch/analyze.mjs',
   'node ~/.claude/swf/bin/swf-usage-scan.mjs --days 7',
   'node ~/.claude/swf/bin/swf-session-extract.mjs --session local_x --out C:/scratch/x',
