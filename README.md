@@ -197,7 +197,7 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 .claude-plugin/    marketplace.json and plugin.json
 skills/            the swf:<name> skills
 rules/             rules.md, windows.md and on-demand/, installed to ~/.claude/swf/
-docs/              the profile spec
+docs/              the profile spec and the performance reference docs (performance/)
 pages/             the swf pages (quick-reference built by bin/swf-quickref.mjs, asks), installed to ~/.claude/swf/pages/ and published by swf:publish-pages
 bin/               helper scripts, installed to ~/.claude/swf/bin/ (top-level files only)
 hooks/             hooks.json, the PreToolUse dispatcher, the manager guard hooks, the write guard, the checkout, commit and poll guards, the on-demand rules hook, the end-of-turn report check and the session-start update notice, run from the plugin itself

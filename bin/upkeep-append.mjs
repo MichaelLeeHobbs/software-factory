@@ -27,7 +27,8 @@ ledger, settled and line read one JSON object, on one line, from standard input 
            or null: missing_field when one is absent, bad_field when it has another value). A
            run that passed in full (check "pass", degraded false, no empty=1, not carried)
            with tokens and files above 0 is also logged to upkeep/runs.jsonl beside the
-           config for upkeep-plan.mjs estimate: {"t":"run_logged","path":"<file>"}
+           config for upkeep-plan.mjs estimate: {"t":"run_logged","path":"<file>"}. A run
+           whose "at", skill, scope and repo are already there is not logged again
   settled: <ledger home>/<entry>/<package>/settled.jsonl, a decision (it needs a string
            "decision", and "open": true or a non-empty "rule", "lint" or "reason")
   line:    <ledger home>/<entry>/<package>/<name>.jsonl, such as a history line
@@ -54,8 +55,12 @@ is a tracked file under the home and its header agrees with the line (commit, va
 Check:, Method:), that each report holds R8's Approval line (not a carried or no-candidates
 report), and that no canary ID appears in a changed catalog file. A home git ignores is not
 committable: it prints "committable": false with the problem not_committable (apply still
-exits 0 there: there is no PR). A failed git call is the problem git_failed. apply is not
-idempotent: apply again only in a fresh batch worktree.
+exits 0 there: there is no PR). A failed git call is the problem git_failed. apply may be run
+again on the same folders in the same order, after a try that died or exited 1: it prints
+already_there, with the line's number, instead of appending a ledger line the ledger already
+holds, or the settled and line steps an earlier try left at the end of their file. Other
+folders or another order can repeat settled and line steps. ledger, settled and line
+themselves always append.
 A .jsonl file must hold one JSON object per non-empty line. Empty input is refused unless --empty says
 the file is meant to be empty.
 The ledger home is the one LEDGER.md "Where" names: in a linked worktree whose
@@ -65,6 +70,7 @@ commands), the guard entry (swf-guard.mjs add), and accepted.jsonl, keep.jsonl a
 allowlist.jsonl, which only the owner writes.
 
   {"t":"appended","path":"<file>","line":12,"shared":true}
+  {"t":"already_there","path":"<file>","line":12,"shared":true}
   {"t":"written","path":"<file>","bytes":5120,"shared":true}
   {"t":"scope","entry":"vocabulary-drift","scope":".","unit":"repo","due":"never measured"}
   {"t":"staged","op":"write","path":"<dir>/manifest.jsonl","line":3}
@@ -308,7 +314,8 @@ function spendProblem(rec) {
 
 // The machine-wide run log upkeep-plan.mjs estimate learns from (R8): only a run that passed in full, spent and
 // covered files, since a carried, no-candidates, empty, degraded or partial run's rate says nothing about the next
-// full run. A failure to log leaves the ledger line in place.
+// full run. A failure to log leaves the ledger line in place. The log is machine-wide and a fresh batch worktree's
+// ledger is not, so the log itself says whether a run is in it (#286).
 function logRun(root, rec) {
   const full = rec.check === 'pass' && rec.degraded === false && typeof rec.carried !== 'string' && !/(^|;)empty=1(;|$)/.test(String(rec.comparable ?? ''));
   if (!(full && rec.tokens > 0 && rec.files > 0)) return [];
@@ -316,7 +323,9 @@ function logRun(root, rec) {
   try {
     mkdirSync(dirname(path), { recursive: true });
     const scope = scopePath(String(rec.scope ?? '.').replace(/\\/g, '/'));
-    appendFileSync(path, `${JSON.stringify({ at: rec.at ?? new Date().toISOString(), entry: rec.skill, scope, repo: repoKey(root), files: rec.files, tokens: rec.tokens })}\n`);
+    const entry = { at: rec.at ?? new Date().toISOString(), entry: rec.skill, scope, repo: repoKey(root), files: rec.files, tokens: rec.tokens };
+    if (typeof rec.at === 'string' && readObjects(path).some((old) => ['at', 'entry', 'scope', 'repo'].every((key) => old[key] === entry[key]))) return [];
+    appendFileSync(path, `${JSON.stringify(entry)}\n`);
     return [{ t: 'run_logged', path }];
   } catch (e) {
     process.stderr.write(`the run was not logged to ${path}: ${e.message}\n`);
@@ -487,16 +496,58 @@ function readStaged(root, dirs) {
 
 const repoPath = (root, path, shared) => relative(shared ? (mainCheckout(root) ?? root) : root, path).split(sep).join('/');
 
+const numberedLines = (path) =>
+  existsSync(path)
+    ? readFileSync(path, 'utf8')
+        .split('\n')
+        .map((text, i) => ({ text: text.trim(), line: i + 1 }))
+        .filter(({ text }) => text)
+    : [];
+const numberOf = (path, text) => numberedLines(path).find((l) => l.text === text)?.line;
+
+// The numbers of the file's last lines that are the first of `texts`, as many as match: what an earlier try landed.
+// A line found elsewhere in the file proves nothing, since a decision can be opened, settled and opened again.
+function landedLines(path, texts) {
+  const lines = numberedLines(path);
+  let n = Math.min(lines.length, texts.length);
+  while (n && !texts.slice(0, n).every((text, i) => lines[lines.length - n + i].text === text)) n--;
+  return lines.slice(lines.length - n).map(({ line }) => line);
+}
+
+// One staged step, unless an earlier try landed it. `landed` holds, by path, what gives a staged line's number if it did.
+function replay(parsed, input, landed) {
+  const { path, shared } = home(parsed.root, parsed);
+  if (parsed.kind === 'write') {
+    // A merge keeps what an earlier try appended but sorts it, so the file's end no longer shows it. Any other write
+    // replaces it, so the lines staged after must land again.
+    const kept = new Set(parsed.merge ? numberedLines(path).map((l) => l.text) : []);
+    landed.set(path, (text) => (kept.has(text) ? numberOf(path, text) : undefined));
+    return write(parsed, input);
+  }
+  const text = lineFor(parsed, input);
+  // A run's ledger line carries its `at`, so the same text is the same run, wherever it stands in a shared ledger.
+  const line = parsed.kind === 'ledger' ? numberOf(path, text) : landed.get(path)?.(text);
+  if (line === undefined) return append(parsed, input);
+  // The earlier try may have died between the ledger line and the run log.
+  const logged = parsed.kind === 'ledger' ? logRun(parsed.root, JSON.parse(text)) : [];
+  return { records: [{ t: 'already_there', path, line, shared }, ...logged], exit: 0 };
+}
+
 function apply({ root, from }) {
   const { steps, canaries } = readStaged(root, from);
   const staged = new Map();
+  const appends = new Map();
   const lines = [];
   for (const { parsed, input } of steps) {
     const { path, shared } = home(root, parsed);
     const at = repoPath(root, path, shared);
     if (parsed.kind === 'ledger') lines.push(lineFor(parsed, input));
     else if (parsed.kind === 'write') staged.set(at, `${parsed.merge ? (staged.get(at) ?? '') : ''}${fileOf(input, parsed.file, parsed.empty).toString('utf8')}`);
-    else staged.set(at, `${staged.get(at) ?? ''}${lineFor(parsed, input)}\n`);
+    else {
+      const text = lineFor(parsed, input);
+      staged.set(at, `${staged.get(at) ?? ''}${text}\n`);
+      appends.set(path, [...(appends.get(path) ?? []), text]);
+    }
   }
   const readFile = (path) => {
     if (staged.has(path)) return staged.get(path);
@@ -508,10 +559,15 @@ function apply({ root, from }) {
   const rel = posix.dirname(repoPath(root, ledger.path, ledger.shared));
   const before = recordProblems({ lines, home: rel, readFile, files: [...staged].map(([path, text]) => ({ path, text })), canaries });
   if (before.length) return { records: [{ t: 'records', base: null, staged: steps.length, problems: before }], exit: 2 };
+  const landed = new Map();
+  for (const [path, texts] of appends) {
+    const left = landedLines(path, texts);
+    landed.set(path, () => left.shift());
+  }
   const records = [];
   let exit = 0;
   for (const { parsed, input } of steps) {
-    const done = parsed.kind === 'write' ? write(parsed, input) : append(parsed, input);
+    const done = replay(parsed, input, landed);
     records.push(...done.records);
     exit = Math.max(exit, done.exit);
   }
