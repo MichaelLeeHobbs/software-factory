@@ -189,11 +189,45 @@ function bareReviewBrief({ name, input }) {
 export const BIG_OUTPUT_CHARS = 10_000;
 const READS_OR_LISTS = /^(Read|Grep|Glob)$|(^|__)list_\w+$/;
 
+// A script that starts several processes or workers whose loop only burns CPU (issue #292). Runs on every shell call
+// and file write, so each pattern is bounded and the cheap tests come first.
+const CLOCK = '(?:Date\\.now\\(\\)|performance\\.now\\(\\)|process\\.hrtime(?:\\.bigint\\(\\)|\\(\\))?|time\\.(?:time|monotonic|perf_counter)\\(\\)|Get-Date|\\$SECONDS)';
+const START = '\\b(?:spawn|fork|exec|execFile|Popen|Process|Pool|ProcessPoolExecutor)\\s*\\(|\\bnew\\s+Worker\\s*\\(|\\bStart-(?:Job|ThreadJob|Process)\\b';
+const REPEAT = '\\bfor\\s*\\(|\\bfor\\s+\\w+\\s+in\\b|\\bwhile\\s*\\(|\\.map\\(|\\.forEach\\(|Array\\.from\\(|\\b\\d+\\.\\.\\d+\\s*\\|';
+const STARTS = new RegExp(START);
+const CORES = /\bcpus\(\)|\b(?:availableParallelism|hardwareConcurrency|cpu_count|nproc|NUMBER_OF_PROCESSORS|ProcessorCount)\b/;
+const REPEATED = new RegExp(`(?:${REPEAT})[\\s\\S]{0,200}?(?:${START})|(?:${START})[^\\n]{0,100}\\bfor\\s+\\w+\\s+in\\b`);
+const BACKGROUNDED = /[;\n][ \t]*do\b(?![ \t]*\{)[\s\S]{0,300}?(?<![&>])&(?![&>])/;
+const CLOCK_READ = new RegExp(CLOCK);
+// Endless or clock-timed loops with the text of their body: braces (one nested level), indented lines, or do..done.
+const LOOPS = [
+  [new RegExp(`\\b(?:while\\s*\\(\\s*(?:true|1|!0|\\$true)\\s*\\)|for\\s*\\(\\s*;\\s*;\\s*\\)|while\\s*\\([^)\\n]{0,80}${CLOCK}[^)\\n]{0,80}\\))\\s{0,20}\\{((?:[^{}]|\\{[^{}]*\\}){0,600})\\}`, 'g'), false],
+  [new RegExp(`\\bwhile\\s+(?:True|[^\\n:]{0,80}${CLOCK}[^\\n:]{0,80})\\s*:([^\\n]*(?:\\n[ \\t]+[^\\n]*){0,6})`, 'g'), false],
+  [new RegExp(`\\bwhile\\s+(?:true|:|\\[[^\\]\\n]{0,80}${CLOCK}[^\\]\\n]{0,80}\\])\\s*;?\\s*do\\b((?:(?!\\bdone\\b)[\\s\\S]){0,300})\\bdone\\b`, 'g'), true],
+];
+// Maths, a clock read or hashing; any other call (a sleep, a read, a queue take) is work or waiting.
+const SAFE_CALL = /^(?:for|while|if|switch|range)$|^\[?[Mm]ath\]?(?:\.|::)|^hashlib\.|(?:^|[.:])(?:now|hrtime|bigint|time|monotonic|perf_counter|createHash|update|digest|pbkdf2Sync|scryptSync)$/;
+const SHELL_MATHS = /^\s*(?::|true|\(\(.*\)\)|let\s.*|\w+=(?:\$\(\(.*\)\)|\S*))?\s*$/;
+
+function burnsCpu(whole, body, shell) {
+  if (/\b(?:await|yield)\b/.test(body) || (/\b(?:break|return)\b/.test(body) && !CLOCK_READ.test(whole))) return false;
+  if (shell) return body.split(/[;\n]/).every((s) => SHELL_MATHS.test(s));
+  if (/\b[A-Z][a-z]+-[A-Z]\w+/.test(body.replaceAll('Get-Date', ''))) return false;
+  return [...body.matchAll(/([\w$.[\]:]+)\s*\(/g)].every(([, name]) => SAFE_CALL.test(name));
+}
+
+function startsBurners(text) {
+  const backgrounded = BACKGROUNDED.test(text);
+  if (!backgrounded && !STARTS.test(text)) return false;
+  if (!backgrounded && !CORES.test(text) && !REPEATED.test(text)) return false;
+  return LOOPS.some(([re, shell]) => [...text.matchAll(re)].some((m) => burnsCpu(m[0], m[1], shell)));
+}
+
 // Each rule, keyed by its on-demand file's name, matches the tool calls the rule is for. `call` takes
 // { name, input } and returns a short label for a match, else null. Where `confirm` returns a check, the
 // match counts only once the call's result passes it: the hook delivers such a rule after the call, the
-// scan counts it as triggered only then. A `refuse` rule shapes the call's own input (a session's or a reviewer's brief), which
-// is written before any context arrives, so the hook delivers it by refusing that call once.
+// scan counts it as triggered only then. A `refuse` rule shapes or stops the call's own input (a session's or a reviewer's brief, a
+// script that would burn CPU), which is written before any context arrives, so the hook delivers it by refusing that call once.
 export const RULES = {
   deps: {
     call: (c) => {
@@ -212,6 +246,14 @@ export const RULES = {
   },
   sessions: { call: (c) => (/(^|__)start_session$/.test(String(c.name ?? '')) ? 'start_session' : null), refuse: true },
   review: { call: (c) => (bareReviewBrief(c) ? `${c.name} review` : null), refuse: true },
+  'machine-load': {
+    call: (c) => {
+      const text = c.name === 'Write' ? c.input?.content : shellCommand(c);
+      if (typeof text !== 'string' || !startsBurners(text)) return null;
+      return (c.name === 'Write' ? fileLabel(c) : `${c.name} load script`).replaceAll('`', '');
+    },
+    refuse: true,
+  },
   search: {
     call: (c) => (SHELL_TOOLS.has(c.name) || READS_OR_LISTS.test(String(c.name ?? '')) ? c.name : null),
     confirm: () => (text) => text.length >= BIG_OUTPUT_CHARS,

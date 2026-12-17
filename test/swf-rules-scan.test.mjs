@@ -167,6 +167,37 @@ test('dependency commands: changes count, plain installs and other verbs do not'
     assert.equal(isDependencyCommand(c), false, c);
 });
 
+test('machine-load: text that starts several processes running a loop that only burns CPU matches; a near miss in any one of the three does not (#292)', () => {
+  const call = (name, text) => RULES['machine-load'].call({ name, input: name === 'Write' ? { file_path: 'D:/t/burn.mjs', content: text } : { command: text } });
+  const matching = [
+    ['workers sized by the core count', 'Write', ["import { cpus } from 'node:os';", "new Worker('let x = 0; while (true) { x += Math.sqrt(x + 1); }', { eval: true });", 'const n = cpus().length;'].join('\n')],
+    ['spawns of an endless loop in a for', 'Write', "for (let i = 0; i < 8; i++) spawn('node', ['-e', 'while(true){}']);"],
+    ['a timed burner with maths in a nested loop', 'Write', "[1, 2, 3, 4].map(() => new Worker('const end = Date.now() + 3e4; let x = 0; while (Date.now() < end) { for (let i = 0; i < 1e6; i++) { x += Math.sqrt(i); } }', { eval: true }));"],
+    ['an endless for with a clocked break', 'Write', "Array.from({ length: 4 }, () => new Worker('let x = 1; for (;;) { if (Date.now() > end) break; x += Math.sqrt(x); }', { eval: true }));"],
+    ['a backgrounded burner in a shell loop', 'Bash', 'for i in $(seq 8); do while true; do :; done & done'],
+    ['python multiprocessing', 'Write', ['import multiprocessing', 'def burn():', '    x = 1', '    while True:', '        x = x * 3 + 1', 'procs = [multiprocessing.Process(target=burn) for _ in range(8)]'].join('\n')],
+    ['PowerShell jobs', 'PowerShell', '1..16 | % { Start-Job { $x = 1; while ($true) { $x = [Math]::Sqrt($x + 2) } } }'],
+  ];
+  for (const [what, name, text] of matching) assert.ok(call(name, text), what);
+  assert.equal(call('Write', matching[0][2]), 'Write burn.mjs');
+  assert.equal(call('Bash', matching[4][2]), 'Bash load script');
+
+  const nearMisses = [
+    ['several processes whose loop awaits', 'Write', "for (let i = 0; i < cpus().length; i++) fork('w.js');\nwhile (true) { await sleep(1000); }"],
+    ['several processes whose loop is a do-while poll', 'Write', "for (let i = 0; i < cpus().length; i++) fork('w.js');\ndo { await sleep(5); } while (Date.now() < end);"],
+    ['several processes whose loop reads a file', 'Write', "for (let i = 0; i < cpus().length; i++) fork('w.js');\nwhile (true) { const s = readFileSync('flag'); if (s) break; }"],
+    ['a shell loop that sleeps', 'Bash', 'for i in $(seq 8); do while true; do sleep 1; done & done'],
+    ['one spawned endless loop with a timeout, a sandbox fixture', 'Write', "spawn('node', ['-e', 'while(true){}'], { timeout: 1000 });"],
+    ['a core-sized worker pool doing real work', 'Write', ["const n = availableParallelism();", "for (let i = 0; i < n; i++) new Worker('./w.js');", 'while (true) { const item = queue.shift(); if (!item) break; handle(item); }'].join('\n')],
+    ['spawnSync of timeout fixtures in a loop', 'Write', "for (let i = 0; i < 8; i++) spawnSync('node', ['-e', 'while(true){}'], { timeout: 500 });"],
+    ['a core count and an endless loop in a script that starts nothing', 'Write', 'const n = cpus().length;\nwhile (true) { x += Math.sqrt(x); }'],
+  ];
+  for (const [what, name, text] of nearMisses) assert.equal(call(name, text), null, what);
+
+  for (const c of [{}, { name: 'Write' }, { name: 'Write', input: { content: 42 } }, { name: 'Bash', input: { command: ['x'] } }, { name: 'Edit', input: { content: matching[1][2] } }])
+    assert.equal(RULES['machine-load'].call(c), null, JSON.stringify(c));
+});
+
 test('repo config paths: repo or worktree settings, .gitignore or .mcp.json; not skills or the user .claude', () => {
   assert.equal(isRepoConfigPath('D:/src/app/.claude/worktrees/x/.claude/settings.json', HOME), true);
   assert.equal(isRepoConfigPath('D:\\src\\app\\.claude\\settings.json', HOME), true);
