@@ -5,7 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { check as checkoutGuard } from '../hooks/checkout-guard.mjs';
+import { check as commitGuard } from '../hooks/commit-guard.mjs';
+import { check as workBudget } from '../hooks/manager-work-budget.mjs';
+import { check as pollGuard } from '../hooks/poll-guard.mjs';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
+import { check as writeGuard } from '../hooks/swf-guard.mjs';
+import { check as onDemand } from '../hooks/swf-on-demand.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DISPATCHER = join(ROOT, 'hooks', 'pre-tool-use.mjs');
@@ -49,6 +55,22 @@ test('a tool call starts at most one PreToolUse process, and the dispatcher gets
     assert.notEqual(commandsFor(tool)[0], dispatch, tool);
   }
   for (const tool of [...guarded, ...others]) assert.equal(GUARDS.some((g) => g.tools.test(tool)), guarded.includes(tool), tool);
+});
+
+test('each entry loads its own guard, in order, and the harness leaves them time to finish', async () => {
+  const loaded = [];
+  for (const g of GUARDS) loaded.push([g.hook, (await g.load()).check]);
+  assert.deepEqual(loaded, [
+    ['work-budget', workBudget],
+    ['swf-guard', writeGuard],
+    ['checkout-guard', checkoutGuard],
+    ['commit-guard', commitGuard],
+    ['poll-guard', pollGuard],
+    ['swf-on-demand', onDemand],
+  ]);
+  const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
+  const [entry] = hooks.PreToolUse.flatMap((m) => m.hooks).filter((h) => h.command.includes('pre-tool-use.mjs'));
+  assert.ok(entry.timeout >= 20, 'the checkout and commit guards\' git timeouts add up to about 18 s');
 });
 
 test('the dispatcher runs its guards in its own process', () => {
