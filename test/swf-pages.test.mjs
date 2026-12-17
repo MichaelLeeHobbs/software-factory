@@ -84,12 +84,13 @@ test('both links of one artifact give the same key, and two artifacts never do',
     'https://claude.ai/artifact/%4385zDadyTT6QoyajWv3JRQ',
     `https://claude.ai/artifact/${uuid.toUpperCase()}`,
     `claude.ai/code/artifact/${uuid}/edit`,
+    `https://claude.ai/artifact/x/../${uuid}`,
     uuid,
   ]) {
     assert.equal(artifactKey(url), key, url);
   }
   assert.notEqual(artifactKey('https://claude.ai/artifact/C85zDadyTT6QoyajWv3JRR'), key);
-  assert.equal(artifactKey(undefined), null);
+  for (const none of [undefined, '', 'https://claude.ai/artifact/', '%']) assert.equal(artifactKey(none), null, String(none));
   assert.equal(artifactKey('https://claude.ai/artifact/abc123'), 'abc123', 'an id in no known form is its own key');
 });
 

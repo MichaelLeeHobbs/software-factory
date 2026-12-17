@@ -76,12 +76,14 @@ const idKey = (id) => {
 };
 
 export function artifactKey(url) {
-  let text = String(url ?? '').trim();
+  let path;
   try {
-    text = decodeURIComponent(text);
-  } catch {}
-  const parts = text.split(/[?#]/)[0].split('/').filter(Boolean);
-  const id = parts[parts.indexOf('artifact') + 1] ?? null;
+    path = new URL(decodeURIComponent(String(url ?? '').trim()), 'https://claude.ai').pathname;
+  } catch {
+    return null;
+  }
+  const parts = path.split('/').filter(Boolean);
+  const id = parts[parts.indexOf('artifact') + 1];
   return id ? idKey(id) : null;
 }
 

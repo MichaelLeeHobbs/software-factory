@@ -167,20 +167,41 @@ test('an edited ~/.claude/swf/pages copy is refused: the reference is the plugin
   assert.equal(publish({ url: PAGE_LINKS[0], file_path: installed, capabilities: rules }, opts), null);
 });
 
-test('the shipped page with looser, missing or cleared rules, extra files or another runtime is refused', () => {
+test('the shipped page with looser, missing or cleared rules, or any field the guard does not know, is refused', () => {
   const file_path = pageFile('shipped.html', page);
   const loose = { ...rules, db: { rules: [{ path: '', read: 'owner', write: 'interact' }] } };
   for (const [extra, why] of [
     [{ capabilities: loose }, /`capabilities` are not the page's own/],
     [{ capabilities: {} }, /`capabilities` are not the page's own/],
     [{}, /`capabilities` are not the page's own/],
-    [{ capabilities: rules, files: { 'preflight.js': 'x.js' } }, /supporting files/],
-    [{ capabilities: rules, files: ['x.js'] }, /supporting files/],
-    [{ capabilities: rules, contract: 'latest' }, /runtime version/],
+    [{ capabilities: rules, files: { 'preflight.js': 'x.js' } }, /refused: it passes `files`\./],
+    [{ capabilities: rules, files: ['x.js'] }, /refused: it passes `files`\./],
+    [{ capabilities: rules, contract: 'latest' }, /refused: it passes `contract`\./],
+    [{ capabilities: rules, edits: [{ old_str: '<title>', new_str: '<script></script><title>' }] }, /refused: it passes `edits`\./],
+    [{ capabilities: rules, root: 'x', some_new_field: true }, /refused: it passes `root`, `some_new_field`\./],
   ]) {
     assert.match(reason(publish({ url: PAGE_LINKS[0], file_path, ...extra })), why, JSON.stringify(extra));
   }
-  assert.equal(publish({ url: PAGE_LINKS[0], file_path, capabilities: rules, files: {} }), null);
+  const known = { title: 'Manager asks', description: 'd', label: 'l', icon: 'checklist', force: false, pin: true, files: {} };
+  assert.equal(publish({ url: PAGE_LINKS[0], file_path, capabilities: rules, ...known }), null);
+});
+
+test('a file under the home folder is read through ~', () => {
+  const home = join(stateDir, 'tilde');
+  mkdirSync(home);
+  const opts = { env: { HOME: home, USERPROFILE: home } };
+  writeFileSync(join(home, 'asks.html'), page);
+  assert.equal(publish({ url: PAGE_LINKS[0], file_path: '~/asks.html', capabilities: rules }, opts), null);
+  writeFileSync(join(home, 'asks.html'), forgedPage);
+  assert.ok(denied(publish({ url: PAGE_LINKS[0], file_path: '~/asks.html', capabilities: rules }, opts)));
+});
+
+test('a Git Bash path names the same file as its Windows path', { skip: process.platform !== 'win32' }, () => {
+  const file_path = pageFile('bash.html', page);
+  const bash = file_path.replaceAll('\\', '/').replace(/^([a-z]):/i, '/$1');
+  assert.equal(publish({ url: PAGE_LINKS[0], file_path: bash, capabilities: rules }, { session: 'bash' }), null);
+  writeFileSync(file_path, forgedPage);
+  for (const path of [file_path, bash]) assert.ok(denied(publish({ file_path: path, capabilities: rules }, { session: 'bash' })), path);
 });
 
 test('a file the session published to the asks page is still checked when it is published again with no url', () => {
