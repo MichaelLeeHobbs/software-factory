@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { longPath, norm } from '../bin/swf-worktree-owners.mjs';
 import { runScript } from './fixtures/run-script.mjs';
+import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-worktree-owners.mjs');
 
@@ -156,4 +158,29 @@ test('no worktree argument is a usage error (exit 1)', () => {
   const r = runScript(CLI);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /usage/i);
+});
+
+test('longPath returns an empty path as is and keeps the missing tail under an existing folder', () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-longpath-'));
+  try {
+    assert.equal(longPath(''), '');
+    assert.equal(longPath(join(root, 'missing', 'deep')).toLowerCase(), join(realpathSync.native(root), 'missing', 'deep').toLowerCase());
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('longPath writes out an 8.3 short name, also under a folder that is not there yet', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-longpath-'));
+  try {
+    const short = shortPath(root);
+    if (!short) return t.skip(SHORT_SKIP);
+    const long = realpathSync.native(root);
+    assert.notEqual(short.toLowerCase(), long.toLowerCase());
+    assert.equal(longPath(short), long);
+    assert.equal(longPath(join(short, 'not', 'yet')), join(long, 'not', 'yet'));
+    assert.equal(norm(longPath(short)), norm(long));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

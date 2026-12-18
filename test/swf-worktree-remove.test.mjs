@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { main, removeWorktree } from '../bin/swf-worktree-remove.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
+import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 let dir;
 let repo;
@@ -159,6 +160,20 @@ test('the main checkout, a worktree outside .claude/worktrees, a locked one, and
   git(repo, 'worktree', 'lock', wt);
   assert.equal(removeWorktree(repo, wt).reason, 'locked');
   assert.ok(existsSync(wt) && existsSync(elsewhere) && existsSync(join(repo, 'a.txt')));
+});
+
+test("an 8.3 short spelling of a worktree, the main checkout or a worktree outside .claude/worktrees is judged as the folder it names", (t) => {
+  const elsewhere = join(dir, 'elsewhere');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'side', elsewhere);
+  const [shortRepo, shortElsewhere, shortWt] = [repo, elsewhere, wt].map(shortPath);
+  if (!shortRepo || !shortElsewhere || !shortWt) return t.skip(SHORT_SKIP);
+  assert.match(removeWorktree(repo, shortRepo).reason, /not inside/);
+  assert.match(removeWorktree(shortRepo, shortElsewhere).reason, /not inside/);
+  assert.ok(existsSync(elsewhere) && existsSync(join(repo, 'a.txt')));
+  const r = removeWorktree(shortRepo, shortWt);
+  assert.equal(r.removed, true, JSON.stringify(r));
+  assert.ok(!existsSync(wt));
+  assert.ok(!registered());
 });
 
 test('a worktree with a tracked change is kept untouched, its junction still in place', () => {
