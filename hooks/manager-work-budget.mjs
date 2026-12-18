@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { isMain } from '../bin/swf-cli.mjs';
 import { ledgerHome } from '../bin/swf-manager-ledger.mjs';
+import { longPath } from '../bin/swf-worktree-owners.mjs';
 import { blocks, hookState, hostSessionId, humanStarted, isTool, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
 import { deny, runGuard } from './lib/run-guards.mjs';
 
@@ -19,7 +20,7 @@ const WORK_MCP_TOOLS = ['search_session_transcripts', 'export_transcript'];
 
 const slash = (p) => String(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const swfHome = slash(join(homedir(), '.claude', 'swf'));
-const tempHome = slash(tmpdir());
+const tempHomes = [...new Set([slash(tmpdir()), slash(longPath(tmpdir()))])];
 const under = (p, root) => p === root || p.startsWith(`${root}/`);
 // An installed plugin's skill pages, not a skills/ folder in some repo (old skills are research material).
 const INSTALLED_SKILL_DOC = /\/\.claude\/plugins\/.*\/skills\/[^/]+\/(?:skill\.md$|references\/|assets\/)/;
@@ -30,7 +31,7 @@ const isBookkeepingPath = (name, path, ledgers) => {
   const p = slash(path);
   if (!p) return false;
   if (under(p, ledgers)) return true;
-  if ((name === 'Write' || name === 'Read') && under(p, tempHome)) return true;
+  if ((name === 'Write' || name === 'Read') && tempHomes.some((t) => under(p, t))) return true;
   return name === 'Read' && (under(p, swfHome) || INSTALLED_SKILL_DOC.test(p));
 };
 

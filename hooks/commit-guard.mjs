@@ -6,7 +6,7 @@ import { isMain } from '../bin/swf-cli.mjs';
 import { git } from '../bin/swf-profile.mjs';
 import { commandsWithDir, gitCall } from '../bin/swf-rule-triggers.mjs';
 import { runningSessions } from '../bin/swf-sessions.mjs';
-import { isInside, norm } from '../bin/swf-worktree-owners.mjs';
+import { isInside, longPath, norm } from '../bin/swf-worktree-owners.mjs';
 import { hookState } from './lib/manager-session.mjs';
 import { deny, runGuard } from './lib/run-guards.mjs';
 
@@ -30,8 +30,8 @@ function sharers(top, dir, sessionId) {
   const worktrees = list
     .split(/\r?\n/)
     .filter((l) => l.startsWith('worktree '))
-    .map((l) => norm(l.slice('worktree '.length)));
-  return runningSessions(process.env, { where: (s) => s.sessionId !== sessionId && typeof s.cwd === 'string' && worktreeOf(norm(s.cwd), worktrees) === top });
+    .map((l) => norm(longPath(l.slice('worktree '.length))));
+  return runningSessions(process.env, { where: (s) => s.sessionId !== sessionId && typeof s.cwd === 'string' && worktreeOf(norm(longPath(s.cwd)), worktrees) === top });
 }
 
 const sessionLabel = (s) => [s.name ? `"${s.name}"` : null, s.hostSessionId ?? s.sessionId].filter(Boolean).join(' ');

@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readJson } from './swf-sessions.mjs';
+import { longPath } from './swf-worktree-owners.mjs';
 import { ModelError, check, maxCap, run } from './swf-model.mjs';
 import { PlanError, costLogPath, finishLine, parseReadings, planLines, planView, recordMeasurement, upkeepPath } from './upkeep-plan.mjs';
 import { parse as parseAppend, run as runAppend } from './upkeep-append.mjs';
@@ -568,8 +569,11 @@ async function init(opts, env) {
   const root = resolve(opts.root);
   const pkg = packageOf(opts.package);
   const work = resolve(opts.work);
-  const inRepo = relative(root, work);
-  if (!inRepo || !(inRepo === '..' || inRepo.startsWith(`..${sep}`) || isAbsolute(inRepo))) throw usage(`--work ${work} is inside the repo: use a folder outside it`);
+  const outside = (r, w) => {
+    const rel = relative(r, w);
+    return rel !== '' && (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel));
+  };
+  if (!outside(root, work) || !outside(longPath(root), longPath(work))) throw usage(`--work ${work} is inside the repo: use a folder outside it`);
   // upkeep-append stages for the repo's top level, so a run from a subfolder would read one ledger home and fill another.
   const below = git(root, ['rev-parse', '--show-prefix']).stdout?.trim();
   if (below) throw usage(`--root ${root} is a folder inside the repo: give the repo's top folder, and --package ${below.replace(/\/$/, '')} for that folder alone`);

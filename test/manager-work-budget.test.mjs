@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const hook = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'manager-work-budget.mjs');
 const SESSION = 'cli-manager';
@@ -40,7 +41,7 @@ const write = (env, entries) => writeFileSync(env.transcript, entries.map((e) =>
 const run = (env, toolName, toolInput, extra = {}) => {
   const result = spawnSync(process.execPath, [hook], {
     input: JSON.stringify({ session_id: SESSION, transcript_path: env.transcript, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: toolInput, tool_use_id: 'toolu_current', ...extra }),
-    env: { ...process.env, SWF_CONFIG: env.config, SWF_HOOK_STATE_DIR: env.state, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1' },
+    env: { ...process.env, SWF_CONFIG: env.config, SWF_HOOK_STATE_DIR: env.state, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1', ...env.hookEnv },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
@@ -194,6 +195,21 @@ test('tracker chores done in place do not count: a verb body written to and read
   assert.equal(run(env, ...NEXT_READ), null);
   write(env, [MANAGER_START, HUMAN_TURN, ...chores, ...reads(5)]);
   assert.equal(run(env, 'Edit', { file_path: join(scratch, 'body-1.md'), old_string: 'a', new_string: 'b' })?.permissionDecision, 'deny');
+});
+
+test('the temp-folder exemption holds when the hook sees a short TEMP and the app writes under the long spelling (issue 327)', (t) => {
+  const env = setup();
+  const short = shortPath(env.root);
+  if (!short) return t.skip(SHORT_SKIP);
+  const chores = [1, 2, 3, 4, 5, 6].flatMap((n) => call('Write', { file_path: join(realpathSync.native(env.root), `body-${n}.md`), content: 'x' }));
+  write(env, [MANAGER_START, HUMAN_TURN, ...chores]);
+  const shortTemp = dirname(short);
+  env.hookEnv = { TEMP: shortTemp, TMP: shortTemp };
+  assert.equal(run(env, ...NEXT_READ), null);
+  assert.equal(run(env, 'Read', { file_path: join(realpathSync.native(env.root), 'body-1.md') }), null);
+  env.hookEnv = undefined;
+  write(env, [MANAGER_START, HUMAN_TURN, ...reads(6)]);
+  assert.equal(run(env, ...NEXT_READ)?.permissionDecision, 'deny', 'a path outside the temp folder still counts');
 });
 
 test('writing outside the ledger, reading a repo skill page and editing the factory config count as work', () => {
