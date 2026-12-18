@@ -1,6 +1,7 @@
 // A site's own rules for swf-card, from the JSON file `jira.siteFile` in the swf config names. A private plugin owns the
 // file; nothing in this repo writes one. Every setting can only refuse: no key allows what swf-card would refuse.
 import { readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { expandHome } from './swf-config.mjs';
 import { isObject } from './swf-verb-text.mjs';
 
@@ -12,7 +13,6 @@ const EVIDENCE_KEYS = ['pattern', 'flags', 'message'];
 const text = (v) => typeof v === 'string' && v.trim() !== '';
 const strange = (value, allowed) => Object.keys(value).find((k) => !allowed.includes(k));
 
-// The first thing wrong with a parsed site file, or null.
 export function siteProblem(site) {
   if (!isObject(site)) return 'the file is not a JSON object';
   const extra = strange(site, ['boards']);
@@ -46,6 +46,8 @@ export function siteProblem(site) {
 export function readSiteRules(jira) {
   if (!isObject(jira) || !Object.hasOwn(jira, 'siteFile')) return null;
   if (!text(jira.siteFile)) return { file: String(jira.siteFile), problem: 'jira.siteFile in the swf config is not a path' };
+  // A relative path would let the repo a command runs in supply its own rules.
+  if (!isAbsolute(jira.siteFile) &&!/^~(?:[\\/]|$)/.test(jira.siteFile)) return { file: jira.siteFile, problem: 'jira.siteFile is not an absolute path; give it absolute or as ~/…' };
   const file = expandHome(jira.siteFile);
   let raw;
   try {
@@ -65,13 +67,11 @@ export function readSiteRules(jira) {
 
 export const boardOf = (key) => key.slice(0, key.lastIndexOf('-'));
 
-// Why the site file makes the first of these boards read-only, as `<board> is read-only: <reason>`, or null.
 export function readOnlyRefusal(site, boards) {
   const board = [...new Set(boards)].find((b) => site?.boards?.[b]?.readOnly);
   return board ? `${board} is read-only: ${site.boards[board].readOnly}` : null;
 }
 
-// A board's close evidence as { pattern: RegExp, message }, or null.
 export function closeEvidence(site, board) {
   const evidence = site?.boards?.[board]?.closeEvidence;
   return evidence ? { pattern: new RegExp(evidence.pattern, evidence.flags), message: evidence.message } : null;

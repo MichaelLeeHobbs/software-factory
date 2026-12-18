@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { siteProblem } from '../bin/swf-site-rules.mjs';
+import { VERBS } from '../bin/swf-card.mjs';
+import { readSiteRules, siteProblem } from '../bin/swf-site-rules.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 import { fakeTwgEnv } from './fixtures/twg-env.mjs';
 
@@ -65,22 +66,59 @@ function refuses(r, exit, step, why) {
 
 const board = (rules) => ({ boards: { PROJ: rules } });
 
+// The verbs that write nothing to a board, which the site file never refuses.
+const NOT_WRITES = ['search', 'read', 'doctor'];
+// Arguments for each verb that writes to PROJ-1, or to PROJ for `file`.
+const WRITE_ARGS = {
+  set: [KEY, 'priority', 'High'],
+  label: [KEY, 'bug'],
+  unlabel: [KEY, 'bug'],
+  assign: [KEY, 'me'],
+  claim: [KEY, '--session', 'sess-1'],
+  release: [KEY, '--session', 'sess-1'],
+  link: [KEY, 'relates', OTHER],
+  nest: [KEY, OTHER],
+  tie: [KEY, '--change', 'https://github.com/acme/app/pull/1'],
+  file: ['--title', 'T', '--body-file', 'BODY'],
+  edit: [KEY, '--title', 'T'],
+  comment: [KEY, '--body-file', 'BODY'],
+  ready: [KEY],
+  start: [KEY],
+  review: [KEY, '--reason', WHY],
+  close: [KEY, 'done', '--reason', WHY],
+  reopen: [KEY, '--reason', WHY],
+};
+
 describe('a read-only board', () => {
-  for (const args of [
-    ['comment', KEY, '--body-file', 'BODY'],
-    ['close', KEY, 'done', '--reason', WHY],
-    ['label', KEY, 'bug'],
-    ['file', '--title', 'T', '--body-file', 'BODY'],
-    ['claim', KEY, '--session', 'sess-1'],
-  ]) {
-    it(`refuses ${args[0]} with exit 1 and the site's reason, sending no twg call`, () => {
+  for (const verb of Object.keys(VERBS).filter((v) => !NOT_WRITES.includes(v))) {
+    it(`refuses ${verb} with exit 1 and the site's reason, sending no twg call`, () => {
+      assert.ok(WRITE_ARGS[verb], `${verb} writes to a board: give it arguments in WRITE_ARGS, or list it in NOT_WRITES`);
       setup({ site: board({ readOnly: READ_ONLY }) });
       const body = join(ctx.dir, 'body.md');
       writeFileSync(body, 'Body');
-      refuses(run(...args.map((a) => (a === 'BODY' ? body : a))), 1, 'site', new RegExp(`PROJ is read-only: ${READ_ONLY}$`));
+      refuses(run(verb, ...WRITE_ARGS[verb].map((a) => (a === 'BODY' ? body : a))), 1, 'site', new RegExp(`PROJ is read-only: ${READ_ONLY}$`));
       assert.deepEqual([twgCalls(), ctx.helpCalls()], [[], []]);
     });
   }
+
+  it('refuses file --parent on a read-only board, though the card is filed on another', () => {
+    setup({ site: { boards: { OPS: { readOnly: READ_ONLY } } } });
+    const body = join(ctx.dir, 'body.md');
+    writeFileSync(body, 'Body');
+    refuses(run('file', '--title', 'T', '--body-file', body, '--parent', OTHER), 1, 'site', /OPS is read-only/);
+    assert.deepEqual(twgCalls(), []);
+  });
+
+  it('refuses nest --replace that takes a child from a parent on a read-only board', () => {
+    const CHILD = 'PROJ-2';
+    setup({ site: { boards: { OPS: { readOnly: READ_ONLY } } } });
+    const state = ctx.state();
+    state.fields[CHILD] = { ...card(), parent: { key: 'OPS-9' } };
+    state.meta[CHILD] = [{ id: 'summary', name: 'Summary' }];
+    writeFileSync(ctx.env.FAKE_TWG_STATE, JSON.stringify(state));
+    refuses(run('nest', KEY, CHILD, '--replace'), 1, 'site', /OPS is read-only/);
+    assert.deepEqual(writes(), []);
+  });
 
   it('still lets search and read work', () => {
     setup({ site: board({ readOnly: READ_ONLY }), queries: { 'project = "PROJ"': [[{ key: KEY, summary: 'Title', status: { name: 'To Do' }, labels: [], assignee: null }]] } });
@@ -128,6 +166,14 @@ describe('evidence before close done', () => {
     }
   });
 
+  it('never takes a match inside markup for evidence', () => {
+    for (const body of ['<a title="Verified on staging" href="https://ci.example.com/run/1">the build</a>', JSON.stringify({ type: 'doc', version: 1, attrs: { note: 'Verified on staging' }, content: [] })]) {
+      withComments([body]);
+      refuses(run('close', KEY, 'done', '--reason', WHY), 1, 'evidence', new RegExp(EVIDENCE.message));
+      assert.deepEqual(writes(), []);
+    }
+  });
+
   it('asks nothing of not-planned', () => {
     withComments([]);
     assert.equal(run('close', KEY, 'not-planned', '--reason', WHY).exit, 0);
@@ -160,6 +206,18 @@ describe('a site file that is missing or broken refuses every write with exit 2'
       assert.equal(run('search').exit, 0);
     });
   }
+});
+
+describe('a relative jira.siteFile, which a repo could supply', () => {
+  it('readSiteRules refuses it before reading anything', () => {
+    assert.deepEqual(readSiteRules({ siteFile: 'site.json' }), { file: 'site.json', problem: 'jira.siteFile is not an absolute path; give it absolute or as ~/…' });
+  });
+
+  it('refuses a write with exit 2 and no twg call', () => {
+    setup({ site: board({}), config: { jira: { siteFile: 'plugin/site.json' } } });
+    refuses(run('label', OTHER, 'bug'), 2, 'site', /not an absolute path/);
+    assert.deepEqual(twgCalls(), []);
+  });
 });
 
 describe('with no jira.siteFile', () => {

@@ -522,7 +522,6 @@ function openBlocked({ run, key }) {
   }
 }
 
-// The card's comment bodies, once one of them shows the evidence the site file requires before `close done`.
 function evidenced(c) {
   const { run, key, project } = c;
   const evidence = closeEvidence(c.site, project);
@@ -1340,6 +1339,11 @@ async function nest(c) {
   const was = parentOf({ run, key: child });
   if (was === key) return `already has the child ${child}: nothing written`;
   if (was && !replace) run.refuse(`${child} already has the parent ${was}: pass --replace to move it to ${key}`, { parent: was });
+  if (was) {
+    run.step = 'site';
+    const readOnly = readOnlyRefusal(c.site, [boardOf(was)]);
+    if (readOnly) run.refuse(readOnly, { siteFile: c.site.file });
+  }
   run.step = 'nest';
   run.write('parent', { '--id': child, '--parent': key }, { sent: `${key} as ${child}'s parent` });
   run.step = 'read-back';
@@ -1454,7 +1458,7 @@ function boardProblems(c, profile) {
   return problems;
 }
 
-// The site file `jira.siteFile` names, when it names one: a broken file is a problem, never a stop.
+// A broken site file is a problem, never a stop.
 function siteCheck(run, record) {
   run.step = 'site';
   let site;
@@ -1707,14 +1711,13 @@ async function act(run, argv) {
   const profile = jiraProfile(run, args.repo);
   const project = args.key ? boardOf(args.key) : profile.tracker.project;
   if (project !== profile.tracker.project) run.note(`${args.key} is on the board ${project}, not the profile's ${profile.tracker.project}`);
-  const site = NOT_BOARD_WRITES.includes(args.verb) ? null : siteRules(run, [project, ...[args.other, args.child].filter(Boolean).map(boardOf)]);
+  const site = NOT_BOARD_WRITES.includes(args.verb) ? null : siteRules(run, [project, ...[args.other, args.child, args.parent].filter(Boolean).map(boardOf)]);
   return VERBS[args.verb].act({ ...args, run, profile, project, site, env: run.env });
 }
 
 const NOT_BOARD_WRITES = ['search', 'read'];
 
-// The site file's rules, once none of them refuses a write to these boards. A config that can't be read may name a
-// site file, so it refuses too.
+// A config that can't be read may name a site file, so it refuses too.
 function siteRules(run, boards) {
   run.step = 'config';
   const jira = jiraConfig(run);
