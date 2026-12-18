@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { repoRoot } from '../../bin/swf-cli.mjs';
 import { parseProfile, SOURCES, twgProducts } from '../../bin/swf-profile.mjs';
-import { TELLS_PER_DAY } from './update-check.mjs';
+import { mayTell } from './update-check.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 // One file for each set of products, so one set's clean result never hides another's gap.
@@ -49,11 +49,7 @@ export const checkDue = (state, key, now = Date.now()) => state.key !== key || (
 // The notice for a finished run that found something missing, at most TELLS_PER_DAY times a day; `state` is updated.
 export function twgNotice(state, now = Date.now()) {
   const missing = state.result?.problems;
-  if (!missing?.length) return null;
-  const fresh = state.toldAt && now - Date.parse(state.toldAt) < DAY;
-  const count = fresh ? (state.toldCount ?? 0) : 0;
-  if (count >= TELLS_PER_DAY) return null;
-  Object.assign(state, { toldAt: fresh ? state.toldAt : new Date(now).toISOString(), toldCount: count + 1 });
+  if (!missing?.length || !mayTell(state, state.key, now)) return null;
   const list = missing.map((p) => `${p.check}: ${p.why}`).join('; ');
   return `swf: the installed twg (${state.result.version ?? 'unknown version'}) lacks what the verb scripts here need, so they will refuse until it is upgraded: ${list}. Upgrade twg, or run \`node ~/.claude/swf/bin/swf-card.mjs doctor\` for the full check.`;
 }

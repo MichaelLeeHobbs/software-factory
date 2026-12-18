@@ -13,8 +13,11 @@ try {
   const run = spawnSync(process.execPath, [join(here, '..', 'bin', 'swf-card.mjs'), 'doctor', '--flags-only', ...scope], { encoding: 'utf8', timeout: 120_000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   if (run.error) throw run.error;
   const detail = JSON.parse(run.stdout.slice(run.stdout.indexOf('\n') + 1));
-  const missing = (detail.problems ?? []).filter((p) => p.area === 'flags' && p.exit === 4);
-  // Only a run that got through the flags answers for this build; anything else is tried again tomorrow.
+  const flags = (detail.problems ?? []).filter((p) => p.area === 'flags');
+  const missing = flags.filter((p) => p.exit === 4 && !p.unchecked);
+  // Only a run that checked every command answers for this build; anything else is tried again tomorrow.
+  const unchecked = flags.find((p) => p.unchecked);
+  if (unchecked) throw new Error(`${unchecked.check} ${unchecked.why}`);
   if (run.status !== 0 && !missing.length) throw new Error(run.stdout.split('\n')[0]);
   result = { version: detail.version ?? null, problems: missing.map(({ check, why }) => ({ check, why })) };
 } catch (err) {

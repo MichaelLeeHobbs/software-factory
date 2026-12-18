@@ -1381,7 +1381,10 @@ async function flagProblems(env, products) {
         const missing = e.detail?.missingFlags?.[0]?.flags;
         const users = new Set((missing ?? [...flags.keys()]).flatMap((f) => [...flags.get(f)]));
         const check = `twg ${command}`.trim() + whose(users);
-        return { exit: e.exit, check, why: missing ? `lacks ${missing.map((f) => `${f} (used by ${used(f)})`).join(', ')}` : `${e.message}, used by ${[...users].join(', ')}` };
+        if (missing) return { exit: e.exit, check, why: `lacks ${missing.map((f) => `${f} (used by ${used(f)})`).join(', ')}` };
+        if (e.exit === EXIT.twg && /unknown command/i.test(`${e.detail?.twg ?? ''}`)) return { exit: e.exit, check, why: `has no such command (used by ${[...users].join(', ')})` };
+        // A crash, timeout or spawn failure says nothing about the build: never a gap.
+        return { exit: e.exit, check, why: `could not be checked: ${e.message}`, unchecked: true };
       }
     }),
   );
@@ -1393,17 +1396,29 @@ function boardProblems(c, profile) {
   const problems = [];
   const lack = (check, why) => problems.push({ exit: EXIT.refused, check, why });
   run.step = 'board';
-  const { issues } = query(c, `project = ${jqlString(c.project)} ORDER BY updated DESC`, 'summary', 5);
-  const sample = issues.map((i) => ({ key: i.key, fields: editableFields(run, i.key) })).find((s) => s.fields.length);
-  if (!sample) run.twgFailed(`no card of ${c.project} you can edit was found to read the board's fields from`);
-  const field = (id) => sample.fields.find((f) => same(f.id, id));
+  // Edit screens differ by issue type, so one recent card of each type is read, and a field is missing only when none has it.
+  const { issues } = query(c, `project = ${jqlString(c.project)} ORDER BY updated DESC`, 'summary,issuetype', 20);
+  const byType = new Map();
+  for (const i of issues) {
+    const type = String(i.issuetype?.name ?? i.issuetype ?? '');
+    if (!byType.has(type)) byType.set(type, i.key);
+  }
+  const samples = [...byType.values()]
+    .slice(0, 5)
+    .map((key) => ({ key, fields: editableFields(run, key) }))
+    .filter((s) => s.fields.length);
+  if (!samples.length) run.twgFailed(`no card of ${c.project} you can edit was found to read the board's fields from`);
+  run.detail.sampled = samples.map((s) => s.key);
+  const field = (id) => samples.map((s) => s.fields.find((f) => same(f.id, id))).find(Boolean);
+  const nowhere = `is on the edit screen of none of ${run.detail.sampled.join(', ')}, one recent card of each issue type; it may be on another issue type's screen only`;
   const jira = jiraConfig(run);
   for (const key of ['sessionsField', 'startDateField'])
-    if (typeof jira[key] === 'string' && !field(jira[key])) lack(`jira.${key}`, `the swf config's ${jira[key]} is not on ${sample.key}'s edit screen: run \`node ~/.claude/swf/bin/jira-claude-session.mjs discover ${sample.key}\` again`);
+    if (typeof jira[key] === 'string' && !field(jira[key]))
+      lack(`jira.${key}`, `the swf config's ${jira[key]} ${nowhere}. If no card shows it, run \`node ~/.claude/swf/bin/jira-claude-session.mjs discover <KEY>\` on a card whose edit screen has the field`);
   if (profile.size?.kind === 'field') {
     const meta = field(profile.size.field);
     const type = meta?.schema?.type;
-    if (!meta) lack('size', `the profile's size field ${profile.size.field} is not on ${sample.key}'s edit screen`);
+    if (!meta) lack('size', `the profile's size field ${profile.size.field} ${nowhere}`);
     else if (type === 'option') {
       const allowed = (meta.allowedValues ?? []).map((a) => String(a?.value ?? a?.name));
       const absent = profile.sizes.filter((s) => !allowed.some((a) => same(a, s)));

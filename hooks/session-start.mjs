@@ -76,7 +76,7 @@ function notices(cwd) {
   }
 
   try {
-    const twg = twgNotice(process.env.CLAUDE_PLUGIN_DATA || join(claudeDir, 'swf'), config, cwd);
+    const twg = twgNotice(process.env.CLAUDE_PLUGIN_DATA || join(claudeDir, 'swf'), config, cwd, have);
     if (twg) msgs.push(twg);
   } catch (err) {
     log(HOOK, `twg check skipped: ${err?.message ?? err}`);
@@ -87,14 +87,14 @@ function notices(cwd) {
   return msgs;
 }
 
-// Starts the twg flag check when this twg build has no answer yet for the products used here, and returns the notice
-// a finished one left. Never runs twg itself.
-function twgNotice(dataDir, config, cwd) {
+// Starts the twg flag check when this twg build has no answer yet for the products used here under this plugin
+// version (a new version may send new flags), and returns the notice a finished one left. Never runs twg itself.
+function twgNotice(dataDir, config, cwd, version) {
   const scope = twgScope(config, cwd);
   if (!scope) return null;
   const file = twgFile();
   if (!file) return null;
-  const key = `${twgKey(file)}|${scope.set}`;
+  const key = `${twgKey(file)}|${scope.set}|${version}`;
   const path = twgCheckFile(dataDir, scope.set);
   let state = {};
   try {

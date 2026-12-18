@@ -1217,7 +1217,9 @@ describe('claim and release', () => {
     claimed({}, { assignee: { accountId: 'acc-1', displayName: 'Ann Lee' } });
     refuses(run('claim', KEY, '--session', ID), 1, 'read', /assigned to Ann Lee, not to you/);
     assert.deepEqual(writes(), []);
-    assert.equal(run('claim', KEY, '--session', ID, '--mark-only').exit, 0);
+    const marked = run('claim', KEY, '--session', ID, '--mark-only');
+    assert.equal(marked.line, `OK claim ${KEY} is claimed by session ${ID}, its assignee left alone`);
+    assert.deepEqual(fieldsNow()[MARK], [ID]);
     assert.equal(fieldsNow().assignee.accountId, 'acc-1');
     assert.equal(writes().filter((w) => w.includes('--assignee')).length, 0);
   });
@@ -1263,6 +1265,8 @@ describe('claim and release', () => {
     const r = run('claim', KEY, '--session', ID);
     assert.equal(r.exit, 0, r.line);
     assert.equal(markWrites(), 0);
+    assert.deepEqual(writes(), [`update --id ${KEY} --assignee me`, `comment create --issue-id ${KEY} --body Agent session ${ID} claimed this card --body-format plain`]);
+    assert.equal(fieldsNow().assignee.accountId, 'acc-me');
     assert.match(r.json.notes.join(), /other sessions can't see the claim/);
   });
 
@@ -1308,6 +1312,11 @@ describe('link', () => {
     onBoard({ issuelinks: [back] }, { others: { [OTHER]: {} } });
     refuses(run('link', KEY, 'blocks', OTHER), 1, 'read', /PROJ-2 already blocks PROJ-1/);
     assert.deepEqual(writes(), []);
+  });
+
+  it('exits 1 when blocks is stored the other way round', () => {
+    onBoard({}, { others: { [OTHER]: {} }, reverseLinks: true });
+    refuses(run('link', KEY, 'blocks', OTHER), 1, 'read-back', /PROJ-1 shows no Blocks link to PROJ-2; PROJ-2 shows no Blocks link from PROJ-1/);
   });
 
   it('exits 1 when the link is not on the other card', () => {
@@ -1411,20 +1420,40 @@ describe('doctor', () => {
   it('exits 1 listing everything the board lacks', () => {
     board({ meta: [{ ...sized, allowedValues: [{ value: 'S' }] }], statuses: { PROJ: statuses.filter((s) => s.name !== 'Review') }, config: { jira: { sessionsField: 'customfield_99' } } });
     const r = run('doctor');
-    refuses(r, 1, 'board', /customfield_99 is not on PROJ-1's edit screen/);
+    refuses(r, 1, 'board', /customfield_99 is on the edit screen of none of PROJ-1, .*may be on another issue type's screen only\. .*discover <KEY>` on a card whose edit screen has the field/);
     assert.match(r.line, /has no option for M, L/);
     assert.match(r.line, /PROJ has no "Review" status, which the profile's `finish: review` needs/);
     assert.equal(r.json.problems.length, 3);
+  });
+
+  it('reads one card of each issue type, and counts a field missing only when none of them has it', () => {
+    const bug = { ...issue('PROJ-2'), issuetype: { name: 'Bug' } };
+    board({ meta: [], blocked: [[{ ...issue(KEY), issuetype: { name: 'Story' } }, { ...issue('PROJ-3'), issuetype: { name: 'Story' } }, bug]], others: { 'PROJ-2': {} } });
+    const state = ctx.state();
+    state.meta['PROJ-2'] = [{ id: 'summary' }, sized, { id: MARK, name: 'Claude Sessions' }];
+    writeFileSync(ctx.env.FAKE_TWG_STATE, JSON.stringify(state));
+    const r = run('doctor');
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(r.json.sampled, [KEY, 'PROJ-2']);
   });
 
   it('exits 4 for a missing flag or command, naming the scripts that use each flag, and still checks the board', () => {
     board({ hideFlags: ['jira workitem update --fields-json-input', 'jira workitem update --story-points', 'jira workitem similar', 'bb pull-requests merge --merge-strategy'], statuses: { PROJ: [] } });
     const r = run('doctor');
     refuses(r, 4, 'flags', /twg jira workitem update: lacks --story-points \(used by swf-card\.mjs\), --fields-json-input \(used by swf-card\.mjs, jira-claude-session\.mjs\);/);
-    assert.match(r.line, /twg jira workitem similar: .*unknown command.*used by swf-card\.mjs/);
+    assert.match(r.line, /twg jira workitem similar: has no such command \(used by swf-card\.mjs\)/);
+    assert.ok(!r.json.problems.some((p) => p.unchecked));
     assert.doesNotMatch(r.line, /merge-strategy/, 'a Jira repo is not told about a Bitbucket flag');
     assert.deepEqual(r.json.products, ['jira']);
     assert.ok(r.json.problems.some((p) => p.exit === 1 && p.area === 'board'));
+  });
+
+  it('a --help that crashes is unchecked, never a gap', () => {
+    board({ helpCrash: ['jira workitem similar'] });
+    const r = run('doctor', '--flags-only');
+    refuses(r, 4, 'flags', /twg jira workitem similar: could not be checked: .*something broke/);
+    assert.doesNotMatch(r.line, /lacks|no such command/);
+    assert.deepEqual(r.json.problems.map((p) => p.unchecked), [true]);
   });
 
   const HIDDEN = ['jira workitem update --story-points', 'bb pull-requests merge --merge-strategy'];

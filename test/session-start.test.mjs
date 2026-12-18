@@ -307,6 +307,13 @@ test('outside a repo, with a jira config, a twg lacking a flag is checked once i
   assert.equal(run(old, away()), null);
   assert.equal(twgCheck().startedAt, started);
 
+  root = plugin('1.1.0');
+  stamp('1.1.0');
+  assert.equal(run(old, away()), null, "a new plugin version may send new flags, so the old answer isn't used");
+  assert.match(twgCheck().key, /\|all\|1\.1\.0$/);
+  assert.equal((await checked(t.signal)).result.problems.length, 1);
+  assert.match(run(old, away()), /lacks --fields-json-input/);
+
   const fixed = twg('fixed');
   assert.equal(run(fixed, away()), null);
   assert.deepEqual((await checked(t.signal)).result.problems, []);
@@ -341,6 +348,17 @@ test("each repo's twg check covers the products its profile uses, so a Jira repo
   writeJson(join(work, 'config.json'), { jira: { sessionsField: null } });
   assert.equal(run(gap, neither), null);
   assert.equal(existsSync(join(dataDir, 'twg-check-all.json')), false, 'a repo that uses neither is not checked, even with a jira config');
+});
+
+test('a --help that crashes is saved as an error to try again, never told as missing', FETCH_WAIT, async (t) => {
+  stamp('1.0.0');
+  writeJson(join(work, 'config.json'), { jira: { sessionsField: null } });
+  const broken = twg('broken', { helpCrash: ['jira workitem similar'] });
+  assert.equal(run(broken, away()), null);
+  const { result } = await checked(t.signal);
+  assert.match(result.error, /jira workitem similar.*could not be checked/);
+  assert.equal(result.problems, undefined);
+  assert.equal(run(broken, away()), null);
 });
 
 test('no twg check where the factory uses no twg, or where twg is not installed', () => {

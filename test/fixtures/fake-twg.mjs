@@ -28,6 +28,8 @@
 //     real process; `after: true` fails once a create has made its card
 //   hideFlags: ['<command words> --flag', ...]   flags missing from --help; a bare '<command words>' hides the command,
 //     whose --help then fails as an unknown command
+//   helpCrash: ['<command words>']   that command's --help crashes, as a broken twg build would
+//   reverseLinks: true   `link workitem` stores the link the other way round, target to card
 //   me: { accountId, displayName }   who `user get` says is signed in (default acc-me, Me)
 //   similar: { KEY: [{ key }] }   what `similar` finds
 //   queries: { '<text in the JQL>': [[issue, ...], ...] }   the pages a query whose JQL holds that text answers with,
@@ -58,6 +60,7 @@ const OPTIONS = {
   'jira workitem comment create': ['--issue-id <issueId>', '--parent-id <commentId>', '--body <body>', '--body-format <format>', '--internal'],
   'jira workitem link workitem': ['--id <id>', '--target-id <targetId>', '--link-type-id <linkTypeId>'],
   'jira workitem link pr': ['--id <id>', '--target <urlOrAri>', '--url <url>', '--title <title>', '--global-id <globalId>'],
+  'jira workitem link artifact': ['--type <type>', '--id <id>', '--target <urlOrAri>', '--url <url>', '--title <title>', '--global-id <globalId>'],
   'jira workitem similar': ['--limit <n>'],
   'jira workitem field update-metadata': ['--id <id>', '--include-system-fields'],
   'jira space status query': ['--id-or-key <idOrKey>'],
@@ -101,8 +104,16 @@ if (state.raw !== undefined) {
 const cmd = Object.keys(OPTIONS).find((c) => `${args.join(' ')} `.startsWith(`${c} `)) ?? '';
 const listed = (command, options) => options.filter((o) => !(state.hideFlags ?? []).some((h) => h.startsWith(`${command} `) && o.split(/[ ,]+/).includes(h.slice(command.length + 1))));
 
+const group = args.slice(0, -1).join(' ');
+const subcommands = Object.keys(OPTIONS).filter((c) => c.startsWith(`${group} `) && c.split(' ').length === group.split(' ').length + 1);
+if (isHelp && !cmd && group && subcommands.length) {
+  const names = subcommands.map((c) => `  ${c.split(' ').at(-1)} [options]`);
+  process.stdout.write(`Usage: twg ${group} [options] [command]\n\nOptions:\n  -h, --help  display help for command\n\nCommands:\n${names.join('\n')}\n`);
+  process.exit(0);
+}
 if (isHelp) {
   if ((state.hideFlags ?? []).includes(cmd)) fail(1, `error: unknown command '${cmd.split(' ').at(-1)}'`);
+  if ((state.helpCrash ?? []).includes(cmd)) fail(3, 'TypeError: something broke');
   // Descriptions wrap and name other flags, as commander's do.
   const lines = listed(cmd, cmd ? OPTIONS[cmd] : ROOT_OPTIONS).map((o) => `  ${o.padEnd(36)}  Cannot share keys with\n${' '.repeat(40)}--field or --fields-json. Requires -o json.`);
   process.stdout.write(`Usage: twg ${cmd} [options]\n\nOptions:\n${lines.join('\n')}\n  -h, --help                            display help for command\n`);
@@ -245,7 +256,7 @@ else if (cmd === 'jira workitem get') {
   const phrases = { Duplicate: ['is duplicated by', 'duplicates'], Blocks: ['is blocked by', 'blocks'], Relates: ['relates to', 'relates to'] };
   const [inward, outward] = phrases[opt('--link-type-id')] ?? ['is linked by', 'links'];
   const type = { name: opt('--link-type-id'), inward, outward };
-  const [from, target] = [opt('--id'), opt('--target-id')];
+  const [from, target] = state.reverseLinks ? [opt('--target-id'), opt('--id')] : [opt('--id'), opt('--target-id')];
   if (!dropped) {
     state.fields[from].issuelinks.push({ type, outwardIssue: { key: target } });
     state.fields[target]?.issuelinks?.push({ type, inwardIssue: { key: from } });
