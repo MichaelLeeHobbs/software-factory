@@ -11,7 +11,7 @@ metadata:
 
 # Bitbucket host adapter
 
-The verbs and their "done when" checks are in `swf:verbs`; this file says how to do them on Bitbucket Cloud. `swf-change.mjs` does every one but `ci-wait` and `stop-auto-merge`. Never call `twg bb` yourself for something it does.
+The verbs and their "done when" checks are in `swf:verbs`; this file says how to do them on Bitbucket Cloud. `swf-change.mjs` does every one but `ci-wait` and `stop-auto-merge`. Never call `twg bb` yourself for something it does. After any twg call you ran by hand because no verb could do it, log the gap: `node ~/.claude/swf/bin/swf-card.mjs gap "<what you needed>" --used "<the twg command>"`. It keeps the command with every value left out, and the need as you wrote it, so keep site details out of the need.
 
 ## Before the first call
 

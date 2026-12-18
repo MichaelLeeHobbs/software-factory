@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Carries out swf:verbs' tracker verbs on a Jira card: every check that can refuse runs before the first write, and what
 // was written is read back.
-import { existsSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { changeSession, findField, CALLS as SESSION_CALLS, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
 import { CALLS as CHANGE_CALLS } from './swf-change.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
-import { configPath, readConfig } from './swf-config.mjs';
+import { configPath, gapsPath, readConfig } from './swf-config.mjs';
 import { readProfile, twgProducts } from './swf-profile.mjs';
+import { simpleCommands, toolName } from './swf-rule-triggers.mjs';
 import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, ROOT_FLAGS, runVerb, usage, VerbError, VerbRun } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput, runTwg } from './twg-json.mjs';
@@ -62,6 +64,12 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
                                                      statuses the profile needs. Outside a repo, or with --all, every
                                                      script, each gap with its product. --flags-only stops after the
                                                      flags
+  gap "<what you needed>" --used "<the twg command>"
+                                                     after a raw twg call no verb could do: log the need as given and
+                                                     the command with every value left out, in gaps.jsonl beside the
+                                                     swf config. No profile, no twg call
+  gap --drafts [--since <date>] [--out <dir>]        one issue draft per logged command with an entry since the date
+                                                     (default: every one), each written into <dir>; no network call
 
   --repo <dir>          the repo whose Factory profile to read (default: the current folder)
   --body-file <file>    the body, in markdown
@@ -144,6 +152,7 @@ export const VERBS = {
   review: { act: review, calls: [...MOVES, ...COMMENTS], options: REASON },
   close: { act: close, calls: [...MOVES, ...COMMENTS, 'link', 'query'], options: REASON },
   reopen: { act: reopen, calls: [...MOVES, ...COMMENTS], options: { ...REASON, to: string } },
+  gap: { act: gap, calls: [], options: { used: string, drafts: { type: 'boolean' }, since: string, out: string } },
 };
 
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -1501,6 +1510,191 @@ async function doctor(c) {
   return verdict(`twg ${run.detail.version} has every command and flag ${scope}, is signed in, and ${c.project} has what the profile needs`);
 }
 
+// Twg's command words the gap log keeps: every word of the scripts' own calls, and these others. A raw command's word is
+// stored only when it is in this list.
+const MORE_TWG_WORDS = ['view', 'list', 'delete', 'add', 'remove', 'edit', 'assign', 'decline', 'unapprove', 'project', 'board', 'sprint', 'confluence', 'page'];
+const TWG_WORDS = new Set([...Object.values(CALLS), ...Object.values(CHANGE_CALLS)].flatMap((c) => c.command.split(' ')).concat(MORE_TWG_WORDS));
+const KEPT_FLAG = /^(?:--[a-z][a-z-]*|-[a-z])$/;
+const VALUE = '<value>';
+
+// A twg call's placeholder form from its words after `twg`.
+function twgForm(args) {
+  const form = ['twg'];
+  let i = 0;
+  while (i < args.length && TWG_WORDS.has(args[i])) form.push(args[i++]);
+  for (const arg of args.slice(i)) {
+    if (!/^-./.test(arg)) {
+      form.push(VALUE);
+      continue;
+    }
+    const eq = arg.indexOf('=');
+    const name = eq < 0 ? arg : arg.slice(0, eq);
+    form.push(KEPT_FLAG.test(name) ? name : '--<flag>');
+    if (eq >= 0) form.push(VALUE);
+  }
+  return form.filter((w, k) => w !== VALUE || form[k - 1] !== VALUE).join(' ');
+}
+
+function quotesClose(text) {
+  let quote = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (ch === '\\') i++;
+    else if (quote === '"') {
+      if (ch === '"') quote = null;
+    } else if (ch === '"' || ch === "'") quote = ch;
+  }
+  return quote === null;
+}
+
+// What the gap log stores of a command line: `twg`, its command words and flag names, each value `<value>`. A line that
+// can't be split keeps only its program; a program other than twg is `<program>`.
+export function placeholderForm(command) {
+  const text = String(command).trim();
+  const commands = quotesClose(text) ? simpleCommands(text) : [];
+  const words = commands.find((w) => w[0] === 'twg') ?? commands[0];
+  if (!words?.length) return toolName(text.split(/\s+/)[0].replace(/^["']+/, '')) === 'twg' ? 'twg' : '<program>';
+  return words[0] === 'twg' ? twgForm(words.slice(1)) : '<program>';
+}
+
+const WRITE_WORDS = new Set(['create', 'update', 'delete', 'add', 'remove', 'edit', 'transition', 'link', 'assign', 'merge', 'approve', 'unapprove', 'decline']);
+// The placeholder form of a simple command (its words, the program's bare name first) that writes through twg, else
+// null. `transition` without a transition id only lists the moves.
+export function rawTwgWrite(words) {
+  if (words[0] !== 'twg' || words.some((w) => ['--help', '-h', '--version'].includes(w))) return null;
+  const form = twgForm(words.slice(1));
+  const moves = words.some((w) => /^--transition-id(?:=|$)/.test(w));
+  return form.split(' ').some((w) => WRITE_WORDS.has(w) && (w !== 'transition' || moves)) ? form : null;
+}
+
+// The gap log's entries, and how many lines were not one. A missing log is an empty one.
+export function readGaps(path) {
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return { entries: [], bad: 0 };
+    throw e;
+  }
+  const entries = [];
+  let bad = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line);
+      if (typeof entry?.command === 'string' && Number.isFinite(Date.parse(entry.at))) entries.push(entry);
+      else bad++;
+    } catch {
+      bad++;
+    }
+  }
+  return { entries, bad };
+}
+
+export const GAP_MARKER = 'swf-gap:';
+
+function gapDraft(command, entries) {
+  const words = command.split(' ');
+  const cut = words.findIndex((w) => /^[-<]/.test(w));
+  const call = (cut < 0 ? words : words.slice(0, cut)).join(' ') || command;
+  const flags = [...new Set(words.filter((w) => w.startsWith('-')))];
+  const title = `No verb does \`${call}\`${flags.length ? ` with ${flags.join(', ')}` : ''}`;
+  const times = entries.map((e) => e.at).sort();
+  const needs = [...new Set(entries.map((e) => String(e.need ?? '').trim()).filter(Boolean))];
+  const marker = `${GAP_MARKER} ${command}`;
+  const body = [
+    marker,
+    '',
+    `A session needed twg for something no verb script does, so it called twg by hand. Logged ${count(entries.length, 'time')}, ${times[0].slice(0, 10)} to ${times.at(-1).slice(0, 10)}.`,
+    '',
+    `The call, every value left out: \`${command}\``,
+    '',
+    'What the sessions needed, as they wrote it. This is free text and may name a board, a person or site details: read it before filing, and cut what a shared tracker should not hold.',
+    '',
+    ...needs.flatMap((n) => [n.split(/\r?\n/).map((l) => `> ${l}`).join('\n'), '']),
+    'Build: a verb in `swf-card.mjs` or `swf-change.mjs`, or a flag on one, that does this, so sessions stop calling twg by hand.',
+  ];
+  return { command, title, count: entries.length, first: times[0], last: times.at(-1), needs, marker, text: `# ${title}\n\n${body.join('\n')}\n` };
+}
+
+function gapDrafts({ run, since, out }, path) {
+  run.step = 'read';
+  let log;
+  try {
+    log = readGaps(path);
+  } catch (e) {
+    run.refuse(`can't read the gap log: ${e.message}`);
+  }
+  if (log.bad) run.note(`${count(log.bad, 'line')} of ${path} could not be read and were skipped`);
+  const from = since === undefined ? -Infinity : Date.parse(since);
+  const groups = new Map();
+  for (const e of log.entries) groups.set(e.command,[...(groups.get(e.command) ?? []), e]);
+  const drafts = [...groups]
+    .filter(([, list]) => list.some((e) => Date.parse(e.at) >= from))
+    .map(([command, list]) => gapDraft(command, list))
+    .sort((a, b) => a.command.localeCompare(b.command));
+  if (out) {
+    run.step = 'write';
+    try {
+      mkdirSync(out, { recursive: true });
+      for (const d of drafts) {
+        d.file = join(out, `gap-${createHash('sha256').update(d.command).digest('hex').slice(0, 12)}.md`);
+        writeFileSync(d.file, d.text);
+      }
+    } catch (e) {
+      run.refuse(`can't write the drafts: ${e.message}`);
+    }
+  }
+  run.detail.drafts = drafts.map(({ text, ...d }) => (out ? d : { ...d, text }));
+  const window = since === undefined ? '' : ` since ${since}`;
+  if (!drafts.length) return `found no new gap${window} in ${count(log.entries.length, 'logged call')}`;
+  return `drafted ${count(drafts.length, 'issue')} for the commands logged${window}${out ? `, in ${out}` : ''}`;
+}
+
+async function gap(c) {
+  const { run } = c;
+  run.detail.key = '-';
+  const path = gapsPath(run.env);
+  if (c.drafts) return gapDrafts(c, path);
+  run.step = 'log';
+  const entry = { at: new Date().toISOString(), session: run.env.CLAUDE_CODE_SESSION_ID || null, need: c.need, command: placeholderForm(c.used) };
+  const line = JSON.stringify(entry);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    appendFileSync(path, `${line}\n`);
+  } catch (e) {
+    run.refuse(`can't write the gap log: ${e.message}`);
+  }
+  run.detail.writes.push({ step: run.step, sent: 'the gap' });
+  run.step = 'read-back';
+  let lines;
+  try {
+    lines = readFileSync(path, 'utf8').split(/\r?\n/);
+  } catch (e) {
+    run.refuse(`can't read the gap log back: ${e.message}`);
+  }
+  if (!lines.includes(line)) run.refuse(`the gap is not in ${path} after it was written`);
+  run.detail.readBack.entry = entry;
+  return `is logged in ${path}: the command as "${entry.command}", every value left out, and the need as you wrote it`;
+}
+
+function readGap({ used, drafts, since, out }, positionals) {
+  if (drafts) {
+    if (positionals.length || used !== undefined) usage('gap --drafts takes no need and no --used');
+    if (since !== undefined && !Number.isFinite(Date.parse(since))) usage(`--since takes a date, not "${since}"`);
+    if (out !== undefined && !out.trim()) usage('--out needs a folder');
+    return { drafts: true, since, out: out && resolve(out) };
+  }
+  if (since !== undefined || out !== undefined) usage('--since and --out go with --drafts');
+  // The arguments may hold the raw command, so no message here repeats them.
+  if (positionals.length > 1) usage('gap takes what you needed as one quoted argument');
+  if (!positionals[0]?.trim()) usage('gap needs what you needed: gap "<what you needed>" --used "<the twg command>"');
+  if (!used?.trim()) usage('gap needs --used "<the twg command>"');
+  return { need: positionals[0], used };
+}
+
 const labelList = (text) => {
   const names = text.split(',').map((l) => l.trim());
   const bad = names.find((l) => !l || /\s/.test(l));
@@ -1609,6 +1803,7 @@ function readArgs(run, original) {
     return { verb, repo: values.repo, ...readContent(verb, values) };
   }
   if (verb === 'search') return { verb, repo: values.repo, ...readSearch(values, positionals) };
+  if (verb === 'gap') return { verb, ...readGap(values, positionals) };
   if (verb === 'doctor') {
     if (positionals.length) usage(`unexpected "${positionals[0]}"`);
     return { verb, repo: values.repo, flagsOnly: Boolean(values['flags-only']), all: Boolean(values.all) };
@@ -1663,6 +1858,7 @@ async function act(run, argv) {
     if (args.repo !== undefined && !existsSync(args.repo)) throw new VerbError(`no such directory: ${args.repo}`, EXIT.usage);
     return doctor({ ...args, run });
   }
+  if (args.verb === 'gap') return gap({ ...args, run });
   const profile = jiraProfile(run, args.repo);
   const project = args.key ? args.key.slice(0, args.key.lastIndexOf('-')) : profile.tracker.project;
   if (project !== profile.tracker.project) run.note(`${args.key} is on the board ${project}, not the profile's ${profile.tracker.project}`);

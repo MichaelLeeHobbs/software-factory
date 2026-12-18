@@ -7,12 +7,12 @@ description: >-
   cleanup.
 metadata:
   group: "Upkeep"
-  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, and whether twg has what the Jira and Bitbucket verbs need"
+  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, whether twg has what the Jira and Bitbucket verbs need, and issue drafts for raw twg calls no verb covers"
 ---
 
 # Maintenance
 
-Eight steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
+Nine steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
 
 | Step | Reference | Acts on |
 |---|---|---|
@@ -24,6 +24,7 @@ Eight steps keep a machine that runs many Claude Code sessions cheap, tidy and f
 | Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` only |
 | Upkeep due | [references/upkeep-due.md](references/upkeep-due.md) | reads upkeep ledgers, raises an item for a scope due a test purge |
 | twg doctor | [references/twg-doctor.md](references/twg-doctor.md) | runs `swf-card.mjs doctor`, raises an item for each gap |
+| Gap drafts | [references/gap-drafts.md](references/gap-drafts.md) | drafts an issue for each new raw twg call no verb covers, files nothing |
 
 ## Settings
 
@@ -31,7 +32,7 @@ Read `~/.claude/swf/config.json` (`SWF_CONFIG` overrides the path; a missing fil
 
 | Key | Default | Meaning |
 |---|---|---|
-| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`), rules scans (`rules/`), review finding classes (`review-findings/`), branch prune recovery files (`branches/`), the model-fit reference (`model-fit.md`), the open items (`open-items.json`) and the human's answers to them (`feedback.json`) |
+| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`), rules scans (`rules/`), review finding classes (`review-findings/`), branch prune recovery files (`branches/`), the model-fit reference (`model-fit.md`), the open items (`open-items.json`), gap drafts (`gaps/`) and the human's answers to them (`feedback.json`) |
 | `maintenance.repoRoots` | `[]` | Extra folders whose git repos (up to 3 levels down) the worktree prune checks, besides repos found from session folders |
 | `maintenance.watchRepos` | `[]` | Repos whose agent-facing changes (CLAUDE.md, AGENTS.md, `.claude/skills`, `skills/`) the efficiency review measures before and after |
 | `maintenance.contextCeiling` | `200000` | Context size (tokens) the efficiency review treats as too high for one session |
@@ -77,7 +78,7 @@ Started by the `swf-nightly-maintenance` scheduled task, or by the human ("run t
 
 ### Steps
 
-Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open. Before you write them, run `node ~/.claude/swf/bin/swf-open-items.mjs --answers '<prefix>:' --home <home>` (one `--answers` per prefix of yours) for the human's answers, and keep raising an answered item with its same label while it is true: the report tool applies the answer. Two answers change what you do. For a `won't do` whose thing is now clearly worse than its "it read then" line (not just a day older), start the explanation with `(worse)` and say what changed. For a `do`, carry out the instruction when your Unattended run rules already allow that action, and say so in your report; when they don't, change nothing and raise the item again." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`), `model-fit`, `upkeep` and `twg`.
+Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open. Before you write them, run `node ~/.claude/swf/bin/swf-open-items.mjs --answers '<prefix>:' --home <home>` (one `--answers` per prefix of yours) for the human's answers, and keep raising an answered item with its same label while it is true: the report tool applies the answer. Two answers change what you do. For a `won't do` whose thing is now clearly worse than its "it read then" line (not just a day older), start the explanation with `(worse)` and say what changed. For a `do`, carry out the instruction when your Unattended run rules already allow that action, and say so in your report; when they don't, change nothing and raise the item again." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`), `model-fit`, `upkeep`, `twg` and `gaps`.
 
 1. `token-efficiency`
 2. `rules-compliance`
@@ -87,6 +88,7 @@ Run these in order, one at a time, each with the Agent tool (general-purpose, fo
 6. `model-fit-review` (after the token efficiency step, whose usage scan it reads)
 7. `upkeep-due`
 8. `twg-doctor`
+9. `gap-drafts`
 
 One step failing must not stop the later ones. If a subagent errors, times out or returns nothing useful, record `failed: <reason in a few words>` for that step and go on.
 
@@ -105,6 +107,7 @@ Write `<home>/<date>.md`, at most about 30 lines, plain English, each line leadi
 - Worktree prune: <removed and kept counts, branches deleted, 1-3 lines>
 - Upkeep due: <its checked line>
 - twg doctor: <its headline, or skipped>
+- Gap drafts: <its headline>
 
 ## Model fit
 <the model fit step's report: counts, changes to model-fit.md, top mismatches>

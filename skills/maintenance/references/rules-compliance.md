@@ -16,6 +16,8 @@ It also prints the UI skill adoption line: of the transcripts that edited a UI f
 
 It also prints how often the end-of-turn report check (`hooks/end-of-turn-shape.mjs`) refused a turn, by day and by check, from its log (`end-of-turn-shape.log` in the OS temp folder's `swf-manager-hooks/`; `endOfTurnRefusals` in the JSON, null when there is no log). Each refusal makes the session send a second message after its report.
 
+It also counts twg writes run by hand rather than through `swf-card.mjs` or `swf-change.mjs` (`rawTwgWrites` in the JSON), and how many came from a session that logged no `swf-card.mjs gap` of the same placeholder form. It gives only those forms, never the commands.
+
 ## 2. Judge
 
 - **A rule read first in under 80% of its transcripts since the update, across at least 3 sessions:** the hook isn't delivering. Look at two or three of its misses since the update in the JSON: did the hook fail (its log is `swf-on-demand.log` in the OS temp folder's `swf-manager-hooks/`), or did the trigger match something that isn't the rule's moment? Propose one fix:
@@ -25,6 +27,7 @@ It also prints how often the end-of-turn report check (`hooks/end-of-turn-shape.
 - **Below 80% over the 7 days but not since the update:** the misses came from an older version; say so and propose nothing.
 - **Fewer than 3 sessions for a rule since the update:** too few to judge; say so. With no install record, judge the 7-day rate and check each miss's plugin version first.
 - **End-of-turn refusals:** no bar; compare with last week's JSON. When they rise, or one check dominates, read two or three of the refused turns and propose a fix to the check or to `end-of-turn.md`.
+- **Raw twg writes with no gap entry:** no bar; each is a session that bypassed a verb or left the gap unlogged. A form a verb already does points at the adapter prose; one no verb does is a verb to build. Name the forms; the gap-drafts step drafts the logged ones.
 - **UI skill adoption:** no bar; it tracks whether the UI line in repos' CLAUDE.md and UI briefs works. Compare it with last week's JSON. A repo with many UI-editing transcripts and few loads: check its CLAUDE.md with `node ~/.claude/swf/bin/swf-ui-line.mjs --repo <repo>` and propose the line only when it exits 1 (exit 0 includes a repo that declined it with a `No UI line:` line).
 
 Don't edit `rules.md` or the scan from here; proposals go to the human.
@@ -35,4 +38,4 @@ Run the scan, show the table and the misses, and walk through the judgment with 
 
 ## Unattended run (nightly)
 
-Report in at most 6 lines: a headline with each rule's read-first rate since the update (`deps 4/5, ui 0/3, ...`), the UI skill adoption (`UI skill 10/41, last week 7/38`) and the end-of-turn refusals (`end-of-turn refusals 9, last week 31`), then a "For the human" line per rule below the bar with its proposed fix in one sentence. "For the human: nothing" when every rule with enough transcripts passes.
+Report in at most 6 lines: a headline with each rule's read-first rate since the update (`deps 4/5, ui 0/3, ...`), the UI skill adoption (`UI skill 10/41, last week 7/38`) the end-of-turn refusals (`end-of-turn refusals 9, last week 31`) and the raw twg writes with no gap entry (`raw twg writes 2 of 5 unlogged`), then a "For the human" line per rule below the bar with its proposed fix in one sentence. "For the human: nothing" when every rule with enough transcripts passes.

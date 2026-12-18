@@ -1,0 +1,144 @@
+import { strict as assert } from 'node:assert';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { placeholderForm, rawTwgWrite } from '../bin/swf-card.mjs';
+import { runScript } from './fixtures/run-script.mjs';
+import { fakeTwgEnv } from './fixtures/twg-env.mjs';
+
+const CLI = fileURLToPath(new URL('../bin/swf-card.mjs', import.meta.url));
+const REFERENCE = fileURLToPath(new URL('../skills/maintenance/references/gap-drafts.md', import.meta.url));
+const SESSION = 'session-a';
+
+// Site details a raw command can hold. None may reach the log, the verdict or the JSON.
+const PLANTED = ['PROJ-1', 'customfield_10010', '10010', '5b10a2844c20165700ede21g', 'acme.example.net', 'Fix the login', 'weekly'];
+const RAW = `twg jira workitem update PROJ-12 --customfield_10010 "Fix the login" --field customfield_10010=5b10a2844c20165700ede21g --site=acme.example.net --assignee 5b10a2844c20165700ede21g --label 'weekly'`;
+const FORM = 'twg jira workitem update <value> --<flag> <value> --field <value> --site <value> --assignee <value> --label <value>';
+
+let ctx;
+afterEach(() => ctx?.cleanup());
+
+function setup() {
+  ctx = fakeTwgEnv({});
+  ctx.env.CLAUDE_CODE_SESSION_ID = SESSION;
+  ctx.log = join(dirname(ctx.env.SWF_CONFIG), 'gaps.jsonl');
+}
+
+function run(...args) {
+  const r = runScript(CLI, args, { env: ctx.env });
+  const [line, ...rest] = r.stdout.split('\n');
+  return { exit: r.status, line, stdout: r.stdout, json: JSON.parse(rest.join('\n')) };
+}
+
+const logged = () => readFileSync(ctx.log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+const noTwgCall = () => {
+  assert.equal(ctx.state().log, undefined, 'twg was called');
+  assert.deepEqual(ctx.helpCalls(), [], 'twg --help was called');
+};
+function holdsNone(text, where) {
+  for (const value of PLANTED) assert.ok(!text.includes(value), `${where} holds ${value}`);
+}
+
+describe('swf-card gap', () => {
+  it('stores a board key, a field id, an account id, a site, quoted text and --flag=value as placeholders only', () => {
+    setup();
+    const r = run('gap', 'set a custom field on a card', '--used', RAW);
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /^OK gap - is logged in .*gaps\.jsonl: the command as "twg jira workitem update <value> --<flag>/);
+    const [entry] = logged();
+    assert.deepEqual(Object.keys(entry), ['at', 'session', 'need', 'command']);
+    assert.equal(entry.command, FORM);
+    assert.equal(entry.session, SESSION);
+    assert.equal(entry.need, 'set a custom field on a card');
+    assert.deepEqual(r.json.readBack.entry, entry);
+    holdsNone(readFileSync(ctx.log, 'utf8'), 'the gap log');
+    holdsNone(r.stdout, 'the output');
+    noTwgCall();
+  });
+
+  it('stores a command it cannot split as its program only, and any program but twg as <program>', () => {
+    setup();
+    run('gap', 'need one', '--used', 'twg jira workitem update PROJ-12 --summary "Fix the login');
+    run('gap', 'need two', '--used', 'C:/tools/acme.example.net/twg.exe jira workitem get PROJ-12 --site \'acme.example.net');
+    run('gap', 'need three', '--used', '/opt/acme.example.net/curl -d PROJ-12 https://acme.example.net/rest');
+    assert.deepEqual(logged().map((e) => e.command), ['twg', 'twg', '<program>']);
+    holdsNone(readFileSync(ctx.log, 'utf8'), 'the gap log');
+  });
+
+  it('refuses an empty need, an empty --used or a need in pieces, writing nothing and echoing none of it', () => {
+    setup();
+    for (const args of [
+      ['gap', ' ', '--used', RAW],
+      ['gap', '--used', RAW],
+      ['gap', 'a need', '--used', ' '],
+      ['gap', 'a need'],
+      ['gap', 'twg', 'jira', 'PROJ-12', '--used', 'twg'],
+    ]) {
+      const r = run(...args);
+      assert.equal(r.exit, 2, r.line);
+      holdsNone(r.stdout, `the output of ${args.length} arguments`);
+    }
+    assert.equal(existsSync(ctx.log), false);
+  });
+
+  it('logs the same gap twice as two lines, and drafts it once, with no twg call', () => {
+    setup();
+    run('gap', 'set a custom field on a card', '--used', RAW);
+    run('gap', 'set a custom field on a card', '--used', RAW.replace('PROJ-12', 'PROJ-13'));
+    run('gap', 'list a sprint', '--used', 'twg jira sprint list --board 7');
+    assert.equal(logged().length, 3);
+    const out = join(ctx.dir, 'gaps', '2026-12-17');
+    const r = run('gap', '--drafts', '--out', out);
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /^OK gap - drafted 2 issues /);
+    assert.deepEqual(r.json.drafts.map((d) => [d.command, d.count]), [['twg jira sprint list --board <value>', 1], [FORM, 2]]);
+    assert.deepEqual(r.json.writes, []);
+    assert.equal(readdirSync(out).length, 2);
+    const draft = readFileSync(r.json.drafts[1].file, 'utf8');
+    assert.match(draft, /^# No verb does `twg jira workitem update` with --<flag>, --field, --site, --assignee, --label\n/);
+    assert.ok(draft.includes(`\nswf-gap: ${FORM}\n`), 'the marker line is missing');
+    assert.equal(draft.match(/^> set a custom field on a card$/gm).length, 1, 'the same need is quoted once');
+    assert.match(draft, /may name a board, a person or site details/);
+    holdsNone(draft, 'the draft');
+    noTwgCall();
+  });
+
+  it('drafts only the commands with an entry since --since', () => {
+    setup();
+    run('gap', 'list a sprint', '--used', 'twg jira sprint list --board 7');
+    const later = run('gap', '--drafts', '--since', new Date(Date.now() + 60_000).toISOString());
+    assert.equal(later.exit, 0, later.line);
+    assert.match(later.line, /found no new gap since /);
+    assert.deepEqual(later.json.drafts, []);
+    const earlier = run('gap', '--drafts', '--since', '2000-01-01');
+    assert.equal(earlier.json.drafts.length, 1);
+    assert.equal(run('gap', '--drafts', '--since', 'yesterday').exit, 2);
+  });
+
+  it("the nightly step's reference searches the code host read-only, and files only on the owner's yes", () => {
+    const text = readFileSync(REFERENCE, 'utf8');
+    const unattended = text.slice(text.indexOf('## Unattended run'), text.indexOf('## Interactive run'));
+    assert.ok(unattended.length > 20, 'no Unattended run section before the Interactive one');
+    const ghCalls = [...unattended.matchAll(/`(gh [^`]*)`/g)].map((m) => m[1]);
+    assert.ok(ghCalls.length, 'the step no longer searches for covering issues');
+    for (const call of ghCalls) assert.match(call, /^gh issue list /);
+    assert.match(unattended, /swf-card\.mjs gap --drafts/);
+  });
+});
+
+describe('placeholderForm and rawTwgWrite', () => {
+  it('keeps a command word only while it is twg\'s, and masks a flag name with a digit, an underscore, a dot or capitals', () => {
+    assert.equal(placeholderForm('twg jira workitem get PROJ-12 update --cf.12 x --Site y -X z -abc'), 'twg jira workitem get <value> --<flag> <value> --<flag> <value> --<flag> <value> --<flag>');
+    assert.equal(placeholderForm('FOO=1 twg bb pull-requests merge 12 2>&1 | head'), 'twg bb pull-requests merge <value>');
+  });
+
+  it('counts a write word among the command words only, and a transition only when it names one', () => {
+    const words = (s) => s.split(' ');
+    assert.equal(rawTwgWrite(words('twg jira workitem comment create --issue-id PROJ-12 --body x')), 'twg jira workitem comment create --issue-id <value> --body <value>');
+    assert.equal(rawTwgWrite(words('twg jira workitem query --jql update')), null);
+    assert.equal(rawTwgWrite(words('twg jira workitem transition --id PROJ-12')), null);
+    assert.equal(rawTwgWrite(words('twg jira workitem transition --id PROJ-12 --transition-id=5')), 'twg jira workitem transition --id <value> --transition-id <value>');
+    assert.equal(rawTwgWrite(words('twg jira workitem create --help')), null);
+  });
+});

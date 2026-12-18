@@ -3,8 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
-import { hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
-import { deliveredRules, REFUSED, RULES, shellCommand, slash } from './swf-rule-triggers.mjs';
+import { rawTwgWrite, readGaps } from './swf-card.mjs';
+import { gapsPath, hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
+import { deliveredRules, REFUSED, RULES, shellCommand, simpleCommands, slash, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
 function readsRule(c) {
@@ -30,6 +31,7 @@ async function scanFile(file, since, home) {
   let sessionId = info.sessionId;
   const pending = new Map();
   const callIndex = new Map();
+  const rawWrites = [];
   const badLines = await forEachEntry(file, (e) => {
     const inWindow = !e.timestamp || Date.parse(e.timestamp) >= since;
     cwd ??= e.cwd ?? null;
@@ -61,6 +63,10 @@ async function scanFile(file, since, home) {
       if (read && firstRead[read] === undefined) firstRead[read] = index;
       if (uiSkillAt === undefined && loadsUiSkill(c)) uiSkillAt = index;
       if (!inWindow) continue;
+      for (const words of simpleCommands(withoutHeredocs(shellCommand(c)))) {
+        const form = rawTwgWrite(words);
+        if (form) rawWrites.push(form);
+      }
       for (const [rule, { call, confirm }] of Object.entries(RULES)) {
         if (firstTrigger[rule] !== undefined) continue;
         const label = call(c, home);
@@ -79,7 +85,29 @@ async function scanFile(file, since, home) {
   });
   const uiEdit = firstTrigger.ui?.index;
   const ui = uiEdit === undefined ? null : { loaded: uiSkillAt !== undefined, first: uiSkillAt < uiEdit };
-  return { ...info, sessionId, cwd, startedAt, badLines, results, ui };
+  return { ...info, sessionId, cwd, startedAt, badLines, results, ui, rawWrites };
+}
+
+// Twg writes made by hand in sessions that logged no gap of the same placeholder form (`swf-card gap`). Only the forms
+// are kept; `unlogged` is null when the gap log can't be read.
+export function unloggedTwgWrites(transcripts, gapsFile) {
+  let logged = new Set();
+  try {
+    logged = new Set(readGaps(gapsFile).entries.filter((e) => e.session).map((e) => `${e.session}\n${e.command}`));
+  } catch {
+    logged = null;
+  }
+  const out = { total: 0, unlogged: logged ? 0 : null, forms: {} };
+  for (const t of transcripts) {
+    const session = t.isSubagent ? t.parentSession : t.sessionId;
+    for (const form of t.rawWrites ?? []) {
+      out.total++;
+      if (logged?.has(`${session}\n${form}`)) continue;
+      if (logged) out.unlogged++;
+      out.forms[form] = (out.forms[form] ?? 0) + 1;
+    }
+  }
+  return out;
 }
 
 const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)$`);
@@ -120,7 +148,7 @@ export function pluginUpdatedAt(projectsDir) {
   }
 }
 
-export async function scanRules({ projectsDir, hours = 168, now = Date.now(), files, home = homedir(), hookDir = hookStateDir() }) {
+export async function scanRules({ projectsDir, hours = 168, now = Date.now(), files, home = homedir(), hookDir = hookStateDir(), gapsFile = gapsPath() }) {
   const since = now - hours * 3600_000;
   const skipped = [];
   const transcripts = [];
@@ -183,7 +211,8 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   misses.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   const badLines = transcripts.reduce((n, t) => n + t.badLines, 0);
   const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now });
-  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, sinceUpdate, uiSkill, endOfTurnRefusals, misses };
+  const rawTwgWrites = unloggedTwgWrites(transcripts, gapsFile);
+  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, sinceUpdate, uiSkill, endOfTurnRefusals, rawTwgWrites, misses };
 }
 
 const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '-');
@@ -216,6 +245,12 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
     const list = (counts) => Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ');
     const days = Object.fromEntries(Object.entries(refusals.byDay).sort(([a], [b]) => a.localeCompare(b)));
     out.push('', `End-of-turn report check: ${refusals.total} ${refusals.total === 1 ? 'refusal' : 'refusals'}${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`);
+  }
+  const raw = result.rawTwgWrites;
+  if (raw?.total) {
+    const forms = Object.entries(raw.forms).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).map(([form, n]) => `\`${form}\` ${n}`).join(', ');
+    const head = raw.unlogged === null ? `${raw.total}, and the gap log couldn't be read, so none could be matched to a gap entry` : `${raw.unlogged} of ${raw.total} had no gap entry`;
+    out.push('', `Raw twg writes, outside the verb scripts: ${head}${forms ? ` (${forms})` : ''}.`);
   }
   if (misses.length) {
     out.push('', `## Not read first (newest ${Math.min(top, misses.length)} of ${misses.length})`, '');
@@ -274,6 +309,9 @@ started after the swf plugin's last update (installed_plugins.json, in the plugi
 beside the transcripts' folder).
 It also counts the transcripts that edit a UI file and how many of them load a UI skill
 (a Skill call for modern-web-guidance, create-ui or refactor-ui), overall and per repo.
+And it counts twg writes run by hand (not through swf-card or swf-change) in sessions that logged
+no \`swf-card gap\` of the same placeholder form (gaps.jsonl beside the swf config), giving only
+those forms, never the commands.
   --projects  transcript folder (default ~/.claude/projects)
   --out       folder for the full JSON, written as <local date>.json
               (default <maintenance.home>/rules; maintenance.home is set in

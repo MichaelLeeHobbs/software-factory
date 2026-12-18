@@ -39,3 +39,8 @@ export function maintenanceHome(env = process.env) {
 export function usageLogPath(config, env = process.env) {
   return config.model?.usageLog ? expandHome(config.model.usageLog) : join(dirname(configPath(env)), 'model', 'usage.jsonl');
 }
+
+// Where `swf-card gap` appends each raw twg call a verb couldn't do, as its placeholder form only.
+export function gapsPath(env = process.env) {
+  return join(dirname(configPath(env)), 'gaps.jsonl');
+}
