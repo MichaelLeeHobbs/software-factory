@@ -24,7 +24,7 @@ Nine steps keep a machine that runs many Claude Code sessions cheap, tidy and fo
 | Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` only |
 | Upkeep due | [references/upkeep-due.md](references/upkeep-due.md) | reads upkeep ledgers, raises an item for a scope due a test purge |
 | twg doctor | [references/twg-doctor.md](references/twg-doctor.md) | runs `swf-card.mjs doctor`, raises an item for each gap |
-| Gap drafts | [references/gap-drafts.md](references/gap-drafts.md) | drafts an issue for each new raw twg call no verb covers, files nothing |
+| Gap drafts | [references/gap-drafts.md](references/gap-drafts.md) | drafts an issue for each logged raw twg call no verb or open issue covers, files nothing |
 
 ## Settings
 

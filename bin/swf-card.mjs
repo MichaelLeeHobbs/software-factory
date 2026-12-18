@@ -68,8 +68,8 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
                                                      after a raw twg call no verb could do: log the need as given and
                                                      the command with every value left out, in gaps.jsonl beside the
                                                      swf config. No profile, no twg call
-  gap --drafts [--since <date>] [--out <dir>]        one issue draft per logged command with an entry since the date
-                                                     (default: every one), each written into <dir>; no network call
+  gap --drafts [--out <dir>]                         one issue draft per logged command, each written into <dir> as
+                                                     gap-<hash>.md, replacing the one before; no network call
 
   --repo <dir>          the repo whose Factory profile to read (default: the current folder)
   --body-file <file>    the body, in markdown
@@ -152,7 +152,7 @@ export const VERBS = {
   review: { act: review, calls: [...MOVES, ...COMMENTS], options: REASON },
   close: { act: close, calls: [...MOVES, ...COMMENTS, 'link', 'query'], options: REASON },
   reopen: { act: reopen, calls: [...MOVES, ...COMMENTS], options: { ...REASON, to: string } },
-  gap: { act: gap, calls: [], options: { used: string, drafts: { type: 'boolean' }, since: string, out: string } },
+  gap: { act: gap, calls: [], options: { used: string, drafts: { type: 'boolean' }, out: string } },
 };
 
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -1521,6 +1521,16 @@ const VALUE = '<value>';
 function twgForm(args) {
   const form = ['twg'];
   let i = 0;
+  // A root flag may come before the command words; its value is the next word unless that is a command word.
+  for (let flag = args[0]; ROOT_FLAGS.includes(flag?.split('=')[0]); flag = args[i]) {
+    form.push(flag.split('=')[0]);
+    i++;
+    if (flag.includes('=')) form.push(VALUE);
+    else if (i < args.length && !args[i].startsWith('-') && !TWG_WORDS.has(args[i])) {
+      form.push(VALUE);
+      i++;
+    }
+  }
   while (i < args.length && TWG_WORDS.has(args[i])) form.push(args[i++]);
   for (const arg of args.slice(i)) {
     if (!/^-./.test(arg)) {
@@ -1619,7 +1629,7 @@ function gapDraft(command, entries) {
   return { command, title, count: entries.length, first: times[0], last: times.at(-1), needs, marker, text: `# ${title}\n\n${body.join('\n')}\n` };
 }
 
-function gapDrafts({ run, since, out }, path) {
+function gapDrafts({ run, out }, path) {
   run.step = 'read';
   let log;
   try {
@@ -1628,11 +1638,9 @@ function gapDrafts({ run, since, out }, path) {
     run.refuse(`can't read the gap log: ${e.message}`);
   }
   if (log.bad) run.note(`${count(log.bad, 'line')} of ${path} could not be read and were skipped`);
-  const from = since === undefined ? -Infinity : Date.parse(since);
   const groups = new Map();
-  for (const e of log.entries) groups.set(e.command,[...(groups.get(e.command) ?? []), e]);
+  for (const e of log.entries) groups.set(e.command, [...(groups.get(e.command) ?? []), e]);
   const drafts = [...groups]
-    .filter(([, list]) => list.some((e) => Date.parse(e.at) >= from))
     .map(([command, list]) => gapDraft(command, list))
     .sort((a, b) => a.command.localeCompare(b.command));
   if (out) {
@@ -1648,9 +1656,8 @@ function gapDrafts({ run, since, out }, path) {
     }
   }
   run.detail.drafts = drafts.map(({ text, ...d }) => (out ? d : { ...d, text }));
-  const window = since === undefined ? '' : ` since ${since}`;
-  if (!drafts.length) return `found no new gap${window} in ${count(log.entries.length, 'logged call')}`;
-  return `drafted ${count(drafts.length, 'issue')} for the commands logged${window}${out ? `, in ${out}` : ''}`;
+  if (!drafts.length) return 'found no logged gap';
+  return `drafted ${count(drafts.length, 'issue')} from ${count(log.entries.length, 'logged call')}${out ? `, in ${out}` : ''}`;
 }
 
 async function gap(c) {
@@ -1680,14 +1687,13 @@ async function gap(c) {
   return `is logged in ${path}: the command as "${entry.command}", every value left out, and the need as you wrote it`;
 }
 
-function readGap({ used, drafts, since, out }, positionals) {
+function readGap({ used, drafts, out }, positionals) {
   if (drafts) {
     if (positionals.length || used !== undefined) usage('gap --drafts takes no need and no --used');
-    if (since !== undefined && !Number.isFinite(Date.parse(since))) usage(`--since takes a date, not "${since}"`);
     if (out !== undefined && !out.trim()) usage('--out needs a folder');
-    return { drafts: true, since, out: out && resolve(out) };
+    return { drafts: true, out: out && resolve(out) };
   }
-  if (since !== undefined || out !== undefined) usage('--since and --out go with --drafts');
+  if (out !== undefined) usage('--out goes with --drafts');
   // The arguments may hold the raw command, so no message here repeats them.
   if (positionals.length > 1) usage('gap takes what you needed as one quoted argument');
   if (!positionals[0]?.trim()) usage('gap needs what you needed: gap "<what you needed>" --used "<the twg command>"');

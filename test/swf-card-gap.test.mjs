@@ -104,16 +104,18 @@ describe('swf-card gap', () => {
     noTwgCall();
   });
 
-  it('drafts only the commands with an entry since --since', () => {
+  it('drafts every logged command again each night, replacing its file in place', () => {
     setup();
     run('gap', 'list a sprint', '--used', 'twg jira sprint list --board 7');
-    const later = run('gap', '--drafts', '--since', new Date(Date.now() + 60_000).toISOString());
-    assert.equal(later.exit, 0, later.line);
-    assert.match(later.line, /found no new gap since /);
-    assert.deepEqual(later.json.drafts, []);
-    const earlier = run('gap', '--drafts', '--since', '2000-01-01');
-    assert.equal(earlier.json.drafts.length, 1);
-    assert.equal(run('gap', '--drafts', '--since', 'yesterday').exit, 2);
+    const out = join(ctx.dir, 'gaps');
+    const first = run('gap', '--drafts', '--out', out);
+    run('gap', 'list a sprint', '--used', 'twg jira sprint list --board 8');
+    const second = run('gap', '--drafts', '--out', out);
+    assert.equal(second.exit, 0, second.line);
+    assert.deepEqual(second.json.drafts.map((d) => [d.command, d.count, d.file]), [['twg jira sprint list --board <value>', 2, first.json.drafts[0].file]]);
+    assert.equal(readdirSync(out).length, 1);
+    assert.match(readFileSync(second.json.drafts[0].file, 'utf8'), /Logged 2 times/);
+    assert.equal(run('gap', '--drafts', '--since', '2000-01-01').exit, 2);
   });
 
   it("the nightly step's reference searches the code host read-only, and files only on the owner's yes", () => {
@@ -131,6 +133,12 @@ describe('placeholderForm and rawTwgWrite', () => {
   it('keeps a command word only while it is twg\'s, and masks a flag name with a digit, an underscore, a dot or capitals', () => {
     assert.equal(placeholderForm('twg jira workitem get PROJ-12 update --cf.12 x --Site y -X z -abc'), 'twg jira workitem get <value> --<flag> <value> --<flag> <value> --<flag> <value> --<flag>');
     assert.equal(placeholderForm('FOO=1 twg bb pull-requests merge 12 2>&1 | head'), 'twg bb pull-requests merge <value>');
+  });
+
+  it('keeps the command words after root flags placed before them', () => {
+    assert.equal(placeholderForm('twg -o json jira workitem get PROJ-12'), 'twg -o <value> jira workitem get <value>');
+    assert.equal(placeholderForm('twg --output-summary jira workitem get PROJ-12'), 'twg --output-summary jira workitem get <value>');
+    assert.equal(placeholderForm('twg -o=json --cf.1 x jira'), 'twg -o <value> --<flag> <value>');
   });
 
   it('counts a write word among the command words only, and a transition only when it names one', () => {
