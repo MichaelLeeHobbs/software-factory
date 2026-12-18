@@ -11,7 +11,7 @@
 //
 // Prints JSON. Exit 1: bad input or a ledger that can't be written. Exit 2 (can-archive): open rows remain.
 // Exit 3 (create --type global): another owner holds today's global ledger; prints { held: [{ path, slug, owner }] }.
-// Config: manager.ledgerHome in ~/.claude/swf/config.json (or the file in env SWF_CONFIG).
+// Config: manager.ledgerHome and (due-picks) manager.pickStandsAfter in ~/.claude/swf/config.json (or the file in env SWF_CONFIG).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -340,6 +340,8 @@ export function pickStandsAfter(config) {
 
 const ASK_TAG = /\[ask ([0-9a-z]+)\b([^\]]*)\]/;
 const REVERSIBLE = /\breversible (\S+)/;
+// Date.parse reads "12-06" as 2001 and a time with no Z as local, either of which would make a pick due at once.
+const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
 const SNOOZED = /\bsnoozed \d{2}-\d{2}\b/;
 const MY_PICK = /\bMy pick: ([^,.\s]+)/;
 
@@ -365,9 +367,13 @@ export function duePicks({ home, owner, config, now }) {
     const tag = ASK_TAG.exec(line);
     const mark = tag && REVERSIBLE.exec(tag[2]);
     if (!mark || SNOOZED.test(line)) continue;
-    const askedAt = Date.parse(mark[1]);
+    if (/^\s*chat\b/.test(tag[2])) {
+      result.badMarks.push({ ask: tag[1], line: line.trim(), reason: 'a chat ask is a go-ahead and never stands' });
+      continue;
+    }
+    const askedAt = UTC_TIME.test(mark[1]) ? Date.parse(mark[1]) : NaN;
     if (Number.isNaN(askedAt)) {
-      result.badMarks.push({ ask: tag[1], line: line.trim(), reason: `"${mark[1]}" is not an ISO time` });
+      result.badMarks.push({ ask: tag[1], line: line.trim(), reason: `"${mark[1]}" is not a UTC time like 2026-12-06T10:00:00Z` });
       continue;
     }
     const dueAt = askedAt + after.ms;

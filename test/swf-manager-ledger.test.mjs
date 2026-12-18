@@ -405,21 +405,24 @@ describe('due-picks', () => {
       ],
     );
     assert.equal(r.pickStandsAfter, '4h');
-    assert.equal(due('29m').due.some((d) => d.ask === '1b2c3d'), true);
+    assert.deepEqual(due('29m').due.map((d) => d.ask), ['a7f3c1', '1b2c3d', '5e6f70']);
   });
   test('an entry is due exactly at its time, not a minute before', () => {
     writeDecisions('local_a', [`1. Name it? My pick: a. [ask a7f3c1 choice a,b v1 reversible ${ASKED}]`]);
     assert.equal(due('1d', new Date('2026-12-07T09:59:00Z')).due.length, 0);
     assert.equal(due('1d', new Date('2026-12-07T10:00:00Z')).due.length, 1);
   });
-  test('a snoozed entry waits for the human, and a mark whose time does not parse is reported', () => {
+  test('a snoozed entry waits; a time that is not full UTC, or a chat ask, is reported and never due', () => {
     writeDecisions('local_a', [
       `1. Name it? My pick: a. [ask a7f3c1 choice a,b v1 reversible ${ASKED}] snoozed 12-06`,
       '2. Order? My pick: b. [ask 1b2c3d choice a,b v1 reversible 10:00]',
+      '3. Board? My pick: a. [ask 2c3d4e choice a,b v1 reversible 12-06]',
+      '4. Board? My pick: a. [ask 3d4e5f choice a,b v1 reversible 2026-12-06T10:00]',
+      `5. Run a postmortem? My pick: yes. [ask 4e5f60 chat v1 reversible ${ASKED}]`,
     ]);
     const r = due('1h');
     assert.deepEqual(r.due, []);
-    assert.deepEqual(r.badMarks.map((b) => b.ask), ['1b2c3d']);
+    assert.deepEqual(r.badMarks.map((b) => b.ask), ['1b2c3d', '2c3d4e', '3d4e5f', '4e5f60']);
   });
   test('a bad setting is named and read as never', () => {
     writeDecisions('local_a', [`1. Name it? My pick: a. [ask a7f3c1 choice a,b v1 reversible ${ASKED}]`]);
