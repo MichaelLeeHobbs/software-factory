@@ -38,4 +38,4 @@ Run the scan, show the table and the misses, and walk through the judgment with 
 
 ## Unattended run (nightly)
 
-Report in at most 6 lines: a headline with each rule's read-first rate since the update (`deps 4/5, ui 0/3, ...`), the UI skill adoption (`UI skill 10/41, last week 7/38`) the end-of-turn refusals (`end-of-turn refusals 9, last week 31`) and the raw twg writes with no gap entry (`raw twg writes 2 of 5 unlogged`), then a "For the human" line per rule below the bar with its proposed fix in one sentence. "For the human: nothing" when every rule with enough transcripts passes.
+Report in at most 6 lines: a headline with each rule's read-first rate since the update (`deps 4/5, ui 0/3, ...`), the UI skill adoption (`UI skill 10/41, last week 7/38`), the end-of-turn refusals (`end-of-turn refusals 9, last week 31`) and the raw twg writes with no gap entry (`raw twg writes 2 of 5 unlogged`), then a "For the human" line per rule below the bar with its proposed fix in one sentence. "For the human: nothing" when every rule with enough transcripts passes.

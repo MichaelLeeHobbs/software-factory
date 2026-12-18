@@ -12,9 +12,9 @@ const REFERENCE = fileURLToPath(new URL('../skills/maintenance/references/gap-dr
 const SESSION = 'session-a';
 
 // Site details a raw command can hold. None may reach the log, the verdict or the JSON.
-const PLANTED = ['PROJ-1', 'customfield_10010', '10010', '5b10a2844c20165700ede21g', 'acme.example.net', 'Fix the login', 'weekly'];
-const RAW = `twg jira workitem update PROJ-12 --customfield_10010 "Fix the login" --field customfield_10010=5b10a2844c20165700ede21g --site=acme.example.net --assignee 5b10a2844c20165700ede21g --label 'weekly'`;
-const FORM = 'twg jira workitem update <value> --<flag> <value> --field <value> --site <value> --assignee <value> --label <value>';
+const PLANTED = ['PROJ-1', 'customfield_10010', '10010', '5b10a2844c20165700ede21g', 'acme', 'Fix the login', 'weekly'];
+const RAW = `twg jira workitem update PROJ-12 --customfield_10010 "Fix the login" --field customfield_10010=5b10a2844c20165700ede21g --site=acme.example.net --assignee 5b10a2844c20165700ede21g --label 'weekly' --summary "--acme-outage" --summary=--acme-outage --acme-customer-impact high -- --acme-x`;
+const FORM = 'twg jira workitem update <value> --<flag> <value> --field <value> --<flag> <value> --assignee <value> --<flag> <value> --summary --<flag> --summary <value> --<flag> <value> -- <value>';
 
 let ctx;
 afterEach(() => ctx?.cleanup());
@@ -41,7 +41,7 @@ function holdsNone(text, where) {
 }
 
 describe('swf-card gap', () => {
-  it('stores a board key, a field id, an account id, a site, quoted text and --flag=value as placeholders only', () => {
+  it('stores a board key, a field id, an account id, a site, quoted text, --flag=value, a site-named flag and a value that looks like a flag as placeholders only', () => {
     setup();
     const r = run('gap', 'set a custom field on a card', '--used', RAW);
     assert.equal(r.exit, 0, r.line);
@@ -86,17 +86,17 @@ describe('swf-card gap', () => {
     setup();
     run('gap', 'set a custom field on a card', '--used', RAW);
     run('gap', 'set a custom field on a card', '--used', RAW.replace('PROJ-12', 'PROJ-13'));
-    run('gap', 'list a sprint', '--used', 'twg jira sprint list --board 7');
+    run('gap', 'list a sprint', '--used', 'twg jira sprint list --board-id 7');
     assert.equal(logged().length, 3);
     const out = join(ctx.dir, 'gaps', '2026-12-17');
     const r = run('gap', '--drafts', '--out', out);
     assert.equal(r.exit, 0, r.line);
     assert.match(r.line, /^OK gap - drafted 2 issues /);
-    assert.deepEqual(r.json.drafts.map((d) => [d.command, d.count]), [['twg jira sprint list --board <value>', 1], [FORM, 2]]);
+    assert.deepEqual(r.json.drafts.map((d) => [d.command, d.count]), [['twg jira sprint list --board-id <value>', 1], [FORM, 2]]);
     assert.deepEqual(r.json.writes, []);
     assert.equal(readdirSync(out).length, 2);
     const draft = readFileSync(r.json.drafts[1].file, 'utf8');
-    assert.match(draft, /^# No verb does `twg jira workitem update` with --<flag>, --field, --site, --assignee, --label\n/);
+    assert.match(draft, /^# No verb does `twg jira workitem update` with --<flag>, --field, --assignee, --summary\n/);
     assert.ok(draft.includes(`\nswf-gap: ${FORM}\n`), 'the marker line is missing');
     assert.equal(draft.match(/^> set a custom field on a card$/gm).length, 1, 'the same need is quoted once');
     assert.match(draft, /may name a board, a person or site details/);
@@ -106,33 +106,66 @@ describe('swf-card gap', () => {
 
   it('drafts every logged command again each night, replacing its file in place', () => {
     setup();
-    run('gap', 'list a sprint', '--used', 'twg jira sprint list --board 7');
+    run('gap', 'list a sprint', '--used', 'twg jira sprint list --board-id 7');
     const out = join(ctx.dir, 'gaps');
     const first = run('gap', '--drafts', '--out', out);
-    run('gap', 'list a sprint', '--used', 'twg jira sprint list --board 8');
+    run('gap', 'list a sprint', '--used', 'twg jira sprint list --board-id 8');
     const second = run('gap', '--drafts', '--out', out);
     assert.equal(second.exit, 0, second.line);
-    assert.deepEqual(second.json.drafts.map((d) => [d.command, d.count, d.file]), [['twg jira sprint list --board <value>', 2, first.json.drafts[0].file]]);
+    assert.deepEqual(second.json.drafts.map((d) => [d.command, d.count, d.file]), [['twg jira sprint list --board-id <value>', 2, first.json.drafts[0].file]]);
     assert.equal(readdirSync(out).length, 1);
     assert.match(readFileSync(second.json.drafts[0].file, 'utf8'), /Logged 2 times/);
     assert.equal(run('gap', '--drafts', '--since', '2000-01-01').exit, 2);
   });
 
-  it("the nightly step's reference searches the code host read-only, and files only on the owner's yes", () => {
+  it('refuses an unquoted --used command without repeating its flags', () => {
+    setup();
+    const r = run('gap', 'a need', '--used', 'twg', 'jira', 'workitem', 'update', '--customfield_10010', 'weekly');
+    assert.equal(r.exit, 2, r.line);
+    assert.match(r.line, /quote the whole command after --used/);
+    holdsNone(r.stdout, 'the output');
+    assert.equal(existsSync(ctx.log), false);
+  });
+
+  it('titles a draft by its command words, past root flags', () => {
+    setup();
+    run('gap', 'read a card', '--used', 'twg -o json jira workitem get PROJ-12');
+    const r = run('gap', '--drafts');
+    assert.equal(r.json.drafts[0].title, 'No verb does `twg jira workitem get`');
+  });
+
+  it("the nightly step's reference checks for issues through the adapter's read verbs, open and closed, and files only on the owner's yes", () => {
     const text = readFileSync(REFERENCE, 'utf8');
     const unattended = text.slice(text.indexOf('## Unattended run'), text.indexOf('## Interactive run'));
     assert.ok(unattended.length > 20, 'no Unattended run section before the Interactive one');
-    const ghCalls = [...unattended.matchAll(/`(gh [^`]*)`/g)].map((m) => m[1]);
-    assert.ok(ghCalls.length, 'the step no longer searches for covering issues');
-    for (const call of ghCalls) assert.match(call, /^gh issue list /);
+    assert.doesNotMatch(text, /`gh /, 'the reference calls gh directly');
+    assert.match(unattended, /`swf:github-issues`/);
+    assert.match(unattended, /Use only `search` and `read`/);
+    assert.match(unattended, /closed issue carries it, and the draft's `last` is before the issue's `closedAt`: drop it/);
+    assert.match(unattended, /Write nothing to the tracker/);
+    assert.match(text.slice(text.indexOf('## Interactive run')), /only on the owner's yes/);
     assert.match(unattended, /swf-card\.mjs gap --drafts/);
   });
 });
 
 describe('placeholderForm and rawTwgWrite', () => {
-  it('keeps a command word only while it is twg\'s, and masks a flag name with a digit, an underscore, a dot or capitals', () => {
-    assert.equal(placeholderForm('twg jira workitem get PROJ-12 update --cf.12 x --Site y -X z -abc'), 'twg jira workitem get <value> --<flag> <value> --<flag> <value> --<flag> <value> --<flag>');
+  it("keeps a command word only while it is twg's, and a flag only when it is one of the known ones", () => {
+    assert.equal(placeholderForm('twg jira workitem get PROJ-12 update --cf.12 x --Site y -X z -abc --acme-corp --id'), 'twg jira workitem get <value> --<flag> <value> --<flag> <value> --<flag> <value> --<flag> --<flag> --id');
     assert.equal(placeholderForm('FOO=1 twg bb pull-requests merge 12 2>&1 | head'), 'twg bb pull-requests merge <value>');
+  });
+
+  it("keeps twg's nouns and subcommands, so different gaps stay apart and their writes count", () => {
+    const words = (s) => s.split(' ');
+    assert.equal(placeholderForm('twg confluence content create --space-id 42 --title x'), 'twg confluence content create --space-id <value> --title <value>');
+    assert.equal(rawTwgWrite(words('twg confluence content create --space-id 42')), 'twg confluence content create --space-id <value>');
+    assert.equal(placeholderForm('twg jira workitem attachment upload --id PROJ-12'), 'twg jira workitem attachment upload --id <value>');
+    assert.equal(placeholderForm('twg jira workitem changelog list --id PROJ-12'), 'twg jira workitem changelog list --id <value>');
+  });
+
+  it('reads the program name in any case', () => {
+    assert.equal(placeholderForm('TWG.EXE jira workitem get PROJ-12'), 'twg jira workitem get <value>');
+    assert.equal(placeholderForm('C:/tools/Twg jira workitem get PROJ-12'), 'twg jira workitem get <value>');
+    assert.equal(rawTwgWrite(['TWG', 'jira', 'workitem', 'delete', 'PROJ-12']), 'twg jira workitem delete <value>');
   });
 
   it('keeps the command words after root flags placed before them', () => {

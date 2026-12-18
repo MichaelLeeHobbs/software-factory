@@ -1510,12 +1510,30 @@ async function doctor(c) {
   return verdict(`twg ${run.detail.version} has every command and flag ${scope}, is signed in, and ${c.project} has what the profile needs`);
 }
 
-// Twg's command words the gap log keeps: every word of the scripts' own calls, and these others. A raw command's word is
-// stored only when it is in this list.
-const MORE_TWG_WORDS = ['view', 'list', 'delete', 'add', 'remove', 'edit', 'assign', 'decline', 'unapprove', 'project', 'board', 'sprint', 'confluence', 'page'];
+// What the gap log keeps of a raw command: the words and flags of the scripts' own calls and these others, from twg's
+// --help. Any other word is `<value>` and any other flag `--<flag>`, so a value or a site's field never reaches the log.
+const MORE_TWG_WORDS = [
+  'confluence', 'jsm', 'assets', 'trello', 'loom', 'rovo', 'search-code', 'goals', 'projects', 'teams', 'docs', 'work', 'pull-requests', 'prs',
+  'board', 'dashboard', 'field', 'filter', 'sprint', 'project', 'content', 'page', 'space', 'tree', 'templates', 'group', 'remix', 'approvals',
+  'repo', 'pr', 'branch', 'commit', 'pipeline', 'deployment', 'workspace', 'inbox', 'task', 'activity', 'diffstat', 'mergeability', 'reviewer',
+  'default-reviewer', 'attachment', 'attachments', 'changelog', 'create-metadata', 'instructions', 'watcher', 'worklog', 'vote', 'property',
+  'link-types', 'priorities', 'statuses', 'types', 'unlink', 'transitions', 'comments', 'labels', 'label', 'permissions', 'versions', 'history',
+  'reactions', 'tasks', 'workitems', 'members', 'member', 'environments', 'variable', 'config',
+  'view', 'list', 'search', 'export', 'upload', 'download', 'set', 'add', 'remove', 'edit', 'delete', 'assign', 'decline', 'unapprove', 'clone',
+  'create-bulk', 'bulk-get', 'bulk-transition', 'archive', 'unarchive', 'trash', 'untrash', 'purge', 'publish', 'move', 'copy', 'start',
+  'complete', 'snapshot', 'watch', 'unwatch', 'star', 'unstar', 'resolve', 'reopen', 'run', 'rerun-failed', 'request-changes',
+  'remove-request-changes', 'restore',
+];
 const TWG_WORDS = new Set([...Object.values(CALLS), ...Object.values(CHANGE_CALLS)].flatMap((c) => c.command.split(' ')).concat(MORE_TWG_WORDS));
-const KEPT_FLAG = /^(?:--[a-z][a-z-]*|-[a-z])$/;
+const MORE_TWG_FLAGS = [
+  '-h', '--help', '--version', '--id', '--key', '--jql', '--limit', '--space-id', '--parent-id', '--content-type', '--format', '--body', '--body-file',
+  '--board-id', '--status', '--text', '--workspace', '-w', '-r', '--file', '--branch', '--from', '--dry-run', '--edits', '--edits-file',
+  '--snapshot-token', '--ack-body-formats', '--input-json', '--detail', '--target', '--depth', '--message', '-m', '--name', '--goal',
+  '--start-date', '--end-date', '--comments', '--fields',
+];
+const TWG_FLAGS = new Set([...Object.values(CALLS), ...Object.values(CHANGE_CALLS)].flatMap((c) => [...c.flags, ...(c.optional ?? [])]).concat(ROOT_FLAGS, MORE_TWG_FLAGS));
 const VALUE = '<value>';
+const isTwg = (word) => toolName(word).toLowerCase() === 'twg';
 
 // A twg call's placeholder form from its words after `twg`.
 function twgForm(args) {
@@ -1532,14 +1550,20 @@ function twgForm(args) {
     }
   }
   while (i < args.length && TWG_WORDS.has(args[i])) form.push(args[i++]);
-  for (const arg of args.slice(i)) {
+  for (; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') {
+      form.push('--');
+      if (i + 1 < args.length) form.push(VALUE);
+      break;
+    }
     if (!/^-./.test(arg)) {
       form.push(VALUE);
       continue;
     }
     const eq = arg.indexOf('=');
     const name = eq < 0 ? arg : arg.slice(0, eq);
-    form.push(KEPT_FLAG.test(name) ? name : '--<flag>');
+    form.push(TWG_FLAGS.has(name) ? name : '--<flag>');
     if (eq >= 0) form.push(VALUE);
   }
   return form.filter((w, k) => w !== VALUE || form[k - 1] !== VALUE).join(' ');
@@ -1564,16 +1588,21 @@ function quotesClose(text) {
 export function placeholderForm(command) {
   const text = String(command).trim();
   const commands = quotesClose(text) ? simpleCommands(text) : [];
-  const words = commands.find((w) => w[0] === 'twg') ?? commands[0];
-  if (!words?.length) return toolName(text.split(/\s+/)[0].replace(/^["']+/, '')) === 'twg' ? 'twg' : '<program>';
-  return words[0] === 'twg' ? twgForm(words.slice(1)) : '<program>';
+  const words = commands.find((w) => isTwg(w[0])) ?? commands[0];
+  if (!words?.length) return isTwg(text.split(/\s+/)[0].replace(/^["']+/, '')) ? 'twg' : '<program>';
+  return isTwg(words[0]) ? twgForm(words.slice(1)) : '<program>';
 }
 
-const WRITE_WORDS = new Set(['create', 'update', 'delete', 'add', 'remove', 'edit', 'transition', 'link', 'assign', 'merge', 'approve', 'unapprove', 'decline']);
+const WRITE_WORDS = new Set([
+  'create', 'update', 'delete', 'add', 'remove', 'edit', 'transition', 'link', 'unlink', 'assign', 'merge', 'approve', 'unapprove', 'decline',
+  'set', 'upload', 'clone', 'create-bulk', 'bulk-transition', 'archive', 'unarchive', 'trash', 'untrash', 'purge', 'publish', 'move', 'copy',
+  'start', 'complete', 'watch', 'unwatch', 'star', 'unstar', 'vote', 'reopen', 'run', 'rerun-failed', 'request-changes',
+  'remove-request-changes', 'restore',
+]);
 // The placeholder form of a simple command (its words, the program's bare name first) that writes through twg, else
 // null. `transition` without a transition id only lists the moves.
 export function rawTwgWrite(words) {
-  if (words[0] !== 'twg' || words.some((w) => ['--help', '-h', '--version'].includes(w))) return null;
+  if (!isTwg(words[0] ?? '') || words.some((w) => ['--help', '-h', '--version'].includes(w))) return null;
   const form = twgForm(words.slice(1));
   const moves = words.some((w) => /^--transition-id(?:=|$)/.test(w));
   return form.split(' ').some((w) => WRITE_WORDS.has(w) && (w !== 'transition' || moves)) ? form : null;
@@ -1607,9 +1636,10 @@ export const GAP_MARKER = 'swf-gap:';
 
 function gapDraft(command, entries) {
   const words = command.split(' ');
+  while (ROOT_FLAGS.includes(words[1])) words.splice(1, words[2] === VALUE ? 2 : 1);
   const cut = words.findIndex((w) => /^[-<]/.test(w));
   const call = (cut < 0 ? words : words.slice(0, cut)).join(' ') || command;
-  const flags = [...new Set(words.filter((w) => w.startsWith('-')))];
+  const flags = [...new Set(words.filter((w) => w.startsWith('-') && w !== '--'))];
   const title = `No verb does \`${call}\`${flags.length ? ` with ${flags.join(', ')}` : ''}`;
   const times = entries.map((e) => e.at).sort();
   const needs = [...new Set(entries.map((e) => String(e.need ?? '').trim()).filter(Boolean))];
@@ -1685,6 +1715,16 @@ async function gap(c) {
   if (!lines.includes(line)) run.refuse(`the gap is not in ${path} after it was written`);
   run.detail.readBack.entry = entry;
   return `is logged in ${path}: the command as "${entry.command}", every value left out, and the need as you wrote it`;
+}
+
+// An unquoted --used command spills its flags into the verb's own, and parseArgs's error would repeat one of them.
+function parseGapArgs(argv) {
+  try {
+    return parseVerbArgs(argv, VERBS, SHARED);
+  } catch (e) {
+    if (e instanceof VerbError) usage('gap could not read its arguments: quote the whole command after --used');
+    throw e;
+  }
 }
 
 function readGap({ used, drafts, out }, positionals) {
@@ -1803,7 +1843,7 @@ function readArgs(run, original) {
   if (Object.hasOwn(VERBS, argv[0] ?? '')) run.detail.verb = argv[0];
   // `set <KEY> component -<name>` removes one: the value is not an option.
   if (argv[0] === 'set' && argv[2] === 'component' && /^-[^-]/.test(argv[3] ?? '')) argv.push('--', ...argv.splice(3, 1));
-  const { verb, values, positionals } = parseVerbArgs(argv, VERBS, SHARED);
+  const { verb, values, positionals } = argv[0] === 'gap' ? parseGapArgs(argv) : parseVerbArgs(argv, VERBS, SHARED);
   if (verb === 'file') {
     if (positionals.length) usage(`unexpected "${positionals[0]}"`);
     return { verb, repo: values.repo, ...readContent(verb, values) };

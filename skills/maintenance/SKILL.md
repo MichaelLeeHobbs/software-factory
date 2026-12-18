@@ -32,7 +32,7 @@ Read `~/.claude/swf/config.json` (`SWF_CONFIG` overrides the path; a missing fil
 
 | Key | Default | Meaning |
 |---|---|---|
-| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`), rules scans (`rules/`), review finding classes (`review-findings/`), branch prune recovery files (`branches/`), the model-fit reference (`model-fit.md`), the open items (`open-items.json`), gap drafts (`gaps/`) and the human's answers to them (`feedback.json`) |
+| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`), rules scans (`rules/`), review finding classes (`review-findings/`), branch prune recovery files (`branches/`), the model-fit reference (`model-fit.md`), gap drafts (`gaps/`), the open items (`open-items.json`) and the human's answers to them (`feedback.json`) |
 | `maintenance.repoRoots` | `[]` | Extra folders whose git repos (up to 3 levels down) the worktree prune checks, besides repos found from session folders |
 | `maintenance.watchRepos` | `[]` | Repos whose agent-facing changes (CLAUDE.md, AGENTS.md, `.claude/skills`, `skills/`) the efficiency review measures before and after |
 | `maintenance.contextCeiling` | `200000` | Context size (tokens) the efficiency review treats as too high for one session |

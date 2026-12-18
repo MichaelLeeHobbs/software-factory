@@ -389,12 +389,14 @@ test('raw twg writes count unless their session logged a gap of the same form, a
     bash('node ~/.claude/swf/bin/swf-card.mjs close PROJ-12 done --reason x'),
   ]);
   transcript('p/s2/subagents/agent-1.jsonl', [bash(update)]);
+  transcript('p/s1/subagents/agent-2.jsonl', [bash(update)]);
+  transcript('p/s3.jsonl', [bash(update.replace('twg', 'C:/tools/TWG.EXE'))]);
   const gapsFile = join(work, 'gaps.jsonl');
   writeFileSync(gapsFile, `${JSON.stringify({ at: ago(1), session: 's1', need: 'set a field', command: form })}\nnot json\n`);
   const r = await scanRules({ projectsDir: projects, home: HOME, gapsFile });
-  assert.deepEqual(r.rawTwgWrites, { total: 3, unlogged: 2, forms: { [form]: 1, 'twg jira workitem comment create --issue-id <value> --body <value>': 1 } });
+  assert.deepEqual(r.rawTwgWrites, { total: 5, unlogged: 3, forms: { [form]: 2, 'twg jira workitem comment create --issue-id <value> --body <value>': 1 } });
   const line = renderMarkdown(r).split('\n').find((l) => l.startsWith('Raw twg writes'));
-  assert.match(line, /^Raw twg writes, outside the verb scripts: 2 of 3 had no gap entry \(`twg jira workitem comment create/);
+  assert.match(line, /^Raw twg writes, outside the verb scripts: 3 of 5 had no gap entry \(`twg jira workitem update/);
   for (const value of ['PROJ-12', 'customfield_10010', 'Fix the login', 'hi there']) {
     assert.ok(!line.includes(value), `the report holds ${value}`);
     assert.ok(!JSON.stringify(r.rawTwgWrites).includes(value), `the JSON holds ${value}`);
@@ -402,7 +404,7 @@ test('raw twg writes count unless their session logged a gap of the same form, a
 
   const unreadable = await scanRules({ projectsDir: projects, home: HOME, gapsFile: work });
   assert.equal(unreadable.rawTwgWrites.unlogged, null);
-  assert.match(renderMarkdown(unreadable), /: 3, and the gap log couldn't be read/);
+  assert.match(renderMarkdown(unreadable), /: 5, and the gap log couldn't be read/);
 });
 
 test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
