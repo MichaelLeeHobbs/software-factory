@@ -10,14 +10,14 @@ Seven practices every review answers, whatever the repo's own docs say. Each nee
 | `contracts-once` | A DTO or API type is defined once (a contracts package or a generated client) and imported by server and UI, never redeclared. | The repo holds only one side of the API |
 | `server-state-in-cache` | Data fetched from the server lives in a query cache (TanStack Query, SWR, RTK Query, Apollo or similar), not a global client store. | No UI |
 | `single-writer` | Each table and each background job has one module that writes it, and the architecture doc names it. Answer both parts. | No database and no jobs |
-| `rules-held-by-checks` | Every structural rule the repo's docs state has a lint rule or test that fails when it breaks. Answer from step 2's table: list each rule whose **Held by** is `nothing`. | Never |
+| `rules-held-by-checks` | Every structural rule the repo's docs state has a lint rule or test that fails when it breaks. Answer from step 2's table: list each rule whose **Held by** is `nothing`, and apart from them each `unknown` one with the part of the gate you couldn't see. | Never |
 
 ## Answering
 
 The readers answer the practices that fit their package, and the lead answers `rules-held-by-checks` and the doc half of `single-writer`. Each row gets one answer:
 
 - **`holds`**, with its evidence: the `path:line` of the composition root or the contracts package, or a count ("0 of 14 repositories open a transaction") from a search seen to match a line planted in `<work>`, as step 4 requires.
-- **`breaks`**, with every place (`path:line`, what it does), or the first five and the count. Each place is re-checked like any candidate ([findings.md](findings.md#re-check-brief)), against the practice's text, and only `break` and `misplaced` verdicts stay.
+- **`breaks`**, with every place (`path:line`, what it does), or the first five and the count. Each listed code place is re-checked like any candidate ([findings.md](findings.md#re-check-brief)), with the practice's row pasted in as the rule, and only `break` and `misplaced` verdicts stay; a count beyond them is reported as not re-checked. The lead's answers aren't re-checked: they cite step 2's table or the doc's text.
 - **`n/a`**, with why, in one clause.
 
 A practice the scope doesn't fully cover says which packages it answered for.

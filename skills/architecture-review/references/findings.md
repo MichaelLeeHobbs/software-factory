@@ -19,7 +19,7 @@ At most six in all, one package or layer each. Give each:
 5. The practices in [practices.md](practices.md) that fit its package, to answer as its Answering section says.
 6. What to return: the rows below, its practice answers, the strengths and structural risks it saw, each with a `path:line`, and the files it did not read.
 
-Tell it: report only a break of a rule on the list, or of a practice it was given. Something that looks wrong but breaks none is a risk, or a rule to suggest. Finding nothing is a good result.
+Tell it: report only a break of a rule on the list, or of a practice it was given. A practice break goes in its practice answers, not as a row, unless an agreed rule says the same: then it is a row under that rule's name. Something that looks wrong but breaks none is a risk, or a rule to suggest. Finding nothing is a good result.
 
 ## A row
 

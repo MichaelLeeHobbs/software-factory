@@ -112,7 +112,7 @@ Before reporting, from the files and not from memory:
 - the import map's completeness check passed on the last run, with its counts in the report;
 - every finding names an agreed rule and has a fix, every `path:line` opens on the code it describes, and its re-check verdict is in `<work>`;
 - every strength and risk has its evidence, and every count comes from a tool's output;
-- the practices table has all seven rows, each answer has its evidence, and every `breaks` place has its re-check verdict;
+- the practices table has all seven rows, each answer has its evidence, and every `breaks` place a reader listed has its re-check verdict;
 - every proposed check has a failing run and a passing run you can show;
 - every agreed rule has one name in the doc, the findings and the checks, the doc names it in a Rules row of its own or in its table's, and no `open` rule is in the doc;
 - the packages read plus the packages named as not read make up the whole scope.
