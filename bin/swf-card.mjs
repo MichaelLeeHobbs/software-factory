@@ -8,7 +8,7 @@ import { CALLS as CHANGE_CALLS } from './swf-change.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readProfile, twgProducts } from './swf-profile.mjs';
-import { closeEvidence, readSiteRules } from './swf-site-rules.mjs';
+import { boardOf, closeEvidence, readOnlyRefusal, readSiteRules } from './swf-site-rules.mjs';
 import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, ROOT_FLAGS, runVerb, usage, VerbError, VerbRun } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyMatches, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput, runTwg } from './twg-json.mjs';
@@ -1712,7 +1712,6 @@ async function act(run, argv) {
 }
 
 const NOT_BOARD_WRITES = ['search', 'read'];
-const boardOf = (key) => key.slice(0, key.lastIndexOf('-'));
 
 // The site file's rules, once none of them refuses a write to these boards. A config that can't be read may name a
 // site file, so it refuses too.
@@ -1723,10 +1722,8 @@ function siteRules(run, boards) {
   const site = readSiteRules(jira);
   if (!site) return null;
   if (site.problem) throw new VerbError(`the site file ${site.file} (jira.siteFile in the swf config) refuses every write until it is fixed: ${site.problem}`, EXIT.usage, { siteFile: site.file });
-  for (const board of new Set(boards)) {
-    const reason = site.boards[board]?.readOnly;
-    if (reason) run.refuse(`${board} is read-only: ${reason}`, { siteFile: site.file });
-  }
+  const readOnly = readOnlyRefusal(site, boards);
+  if (readOnly) run.refuse(readOnly, { siteFile: site.file });
   return site;
 }
 

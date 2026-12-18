@@ -106,3 +106,5 @@ A board is a project key; a card's board is its key's prefix. A board has only t
 - `closeEvidence`: `close <KEY> done` needs a comment on the card whose text matches `pattern` (a JavaScript regex; `flags` takes `i`, `m`, `s`, `u`). With none it exits 1 at `step=evidence` with `message`, before any write, and the card stays where it was: post that comment, if it is true, then close again. Comments that came back cut off exit 4.
 
 With the key set, a missing, unreadable or broken file (not JSON, an unknown key, a wrong type, a regex that doesn't compile) refuses every write with exit 2 at `step=site`, naming the file and the problem; tell the human. `doctor` reports the file's state and the boards it covers. With no key, nothing changes.
+
+A mark written straight through `jira-claude-session.mjs add` or `remove` is checked the same way (exit 1 read-only, exit 2 a missing or broken file, no twg call either way). `discover` writes only the local config, so it is not checked.

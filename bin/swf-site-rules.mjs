@@ -63,6 +63,14 @@ export function readSiteRules(jira) {
   return problem ? { file, problem } : { file, boards: site.boards };
 }
 
+export const boardOf = (key) => key.slice(0, key.lastIndexOf('-'));
+
+// Why the site file makes the first of these boards read-only, as `<board> is read-only: <reason>`, or null.
+export function readOnlyRefusal(site, boards) {
+  const board = [...new Set(boards)].find((b) => site?.boards?.[b]?.readOnly);
+  return board ? `${board} is read-only: ${site.boards[board].readOnly}` : null;
+}
+
 // A board's close evidence as { pattern: RegExp, message }, or null.
 export function closeEvidence(site, board) {
   const evidence = site?.boards?.[board]?.closeEvidence;
