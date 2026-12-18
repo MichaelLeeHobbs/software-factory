@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { main } from '../bin/upkeep-due.mjs';
@@ -50,7 +50,7 @@ test('only scopes that purged before and grew past their due point since become 
   assert.equal(
     await main([root, join(root, 'web')]),
     [
-      `- [upkeep: test-purge due app web] ${resolve(root)} at web: +60 cases (+60%) since ${base.slice(0, 7)}, past its due point of 50 (20%, at least 50). Run "/swf:upkeep test-purge" there when the suite can spare a purge.`,
+      `- [upkeep: test-purge due app web] ${realpathSync.native(root)} at web: +60 cases (+60%) since ${base.slice(0, 7)}, past its due point of 50 (20%, at least 50). Run "/swf:upkeep test-purge" there when the suite can spare a purge.`,
       'checked 1 repo, 3 test-purge scopes, 1 due',
     ].join('\n'),
     'api is one short; cli is due for its failed run, which the scorecard shows; lib never purged'
@@ -67,8 +67,8 @@ test("a ledger scope that is no repo folder is named and skipped, and the repo's
   assert.equal(
     await main([root]),
     [
-      `skipped ${resolve(root)}: test-purge scope "../x" in its ledger is not a repo folder`,
-      `- [upkeep: test-purge due app web] ${resolve(root)} at web: +50 cases (+50%) since ${base.slice(0, 7)}, past its due point of 50 (20%, at least 50). Run "/swf:upkeep test-purge" there when the suite can spare a purge.`,
+      `skipped ${realpathSync.native(root)}: test-purge scope "../x" in its ledger is not a repo folder`,
+      `- [upkeep: test-purge due app web] ${realpathSync.native(root)} at web: +50 cases (+50%) since ${base.slice(0, 7)}, past its due point of 50 (20%, at least 50). Run "/swf:upkeep test-purge" there when the suite can spare a purge.`,
       'checked 1 repo, 1 test-purge scope, 1 due',
     ].join('\n')
   );
