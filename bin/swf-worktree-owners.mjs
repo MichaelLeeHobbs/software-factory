@@ -32,8 +32,9 @@ export const norm = (p) =>
     .toLowerCase();
 export const isInside = (path, worktree) => path === worktree || path.startsWith(`${worktree}/`);
 
-// The path with 8.3 short names written out, as git and the app spell it. `.native` because the JS realpathSync keeps
-// short names. A path that doesn't exist yet resolves through its nearest existing ancestor.
+// The real path: 8.3 short names written out, as git and the app spell it, and links followed too. `.native` because
+// the JS realpathSync keeps short names. A path that doesn't exist yet resolves through its nearest existing ancestor.
+// A refusal or containment check must also test the typed path: a link inside a folder resolves out of it.
 export function longPath(p) {
   if (process.platform !== 'win32' || typeof p !== 'string' || !p) return p;
   const rest = [];

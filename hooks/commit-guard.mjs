@@ -30,7 +30,7 @@ function sharers(top, dir, sessionId) {
   const worktrees = list
     .split(/\r?\n/)
     .filter((l) => l.startsWith('worktree '))
-    .map((l) => norm(l.slice('worktree '.length)));
+    .map((l) => norm(longPath(l.slice('worktree '.length))));
   return runningSessions(process.env, { where: (s) => s.sessionId !== sessionId && typeof s.cwd === 'string' && worktreeOf(norm(longPath(s.cwd)), worktrees) === top });
 }
 

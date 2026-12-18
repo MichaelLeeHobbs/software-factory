@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { longPath, norm } from '../bin/swf-worktree-owners.mjs';
@@ -164,7 +164,14 @@ test('longPath returns an empty path as is and keeps the missing tail under an e
   const root = mkdtempSync(join(tmpdir(), 'swf-longpath-'));
   try {
     assert.equal(longPath(''), '');
-    assert.equal(longPath(join(root, 'missing', 'deep')).toLowerCase(), join(realpathSync.native(root), 'missing', 'deep').toLowerCase());
+    const missing = join(root, 'missing', 'deep');
+    if (process.platform === 'win32') {
+      assert.equal(longPath(missing).toLowerCase(), join(realpathSync.native(root), 'missing', 'deep').toLowerCase());
+      assert.ok(isAbsolute(longPath('relative-missing')), 'a relative path comes back absolute');
+    } else {
+      assert.equal(longPath(missing), missing);
+      assert.equal(longPath('relative-missing'), 'relative-missing');
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
