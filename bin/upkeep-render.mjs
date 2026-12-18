@@ -132,7 +132,7 @@ function linkModules(root, dir) {
 
 export function exportCommit({ root: given, commit, to, modules = false }) {
   const root = topLevel(given);
-  if (inside(longPath(root), longPath(to))) throw new RenderError('inside_repo', '--to must be outside the repo');
+  if (inside(given, to) || inside(root, to) || inside(longPath(root), longPath(to))) throw new RenderError('inside_repo', '--to must be outside the repo');
   if (existsSync(to) && readdirSync(to).length) throw new RenderError('not_empty', `${to} exists and is not empty`);
   let sha;
   try {
@@ -392,7 +392,8 @@ export async function main(argv) {
       print(removeExport(resolve(values.dir)));
       return 0;
     case 'snapshot': {
-      if (inside(longPath(topLevel(resolve(values.root))), longPath(values.out))) throw new RenderError('inside_repo', '--out must be outside the repo');
+      const top = topLevel(resolve(values.root));
+      if (inside(values.root, values.out) || inside(top, values.out) || inside(longPath(top), longPath(values.out))) throw new RenderError('inside_repo', '--out must be outside the repo');
       const snap = snapshot(resolve(values.root));
       writeFileSync(resolve(values.out), `${JSON.stringify(snap)}\n`);
       print({ t: 'snapshot', head: snap.head, entries: Object.keys(snap.entries).length });

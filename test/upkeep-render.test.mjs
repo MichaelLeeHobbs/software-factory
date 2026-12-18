@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -146,6 +146,19 @@ test('a --to or --out that is the 8.3 short spelling of a folder inside the repo
   assert.equal(run(['snapshot', '--root', root, '--out', join(short, 'snap.json')]).out.reason, 'inside_repo');
   assert.equal(existsSync(join(inner, 'x')), false);
   assert.equal(run(['snapshot', '--root', root, '--out', join(dir, 'snap.json')]).exit, 0);
+});
+
+test('a --to or --out typed inside the repo through a junction that leads out is still refused (#327)', () => {
+  const { dir, root } = repo();
+  write(root, 'a.txt', 'a\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '--quiet', '-m', 'one');
+  const away = join(dir, 'away');
+  mkdirSync(away);
+  symlinkSync(away, join(root, 'link'), 'junction');
+  assert.equal(run(['export', '--root', root, '--commit', 'HEAD', '--to', join(root, 'link', 'x')]).out.reason, 'inside_repo');
+  assert.equal(run(['snapshot', '--root', root, '--out', join(root, 'link', 'snap.json')]).out.reason, 'inside_repo');
+  assert.deepEqual(readdirSync(away), []);
 });
 
 test('serve binds an OS-given port on 127.0.0.1, serves only its folder, and falls back to index.html for routes with --spa', async () => {

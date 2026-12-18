@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 import { DESCRIBE_BRIEF, JUDGE_BRIEF, SLOT_TABLE, crossPartLinks, keepPairs, mergeGroups, normalSignature, readStore, shareTokens, storeFinder, storeLine, stringFolders, writeStore } from '../bin/upkeep-run.mjs';
 import { cli, ROWS_MD, JUDGE_MD, TYPESCRIPT, DERIVE, MAP, REVIEW, ctx, temp, freshTemp, freshCtx, jsonl, text, git, setup, setupLinked, stage, eligibleRows, describeReplies, DERIVED, mapReplies, REAL_STRINGS, answer, initAndAnswer, callsSince, expected, sameAs } from './fixtures/upkeep-run/harness.mjs';
 
@@ -118,6 +119,25 @@ describe('upkeep-run init', () => {
     rmSync(accepted);
     writeFileSync(join(root, 'src', 'dates.ts'), `${text(join(root, 'src', 'dates.ts'))}\n`);
     assert.equal(stage(['init', '--root', root, '--work', work]).summary.commit, `${head}+dirty`);
+  });
+
+  it('refuses a work folder inside the repo spelled in 8.3 short form or through a junction (#327)', (t) => {
+    const { root } = setup();
+    const longRoot = realpathSync.native(root);
+    mkdirSync(join(root, 'scratch'));
+    const short = shortPath(join(root, 'scratch'));
+    if (!short) t.diagnostic(SHORT_SKIP);
+    else {
+      const r = cli(['init', '--root', longRoot, '--work', join(short, 'w')]);
+      assert.equal(r.status, 2);
+      assert.match(r.stderr, /is inside the repo: use a folder outside it\n$/);
+    }
+    const away = join(temp, 'away');
+    mkdirSync(away);
+    symlinkSync(away, join(root, 'link'), 'junction');
+    const j = cli(['init', '--root', root, '--work', join(root, 'link', 'w')]);
+    assert.equal(j.status, 2);
+    assert.match(j.stderr, /is inside the repo: use a folder outside it\n$/);
   });
 
   it('refuses a root below the repo\'s top folder, a work folder inside the repo and a package path outside it, and drops a trailing slash', () => {
