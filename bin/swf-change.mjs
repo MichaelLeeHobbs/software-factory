@@ -21,6 +21,8 @@ const STRATEGIES = ['merge_commit', 'squash', 'fast_forward'];
 const LIST_LIMIT = 25;
 const MERGED_WINDOWS = [50, 200, 800];
 const BITBUCKET_PAGE = 50;
+// Bitbucket's default page; whether twg's `--statuses` reads past it is not recorded.
+const STATUS_PAGE = 10;
 const COMMENT_LIMIT = 500;
 
 export const USAGE = `Usage: swf-change.mjs <verb> [<n>] ... [--repo <dir>]
@@ -471,12 +473,30 @@ function checkStackedBase(c, change) {
   if (merged) run.refuse(`it merges into ${change.dest}, whose own pull request #${merged.id} has already merged: offer the human \`update-change ${n} --dest ${bases[0] ?? '<base branch>'}\``, { mergedBase: changeOf(merged) });
 }
 
-function checkGreen({ run, n, repo, head }, change, { ciWait }) {
+const checkLabel = (s) => `${s.name ?? s.key ?? 'a check'} ${s.state}`;
+const usesWaiter = (ciWait) => typeof ciWait !== 'string' || /\bswf-wait-bitbucket\b/.test(ciWait);
+
+// Another CI reports to Bitbucket as commit statuses; the pull request lists those of all its commits.
+function checkStatuses(c, commit) {
+  const { run, n } = c;
+  const all = part(run, readPr(c, { statuses: true })._statuses, `#${n}'s checks are not a list, each with its state and commit`, (v) => Array.isArray(v) && v.every((s) => typeof s?.state === 'string' && commitOf(s.commit)));
+  if (all.length && all.length % STATUS_PAGE === 0) run.twgFailed(`#${n}'s ${count(all.length, 'check')} may be only some of them (a whole number of Bitbucket's ${STATUS_PAGE}-row pages), so a red one could be missing`);
+  const onHead = all.filter((s) => sameCommit(commitOf(s.commit), commit));
+  run.detail.ci = onHead.map(checkLabel).join(', ') || 'no check on the head';
+  if (!onHead.length) run.refuse(`${short(commit)} has no check: run ci-wait first${all.length ? ` (${count(all.length, 'check')} shown, all on older commits)` : ''}`);
+  const red = onHead.filter((s) => ['FAILED', 'STOPPED'].includes(s.state));
+  if (red.length) run.refuse(`${short(commit)} is not green: ${red.map(checkLabel).join(', ')}`);
+  const running = onHead.filter((s) => s.state === 'INPROGRESS');
+  if (running.length) run.refuse(`${short(commit)} has a check still running: run ci-wait first (${running.map(checkLabel).join(', ')})`);
+  const unknown = onHead.filter((s) => s.state !== 'SUCCESSFUL');
+  if (unknown.length) run.refuse(`can't tell whether ${short(commit)} is green: ${unknown.map(checkLabel).join(', ')}`);
+}
+
+function checkGreen(c, change, { ciWait }) {
+  const { run, n, repo, head } = c;
   run.step = 'green-head';
-  if (typeof ciWait === 'string' && !/\bswf-wait-bitbucket\b/.test(ciWait)) {
-    run.refuse(`${change.dest}'s \`ci wait\` is \`${ciWait}\`, and merge-change can check only Bitbucket Pipelines, so this pull request can't go through merge-change`);
-  }
   const commit = [head, change.head].sort((a, b) => b.length - a.length)[0];
+  if (!usesWaiter(ciWait)) return checkStatuses(c, commit);
   // The waiter takes no zero: these are the shortest waits that still look once.
   const shortest = ['--timeout', '0.001', '--grace', '0.001', '--interval', '1'];
   const r = spawnSync(process.execPath, [WAITER, '--repo', repo, '--pr', n, '--commit', commit, ...shortest], { env: run.env, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
@@ -533,11 +553,14 @@ function sendMerge(c) {
 
 // What landed against what was checked. Everything here has merged, so a failure opens with what is on the branch.
 // Returns a verdict clause when the merge commit could not be looked for.
-function audit(c, checked, merged, waitsOnCi) {
+function audit(c, checked, merged, { ciWait }) {
   const { run, root, repo, head } = c;
   run.step = 'audit';
   const { dest, mergeCommit } = merged;
-  const check = waitsOnCi && mergeCommit ? `; run in the background: node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --repo ${repo} --commit ${mergeCommit} --branch ${dest}` : '';
+  const hint = usesWaiter(ciWait)
+    ? `run in the background: node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --repo ${repo} --commit ${mergeCommit} --branch ${dest}`
+    : `check ${mergeCommit} on ${dest} in the CI that ${checked.dest}'s \`ci wait\` (\`${ciWait}\`) waits on`;
+  const check = ciWait !== 'none' && mergeCommit ? `; ${hint}` : '';
   if (!merged.head) throw new VerbError(`twg shows no source commit for the merged pull request${check}`, EXIT.twg, {}, `an unidentified commit is on ${dest}`);
   if (!sameCommit(merged.head, head)) run.refuse(`it is not ${head}, the head that was checked${check}`, {}, `an unchecked commit, ${merged.head}, is on ${dest}`);
   if (dest !== checked.dest) run.refuse(`the gate that was checked is ${checked.dest}'s${check}`, {}, `it merged into ${dest}, not ${checked.dest}`);
@@ -568,7 +591,7 @@ async function mergeChange(c) {
   if (waitsOnCi) checkGreen(c, change, gate);
   lookAgain(c, change);
   const merged = sendMerge(c);
-  const unaudited = audit(c, change, merged, waitsOnCi);
+  const unaudited = audit(c, change, merged, gate);
   return [
     `is merged into ${merged.dest} as ${merged.mergeCommit}; the head that merged is ${head}`,
     unaudited,
