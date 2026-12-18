@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadCases } from '../evals/end-of-turn/run.mjs';
 import { shapeRefusals } from '../bin/swf-rules-scan.mjs';
-import { appAsks, deferralProblems, shapeProblems } from '../hooks/lib/report-shape.mjs';
+import { appAsks, deferralProblems, shapeProblems, wakeupsOnBlockedAsk } from '../hooks/lib/report-shape.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -534,6 +534,43 @@ test('the hook accepts a turn whose only ask the app showed, and refuses the nea
   assert.equal(stop(waiting, [])?.decision, 'block', 'no ask anywhere');
   assert.equal(stop(cardOnly, [], [TURN('u-old'), ...card()])?.decision, 'block', "an earlier turn's card");
   assert.equal(stop(waiting, question('Not shown: merge does not hold right now.', true))?.decision, 'block', 'a question the app refused');
+});
+
+const blockedWrap = (result = SHOWN, isError = false) => [USE(WRAP, { recap: 'PR 12 is open.', ask: 'Merge PR 12?', blocked: true }, 'w-b'), RESULT('w-b', result, isError)];
+const wake = (input = { delaySeconds: 1800, prompt: 'check', reason: 'r' }, id = 'sw-1', isError = false) => [USE('ScheduleWakeup', input, id), RESULT(id, isError ? 'Refused.' : 'Scheduled.', isError)];
+const cron = (name = 'CronCreate', id = 'c-1') => [USE(name, { cron: '*/30 * * * *', prompt: 'check' }, id), RESULT(id, 'OK.')];
+
+test('wakeupsOnBlockedAsk: a turn marked blocked that leaves a wake-up pending, and the near misses', () => {
+  assert.deepEqual(wakeupsOnBlockedAsk([...blockedWrap(), ...wake()]), ['ScheduleWakeup']);
+  assert.deepEqual(wakeupsOnBlockedAsk([...cron(), ...blockedWrap()]), ['CronCreate'], 'scheduled before the ask');
+  assert.deepEqual(wakeupsOnBlockedAsk([...wake(), ...cron(), ...blockedWrap()]), ['ScheduleWakeup', 'CronCreate']);
+  for (const [name, entries] of Object.entries({
+    'blocked, no wake-up': blockedWrap(),
+    'a wake-up, not blocked': [...question(), ...wake()],
+    'a wrap_up the app refused': [...blockedWrap('Not shown.', true), ...wake()],
+    'a wake-up the app refused': [...blockedWrap(), ...wake(undefined, 'sw-1', true)],
+    'a wake-up cancelled before the turn ended': [...wake(), ...blockedWrap(), ...wake({ stop: true }, 'sw-2')],
+    'a cron job deleted': [...cron(), ...blockedWrap(), ...cron('CronDelete', 'c-2')],
+    "a subagent's wake-up": [...blockedWrap(), ...wake().map((e) => ({ ...e, isSidechain: true }))],
+  })) assert.deepEqual(wakeupsOnBlockedAsk(entries), [], name);
+});
+
+test('the hook refuses once, outside manager sessions, a turn marked blocked that schedules a wake-up', () => {
+  const dir = scratch();
+  const msg = 'Merge PR 12? It is green and reviewed.';
+  const out = run(dir, { lastMessage: msg, transcript: [TURN('u-1'), ...blockedWrap(), ...wake(), SAID(msg)] });
+  assert.equal(out?.decision, 'block', 'a message with no Where we stand block is still checked');
+  assert.match(out.reason, /blocked: true[\s\S]*ScheduleWakeup[\s\S]*end the turn on the ask/);
+  assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-1'), ...blockedWrap(), ...wake(), SAID(msg)] }), null, 'one refusal a turn');
+  assert.match(readFileSync(join(dir, 'state', 'end-of-turn-shape.log'), 'utf8'), /refused blocked-wakeup$/m);
+  assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-2'), ...blockedWrap(), SAID(msg)] }), null, 'blocked with no wake-up ends');
+  assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-3'), ...blockedWrap(), ...wake(), SAID(msg), TURN('u-4'), SAID('ok')] }), null, "an earlier turn's wake-up");
+  const both = run(dir, { lastMessage: BAD, transcript: [TURN('u-5'), ...blockedWrap(), ...wake(), SAID(BAD)] });
+  assert.match(both.reason, /entry with no date[\s\S]*leaves a wake-up pending/, 'one refusal names the report fixes and the wake-up');
+  const loads = USE('Skill', { skill: 'swf:manager' }, 's-m');
+  assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-0'), loads, TURN('u-6'), ...blockedWrap(), ...wake(), SAID(msg)] }), null, 'a manager keeps its check-in timer');
+  const pastTail = 'x'.repeat(2 * 1024 * 1024 + 1);
+  assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-7'), ...blockedWrap(), ...wake(), SAID(pastTail)] }), null, 'only the transcript tail is read for it');
 });
 
 test('a refusal asks for only the missing lines and the block, unless the body is organised by workstream', () => {
