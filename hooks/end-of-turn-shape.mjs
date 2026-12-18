@@ -4,41 +4,54 @@
 // block and no ask the app showed this turn (and, then, numbered per-workstream sections in place of the labels),
 // or a step left until a condition with no card named beside it. A message with no block is not read further. In a manager session
 // only a turn the human started is checked: a turn a child, a timer or another session woke ends in one change
-// line or nothing (swf:manager runs.md section 5).
+// line or nothing (swf:manager runs.md section 5). Any message, block or not, is refused when its turn was marked
+// blocked on the human and left a wake-up pending, outside manager sessions.
 // Any error or missing data lets the turn end: this hook runs in every session.
 import { existsSync, readFileSync } from 'node:fs';
 import { humanStarted, lastAssistantText, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
 import { SHAPE_HOOK as HOOK, SHAPE_REFUSED } from '../bin/swf-config.mjs';
-import { appAsks, deferralProblems, shapeProblems } from './lib/report-shape.mjs';
+import { appAsks, deferralProblems, shapeProblems, wakeupsOnBlockedAsk } from './lib/report-shape.mjs';
 
 const BLOCKS_PER_TURN = 1;
 
+// A manager keeps its check-in timer while children run and marks its woken turns blocked instead (#319).
+const wakeupProblem = (raw, transcript, thisTurn) => {
+  if (!raw.includes('"blocked":true')) return null;
+  const tools = wakeupsOnBlockedAsk(thisTurn());
+  if (!tools.length || (mayBeManager(raw) && transcript().some(loadsManager))) return null;
+  return {
+    check: 'blocked-wakeup',
+    fix: `This turn waits on the human (\`wrap_up\` \`blocked: true\`) but leaves a wake-up pending (${tools.join(', ')}), so the session shows as working and the ask goes unseen. Cancel it (\`CronDelete\`, or \`ScheduleWakeup\` with \`stop: true\`) and end the turn on the ask (\`swf:where-we-stand\`'s \`references/end-of-turn.md\`, "A turn waiting on the human ends blocked"). If nothing waits on the human's answer, reply with one line saying so.`,
+  };
+};
+
 const decide = (input) => {
   const given = typeof input.last_assistant_message === 'string' && input.last_assistant_message.trim() ? input.last_assistant_message : null;
-  if (given && !/where we stand/i.test(given)) return null;
   const path = typeof input.transcript_path === 'string' ? input.transcript_path : '';
   let raw;
   let entries;
-  const transcript = () => {
-    raw ??= path && existsSync(path) ? readFileSync(path, 'utf8') : '';
-    return (entries ??= raw ? parseLines(raw) : []);
-  };
+  const readRaw = () => (raw ??= path && existsSync(path) ? readFileSync(path, 'utf8') : '');
+  const transcript = () => (entries ??= readRaw() ? parseLines(raw) : []);
   // An earlier turn's report is not this turn's to rewrite.
   const thisTurn = () => transcript().slice(transcript().indexOf(turnStart(transcript())) + 1);
+  const wakeup = wakeupProblem(readRaw(), transcript, thisTurn);
+  const start = () => turnStart(transcript());
+  const wakeupOnly = () => (wakeup ? { reason: wakeup.fix, checks: [wakeup.check], hits: [], turn: turnKey(start()) } : null);
+  if (given && !/where we stand/i.test(given)) return wakeupOnly();
   const message = given ?? lastAssistantText(thisTurn());
   let problems = shapeProblems(message);
   if (problems?.some((p) => p.check === 'no-ask-label')) problems = shapeProblems(message, { shownAsks: appAsks(thisTurn()).length });
-  if (!problems) return null;
+  if (!problems) return wakeupOnly();
   const deferrals = deferralProblems(message);
   const hits = deferrals.flatMap((p) => p.hits);
   const logOnly = hits.length ? { hits } : null;
   problems = [...problems, ...deferrals];
-  if (!problems.length) return null;
-  const start = turnStart(transcript());
-  if (mayBeManager(raw) && transcript().some(loadsManager) && !humanStarted(start)) return logOnly;
+  if (!problems.length) return wakeupOnly();
+  if (mayBeManager(raw) && transcript().some(loadsManager) && !humanStarted(start())) return logOnly;
   // The message is on screen before this hook runs, so a full rewrite shows the human the report twice. Only a
   // body organised by workstream needs one.
   const rewrite = problems.some((p) => p.check === 'numbered-sections');
+  if (wakeup) problems.push(wakeup);
   const reason = [
     rewrite
       ? "End-of-turn report: rewrite your final message before ending the turn (`swf:where-we-stand`'s `references/end-of-turn.md`)."
@@ -46,7 +59,7 @@ const decide = (input) => {
     ...problems.map((p) => `- ${p.fix}`),
     `This check runs once a turn. If the block it read is an example you were quoting, or a skill's own reply format that puts its asks under another heading, ${rewrite ? 'send the message again as it was' : 'reply with one line saying so'}.`,
   ].join('\n');
-  return { reason, checks: problems.map((p) => p.check), hits, turn: turnKey(start) };
+  return { reason, checks: problems.map((p) => p.check), hits, turn: turnKey(start()) };
 };
 
 try {

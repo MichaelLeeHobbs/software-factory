@@ -139,7 +139,7 @@ Every ask (a who `human` row, an open child question, a decision) is said **once
 
 **A turn the human started** (their message, not a child, a schedule or another session): one answer line, the groups below with only new asks under Waiting on you, then the open-asks line. Its Where we stand block, when it has one, keeps State, and its Left open is the open-asks line plus anything open that isn't an ask.
 
-**A turn something else woke** (a child's report, a check-in timer, another session): at most one change line, and nothing at all when nothing changed: `+ APP-1010 plan-ready; − APP-753 merge verified, archived; 14 open asks: [asks page](<page link>)`. A new ask goes in it once, in full, with its link. No Where we stand block, no list of open asks. An interrupt for a real blocker (section 4) still sends its notification, and the decision is said once.
+**A turn something else woke** (a child's report, a check-in timer, another session): at most one change line, and nothing at all when nothing changed: `+ APP-1010 plan-ready; − APP-753 merge verified, archived; 14 open asks: [asks page](<page link>)`. A new ask goes in it once, in full, with its link. No Where we stand block, no list of open asks. A turn that raises an ask only the human can answer in this chat ends with `wrap_up` `blocked: true`, and so does every later turn while any of your own asks is open, so the session shows as waiting whenever it is idle; the check-in timer stays pending as section 4 says. An interrupt for a real blocker (section 4) still sends its notification, and the decision is said once.
 
 ### Reply template (a turn the human started)
 
