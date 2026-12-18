@@ -637,7 +637,7 @@ describe('merge-change', () => {
   describe('on a base branch whose CI is not Bitbucket Pipelines', () => {
     const OTHER_CI = ['ci wait: node tools/wait-ci.mjs --pr <n>'];
     const status = (state, sha, name = 'Jenkins') => ({ key: name.toLowerCase(), name, state, commit: { hash: sha }, url: `https://ci.example.test/${name}`, updated_on: new Date().toISOString() });
-    const withStatuses = (of) => mergeable({ profile: OTHER_CI, state: (s) => ({ bb: { pipelines: [], set: { _statuses: of(s) } } }) });
+    const withStatuses = (of, bb = {}) => mergeable({ profile: OTHER_CI, state: (s) => ({ bb: { pipelines: [], ...bb, set: { _statuses: of(s) } } }) });
 
     it("merges on the head's commit statuses, never looking for a pipeline", () => {
       const shas = withStatuses((s) => [status('SUCCESSFUL', s.head), status('SUCCESSFUL', s.head, 'Lint'), status('FAILED', OTHER)]);
@@ -663,6 +663,17 @@ describe('merge-change', () => {
       const shas = withStatuses((s) => [status('SUCCESSFUL', s.head), { name: 'Jenkins', state: 'SUCCESSFUL' }]);
       refuses(merge(shas), 4, 'green-head', /#7's checks are not a list, each with its state and commit/);
       assert.deepEqual(writes(), []);
+    });
+    it('a list of checks that fills whole pages may be cut, so it exits 4 without sending a merge', () => {
+      const shas = withStatuses((s) => Array.from({ length: 10 }, (_, i) => status('SUCCESSFUL', s.head, `Check ${i}`)));
+      refuses(merge(shas), 4, 'green-head', /#7's 10 checks may be only some of them/);
+      assert.deepEqual(writes(), []);
+    });
+    it('an unchecked commit that landed is to be checked in that CI, not by the Pipelines waiter', () => {
+      const shas = withStatuses((s) => [status('SUCCESSFUL', s.head)], { before: [{ call: 'bb pull-requests merge', pr: 7, set: { source: at('feature', OTHER) } }] });
+      const r = merge(shas);
+      refuses(r, 1, 'audit', new RegExp(`an unchecked commit, b{12}, is on main; .*check ${shas.merged} on main in the CI that main's \`ci wait\` \\(\`node tools/wait-ci\\.mjs --pr <n>\`\\) waits on`));
+      assert.doesNotMatch(r.json.error, /swf-wait-bitbucket/);
     });
   });
 

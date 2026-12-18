@@ -79,13 +79,13 @@ The script refuses before it sends anything. What to do next:
 - **Its target's own pull request has merged:** offer the human the `update-change --dest` the verdict gives, and start again on their yes.
 - **No finished pipeline, no check on the head, or a check still running:** run `ci-wait`, then the same command again. **Not green:** `ci-logs` for a pipeline; another CI's own page for its check.
 
-When the base branch's `ci wait` is the factory's waiter, the script checks the head's pipeline. When it is another command, the script reads the commit statuses Bitbucket shows on the head, which other CIs report through: it merges only when there is at least one and every one is successful.
+When the base branch's `ci wait` is the factory's waiter, the script checks the head's pipeline. When it is any other command, the script reads the commit statuses Bitbucket shows on the head, which other CIs (and Pipelines) report through: it merges only when there is at least one and every one is successful.
 
 With `ci wait: none` on the base branch the script skips the green check and says so; [the gate](../full-send/references/merge-gate.md#the-gate)'s full local run on that head stands in.
 
 **After it sends the merge,** it checks which head merged, because Bitbucket's merge API takes no head commit: a push in the last moment can still land unchecked. Never say the merge was pinned to a commit.
 
-- **`step=audit`, "an unchecked commit … is on <branch>":** it has merged. Say so first in the report, as a failure. Run the waiter command the verdict gives as one background command; its exit 6 here means that branch runs no pipeline, so the commit stays unverified. Any other `step=audit`: it has merged too; say first what the verdict says.
+- **`step=audit`, "an unchecked commit … is on <branch>":** it has merged. Say so first in the report, as a failure. Run the waiter command the verdict gives as one background command; its exit 6 here means that branch runs no pipeline, so the commit stays unverified. Where the base's `ci wait` is another command, the verdict names the merge commit to check in that CI instead. Any other `step=audit`: it has merged too; say first what the verdict says.
 - **Exit 0 with "the merge commit was not looked for":** it has merged, but the base branch couldn't be fetched to prove the merge commit is on it. Say so in the report.
 - **`step=merge` or `step=read-back`:** the verdict says whether it merged, or that nobody knows. `read-change` it before anything else, and never just send it again.
 - **The card:** move it with the tracker verbs only on exit 0, or when that wait ended `FINAL SUCCESSFUL`. Otherwise leave it in review and report the merge as a blocker.
