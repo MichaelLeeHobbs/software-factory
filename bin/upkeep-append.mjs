@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { repoKey } from './swf-load.mjs';
 import { git } from './swf-profile.mjs';
+import { longPath } from './swf-worktree-owners.mjs';
 import { runsLogPath } from './upkeep-plan.mjs';
 import { suiteCases } from './swf-test-delta.mjs';
 import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, mergeLines, readJsonl, readLines, runTool, scopeUnitProblem, suiteGrowth, suiteGrowthText } from './upkeep-lib.mjs';
@@ -172,8 +173,11 @@ export function parse(argv) {
   }
   const stage = values.stage === undefined ? undefined : resolve(values.stage);
   if (stage !== undefined) {
-    const inRepo = relative(root, stage);
-    if (!values.stage || !(inRepo === '..' || inRepo.startsWith(`..${sep}`) || isAbsolute(inRepo))) throw usage();
+    const outside = (r, s) => {
+      const rel = relative(r, s);
+      return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+    };
+    if (!values.stage || ![root, given].every((r) => outside(r, stage)) || !outside(longPath(root), longPath(stage))) throw usage();
   }
   if (kind === 'ledger') return { kind, root, stage };
   if (spec.file) {

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { commitAll, fromTemplate, git, headCommit, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
 import { reportProblems } from '../bin/upkeep-records.mjs';
 import { runScript } from './fixtures/run-script.mjs';
+import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-append.mjs');
 const cli = (args, input = '') => {
@@ -119,7 +120,7 @@ test('applying the same records twice leaves every file as one apply left it and
   const again = applyTo(repo);
   assert.equal(again.exit, 0, again.stderr);
   assert.deepEqual(kinds(again), ['written', 'written', 'already_there', 'already_there', 'already_there', 'records']);
-  assert.deepEqual(again.out[4], { t: 'already_there', path: files[0], line: 2, shared: false });
+  assert.deepEqual(again.out[4], { t: 'already_there', path: realpathSync.native(files[0]), line: 2, shared: false });
   assert.deepEqual(contents(), once);
   assert.equal(runsLogged(), 1);
 });
@@ -319,6 +320,10 @@ test('apply checks every merged step for canary IDs, not only the last', () => {
 test('--stage refuses a folder inside the repo, apply a folder with no or a bad manifest, and check-records an unknown base', () => {
   assert.equal(cli(['ledger', '--root', repo, '--stage', join(repo, 'records')], ledgerLine(commit)).exit, 2);
   assert.equal(existsSync(join(repo, 'records')), false);
+  mkdirSync(join(dir, 'elsewhere'));
+  const link = join(repo, 'link');
+  symlinkSync(join(dir, 'elsewhere'), link, 'junction');
+  assert.equal(cli(['ledger', '--root', repo, '--stage', join(link, 'records')], ledgerLine(commit)).exit, 2, 'a junction out of the repo');
   assert.equal(cli(['apply', '--root', repo, '--from', join(dir, 'nowhere')]).out[0].reason, 'bad_manifest');
   mkdirSync(join(work, 'records'), { recursive: true });
   writeFileSync(join(work, 'records', 'manifest.jsonl'), '{"op":"write","entry":"find-reinvention","package":".","file":"report.md","body":"1-report.md"}\n');
@@ -326,4 +331,13 @@ test('--stage refuses a folder inside the repo, apply a folder with no or a bad 
   assert.equal(missing.out[0].reason, 'bad_manifest');
   assert.match(missing.stderr, /its staged file is missing/);
   assert.equal(cli(['check-records', '--root', repo, '--base', 'nope']).out[0].reason, 'no_base');
+});
+
+test('--stage refuses a folder inside the repo given in 8.3 short form while the root is the long path (#327)', (t) => {
+  const inner = join(repo, 'records-dir');
+  mkdirSync(inner);
+  const short = shortPath(inner);
+  if (!short) return t.skip(SHORT_SKIP);
+  assert.equal(cli(['ledger', '--root', realpathSync.native(repo), '--stage', join(short, 'x')], ledgerLine(commit)).exit, 2);
+  assert.equal(existsSync(join(inner, 'x')), false);
 });
