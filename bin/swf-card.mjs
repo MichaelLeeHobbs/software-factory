@@ -11,7 +11,7 @@ import { configPath, gapsPath, readConfig } from './swf-config.mjs';
 import { readProfile, twgProducts } from './swf-profile.mjs';
 import { simpleCommands, toolName } from './swf-rule-triggers.mjs';
 import { boardOf, closeEvidence, readOnlyRefusal, readSiteRules } from './swf-site-rules.mjs';
-import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, ROOT_FLAGS, runVerb, usage, VerbError, VerbRun } from './swf-verb.mjs';
+import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, ROOT_FLAGS, runVerb, signedIn, usage, VerbError, VerbRun } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyMatches, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput, runTwg } from './twg-json.mjs';
 
@@ -816,10 +816,7 @@ const labelsOf = ({ run, key }, card) =>
 
 // The signed-in account, as { id, name }.
 function whoAmI({ run }) {
-  run.step = 'me';
-  const value = run.read('me', { '-o': 'json' });
-  const me = value?.data?.user ?? value?.data;
-  part(run, me, '`twg user get` shows no accountId for the signed-in account', (u) => typeof u?.accountId === 'string' && u.accountId);
+  const me = signedIn(run);
   return { id: me.accountId, name: personName(me) };
 }
 

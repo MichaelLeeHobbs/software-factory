@@ -6,10 +6,9 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './swf-cli.mjs';
 import { baseBranch, fetchBranch, git, originDefault, readGate, readProfile } from './swf-profile.mjs';
-import { confirmComment, count, EXIT, newestSays, parseVerbArgs, part, quoted, readText, runVerb, usage, VerbError } from './swf-verb.mjs';
+import { confirmComment, count, EXIT, newestSays, parseVerbArgs, part, quoted, readText, runVerb, signedIn, usage, VerbError } from './swf-verb.mjs';
 import { evenSpaces, isNamed, isObject, markdownGap, strictGap } from './swf-verb-text.mjs';
 import { DEFAULTS, failedSteps, logTails, selectPipeline, stateLabel, EXIT as WAIT } from './swf-wait-bitbucket-logic.mjs';
-import { parseTwgOutput, unwrapData } from './twg-json.mjs';
 
 const WAITER = fileURLToPath(new URL('./swf-wait-bitbucket.mjs', import.meta.url));
 const ID = /^#?([1-9]\d*)$/;
@@ -76,6 +75,7 @@ export const CALLS = {
   update: { command: 'bb pull-requests update', flags: ['--pull-request', '--title', '--description-file', '--dest', '--add-reviewer', '--draft', '--ready', '--repo'] },
   comment: { command: 'bb pull-requests comment create', flags: ['--pull-request', '--text', '--repo'] },
   approve: { command: 'bb pull-requests approve', flags: JSON_FLAGS },
+  me: { command: 'user get', flags: ['-o'] },
   merge: { command: 'bb pull-requests merge', flags: ['--pull-request', '--merge-strategy', '--wait', '--repo'] },
 };
 
@@ -103,7 +103,7 @@ export const VERBS = {
     options: { title: string, 'body-file': string, dest: string, 'add-reviewer': { type: 'string', multiple: true }, draft: boolean, ready: boolean },
   },
   'comment-change': { act: commentChange, id: true, calls: ['comments', 'comment'], options: { 'body-file': string }, required: ['body-file'] },
-  'approve-change': { act: approveChange, id: true, calls: ['change', 'approve'], options: { head: string }, required: ['head'] },
+  'approve-change': { act: approveChange, id: true, calls: ['change', 'me', 'approve'], options: { head: string }, required: ['head'] },
   'merge-change': { act: mergeChange, id: true, calls: ['change', 'conflicts', 'changes', 'merge'], options: { head: string, 'merge-strategy': string }, required: ['head'] },
   'ci-logs': { act: ciLogs, id: true, calls: ['change', 'pipelines', 'pipeline', 'logs'], options: { pipeline: string, lines: string, out: string } },
 };
@@ -417,28 +417,22 @@ async function commentChange(c) {
   return 'has the comment';
 }
 
-// The user an approval's answer names, or null: twg 1.4.5's help doesn't say what it prints.
-function approverIn(stdout) {
-  try {
-    const value = unwrapData(parseTwgOutput(stdout));
-    return userId(value?.user ?? value?.participant?.user);
-  } catch {
-    return null;
-  }
-}
-
+// twg's approve answer names no user, and Bitbucket takes a repeat approval silently, so the approver is the signed-in
+// account, looked up on its own.
 async function approveChange(c) {
   const { run, n, repo } = c;
   await checkFlags(c);
   const pr = readOpen(c, 'approved');
-  checkHead(c, changeOf(pr));
-  const approvers = (from) => part(run, participantsOf(run, from).filter((p) => p.approved).map((p) => userId(p.user)), "an approver has no account_id or uuid", (v) => v.every(Boolean));
+  const first = changeOf(pr);
+  checkHead(c, first);
+  const approvers = (from) => participantsOf(run, from).filter((p) => p.approved).map((p) => p.user.account_id);
   const before = approvers(pr);
+  const me = signedIn(run).accountId;
+  if (before.includes(me)) return `already has your approval of ${first.head}: nothing written`;
 
   run.step = 'approve';
-  let me;
   try {
-    me = approverIn(run.write('approve', { '--repo': repo, ...AS_JSON }, { sent: 'your approval' }, [n]));
+    run.write('approve', { '--repo': repo, ...AS_JSON }, { sent: 'your approval' }, [n]);
   } catch (e) {
     if (e instanceof VerbError && e.exit === EXIT.refused && /\bown pull request\b/i.test(e.message)) e.message += ' (Bitbucket refuses an approval of your own pull request: that one needs another reviewer)';
     throw e;
@@ -447,11 +441,9 @@ async function approveChange(c) {
   const after = readPr(c);
   const change = changeOf(after);
   const now = approvers(after);
-  const added = now.filter((id) => !before.includes(id));
   run.detail.readBack = { head: change.head, approvedBy: after.participants.filter((p) => p.approved).map((p) => userName(p.user)) };
   if (!sameCommit(needHead(run, change), c.head)) run.refuse(`the head moved from ${c.head} while you approved: check the new commits`, {}, `your approval is on an unchecked commit, ${change.head}`);
-  if (me ? !now.includes(me) : !added.length && !before.length) run.refuse('your approval is not there');
-  if (!me && added.length !== 1) run.twgFailed(`can't tell which approval is yours: ${added.length || 'no'} approvals are new`, run.detail.readBack);
+  if (!now.includes(me)) run.refuse('your approval is not there');
   return `has your approval of ${change.head}`;
 }
 

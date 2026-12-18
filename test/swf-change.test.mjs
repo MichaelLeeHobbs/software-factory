@@ -44,7 +44,7 @@ let repo;
 afterEach(() => ctx?.cleanup());
 
 function host({ bb = {}, profile = PROFILE, ...state } = {}) {
-  ctx = fakeTwgEnv({ ...state, bb: { prs: { 7: change() }, me: user('me'), ...bb } }, { profile });
+  ctx = fakeTwgEnv({ me: { accountId: user('me').account_id, displayName: 'Me' }, ...state, bb: { prs: { 7: change() }, me: user('me'), ...bb } }, { profile });
   repo = ctx.repo;
 }
 
@@ -430,21 +430,25 @@ describe('approve-change', () => {
     host({ bb: { prs: { 7: change({ participants: [{ user: user('bo'), approved: true }] }) } }, drop: [{ call: 'bb pull-requests approve' }] });
     refuses(approve(), 1, 'read-back', /your approval is not there/);
   });
-  for (const [what, already, dropped, exit, why] of [
-    ['the one new approval is yours', [], false, 0, /has your approval/],
-    ['no new one and none before is a failure', [], true, 1, /your approval is not there/],
-    ["no new one among others can't be told", ['bo'], true, 4, /can't tell which approval is yours/],
-  ]) {
-    it(`when twg doesn't say who approved, ${what}`, () => {
-      host({
-        bb: { prs: { 7: change({ participants: already.map((n) => ({ user: user(n), approved: true })) }) }, prints: { 'bb pull-requests approve': 'Approved' } },
-        drop: dropped ? [{ call: 'bb pull-requests approve' }] : [],
-      });
-      const r = approve();
-      assert.equal(r.exit, exit, r.line);
-      assert.match(r.line, why);
-    });
-  }
+  it('a repeat approval writes nothing and says you already approved', () => {
+    host({ bb: { prs: { 7: change({ participants: [{ user: user('bo'), approved: true }, { user: user('me'), approved: true }] }) } } });
+    holds(approve(), /^OK approve-change #7 already has your approval of a{12}: nothing written$/);
+    assert.deepEqual(writes(), []);
+  });
+  it("finds your approval when someone else's lands at the same moment", () => {
+    const both = [{ user: user('bo'), approved: true }, { user: user('me'), approved: true }];
+    host({ bb: { after: [{ call: 'bb pull-requests approve', pr: 7, set: { participants: both } }] } });
+    holds(approve(), /has your approval of a{12}$/);
+  });
+  it("an approver with no account_id, such as an app, doesn't stop it", () => {
+    host({ bb: { prs: { 7: change({ participants: [{ user: { display_name: 'Some App', uuid: '{app}' }, approved: true }] }) } } });
+    holds(approve(), /has your approval of a{12}$/);
+  });
+  it('a signed-in account twg shows no accountId for is a twg failure, before any write', () => {
+    host({ me: { displayName: 'Me' } });
+    refuses(approve(), 4, 'me', /`twg user get` shows no accountId/);
+    assert.deepEqual(writes(), []);
+  });
 });
 
 describe('comment-change', () => {
