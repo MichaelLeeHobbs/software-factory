@@ -83,3 +83,28 @@ In `~/.claude/swf/config.json` (written by `jira-claude-session.mjs discover`; `
 | --- | --- |
 | `jira.sessionsField` | Field id of "Claude Sessions", or `null` when the site has none |
 | `jira.startDateField` | Field id of "Start date", or `null` when the site has none |
+| `jira.siteFile` | Path of a site file a private plugin owns, absolute or `~/`; see Site rules. Nothing here writes it |
+
+## Site rules
+
+A private plugin can tighten what `swf-card` allows on its site's boards with a JSON file that `jira.siteFile` names:
+
+```json
+{
+  "boards": {
+    "PROJ": {
+      "readOnly": "PROJ is the release board; changes go through its owners",
+      "closeEvidence": { "pattern": "Verified on staging", "flags": "i", "message": "Comment how you verified the fix before closing" }
+    }
+  }
+}
+```
+
+A board is a project key; a card's board is its key's prefix. A board has only these settings, and each can only refuse:
+
+- `readOnly`: the reason to print. Every verb but `search`, `read` and `doctor` exits 1 at `step=site` with `<board> is read-only: <reason>` before any twg call, when the card is on the board, `file` files into it, or the other card of `link`, `nest` (with `--replace`, the old parent too) or `close duplicate-of`, or `file --parent`, is on it. Tell the human the reason; never make the change another way.
+- `closeEvidence`: `close <KEY> done` needs a comment on the card whose text matches `pattern` (a JavaScript regex; `flags` takes `i`, `m`, `s`, `u`). With none it exits 1 at `step=evidence` with `message`, before any write, and the card stays where it was: post that comment, if it is true, then close again. Comments that came back cut off exit 4.
+
+With the key set, a path that is neither absolute nor `~/`, or a missing, unreadable or broken file (not JSON, an unknown key, a wrong type, a regex that doesn't compile) refuses every write with exit 2 at `step=site`, naming the file and the problem; tell the human. `doctor` reports the file's state and the boards it covers. With no key, nothing changes.
+
+A mark written straight through `jira-claude-session.mjs add` or `remove` is checked the same way (exit 1 read-only, exit 2 a missing or broken file, no twg call either way). `discover` writes only the local config, so it is not checked.

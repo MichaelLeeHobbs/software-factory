@@ -164,6 +164,7 @@ Optional settings live in `~/.claude/swf/config.json`; every key has a default, 
 | Key | Skill | Meaning |
 |---|---|---|
 | `jira.sessionsField`, `jira.startDateField` | `swf:jira` | Field ids for claims and for `swf-card.mjs start`, found by name with `jira-claude-session.mjs discover` |
+| `jira.siteFile` | `swf:jira` | Path, absolute or `~/`, of a JSON file a private plugin owns with its site's rules per board, which can only refuse: `readOnly` (the reason to print) and `closeEvidence` (a comment `close done` needs). Set and missing or broken, `swf-card.mjs` refuses every write (default none) |
 | `formIdea.ideasRepo` | `swf:form-idea`, `swf:shape-plan` | A checkout of a private repo you keep for ideas that span repos or have none yet: they go in its `ideas/<slug>/`, and systems maps in its `systems/` (default none: an idea lives in `docs/ideas/<slug>/` of the repo it's about) |
 | `formIdea.systemsMaps` | `swf:form-idea`, `swf:shape-plan` | Organization owner to systems-map path, for a map kept elsewhere, such as a private architecture repo (default `systems/<owner>.md` in the ideas repo; with neither set, form-idea asks before the first map edit) |
 | `formIdea.home` | `swf:form-idea` | The old ideas folder (default `~/.claude/swf/ideas/`), read only to offer moving its ideas and maps into a repo |

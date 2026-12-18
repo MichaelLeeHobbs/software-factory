@@ -70,6 +70,23 @@ function bodyTexts(body, ticks = false) {
 export const bodyIs = (body, text) => bodyTexts(body).some((t) => essence(t) === essence(text));
 // Whether posting this text would repeat the body: only white space may differ, or "-1" would pass for "+1".
 export const bodyRepeats = (body, text) => bodyTexts(body).some((t) => evenSpaces(t) === evenSpaces(text));
+// The text a reader sees in a body, never its markup: a link's address or a JSON key can't satisfy a pattern.
+function shownTexts(body) {
+  if (typeof body === 'string') {
+    if (body.trimStart().startsWith('{')) {
+      try {
+        return shownTexts(JSON.parse(body));
+      } catch {
+        // Text that opens like JSON.
+      }
+    }
+    return [withoutHtml(body)];
+  }
+  if (!isObject(body)) return [];
+  return 'content' in body ? [documentText(body)] : Object.values(body).filter(isObject).flatMap(shownTexts);
+}
+// `pattern` must have no `g` or `y` flag.
+export const bodyMatches = (body, pattern) => shownTexts(body).some((t) => pattern.test(t));
 
 const FENCE = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*(`{3,}(?!.*`)|~{3,})(.*)$/;
 const FENCE_END = /^[ \t>]*(`{3,}|~{3,})$/;

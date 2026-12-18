@@ -8,8 +8,9 @@ import { CALLS as CHANGE_CALLS } from './swf-change.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readProfile, twgProducts } from './swf-profile.mjs';
+import { boardOf, closeEvidence, readOnlyRefusal, readSiteRules } from './swf-site-rules.mjs';
 import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, ROOT_FLAGS, runVerb, usage, VerbError, VerbRun } from './swf-verb.mjs';
-import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
+import { addMentions, bodyIs, bodyMatches, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
 import { parseTwgOutput, runTwg } from './twg-json.mjs';
 
 const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
@@ -61,7 +62,7 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
                                                      that the board has the cached field ids, the size field and the
                                                      statuses the profile needs. Outside a repo, or with --all, every
                                                      script, each gap with its product. --flags-only stops after the
-                                                     flags
+                                                     flags. With \`jira.siteFile\` set, also that the site file reads
 
   --repo <dir>          the repo whose Factory profile to read (default: the current folder)
   --body-file <file>    the body, in markdown
@@ -77,8 +78,10 @@ on stderr as soon as the card exists.
 Exit codes:
   0   done, or nothing to do
   1   refused: a check failed, Jira or twg rejected a write, or the read-back doesn't match. \`writes\` lists what was
-      already sent; only \`readBack\` says what is on the card. From doctor: the board lacks something the profile needs
-  2   usage error, or a missing or broken profile or swf config
+      already sent; only \`readBack\` says what is on the card. From doctor: the board lacks something the profile needs.
+      At step=site, a board the site file makes read-only; at step=evidence, \`close done\` lacks the comment it requires
+  2   usage error, or a missing or broken profile or swf config; with \`jira.siteFile\` set, a missing or broken site
+      file refuses every verb but search, read and doctor
   4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag or a command.
       At step=read-back, the writes were sent but a value came back in a form that can't be compared. At step=create,
       the card may exist. From read: the parts named weren't read; the rest is printed
@@ -286,8 +289,8 @@ function readStatus(c, extra = []) {
   return card;
 }
 
-// A card's comments, oldest first, as { body, at, author, created }.
-function commentList({ run, key }) {
+// A card's comments, oldest first, as { body, at, author, created }, and whether the list says it holds only some.
+function commentPage({ run, key }) {
   const items = run.read('comments', { '--comments': true, '-o': 'json' }, [key]);
   const item = Array.isArray(items) ? items[0] : null;
   if (!item?.ok) run.twgFailed(`reading ${key}'s comments failed`, item?.error ?? items ?? null);
@@ -296,8 +299,11 @@ function commentList({ run, key }) {
   const comments = list.map((x) => ({ body: x?.body, at: Date.parse(x?.created ?? x?.createdAt), created: x?.created ?? x?.createdAt ?? null, author: personName(x?.author) }));
   if (comments.length) part(run, list, 'no comment has a body', () => comments.some((b) => b.body !== undefined));
   if (comments.every((b) => Number.isFinite(b.at))) comments.sort((a, b) => a.at - b.at);
-  return comments;
+  const page = isObject(raw) ? raw : {};
+  const cut = page.total > list.length || page.startAt > 0 || page.isLast === false || Boolean(page.nextPageToken ?? page._nextCursor ?? item.data._nextCursor);
+  return { comments, cut };
 }
+const commentList = (c) => commentPage(c).comments;
 
 const readComments = (c) => commentList(c).map((b) => b.body);
 
@@ -381,10 +387,10 @@ function move(c, transition) {
 
 const reasonComment = ({ key, reason }) => ({ '--issue-id': key, '--body': reason, '--body-format': 'plain' });
 
-function planComment(c) {
+function planComment(c, read = () => readComments(c)) {
   c.run.checkLength('comment', reasonComment(c));
   c.run.step = 'comment';
-  const bodies = readComments(c);
+  const bodies = read();
   return { before: bodies.filter((b) => bodyIs(b, c.reason)).length, post: !bodies.length || !bodyRepeats(bodies.at(-1), c.reason) };
 }
 
@@ -516,6 +522,21 @@ function openBlocked({ run, key }) {
   }
 }
 
+function evidenced(c) {
+  const { run, key, project } = c;
+  const evidence = closeEvidence(c.site, project);
+  if (!evidence) return readComments(c);
+  run.step = 'evidence';
+  const { comments, cut } = commentPage(c);
+  const bodies = comments.map((b) => b.body);
+  if (!bodies.some((b) => bodyMatches(b, evidence.pattern))) {
+    if (cut) run.twgFailed(`${key}'s comments came back cut off, so the evidence ${project} requires before \`close done\` could not be looked for in all of them: check the card`);
+    run.refuse(`${evidence.message} (the site file requires a comment on ${project} cards matching /${evidence.pattern.source}/${evidence.pattern.flags} before \`close done\`)`);
+  }
+  run.step = 'comment';
+  return bodies;
+}
+
 async function close(c) {
   const { run, key, outcome, other, profile } = c;
   const { detail } = run;
@@ -525,7 +546,7 @@ async function close(c) {
   const target = outcome === 'done' ? FINISH_STATUS[profile.finish] : 'Done';
   const linked = other && duplicates(linksOf(c, card), other);
   const stays = same(from, target) || needCategory(c, card.status, from) === 'done';
-  const comment = planComment(c);
+  const comment = planComment(c, () => (outcome === 'done' ? evidenced(c) : readComments(c)));
   const transition = stays ? null : planMove(c, from, target);
   detail.unblocks = openBlocked(c);
 
@@ -1318,6 +1339,11 @@ async function nest(c) {
   const was = parentOf({ run, key: child });
   if (was === key) return `already has the child ${child}: nothing written`;
   if (was && !replace) run.refuse(`${child} already has the parent ${was}: pass --replace to move it to ${key}`, { parent: was });
+  if (was) {
+    run.step = 'site';
+    const readOnly = readOnlyRefusal(c.site, [boardOf(was)]);
+    if (readOnly) run.refuse(readOnly, { siteFile: c.site.file });
+  }
   run.step = 'nest';
   run.write('parent', { '--id': child, '--parent': key }, { sent: `${key} as ${child}'s parent` });
   run.step = 'read-back';
@@ -1351,7 +1377,7 @@ const CHECKED = {
 };
 const PRODUCT_NAMES = { jira: 'Jira', bitbucket: 'Bitbucket' };
 const productOf = Object.fromEntries(Object.entries(CHECKED).flatMap(([product, scripts]) => Object.keys(scripts).map((s) => [s, product])));
-const PROBLEM_ORDER = [EXIT.twg, EXIT.auth, EXIT.refused];
+const PROBLEM_ORDER = [EXIT.twg, EXIT.auth, EXIT.usage, EXIT.refused];
 
 // Every command and flag the products' scripts send, each command's --help on its own so one failure hides none of the
 // others. With more than one product, each gap says whose it is.
@@ -1432,6 +1458,24 @@ function boardProblems(c, profile) {
   return problems;
 }
 
+// A broken site file is a problem, never a stop.
+function siteCheck(run, record) {
+  run.step = 'site';
+  let site;
+  try {
+    site = readSiteRules(jiraConfig(run));
+  } catch (e) {
+    return record('site', [{ exit: EXIT.usage, check: 'swf config', why: e.message }]);
+  }
+  if (!site) return;
+  run.detail.siteFile = site.file;
+  if (site.problem) return record('site', [{ exit: EXIT.usage, check: 'jira.siteFile', why: `${site.file}: ${site.problem}; every write is refused until it is fixed` }]);
+  const boards = Object.keys(site.boards);
+  run.detail.siteBoards = boards;
+  record('site', []);
+  run.note(`the site file ${site.file} has rules for ${boards.length ? boards.join(', ') : 'no board'}`);
+}
+
 async function doctor(c) {
   const { run, flagsOnly } = c;
   const checks = [];
@@ -1459,6 +1503,7 @@ async function doctor(c) {
   }
   if (!read.ok && !c.all) run.note(`no profile could be read (${read.errors[0].message}), so every script was checked`);
   const scope = products.length > 1 ? 'the scripts send' : `the ${PRODUCT_NAMES[products[0]]} scripts send`;
+  if (!flagsOnly && products.includes('jira')) siteCheck(run, record);
 
   run.step = 'version';
   const v = runTwg(['--version'], { env: run.env, timeout: 30_000 });
@@ -1664,9 +1709,25 @@ async function act(run, argv) {
     return doctor({ ...args, run });
   }
   const profile = jiraProfile(run, args.repo);
-  const project = args.key ? args.key.slice(0, args.key.lastIndexOf('-')) : profile.tracker.project;
+  const project = args.key ? boardOf(args.key) : profile.tracker.project;
   if (project !== profile.tracker.project) run.note(`${args.key} is on the board ${project}, not the profile's ${profile.tracker.project}`);
-  return VERBS[args.verb].act({ ...args, run, profile, project, env: run.env });
+  const site = NOT_BOARD_WRITES.includes(args.verb) ? null : siteRules(run, [project, ...[args.other, args.child, args.parent].filter(Boolean).map(boardOf)]);
+  return VERBS[args.verb].act({ ...args, run, profile, project, site, env: run.env });
+}
+
+const NOT_BOARD_WRITES = ['search', 'read'];
+
+// A config that can't be read may name a site file, so it refuses too.
+function siteRules(run, boards) {
+  run.step = 'config';
+  const jira = jiraConfig(run);
+  run.step = 'site';
+  const site = readSiteRules(jira);
+  if (!site) return null;
+  if (site.problem) throw new VerbError(`the site file ${site.file} (jira.siteFile in the swf config) refuses every write until it is fixed: ${site.problem}`, EXIT.usage, { siteFile: site.file });
+  const readOnly = readOnlyRefusal(site, boards);
+  if (readOnly) run.refuse(readOnly, { siteFile: site.file });
+  return site;
 }
 
 export const main = (argv, env = process.env) => runVerb({ argv, usage: USAGE, act, calls: CALLS, product: 'jira', env });
