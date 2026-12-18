@@ -1,8 +1,8 @@
 ---
 name: jira
 description: >-
-  The Jira tracker adapter: maps the factory's card verbs onto twg, with read-back, checked
-  status changes and claims; the only home of twg commands. Use when a skill does a card step "with the
+  The Jira tracker adapter: maps the factory's card verbs onto swf-card.mjs, which runs twg with
+  read-back, checked status changes and claims. Use when a skill does a card step "with the
   verbs" and the profile says `tracker: jira`. NOT for PRs or CI.
 metadata:
   group: "Adapters"
