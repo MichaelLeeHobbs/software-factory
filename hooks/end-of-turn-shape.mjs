@@ -8,20 +8,26 @@
 // blocked on the human and left a wake-up pending, outside manager sessions.
 // Any error or missing data lets the turn end: this hook runs in every session.
 import { existsSync, readFileSync } from 'node:fs';
-import { humanStarted, lastAssistantText, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
+import { humanStarted, lastAssistantText, loadsManager, log, mayBeManager, parseLines, readTail, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
 import { SHAPE_HOOK as HOOK, SHAPE_REFUSED } from '../bin/swf-config.mjs';
 import { appAsks, deferralProblems, shapeProblems, wakeupsOnBlockedAsk } from './lib/report-shape.mjs';
 
 const BLOCKS_PER_TURN = 1;
+const TAIL_BYTES = 2 * 1024 * 1024;
 
-// A manager keeps its check-in timer while children run and marks its woken turns blocked instead (#319).
-const wakeupProblem = (raw, transcript, thisTurn) => {
-  if (!raw.includes('"blocked":true')) return null;
-  const tools = wakeupsOnBlockedAsk(thisTurn());
-  if (!tools.length || (mayBeManager(raw) && transcript().some(loadsManager))) return null;
+// Read on every stop of every session, so only the tail, and the whole transcript only once it would refuse. A
+// manager keeps its check-in timer while children run and marks its woken turns blocked instead (#319).
+const wakeupProblem = (path, readRaw, transcript) => {
+  const tail = path && existsSync(path) ? readTail(path, TAIL_BYTES) : { text: '' };
+  if (!tail.text.includes('"blocked":true') || !/"(?:ScheduleWakeup|CronCreate)"/.test(tail.text)) return null;
+  const entries = parseLines(tail.text);
+  const start = turnStart(entries);
+  if (!start) return null;
+  const tools = wakeupsOnBlockedAsk(entries.slice(entries.indexOf(start) + 1));
+  if (!tools.length || (mayBeManager(readRaw()) && transcript().some(loadsManager))) return null;
   return {
     check: 'blocked-wakeup',
-    fix: `This turn waits on the human (\`wrap_up\` \`blocked: true\`) but leaves a wake-up pending (${tools.join(', ')}), so the session shows as working and the ask goes unseen. Cancel it (\`CronDelete\`, or \`ScheduleWakeup\` with \`stop: true\`) and end the turn on the ask (\`swf:where-we-stand\`'s \`references/end-of-turn.md\`, "A turn waiting on the human ends blocked"). If nothing waits on the human's answer, reply with one line saying so.`,
+    fix: `This turn waits on the human (\`wrap_up\` \`blocked: true\`) but leaves a wake-up pending (${tools.join(', ')}), so the session shows as working and the ask goes unseen. Cancel it (\`CronDelete\`, or \`ScheduleWakeup\` with \`stop: true\`) and end the turn on the ask (\`swf:where-we-stand\`'s \`references/end-of-turn.md\`, "A turn waiting on the human ends blocked"). If nothing waits on the human's answer, or the job is one the human asked for, reply with one line saying so.`,
   };
 };
 
@@ -34,7 +40,7 @@ const decide = (input) => {
   const transcript = () => (entries ??= readRaw() ? parseLines(raw) : []);
   // An earlier turn's report is not this turn's to rewrite.
   const thisTurn = () => transcript().slice(transcript().indexOf(turnStart(transcript())) + 1);
-  const wakeup = wakeupProblem(readRaw(), transcript, thisTurn);
+  const wakeup = wakeupProblem(path, readRaw, transcript);
   const start = () => turnStart(transcript());
   const wakeupOnly = () => (wakeup ? { reason: wakeup.fix, checks: [wakeup.check], hits: [], turn: turnKey(start()) } : null);
   if (given && !/where we stand/i.test(given)) return wakeupOnly();
@@ -47,7 +53,7 @@ const decide = (input) => {
   const logOnly = hits.length ? { hits } : null;
   problems = [...problems, ...deferrals];
   if (!problems.length) return wakeupOnly();
-  if (mayBeManager(raw) && transcript().some(loadsManager) && !humanStarted(start())) return logOnly;
+  if (mayBeManager(readRaw()) && transcript().some(loadsManager) && !humanStarted(start())) return logOnly;
   // The message is on screen before this hook runs, so a full rewrite shows the human the report twice. Only a
   // body organised by workstream needs one.
   const rewrite = problems.some((p) => p.check === 'numbered-sections');

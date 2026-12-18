@@ -569,6 +569,8 @@ test('the hook refuses once, outside manager sessions, a turn marked blocked tha
   assert.match(both.reason, /entry with no date[\s\S]*leaves a wake-up pending/, 'one refusal names the report fixes and the wake-up');
   const loads = USE('Skill', { skill: 'swf:manager' }, 's-m');
   assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-0'), loads, TURN('u-6'), ...blockedWrap(), ...wake(), SAID(msg)] }), null, 'a manager keeps its check-in timer');
+  const pastTail = 'x'.repeat(2 * 1024 * 1024 + 1);
+  assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-7'), ...blockedWrap(), ...wake(), SAID(pastTail)] }), null, 'only the transcript tail is read for it');
 });
 
 test('a refusal asks for only the missing lines and the block, unless the body is organised by workstream', () => {
