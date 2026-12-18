@@ -101,9 +101,11 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
     wrote();
     said('merged');
   } else if (call === 'pull-requests approve') {
-    if (!dropped) pr().participants.push({ user: bb.me, role: 'PARTICIPANT', approved: true, state: 'approved' });
+    const again = pr().participants.some((p) => p.approved && p.user?.account_id === bb.me.account_id);
+    if (!dropped && !again) pr().participants.push({ user: bb.me, role: 'PARTICIPANT', approved: true, state: 'approved' });
     wrote();
-    said(JSON.stringify({ user: bb.me, approved: true }));
+    // twg 1.5.0's answer, recorded in issue #332: it names no user.
+    said(JSON.stringify({ ok: true, action: 'approve', status: 'approved', pullRequest: Number(id), workspace: 'acme', repo: 'app' }));
   } else if (call === 'pull-requests comment create') {
     const list = (bb.comments ??= {})[id] ?? [];
     const [from, to] = bb.alterComment ?? ['', ''];

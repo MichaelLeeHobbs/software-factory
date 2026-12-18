@@ -192,6 +192,14 @@ export function part(run, value, what, ok) {
   return value;
 }
 
+// The signed-in account, through the run's `me` call (`twg user get`): its accountId is Bitbucket's account_id too.
+export function signedIn(run) {
+  run.step = 'me';
+  const value = run.read('me', { '-o': 'json' });
+  const me = value?.data?.user ?? value?.data ?? value;
+  return part(run, me, '`twg user get` shows no accountId for the signed-in account', (u) => typeof u?.accountId === 'string' && u.accountId);
+}
+
 export const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 export const quoted = (names) => names.map((n) => `"${n}"`).join(', ');
 
