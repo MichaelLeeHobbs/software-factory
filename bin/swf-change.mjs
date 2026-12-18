@@ -471,12 +471,28 @@ function checkStackedBase(c, change) {
   if (merged) run.refuse(`it merges into ${change.dest}, whose own pull request #${merged.id} has already merged: offer the human \`update-change ${n} --dest ${bases[0] ?? '<base branch>'}\``, { mergedBase: changeOf(merged) });
 }
 
-function checkGreen({ run, n, repo, head }, change, { ciWait }) {
+const checkLabel = (s) => `${s.name ?? s.key ?? 'a check'} ${s.state}`;
+
+// Another CI reports to Bitbucket as commit statuses; the pull request lists those of all its commits.
+function checkStatuses(c, commit) {
+  const { run, n } = c;
+  const all = part(run, readPr(c, { statuses: true })._statuses, `#${n}'s checks are not a list, each with its state and commit`, (v) => Array.isArray(v) && v.every((s) => typeof s?.state === 'string' && commitOf(s.commit)));
+  const onHead = all.filter((s) => sameCommit(commitOf(s.commit), commit));
+  run.detail.ci = onHead.map(checkLabel).join(', ') || 'no check on the head';
+  if (!onHead.length) run.refuse(`${short(commit)} has no check: run ci-wait first${all.length ? ` (${count(all.length, 'check')} shown, all on older commits)` : ''}`);
+  const red = onHead.filter((s) => ['FAILED', 'STOPPED'].includes(s.state));
+  if (red.length) run.refuse(`${short(commit)} is not green: ${red.map(checkLabel).join(', ')}`);
+  const running = onHead.filter((s) => s.state === 'INPROGRESS');
+  if (running.length) run.refuse(`${short(commit)} has a check still running: run ci-wait first (${running.map(checkLabel).join(', ')})`);
+  const unknown = onHead.filter((s) => s.state !== 'SUCCESSFUL');
+  if (unknown.length) run.refuse(`can't tell whether ${short(commit)} is green: ${unknown.map(checkLabel).join(', ')}`);
+}
+
+function checkGreen(c, change, { ciWait }) {
+  const { run, n, repo, head } = c;
   run.step = 'green-head';
-  if (typeof ciWait === 'string' && !/\bswf-wait-bitbucket\b/.test(ciWait)) {
-    run.refuse(`${change.dest}'s \`ci wait\` is \`${ciWait}\`, and merge-change can check only Bitbucket Pipelines, so this pull request can't go through merge-change`);
-  }
   const commit = [head, change.head].sort((a, b) => b.length - a.length)[0];
+  if (typeof ciWait === 'string' && !/\bswf-wait-bitbucket\b/.test(ciWait)) return checkStatuses(c, commit);
   // The waiter takes no zero: these are the shortest waits that still look once.
   const shortest = ['--timeout', '0.001', '--grace', '0.001', '--interval', '1'];
   const r = spawnSync(process.execPath, [WAITER, '--repo', repo, '--pr', n, '--commit', commit, ...shortest], { env: run.env, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });

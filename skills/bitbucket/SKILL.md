@@ -77,8 +77,9 @@ The script refuses before it sends anything. What to do next:
 - **The head isn't `--head`, or it changed while it was being checked:** check the gate again on the new head; if the go-ahead was a yes for this pull request, ask again.
 - **Conflicts:** resolve them on the branch, push, and start again from `ci-wait`.
 - **Its target's own pull request has merged:** offer the human the `update-change --dest` the verdict gives, and start again on their yes.
-- **No finished pipeline:** run `ci-wait`, then the same command again. **Not green:** `ci-logs`.
-- **The base branch's `ci wait` is another CI:** the script can check only Bitbucket Pipelines, so this pull request can't go through `merge-change`, and nothing overrides that. Report it to the human with the `ci wait` value the verdict names; never merge it with twg.
+- **No finished pipeline, no check on the head, or a check still running:** run `ci-wait`, then the same command again. **Not green:** `ci-logs` for a pipeline; another CI's own page for its check.
+
+When the base branch's `ci wait` is the factory's waiter, the script checks the head's pipeline. When it is another command, the script reads the commit statuses Bitbucket shows on the head, which other CIs report through: it merges only when there is at least one and every one is successful.
 
 With `ci wait: none` on the base branch the script skips the green check and says so; [the gate](../full-send/references/merge-gate.md#the-gate)'s full local run on that head stands in.
 

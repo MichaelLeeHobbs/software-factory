@@ -634,11 +634,36 @@ describe('merge-change', () => {
       assert.deepEqual(writes(), []);
     });
   }
-  it('refuses a base branch whose CI is not Bitbucket Pipelines, before it looks for a run', () => {
-    const shas = mergeable({ profile: ['ci wait: node tools/wait-ci.mjs --pr <n>'] });
-    refuses(merge(shas), 1, 'green-head', /main's `ci wait` is `node tools\/wait-ci\.mjs --pr <n>`, and merge-change can check only Bitbucket Pipelines, so this pull request can't go through merge-change$/);
-    assert.deepEqual(writes(), []);
-    assert.equal(log().some((a) => a.startsWith('pipeline')), false);
+  describe('on a base branch whose CI is not Bitbucket Pipelines', () => {
+    const OTHER_CI = ['ci wait: node tools/wait-ci.mjs --pr <n>'];
+    const status = (state, sha, name = 'Jenkins') => ({ key: name.toLowerCase(), name, state, commit: { hash: sha }, url: `https://ci.example.test/${name}`, updated_on: new Date().toISOString() });
+    const withStatuses = (of) => mergeable({ profile: OTHER_CI, state: (s) => ({ bb: { pipelines: [], set: { _statuses: of(s) } } }) });
+
+    it("merges on the head's commit statuses, never looking for a pipeline", () => {
+      const shas = withStatuses((s) => [status('SUCCESSFUL', s.head), status('SUCCESSFUL', s.head, 'Lint'), status('FAILED', OTHER)]);
+      const r = merge(shas);
+      holds(r, /is merged into main/);
+      assert.equal(r.json.ci, 'Jenkins SUCCESSFUL, Lint SUCCESSFUL');
+      assert.equal(log().some((a) => a.startsWith('pipeline')), false);
+    });
+    for (const [what, of, why] of [
+      ['a head with no check', () => [], /[0-9a-f]{12} has no check: run ci-wait first$/],
+      ["a head with no check beside another commit's green one", () => [status('SUCCESSFUL', OTHER)], /has no check: run ci-wait first \(1 check shown, all on older commits\)/],
+      ['a check still running', (s) => [status('SUCCESSFUL', s.head, 'Lint'), status('INPROGRESS', s.head)], /has a check still running: run ci-wait first \(Jenkins INPROGRESS\)/],
+      ['a red check beside a green one', (s) => [status('SUCCESSFUL', s.head, 'Lint'), status('FAILED', s.head)], /is not green: Jenkins FAILED$/],
+      ['a stopped check', (s) => [status('STOPPED', s.head)], /is not green: Jenkins STOPPED$/],
+      ['a state it does not know', (s) => [status('PAUSED', s.head)], /can't tell whether [0-9a-f]{12} is green: Jenkins PAUSED$/],
+    ]) {
+      it(`refuses ${what} without sending a merge`, () => {
+        refuses(merge(withStatuses(of)), 1, 'green-head', why);
+        assert.deepEqual(writes(), []);
+      });
+    }
+    it('a check whose commit it cannot read exits 4 without sending a merge', () => {
+      const shas = withStatuses((s) => [status('SUCCESSFUL', s.head), { name: 'Jenkins', state: 'SUCCESSFUL' }]);
+      refuses(merge(shas), 4, 'green-head', /#7's checks are not a list, each with its state and commit/);
+      assert.deepEqual(writes(), []);
+    });
   });
 
   it('a base whose own pull request has not merged is not stacked, though a merged branch has its name in it', () => {
