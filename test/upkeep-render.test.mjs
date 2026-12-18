@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
 import { takeLock } from '../bin/upkeep-render.mjs';
 import { runScript } from './fixtures/run-script.mjs';
+import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tool = join(here, '..', 'bin', 'upkeep-render.mjs');
@@ -63,7 +64,7 @@ function repo() {
   isolateGit(dir);
   const root = join(dir, 'repo');
   initRepo(root);
-  return { dir, root: realpathSync.native(root) };
+  return { dir, root };
 }
 
 function write(root, rel, text) {
@@ -130,6 +131,21 @@ test('export refuses a target inside the repo, a non-empty target and an unknown
   }
   assert.equal(readFileSync(join(full, 'x.txt'), 'utf8'), 'x\n');
   assert.equal(existsSync(join(root, 'out')), false);
+});
+
+test('a --to or --out that is the 8.3 short spelling of a folder inside the repo is refused as inside the repo (#327)', (t) => {
+  const { dir, root } = repo();
+  write(root, 'a.txt', 'a\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '--quiet', '-m', 'one');
+  const inner = join(root, 'out-folder');
+  mkdirSync(inner);
+  const short = shortPath(inner);
+  if (!short) return t.skip(SHORT_SKIP);
+  assert.equal(run(['export', '--root', root, '--commit', 'HEAD', '--to', join(short, 'x')]).out.reason, 'inside_repo');
+  assert.equal(run(['snapshot', '--root', root, '--out', join(short, 'snap.json')]).out.reason, 'inside_repo');
+  assert.equal(existsSync(join(inner, 'x')), false);
+  assert.equal(run(['snapshot', '--root', root, '--out', join(dir, 'snap.json')]).exit, 0);
 });
 
 test('serve binds an OS-given port on 127.0.0.1, serves only its folder, and falls back to index.html for routes with --spa', async () => {
