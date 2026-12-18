@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -90,7 +90,8 @@ function checkouts(ignore) {
     commitAll(folder, 'base');
   });
   git(main, 'worktree', 'add', '--quiet', wt, '-b', 'wt');
-  return { main, wt };
+  // Git reports the main checkout by its long path; wt stays as built so a short TEMP is still exercised.
+  return { main: realpathSync.native(main), wt };
 }
 
 test('a linked worktree whose catalog folder git ignores uses the main checkout\'s, at the same repo path', () => {

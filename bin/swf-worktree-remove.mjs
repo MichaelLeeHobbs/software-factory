@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 import { isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { CleanError, worktreeClean } from './swf-worktree-clean.mjs';
-import { isInside, norm } from './swf-worktree-owners.mjs';
+import { isInside, longPath, norm } from './swf-worktree-owners.mjs';
 
 export const EXIT_KEPT = 2;
 
@@ -84,7 +84,8 @@ const kept = (worktree, reason, more = {}) => ({ worktree, removed: false, reaso
 
 export function removeWorktree(repo, wt, { builder = false, extra = [], remove = gitRemove, finish = removeTree } = {}) {
   const list = listWorktrees(repo);
-  const entry = list.find((w) => norm(w.path) === norm(wt));
+  const given = norm(longPath(wt));
+  const entry = list.find((w) => norm(longPath(w.path)) === given);
   if (!entry) return kept(wt, `not a worktree of ${repo}`);
   const worktree = resolve(entry.path);
   const home = `${norm(list[0].path)}/.claude/worktrees`;

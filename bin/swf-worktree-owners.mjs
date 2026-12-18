@@ -9,9 +9,9 @@
 // Prints JSON. Exit 0: no worktree has an owner. Exit 2: at least one has. Exit 1: it couldn't tell (`unknown` says
 // why), which must keep every worktree. Owners are not exhaustive: transcripts are read only for worktrees no record
 // already claims.
-import { createReadStream, readdirSync } from 'node:fs';
+import { createReadStream, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isMain } from './swf-cli.mjs';
 import { appRecords, runningSessions } from './swf-sessions.mjs';
 
@@ -31,6 +31,22 @@ export const norm = (p) =>
     .replace(/\/+$/, '')
     .toLowerCase();
 export const isInside = (path, worktree) => path === worktree || path.startsWith(`${worktree}/`);
+
+// The path with 8.3 short names written out, as git and the app spell it. `.native` because the JS realpathSync keeps
+// short names. A path that doesn't exist yet resolves through its nearest existing ancestor.
+export function longPath(p) {
+  if (process.platform !== 'win32' || typeof p !== 'string' || !p) return p;
+  const rest = [];
+  for (let dir = resolve(p); ; ) {
+    try {
+      return join(realpathSync.native(dir), ...rest);
+    } catch {}
+    const parent = dirname(dir);
+    if (parent === dir) return p;
+    rest.unshift(basename(dir));
+    dir = parent;
+  }
+}
 
 // A desktop session's live process and its app record are one session, keyed by the app's local_ id. Each reason the
 // list may be incomplete goes in `unknown`.

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,8 @@ function checkouts(ignore) {
     commitAll(folder, 'base');
   });
   git(main, 'worktree', 'add', '--quiet', wt, '-b', 'wt');
-  return { main, wt };
+  // Git reports the main checkout by its long path; wt stays as built so a short TEMP is still exercised.
+  return { main: realpathSync.native(main), wt };
 }
 
 test('from a linked worktree whose catalog git ignores, both lines land in the main checkout and none in the worktree (#178)', () => {
@@ -78,7 +79,7 @@ test('a worktree whose catalog is committed appends to its own, ending an unterm
   const ledger = join(wt, '.claude', 'clean-code', 'ledger.jsonl');
   mkdirSync(dirname(ledger), { recursive: true });
   writeFileSync(ledger, 'old line');
-  assert.deepEqual(append(['ledger', '--root', wt], RECORD).out, { t: 'appended', path: ledger, line: 2, shared: false });
+  assert.deepEqual(append(['ledger', '--root', wt], RECORD).out, { t: 'appended', path: join(realpathSync.native(wt), '.claude', 'clean-code', 'ledger.jsonl'), line: 2, shared: false });
   assert.equal(readFileSync(ledger, 'utf8'), `old line\n${RECORD}\n`);
 });
 

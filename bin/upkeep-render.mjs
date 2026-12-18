@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { isMain } from './swf-cli.mjs';
 import { hookStateDir } from './swf-config.mjs';
 import { isAlive, processStarts, sameProcess } from './swf-sessions.mjs';
+import { longPath } from './swf-worktree-owners.mjs';
 import { removeTree } from './swf-worktree-remove.mjs';
 import { catalogHome } from './upkeep-lib.mjs';
 
@@ -131,7 +132,7 @@ function linkModules(root, dir) {
 
 export function exportCommit({ root: given, commit, to, modules = false }) {
   const root = topLevel(given);
-  if (inside(root, to)) throw new RenderError('inside_repo', '--to must be outside the repo');
+  if (inside(longPath(root), longPath(to))) throw new RenderError('inside_repo', '--to must be outside the repo');
   if (existsSync(to) && readdirSync(to).length) throw new RenderError('not_empty', `${to} exists and is not empty`);
   let sha;
   try {
@@ -391,7 +392,7 @@ export async function main(argv) {
       print(removeExport(resolve(values.dir)));
       return 0;
     case 'snapshot': {
-      if (inside(topLevel(resolve(values.root)), values.out)) throw new RenderError('inside_repo', '--out must be outside the repo');
+      if (inside(longPath(topLevel(resolve(values.root))), longPath(values.out))) throw new RenderError('inside_repo', '--out must be outside the repo');
       const snap = snapshot(resolve(values.root));
       writeFileSync(resolve(values.out), `${JSON.stringify(snap)}\n`);
       print({ t: 'snapshot', head: snap.head, entries: Object.keys(snap.entries).length });

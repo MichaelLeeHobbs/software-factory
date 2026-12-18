@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
+import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(ROOT, 'hooks', 'commit-guard.mjs');
@@ -78,6 +79,13 @@ test('a session counts for the worktree it sits in, not the main checkout that h
   assert.ok(hook(`Set-Location "${linked}"; git commit -m x`, { tool: 'PowerShell', session: 'd' }));
   assert.ok(hook(`git commit -F - <<'EOF'\nAdd notes\nEOF`, { cwd: linked, session: 'e' }), 'a heredoc message still commits');
   assert.ok(hook(`git commit -m @'\nAdd notes\n'@`, { cwd: linked, tool: 'PowerShell', session: 'f' }), 'a here-string message still commits');
+});
+
+test("a live session whose recorded cwd is the 8.3 short form of the worktree counts for it", (t) => {
+  const short = shortPath(join(linked, 'src'));
+  if (!short) return t.skip(SHORT_SKIP);
+  liveSession('other', short);
+  assert.ok(hook('git commit -m x', { cwd: linked }));
 });
 
 test('commands that only mention a commit pass, even in a shared checkout', () => {
