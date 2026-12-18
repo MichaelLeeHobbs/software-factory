@@ -200,7 +200,7 @@ export function signedIn(run) {
   return part(run, me, '`twg user get` shows no accountId for the signed-in account', (u) => typeof u?.accountId === 'string' && u.accountId);
 }
 
-export const count =(n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+export const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 export const quoted = (names) => names.map((n) => `"${n}"`).join(', ');
 
 // Whether the newest of the comments already says the text. `exact` is how a comment differs from it, punctuation
