@@ -365,12 +365,19 @@ function pickTransition(c, transitions, from, target) {
     run.refuse(`moving to "${target}" requires ${needs}: ask the human for the value and pass it with --field "<name>=<value>"`, { requiredFields: options.map((o) => ({ transition: o.transition.id, fields: o.missing })) });
   }
   const takes = (o, g) => o.fields.some((f) => isField(f, g.name));
-  const chosen = usable.find((o) => !o.unlisted && given.every((g) => takes(o, g))) ?? usable.find((o) => o.unlisted);
+  // twg can't tell a global transition from one made for this move; a name like "In Progress -> Review" can (#334).
+  const named = (o) => typeof o.transition.name === 'string' && o.transition.name.toLowerCase().includes(from.toLowerCase());
+  const ranked = [...usable.filter(named), ...usable.filter((o) => !named(o))];
+  const fitting = ranked.filter((o) => !o.unlisted && given.every((g) => takes(o, g)));
+  const candidates = fitting.length ? fitting : ranked.filter((o) => o.unlisted);
+  const chosen = candidates[0];
   if (!chosen) {
     const stray = given.filter((g) => !usable.some((o) => takes(o, g)));
     const screens = quoted(unique(usable.flatMap((o) => o.fields.map((f) => f.name)))) || 'no field';
     run.refuse(`no transition to "${target}" takes ${quoted((stray.length ? stray : given).map((g) => g.name))}${stray.length ? '' : ' together'}: the screen lists ${screens}`);
   }
+  const tied = candidates.filter((o) => named(o) === named(chosen)).map((o) => o.transition.id);
+  if (tied.length > 1) run.note(`transitions ${tied.join(', ')} all reach "${target}" and their names don't single one out for "${from}", so ${chosen.transition.id}, the first Jira lists, was taken`);
   if (chosen.unlisted) run.note(`the screen of transition ${chosen.transition.id} has fields twg's output didn't list, so a required one could not be checked`);
   const { id, toName } = chosen.transition;
   const idOf = (name) => [...chosen.fields, ...editable].find((f) => isField(f, name))?.id ?? name;

@@ -242,6 +242,30 @@ describe('the transition', () => {
     assert.equal(writes()[0], moved(32));
   });
 
+  it('of two to the same status, takes the one named for the current status even when Jira lists it second', () => {
+    card('In Progress', { transitions: { [KEY]: [to('2', 'Review', { name: 'Review' }), to('9', 'Review', { name: 'in progress -> Review' })] } });
+    const r = run('review', KEY, '--reason', WHY);
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(writes()[0], moved(9));
+    assert.doesNotMatch((r.json.notes ?? []).join(), /all reach/);
+  });
+
+  it('of two whose names settle nothing, takes the first Jira lists and names both ids', () => {
+    card('In Progress', { transitions: { [KEY]: [to('2', 'Review', { name: 'Review' }), to('9', 'Review', { name: 'Send to review' })] } });
+    const r = run('review', KEY, '--reason', WHY);
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(writes()[0], moved(2));
+    assert.match(r.json.notes.join(), /transitions 2, 9 all reach "Review" and their names don't single one out for "In Progress", so 2, the first Jira lists, was taken/);
+  });
+
+  it('makes no tie note when one transition reaches the status', () => {
+    card('In Progress', { transitions: { [KEY]: [to('9', 'Review', { name: 'Review' })] } });
+    const r = run('review', KEY, '--reason', WHY);
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(writes()[0], moved(9));
+    assert.doesNotMatch((r.json.notes ?? []).join(), /all reach/);
+  });
+
   it('prefers one whose screen lists every given field, and passes the values on', () => {
     card('In Progress', { transitions: { [KEY]: [to('41', 'Done'), to('42', 'Done', needs('Resolution'))] } });
     const r = run('close', KEY, 'done', '--reason', WHY, '--field', 'Resolution=Fixed');
