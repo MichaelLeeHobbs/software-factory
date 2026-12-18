@@ -70,6 +70,8 @@ function bodyTexts(body, ticks = false) {
 export const bodyIs = (body, text) => bodyTexts(body).some((t) => essence(t) === essence(text));
 // Whether posting this text would repeat the body: only white space may differ, or "-1" would pass for "+1".
 export const bodyRepeats = (body, text) => bodyTexts(body).some((t) => evenSpaces(t) === evenSpaces(text));
+// Whether a reading of a body matches a pattern, which must have no `g` or `y` flag.
+export const bodyMatches = (body, pattern) => bodyTexts(body).some((t) => pattern.test(t));
 
 const FENCE = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*(`{3,}(?!.*`)|~{3,})(.*)$/;
 const FENCE_END = /^[ \t>]*(`{3,}|~{3,})$/;
