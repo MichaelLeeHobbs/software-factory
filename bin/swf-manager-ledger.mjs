@@ -7,10 +7,11 @@
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs open   [--date D] [--type general|scoped|send-it|global] [--scope <s>]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs can-archive (--owner <session id> | --ledger <path>)
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs close-ask --owner <session id> --ask <q-…> --how "answered via <where>" | "superseded by <card or PR>"
+//   node ~/.claude/swf/bin/swf-manager-ledger.mjs due-picks --owner <session id> [--now <ISO time>]
 //
 // Prints JSON. Exit 1: bad input or a ledger that can't be written. Exit 2 (can-archive): open rows remain.
 // Exit 3 (create --type global): another owner holds today's global ledger; prints { held: [{ path, slug, owner }] }.
-// Config: manager.ledgerHome in ~/.claude/swf/config.json (or the file in env SWF_CONFIG).
+// Config: manager.ledgerHome and (due-picks) manager.pickStandsAfter in ~/.claude/swf/config.json (or the file in env SWF_CONFIG).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -321,6 +322,67 @@ export function closeAsk({ home, owner, ask, how, time }) {
   return { path: ledger.path, ask, line };
 }
 
+const DURATION = /^(\d+)(m|h|d)$/;
+const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
+
+/** `manager.pickStandsAfter` in ms, or null for never; a bad value is named in `warning` and read as never. */
+export function pickStandsAfter(config) {
+  const raw = config.manager?.pickStandsAfter;
+  if (raw === undefined || raw === 'never') return { setting: 'never', ms: null };
+  const m = typeof raw === 'string' ? DURATION.exec(raw.trim()) : null;
+  if (m && Number(m[1]) > 0) return { setting: raw.trim(), ms: Number(m[1]) * UNIT_MS[m[2]] };
+  return {
+    setting: 'never',
+    ms: null,
+    warning: `manager.pickStandsAfter in the swf config must be a duration like 30m, 4h or 2d, or "never", not ${JSON.stringify(raw)}. Read as never.`,
+  };
+}
+
+const ASK_TAG = /\[ask ([0-9a-z]+)\b([^\]]*)\]/;
+const REVERSIBLE = /\breversible (\S+)/;
+// Date.parse reads "12-06" as 2001 and a time with no Z as local, either of which would make a pick due at once.
+const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
+const SNOOZED = /\bsnoozed \d{2}-\d{2}\b/;
+const MY_PICK = /\bMy pick: ([^,.\s]+)/;
+
+function decisionsPending(text) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^##\s+decisions pending\s*$/i.test(l));
+  if (start === -1) return [];
+  const end = lines.findIndex((l, i) => i > start && /^##\s/.test(l));
+  return lines.slice(start + 1, end === -1 ? lines.length : end).filter((l) => /^\s*\d+\.\s/.test(l));
+}
+
+// Only the caller's own Decisions pending entries marked reversible when asked; a row's ask (a child's question,
+// a merge) never times out, and a snoozed entry waits for the human.
+export function duePicks({ home, owner, config, now }) {
+  if (!owner) throw new UsageError('--owner <session id> is required.');
+  const after = pickStandsAfter(config);
+  const ledger = findLedgers({ home, owner }).at(-1);
+  if (!ledger) throw new UsageError(`No ledger is owned by ${owner}.`);
+  const result = { path: ledger.path, pickStandsAfter: after.setting, due: [], badMarks: [] };
+  if (after.warning) result.warning = after.warning;
+  if (after.ms === null) return result;
+  for (const line of decisionsPending(readFileSync(ledger.path, 'utf8'))) {
+    const tag = ASK_TAG.exec(line);
+    const mark = tag && REVERSIBLE.exec(tag[2]);
+    if (!mark || SNOOZED.test(line)) continue;
+    if (/^\s*chat\b/.test(tag[2])) {
+      result.badMarks.push({ ask: tag[1], line: line.trim(), reason: 'a chat ask is a go-ahead and never stands' });
+      continue;
+    }
+    const askedAt = UTC_TIME.test(mark[1]) ? Date.parse(mark[1]) : NaN;
+    if (Number.isNaN(askedAt)) {
+      result.badMarks.push({ ask: tag[1], line: line.trim(), reason: `"${mark[1]}" is not a UTC time like 2026-12-06T10:00:00Z` });
+      continue;
+    }
+    const dueAt = askedAt + after.ms;
+    if (dueAt > now.getTime()) continue;
+    result.due.push({ ask: tag[1], pick: MY_PICK.exec(line)?.[1] ?? null, askedAt: mark[1], dueAt: new Date(dueAt).toISOString(), line: line.trim() });
+  }
+  return result;
+}
+
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const opts = {};
@@ -371,8 +433,16 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
         print(closeAsk({ home, owner: opts.owner, ask: opts.ask, how: opts.how, time }));
         return 0;
       }
+      case 'due-picks': {
+        const now = opts.now === undefined ? new Date() : new Date(opts.now);
+        if (Number.isNaN(now.getTime())) throw new UsageError(`--now must be an ISO time, got "${opts.now}".`);
+        const result = duePicks({ home, owner: opts.owner, config: readConfig(configPath(env)), now });
+        print(result);
+        if (result.warning) err(result.warning);
+        return 0;
+      }
       default:
-        throw new UsageError('Usage: swf-manager-ledger.mjs home | name | create | open | can-archive | close-ask (see the file header).');
+        throw new UsageError('Usage: swf-manager-ledger.mjs home | name | create | open | can-archive | close-ask | due-picks (see the file header).');
     }
   } catch (e) {
     err(e.message);
