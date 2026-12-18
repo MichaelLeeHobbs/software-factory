@@ -142,10 +142,10 @@ describe('usage, profile and config errors exit 2 before any twg call', () => {
     assert.deepEqual([ctx.helpCalls(), ctx.state().log], [[], undefined]);
   });
 
-  it('a swf config that is not JSON stops start before it writes', () => {
+  it('a swf config that is not JSON stops a write before any twg call', () => {
     card('To Do', { config: '{' });
-    refuses(run('start', KEY), 2, 'start-date', /not valid JSON/);
-    assert.deepEqual(writes(), []);
+    refuses(run('start', KEY), 2, 'config', /not valid JSON/);
+    assert.deepEqual([ctx.helpCalls(), ctx.state().log], [[], undefined]);
   });
 });
 

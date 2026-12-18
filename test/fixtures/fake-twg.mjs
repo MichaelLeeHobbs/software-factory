@@ -11,6 +11,7 @@
 //
 // For swf-card, whose shapes are written by hand, not recorded:
 //   comments: { KEY: [{ body, created }] }, commentShape: 'plain' | 'html' | 'adf'   descriptions are always 'adf'
+//   commentsCut: true   comments come as one page of Jira's paged shape, { comments, startAt, maxResults, total }, one short
 //   people: [{ accountId, name, email }]   what `user search` finds by a part of the name or the start of the address, and who a [~accountId:<id>] can notify;
 //     `hiddenEmail` is an address it finds but doesn't show under a name swf-card knows
 //   alterComment: [from, to]   a comment is kept with this change
@@ -201,7 +202,10 @@ else if (cmd === 'jira workitem get') {
   const key = args[3];
   const known = state.fields?.[key] ?? {};
   const data = { key, ...Object.fromEntries(opts('--field').filter((f) => f in known).map((f) => [f, known[f]])) };
-  if (used.has('--comments')) data.comments = (state.comments?.[key] ?? []).map((c) => ({ ...c, body: BODIES[state.commentShape ?? 'plain'](c.body) }));
+  if (used.has('--comments')) {
+    data.comments = (state.comments?.[key] ?? []).map((c) => ({ ...c, body: BODIES[state.commentShape ?? 'plain'](c.body) }));
+    if (state.commentsCut) data.comments = { comments: data.comments, startAt: 0, maxResults: data.comments.length, total: data.comments.length + 1 };
+  }
   if (used.has('--remote-links')) data.remoteLinks = state.remoteLinks?.[key] ?? [];
   print(state.getShape === 'items' ? { items: [{ input: key, ok: true, data }] } : [data]);
   afterCall('get');

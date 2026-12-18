@@ -15,11 +15,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isMain } from './swf-cli.mjs';
 import { configPath, readConfig as readConfigFile } from './swf-config.mjs';
+import { boardOf, readOnlyRefusal, readSiteRules } from './swf-site-rules.mjs';
 import { runTwg, twgJson, TwgError } from './twg-json.mjs';
 
 export const SESSIONS_FIELD_NAME = 'Claude Sessions';
 export const START_DATE_FIELD_NAME = 'Start date';
-export const EXIT = Object.freeze({ ok: 0, usage: 2, noField: 3, twg: 4, lost: 5, auth: 77 });
+export const EXIT = Object.freeze({ ok: 0, refused: 1, usage: 2, noField: 3, twg: 4, lost: 5, auth: 77 });
 const ATTEMPTS = 4;
 
 // What this script sends, for swf-card.mjs doctor's flag check.
@@ -33,12 +34,16 @@ export const USAGE = `Usage: jira-claude-session.mjs discover KEY | add|remove K
 
   discover KEY   find the "${SESSIONS_FIELD_NAME}" and "${START_DATE_FIELD_NAME}" field ids from KEY's edit metadata
                  and cache them in the swf config as jira.sessionsField / jira.startDateField
-                 (null when the site has none)
-  add|remove     add or remove one session id, keeping every other id
+                 (null when the site has none); it writes only the local config, so the site file
+                 (jira.siteFile) is not checked
+  add|remove     add or remove one session id, keeping every other id, unless the site file makes
+                 the card's board read-only
 
 Exit codes:
   0   done (prints the result as JSON)
-  2   usage error, a bad config file, or no field id known yet (run discover)
+  1   the site file makes the card's board read-only
+  2   usage error, a bad config file, a missing or broken site file, or no field id known yet
+      (run discover)
   3   the site has no "${SESSIONS_FIELD_NAME}" field (jira.sessionsField is null): a claim is
       assignee + Start date only
   4   twg failed: a read or update was refused or printed something unexpected (an archived card
@@ -160,6 +165,15 @@ export function changeSession(op, key, id, { field, env = process.env } = {}) {
   return { key, op, changed: true, ok: false, missed: true, attempts: ATTEMPTS };
 }
 
+// swf-card.mjs claim and release check the site file before they call changeSession, so only a direct run checks here.
+function checkSite(key, env) {
+  const site = readSiteRules(readConfig(configPath(env)).jira);
+  if (!site) return;
+  if (site.problem) throw new Failure(`The site file ${site.file} (jira.siteFile in the swf config) refuses every write until it is fixed: ${site.problem}`, EXIT.usage);
+  const readOnly = readOnlyRefusal(site, [boardOf(key)]);
+  if (readOnly) throw new Failure(readOnly, EXIT.refused);
+}
+
 export function main(argv, env = process.env) {
   const args = [...argv];
   let flag;
@@ -173,6 +187,7 @@ export function main(argv, env = process.env) {
   if (op === 'discover' && key && !id) return { result: discover(key, { env }), status: EXIT.ok };
   // A session id is one token; a title passed by mistake has spaces.
   if (!['add', 'remove'].includes(op) || !key || !/^[\w.:-]+$/.test(id ?? '')) throw new Failure(USAGE, EXIT.usage);
+  checkSite(key, env);
   const result = changeSession(op, key, id, { field: resolveSessionsField({ flag, env, key }), env });
   return { result, status: result.ok ? EXIT.ok : EXIT.lost };
 }
