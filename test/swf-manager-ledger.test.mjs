@@ -10,6 +10,7 @@ import {
   closeAsk,
   closedAsks,
   createLedger,
+  duePicks,
   EXIT_LEDGER_HELD,
   EXIT_OPEN_ROWS,
   LedgerHeldError,
@@ -17,6 +18,7 @@ import {
   managerName,
   openRows,
   parseLedger,
+  pickStandsAfter,
   scopeSlug,
 } from '../bin/swf-manager-ledger.mjs';
 import { runScript } from './fixtures/run-script.mjs';
@@ -364,6 +366,81 @@ describe('close-ask', () => {
     const r = cli('close-ask', '--owner', 'local_a', '--ask', ask, '--how', 'answered via the child');
     assert.equal(r.status, 0, r.stderr);
     assert.match(JSON.parse(r.stdout).line, /^- \d\d:\d\d closed q-[0-9a-f]{8}: answered via the child$/);
+  });
+});
+
+describe('due-picks', () => {
+  const ASKED = '2026-12-06T10:00:00Z';
+  const NOW = new Date('2026-12-06T14:30:00Z');
+  const writeDecisions = (owner, lines, date = DATE) => {
+    const file = writeLedger(date, owner === 'local_a' ? 'general' : `general-${owner}`, { owner, type: 'general' }, [
+      row('APP-9', 'blocked', `answer in child: the URL [ask 4c11f0 todo done v1 reversible ${ASKED}]`),
+    ]);
+    const text = readFileSync(file, 'utf8').replace('| not | a | run |\r\n| --- | --- | --- |\r\n| x | y | running |', lines.join('\r\n'));
+    writeFileSync(file, `${text}\r\n## Corrections\r\n\r\n1. not a decision [ask 000000 chat v1 reversible ${ASKED}]\r\n`);
+    return file;
+  };
+  const due = (pickStandsAfter, now = NOW, owner = 'local_a') => duePicks({ home, owner, config: { manager: { pickStandsAfter } }, now });
+
+  test('unset or never: nothing is ever due, even long past the asked time', () => {
+    writeDecisions('local_a', [`1. Name it? a. x, b. y. My pick: a, shorter. [ask a7f3c1 choice a,b v1 reversible ${ASKED}]`]);
+    const later = new Date('2027-06-01T00:00:00Z');
+    assert.deepEqual(duePicks({ home, owner: 'local_a', config: {}, now: later }).due, []);
+    assert.deepEqual(due('never', later).due, []);
+  });
+  test('lists only own reversible Decisions pending entries past their time, with the pick', () => {
+    writeDecisions('local_a', [
+      `1. Name it? a. x, b. y. My pick: b, shorter. [ask a7f3c1 choice a,b v1 reversible ${ASKED}]`,
+      '2. Keep APP-1? yes or no. My pick: no, unused. [ask 9e02bd yesno yes,no v1]',
+      '3. Order? a. one, b. two. My pick: a. [ask 1b2c3d choice a,b v2 reversible 2026-12-06T14:00:00Z]',
+      `4. Default? yes or no. My pick: yes. [ask 5e6f70 yesno yes,no reversible ${ASKED}]`,
+    ]);
+    writeDecisions('local_b', [`1. Other's? a. x, b. y. My pick: a. [ask bbbbbb choice a,b v1 reversible ${ASKED}]`]);
+    const r = due('4h');
+    assert.deepEqual(
+      r.due.map((d) => [d.ask, d.pick, d.dueAt]),
+      [
+        ['a7f3c1', 'b', '2026-12-06T14:00:00.000Z'],
+        ['5e6f70', 'yes', '2026-12-06T14:00:00.000Z'],
+      ],
+    );
+    assert.equal(r.pickStandsAfter, '4h');
+    assert.equal(due('29m').due.some((d) => d.ask === '1b2c3d'), true);
+  });
+  test('an entry is due exactly at its time, not a minute before', () => {
+    writeDecisions('local_a', [`1. Name it? My pick: a. [ask a7f3c1 choice a,b v1 reversible ${ASKED}]`]);
+    assert.equal(due('1d', new Date('2026-12-07T09:59:00Z')).due.length, 0);
+    assert.equal(due('1d', new Date('2026-12-07T10:00:00Z')).due.length, 1);
+  });
+  test('a snoozed entry waits for the human, and a mark whose time does not parse is reported', () => {
+    writeDecisions('local_a', [
+      `1. Name it? My pick: a. [ask a7f3c1 choice a,b v1 reversible ${ASKED}] snoozed 12-06`,
+      '2. Order? My pick: b. [ask 1b2c3d choice a,b v1 reversible 10:00]',
+    ]);
+    const r = due('1h');
+    assert.deepEqual(r.due, []);
+    assert.deepEqual(r.badMarks.map((b) => b.ask), ['1b2c3d']);
+  });
+  test('a bad setting is named and read as never', () => {
+    writeDecisions('local_a', [`1. Name it? My pick: a. [ask a7f3c1 choice a,b v1 reversible ${ASKED}]`]);
+    for (const bad of ['tomorrow', '4 hours', '0h', 4, '-1h']) {
+      const r = due(bad);
+      assert.deepEqual([r.due, r.pickStandsAfter], [[], 'never'], String(bad));
+      assert.match(r.warning, /^manager\.pickStandsAfter in the swf config must be a duration/);
+    }
+    assert.equal(pickStandsAfter({ manager: { pickStandsAfter: '90m' } }).ms, 90 * 60_000);
+  });
+  test('the CLI reads the setting from the config, takes --now, and warns on stderr', () => {
+    writeDecisions('local_a', [`1. Name it? My pick: a. [ask a7f3c1 choice a,b v1 reversible ${ASKED}]`]);
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ manager: { ledgerHome: home, pickStandsAfter: '2h' } }));
+    const r = cli('due-picks', '--owner', 'local_a', '--now', '2026-12-06T12:00:00Z');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).due.map((d) => d.ask), ['a7f3c1']);
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ manager: { ledgerHome: home, pickStandsAfter: 'soon' } }));
+    const bad = cli('due-picks', '--owner', 'local_a', '--now', '2026-12-06T12:00:00Z');
+    assert.equal(bad.status, 0, bad.stderr);
+    assert.match(bad.stderr, /manager\.pickStandsAfter/);
+    assert.equal(cli('due-picks', '--owner', 'local_a', '--now', 'later').status, 1);
   });
 });
 
