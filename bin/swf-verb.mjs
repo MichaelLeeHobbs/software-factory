@@ -54,7 +54,7 @@ const TOO_LONG = new Set(['ENAMETOOLONG', 'E2BIG']);
 
 const isAuth = (status, text) => status === EXIT.auth || /\bAUTH_INVALID\b|"statusCode":\s*401\b/.test(text);
 // Only the root help lists these global flags.
-const ROOT_FLAGS = ['-o', '--output-summary'];
+export const ROOT_FLAGS = ['-o', '--output-summary'];
 
 // The failure twg can print while exiting 0, else null.
 function refusalIn(stdout) {
@@ -190,6 +190,32 @@ export class VerbRun {
 export function part(run, value, what, ok) {
   if (!ok(value)) run.twgFailed(`twg's output has changed: ${what}`, value ?? null);
   return value;
+}
+
+export const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+export const quoted = (names) => names.map((n) => `"${n}"`).join(', ');
+
+// Whether the newest of the comments already says the text. `exact` is how a comment differs from it, punctuation
+// counted, or null.
+export const newestSays = (comments, exact) => comments.length > 0 && exact(comments.at(-1)) === null;
+
+// A posted comment read back from the comments before and after it, oldest first. `says` is whether a comment has the
+// text's words, `gap` how one differs in words and `exact` with punctuation too (null when it doesn't); `field` names
+// the read-back count; `where` is what holds the comments. Refuses unless more comments say it than before, and returns
+// the newest that does.
+export function confirmComment(run, { before, after, says, gap, exact, field, where }) {
+  const matching = after.filter(says);
+  run.detail.readBack[field] = matching.length;
+  if (matching.length <= before.filter(says).length) {
+    const arrived = after.length > before.length || JSON.stringify(after.at(-1)) !== JSON.stringify(before.at(-1));
+    const differs = arrived ? gap(after.at(-1)) : null;
+    if (differs) run.refuse(`the comment was posted, but reads differently: ${differs}. Don't post it again`);
+    run.refuse(arrived ? `the newest comment has this text, but no more comments have it than before: look at ${where} before you post it again` : 'the comment is not there');
+  }
+  const shown = matching.at(-1);
+  const differs = exact(shown);
+  if (differs !== null) run.note(`the comment has every word, but its punctuation, symbols, tick boxes or links differ: ${differs}. Don't post it again`);
+  return shown;
 }
 
 export const usage = (message) => {

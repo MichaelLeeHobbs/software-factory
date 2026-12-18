@@ -65,7 +65,7 @@ function bodyFile(text) {
   return file;
 }
 
-const isWrite = (a) => /^jira workitem (create|update|comment create|link workitem) /.test(a.join(' ')) || a.includes('--transition-id');
+const isWrite = (a) => /^jira workitem (create|update|comment create|link workitem|link pr) /.test(a.join(' ')) || a.includes('--transition-id');
 const writeCalls = () => (ctx.state().log ?? []).filter(isWrite).map((a) => a.slice(2));
 const writes = () => writeCalls().map((a) => a.join(' '));
 const statusNow = () => ctx.state().fields[KEY].status.name;
@@ -847,6 +847,669 @@ it("a card on another board uses that board's statuses and says so", () => {
   const r = run('start', other);
   refuses(r, 1, 'transition', /the board OTHER has no "In Progress" status; it has "Backlog"$/);
   assert.match(r.json.notes.join(), /on the board OTHER, not the profile's PROJ/);
+});
+
+// A To Do card with these fields, labels and assignee empty unless given; `meta` adds to its edit screen.
+function onBoard(fields = {}, { meta = [], others = {}, ...rest } = {}) {
+  const base = (extra) => ({ status: status('To Do'), [DATE]: null, issuelinks: [], labels: [], assignee: null, ...extra });
+  card('To Do', {
+    ...rest,
+    fields: { [KEY]: base(fields), ...Object.fromEntries(Object.entries(others).map(([k, f]) => [k, base(f)])) },
+    meta: { [KEY]: [{ id: 'summary', name: 'Summary' }, ...meta], ...Object.fromEntries(Object.keys(others).map((k) => [k, [{ id: 'summary' }]])) },
+  });
+}
+const fieldsNow = (key = KEY) => ctx.state().fields[key];
+const queried = () => (ctx.state().log ?? []).filter((a) => a.join(' ').startsWith('jira workitem query ')).map((a) => a[a.indexOf('--jql') + 1]);
+const issue = (key, extra = {}) => ({ key, summary: `Card ${key}`, status: { name: 'To Do' }, labels: [], assignee: null, ...extra });
+
+describe('search', () => {
+  it('finds the open cards and those finished in the last 26 weeks, newest first, one row each', () => {
+    onBoard({}, { queries: { 'project = "PROJ"': [[issue('PROJ-2', { labels: ['bug'], assignee: { displayName: 'Ann Lee' } })]] } });
+    const r = run('search');
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(r.line, 'OK search PROJ found 1 card');
+    assert.equal(r.json.jql, 'project = "PROJ" AND (statusCategory != Done OR resolved >= -26w) ORDER BY updated DESC');
+    assert.deepEqual(r.json.cards, [{ key: 'PROJ-2', title: 'Card PROJ-2', state: 'To Do', labels: ['bug'], assignee: 'Ann Lee' }]);
+  });
+
+  it('escapes the words and values it puts in the JQL', () => {
+    onBoard();
+    const r = run('search', 'say "hi" \\ there', '--label', 'a,b', '--state', 'open', '--assignee', 'me');
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(queried(), ['project = "PROJ" AND text ~ "say \\"hi\\" \\\\ there" AND labels = "a" AND labels = "b" AND statusCategory != Done AND assignee = currentUser() ORDER BY updated DESC']);
+  });
+
+  it('pages up to --limit and says when the list is cut', () => {
+    onBoard({}, { blocked: [[issue('PROJ-2'), issue('PROJ-3')], [issue('PROJ-4'), issue('PROJ-5')]] });
+    const r = run('search', '--limit', '3', '--state', 'all');
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /found 3 cards; the list is cut at 3/);
+    assert.deepEqual(r.json.cards.map((c) => c.key), ['PROJ-2', 'PROJ-3', 'PROJ-4']);
+    const limits = ctx.state().log.filter((a) => a[2] === 'query').map((a) => a[a.indexOf('-n') + 1]);
+    assert.deepEqual(limits, ['3', '1']);
+  });
+
+  it('finds the cards a session claimed by its mark', () => {
+    onBoard({}, { config: { jira: { sessionsField: 'customfield_9' } } });
+    assert.equal(run('search', '--claimed-by', 'sess-1').exit, 0);
+    assert.match(queried()[0], /AND cf\[9\] = "sess-1" ORDER BY/);
+  });
+
+  it('finds no claimed cards on a site with no Claude Sessions field, without a query', () => {
+    onBoard({}, { config: { jira: { sessionsField: null } } });
+    const r = run('search', '--claimed-by', 'sess-1');
+    assert.equal(r.line, 'OK search PROJ found no cards');
+    assert.deepEqual(queried(), []);
+  });
+
+  it('narrows to the cards twg finds similar, leaving the card itself out', () => {
+    onBoard({}, { similar: { 'PROJ-7': [{ key: 'PROJ-7' }, { key: 'PROJ-2' }] } });
+    assert.equal(run('search', '--similar', 'PROJ-7').exit, 0);
+    assert.match(queried()[0], /AND key in \("PROJ-2"\) ORDER BY/);
+  });
+
+  it('refuses a name that finds someone else', () => {
+    onBoard({}, { people: [ANN_TWO] });
+    refuses(run('search', '--assignee', 'nn Lee'), 1, 'assignee', /finds only Ann Leeds/);
+    assert.deepEqual(queried(), []);
+  });
+
+  for (const [args, why] of [
+    [['--state', 'closed'], /--state takes open, done or all/],
+    [['--limit', '0'], /--limit takes a whole number/],
+    [['--label', 'two words'], /"two words" is not a label/],
+    [['--similar', 'nope'], /--similar takes a card key/],
+  ]) {
+    it(`exits 2 on ${args.join(' ')}`, () => {
+      onBoard();
+      refuses(run('search', ...args), 2, 'args', why);
+      assert.equal(ctx.state().log, undefined);
+    });
+  }
+});
+
+describe('read', () => {
+  const SESSIONS = 'customfield_9';
+  const full = (extra = {}) => ({
+    summary: 'Title',
+    description: adf('The body'),
+    labels: ['bug'],
+    assignee: { accountId: 'acc-1', displayName: 'Ann Lee' },
+    parent: { key: 'PROJ-40' },
+    issuelinks: [{ type: { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }, outwardIssue: { key: 'PROJ-3' } }],
+    [SESSIONS]: ['sess-1'],
+    ...extra,
+  });
+  const board = (opts = {}) =>
+    onBoard(full(), {
+      config: { jira: { sessionsField: SESSIONS } },
+      comments: { [KEY]: [{ body: 'Hi', created: '2026-01-02' }] },
+      remoteLinks: { [KEY]: [{ object: { url: 'https://github.com/acme/app/pull/3', title: 'PR 3' } }] },
+      queries: { 'parent = "PROJ-1"': [[issue('PROJ-5')]] },
+      ...opts,
+    });
+
+  it('prints every part of the card', () => {
+    board();
+    const r = run('read', KEY);
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(r.line, 'OK read PROJ-1 read the card');
+    assert.deepEqual(r.json.cards, [
+      {
+        key: KEY,
+        title: 'Title',
+        state: 'To Do',
+        category: 'todo',
+        body: 'The body',
+        labels: ['bug'],
+        assignee: { id: 'acc-1', name: 'Ann Lee' },
+        parent: 'PROJ-40',
+        links: [{ type: 'Blocks', phrase: 'blocks', key: 'PROJ-3' }],
+        sessions: ['sess-1'],
+        comments: [{ author: null, created: '2026-01-02', body: 'Hi' }],
+        remoteLinks: [{ url: 'https://github.com/acme/app/pull/3', title: 'PR 3' }],
+        children: [{ key: 'PROJ-5', title: 'Card PROJ-5', state: 'To Do' }],
+        archived: false,
+      },
+    ]);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('--out writes the JSON to the file and leaves the bodies out of what it prints', () => {
+    board();
+    const out = join(ctx.dir, 'cards.json');
+    const r = run('read', KEY, '--out', out);
+    assert.equal(r.exit, 0, r.line);
+    const [written] = JSON.parse(readFileSync(out, 'utf8'));
+    assert.equal(written.body, 'The body');
+    assert.equal(written.comments[0].body, 'Hi');
+    assert.equal(r.json.cards[0].body, undefined);
+    assert.deepEqual(r.json.cards[0].comments, [{ author: null, created: '2026-01-02' }]);
+  });
+
+  it('names a part it could not read, exits 4 and prints the rest, never the part as empty', () => {
+    board({ refuse: [{ call: 'jira workitem get', flag: '--remote-links', stderr: 'HTTP 500' }] });
+    const r = run('read', KEY);
+    refuses(r, 4, 'read', /could not read PROJ-1's remote links/);
+    assert.equal(r.json.cards[0].remoteLinks, undefined);
+    assert.equal(r.json.cards[0].title, 'Title');
+    assert.match(r.json.cards[0].unread[0].error, /HTTP 500/);
+  });
+
+  it('names the session marks as unread when no field id is known yet', () => {
+    board({ config: undefined });
+    const r = run('read', KEY);
+    refuses(r, 4, 'read', /could not read PROJ-1's session marks/);
+    assert.equal(r.json.cards[0].sessions, undefined);
+  });
+
+  it('says a card with nothing editable is archived', () => {
+    board();
+    const state = ctx.state();
+    state.meta[KEY] = [];
+    writeFileSync(ctx.env.FAKE_TWG_STATE, JSON.stringify(state));
+    assert.equal(run('read', KEY).json.cards[0].archived, true);
+  });
+});
+
+describe('set', () => {
+  const SPRINT = 'customfield_20';
+  const POINTS = 'customfield_21';
+  const META = [{ id: 'priority', name: 'Priority' }, { id: 'duedate', name: 'Due date' }, { id: SPRINT, name: 'Sprint' }, { id: POINTS, name: 'Story point estimate' }, { id: 'components', name: 'Components' }];
+  const plan = (fields = {}, opts = {}) => onBoard({ priority: { name: 'Medium' }, duedate: null, [SPRINT]: null, [POINTS]: null, components: [{ name: 'UI' }], ...fields }, { meta: META, ...opts });
+
+  for (const [field, value, line, sent, check] of [
+    ['priority', 'High', 'priority Medium → High', `update --id ${KEY} --priority High`, (f) => assert.deepEqual(f.priority, { name: 'High' })],
+    ['due', '2027-01-05', 'due none → 2027-01-05', `update --id ${KEY} --due-date 2027-01-05`, (f) => assert.equal(f.duedate, '2027-01-05')],
+    ['sprint', 'Sprint 4', 'sprint none → Sprint 4', `update --id ${KEY} --sprint Sprint 4`, (f) => assert.equal(f[SPRINT][0].name, 'Sprint 4')],
+    ['estimate', '3', 'estimate none → 3', `update --id ${KEY} --story-points 3`, (f) => assert.equal(f[POINTS], 3)],
+    ['component', '+API', 'component UI → UI, API', `update --id ${KEY} --add-components API`, (f) => assert.deepEqual(f.components, [{ name: 'UI' }, { name: 'API' }])],
+    ['component', '-UI', 'component UI → none', `update --id ${KEY} --remove-components UI`, (f) => assert.deepEqual(f.components, [])],
+  ]) {
+    it(`${field} ${value} writes it once, reads it back, and a rerun writes nothing`, () => {
+      plan();
+      const r = run('set', KEY, field, value);
+      assert.equal(r.exit, 0, r.line);
+      assert.equal(r.line, `OK set ${KEY} ${line}`);
+      assert.deepEqual(writes(), [sent]);
+      check(fieldsNow());
+      const again = run('set', KEY, field, value);
+      assert.equal(again.exit, 0, again.line);
+      assert.match(again.line, /nothing written/);
+      assert.equal(writes().length, 1);
+    });
+  }
+
+  it('none clears the due date and the sprint', () => {
+    plan({ duedate: '2027-01-05', [SPRINT]: [{ name: 'Sprint 4' }] });
+    assert.equal(run('set', KEY, 'due', 'none').line, `OK set ${KEY} due 2027-01-05 → none`);
+    assert.equal(run('set', KEY, 'sprint', 'none').line, `OK set ${KEY} sprint Sprint 4 → none`);
+    assert.deepEqual(writes(), [`update --id ${KEY} --due-date none`, `update --id ${KEY} --sprint none`]);
+  });
+
+  for (const [args, step, why] of [
+    [['milestone', 'v2'], 'field', /no milestone/],
+    [['priority', 'none'], 'field', /can't clear the priority/],
+    [['component', 'none'], 'field', /-<name> to remove one/],
+  ]) {
+    it(`refuses ${args.join(' ')} before any write`, () => {
+      plan();
+      refuses(run('set', KEY, ...args), 1, step, why);
+      assert.deepEqual(writes(), []);
+    });
+  }
+
+  it("refuses, naming the field, when the card's edit screen lacks it", () => {
+    onBoard({}, { meta: [{ id: 'priority', name: 'Priority' }] });
+    refuses(run('set', KEY, 'sprint', 'Sprint 4'), 1, 'field', /edit screen has no Sprint field/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('exits 2 on a value of the wrong form', () => {
+    plan();
+    refuses(run('set', KEY, 'due', 'next week'), 2, 'args', /due takes YYYY-MM-DD/);
+    refuses(run('set', KEY, 'colour', 'red'), 2, 'args', /set takes priority/);
+  });
+
+  it('exits 1 at the read-back when Jira loses the write', () => {
+    plan({}, { drop: [{ call: 'jira workitem update', flag: '--due-date' }] });
+    refuses(run('set', KEY, 'due', '2027-01-05'), 1, 'read-back', /due reads none, not 2027-01-05/);
+  });
+
+  describe('size', () => {
+    const SIZE = 'customfield_30';
+    const options = [{ value: 'Small' }, { value: 'S' }, { value: 'M' }];
+
+    it('writes an option field with the option named like the size', () => {
+      onBoard({ [SIZE]: null }, { meta: [{ id: SIZE, name: 'T-shirt', schema: { type: 'option' }, allowedValues: options }], profile: [`size: field ${SIZE}`] });
+      const r = run('set', KEY, 'size', 'm');
+      assert.equal(r.exit, 0, r.line);
+      assert.deepEqual(writes(), [`update --id ${KEY} --field ${SIZE}={"value":"M"}`]);
+      assert.equal(r.line, `OK set ${KEY} size none → M`);
+      assert.match(run('set', KEY, 'size', 'M').line, /nothing written/);
+      assert.equal(writes().length, 1);
+    });
+
+    it('writes a text field with the size name', () => {
+      onBoard({ [SIZE]: null }, { meta: [{ id: SIZE, name: 'Size', schema: { type: 'string' } }], profile: [`size: field ${SIZE}`] });
+      assert.equal(run('set', KEY, 'size', 'L').exit, 0);
+      assert.equal(fieldsNow()[SIZE], 'L');
+    });
+
+    for (const [meta, why] of [
+      [{ id: SIZE, name: 'Size', schema: { type: 'number' } }, /of type number, which can't hold a size/],
+      [{ id: SIZE, name: 'Size', schema: { type: 'option' }, allowedValues: [{ value: 'Big' }] }, /allows "Big", none of them S/],
+      [null, /edit screen has no field customfield_30/],
+    ]) {
+      it(`refuses a field that can't take it: ${why.source}`, () => {
+        onBoard({ [SIZE]: null }, { meta: meta ? [meta] : [], profile: [`size: field ${SIZE}`] });
+        refuses(run('set', KEY, 'size', 'S'), 1, 'field', why);
+        assert.deepEqual(writes(), []);
+      });
+    }
+
+    it('as a label adds the new one before removing the old, keeping the other labels', () => {
+      onBoard({ labels: ['size-s', 'keep'] }, { profile: ['size: label size-*'] });
+      const r = run('set', KEY, 'size', 'L');
+      assert.equal(r.exit, 0, r.line);
+      assert.equal(r.line, `OK set ${KEY} size size-s → size-l`);
+      assert.deepEqual(writes(), [`update --id ${KEY} --add-labels size-l`, `update --id ${KEY} --remove-labels size-s`]);
+      assert.deepEqual(fieldsNow().labels, ['keep', 'size-l']);
+      assert.match(run('set', KEY, 'size', 'L').line, /nothing written/);
+      assert.equal(writes().length, 2);
+    });
+
+    it('as a label says when two are left because the removal failed', () => {
+      onBoard({ labels: ['size-s'] }, { profile: ['size: label size-*'], refuse: [{ call: 'jira workitem update', flag: '--remove-labels', stderr: 'HTTP 500' }] });
+      const r = run('set', KEY, 'size', 'L');
+      refuses(r, 1, 'set', /it has 2 size labels, size-s, size-l: remove all but size-l/);
+    });
+
+    it('refuses with no size line, or a size the profile lacks, before any call', () => {
+      onBoard();
+      refuses(run('set', KEY, 'size', 'S'), 1, 'field', /no `size` line/);
+      assert.equal(ctx.state().log, undefined);
+      ctx.cleanup();
+      onBoard({}, { profile: ['size: label size-*'] });
+      refuses(run('set', KEY, 'size', 'XL'), 1, 'field', /"XL" is not one of the profile's sizes: S M L/);
+      assert.equal(ctx.state().log, undefined);
+    });
+  });
+});
+
+describe('label and unlabel', () => {
+  it('label adds only the missing labels and keeps the others', () => {
+    onBoard({ labels: ['keep', 'a'] });
+    const r = run('label', KEY, 'a,b');
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(writes(), [`update --id ${KEY} --add-labels b`]);
+    assert.deepEqual(fieldsNow().labels, ['keep', 'a', 'b']);
+    assert.match(run('label', KEY, 'a,b').line, /already has a, b: nothing written/);
+    assert.equal(writes().length, 1);
+  });
+
+  it('unlabel removes only those there and keeps the others', () => {
+    onBoard({ labels: ['keep', 'a'] });
+    assert.equal(run('unlabel', KEY, 'a,b').exit, 0);
+    assert.deepEqual(writes(), [`update --id ${KEY} --remove-labels a`]);
+    assert.deepEqual(fieldsNow().labels, ['keep']);
+  });
+
+  it('exits 1 when a label we did not remove is gone at the read-back', () => {
+    onBoard({ labels: ['keep'] }, { dropOnUpdate: ['keep'] });
+    refuses(run('label', KEY, 'b'), 1, 'read-back', /"keep" went missing/);
+  });
+
+  it('refuses an archived card before any write', () => {
+    onBoard({ labels: [] });
+    const state = ctx.state();
+    state.meta[KEY] = [];
+    writeFileSync(ctx.env.FAKE_TWG_STATE, JSON.stringify(state));
+    refuses(run('label', KEY, 'b'), 1, 'archived', /archived/);
+    assert.deepEqual(writes(), []);
+  });
+});
+
+describe('assign', () => {
+  it('me assigns the signed-in account and names who had it', () => {
+    onBoard({ assignee: { accountId: 'acc-1', displayName: 'Ann Lee' } });
+    const r = run('assign', KEY, 'me');
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(r.line, `OK assign ${KEY} is assigned to Me, was Ann Lee`);
+    assert.deepEqual(writes(), [`update --id ${KEY} --assignee me`]);
+    assert.match(run('assign', KEY, 'me').line, /already assigned to Me: nothing written/);
+  });
+
+  it('a person by name gets their account id', () => {
+    onBoard({}, { people: [ANN] });
+    assert.equal(run('assign', KEY, 'Ann Lee').exit, 0);
+    assert.deepEqual(writes(), [`update --id ${KEY} --assignee acc-1`]);
+  });
+
+  it('refuses a name that matches two people, before any write', () => {
+    onBoard({}, { people: [ANN, ANN_TWO] });
+    refuses(run('assign', KEY, 'Ann'), 1, 'assignee', /matches 2 people/);
+    assert.deepEqual(writes(), []);
+  });
+});
+
+describe('claim and release', () => {
+  const MARK = 'customfield_9';
+  const ID = 'sess-1';
+  const claimed = (opts = {}, fields = {}) => onBoard({ [MARK]: [], ...fields }, { config: { jira: { sessionsField: MARK } }, ...opts });
+  const markWrites = () => writes().filter((w) => w.includes('--fields-json-input')).length;
+
+  it('assigns the card, marks it and comments the session id, and a rerun writes nothing', () => {
+    claimed();
+    const r = run('claim', KEY, '--session', ID, '--link', 'https://example.com/s');
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(r.line, `OK claim ${KEY} is claimed by session ${ID}, assigned to you`);
+    assert.deepEqual(writes()[0], `update --id ${KEY} --assignee me`);
+    assert.equal(markWrites(), 1);
+    assert.deepEqual(writes().at(-1), `comment create --issue-id ${KEY} --body Agent session ${ID} claimed this card: https://example.com/s --body-format plain`);
+    assert.deepEqual(fieldsNow()[MARK], [ID]);
+    const count = writes().length;
+    assert.equal(run('claim', KEY, '--session', ID).exit, 0);
+    assert.equal(writes().length, count);
+  });
+
+  it("refuses a card assigned to someone else, before any write, and --mark-only leaves it with them", () => {
+    claimed({}, { assignee: { accountId: 'acc-1', displayName: 'Ann Lee' } });
+    refuses(run('claim', KEY, '--session', ID), 1, 'read', /assigned to Ann Lee, not to you/);
+    assert.deepEqual(writes(), []);
+    const marked = run('claim', KEY, '--session', ID, '--mark-only');
+    assert.equal(marked.line, `OK claim ${KEY} is claimed by session ${ID}, its assignee left alone`);
+    assert.deepEqual(fieldsNow()[MARK], [ID]);
+    assert.equal(fieldsNow().assignee.accountId, 'acc-1');
+    assert.equal(writes().filter((w) => w.includes('--assignee')).length, 0);
+  });
+
+  it("refuses a card with another session's mark, naming it and what to do, unless --beside names it", () => {
+    claimed({}, { [MARK]: ['sess-0'] });
+    const r = run('claim', KEY, '--session', ID);
+    refuses(r, 1, 'read', /sess-0\. For each: still running, stop .*finished, run `release PROJ-1 --session <id>`.*ask the human, then claim again with `--beside <id>`/);
+    assert.deepEqual(r.json.otherSessions, ['sess-0']);
+    assert.deepEqual(writes(), []);
+    assert.equal(run('claim', KEY, '--session', ID, '--beside', 'sess-0').exit, 0);
+    assert.deepEqual(fieldsNow()[MARK], ['sess-0', ID]);
+  });
+
+  it("exits 1 at the mark, naming the ids to restore, when the write loses another session's mark", () => {
+    claimed({ dropOnUpdate: ['sess-0'] }, { [MARK]: ['sess-0'] });
+    const r = run('claim', KEY, '--session', ID, '--beside', 'sess-0');
+    refuses(r, 1, 'mark', /lost the marks of sess-0: add each back/);
+    assert.deepEqual(r.json.restore, ['sess-0']);
+  });
+
+  it('exits 1 at the read-back when another session marked the card between the first read and the write', () => {
+    claimed({ onGet: { 1: { [KEY]: { [MARK]: ['sess-0'] } } } });
+    const r = run('claim', KEY, '--session', ID);
+    refuses(r, 1, 'read-back', /claimed at the same time by another session: sess-0\. For each: still running, stop/);
+    assert.deepEqual(r.json.otherSessions, ['sess-0']);
+    assert.deepEqual(fieldsNow()[MARK], ['sess-0', ID]);
+  });
+
+  it("release passes when another session removed its own mark meanwhile, and names only the write's losses to restore", () => {
+    claimed({ onGet: { 1: { [KEY]: { [MARK]: [ID] } } } }, { [MARK]: ['sess-0', ID] });
+    const r = run('release', KEY, '--session', ID);
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(fieldsNow()[MARK], []);
+    claimed({ dropOnUpdate: ['sess-0'] }, { [MARK]: ['sess-0', ID] });
+    const lost = run('release', KEY, '--session', ID);
+    refuses(lost, 1, 'mark', /lost the marks of sess-0/);
+    assert.deepEqual(lost.json.restore, ['sess-0']);
+  });
+
+  it('on a site with no Claude Sessions field, assigns and comments and says others cannot see the claim', () => {
+    onBoard({}, { config: { jira: { sessionsField: null } } });
+    const r = run('claim', KEY, '--session', ID);
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(markWrites(), 0);
+    assert.deepEqual(writes(), [`update --id ${KEY} --assignee me`, `comment create --issue-id ${KEY} --body Agent session ${ID} claimed this card --body-format plain`]);
+    assert.equal(fieldsNow().assignee.accountId, 'acc-me');
+    assert.match(r.json.notes.join(), /other sessions can't see the claim/);
+  });
+
+  it('exits 2 with the discover command when no field id is known, before any write', () => {
+    onBoard();
+    refuses(run('claim', KEY, '--session', ID), 2, 'sessions-field', /jira-claude-session\.mjs discover PROJ-1/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('release removes only the mark, and writes nothing for an id that is not there', () => {
+    claimed({}, { [MARK]: ['sess-0', ID], assignee: { accountId: 'acc-me', displayName: 'Me' } });
+    const r = run('release', KEY, '--session', ID);
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(fieldsNow()[MARK], ['sess-0']);
+    assert.equal(fieldsNow().assignee.accountId, 'acc-me');
+    const count = writes().length;
+    assert.match(run('release', KEY, '--session', ID).line, /carries no mark of session sess-1: nothing written/);
+    assert.equal(writes().length, count);
+  });
+
+  it('exits 2 on a session id that is not one word', () => {
+    claimed();
+    refuses(run('claim', KEY, '--session', 'two words'), 2, 'args', /is not a session id/);
+  });
+});
+
+describe('link', () => {
+  const OTHER = 'PROJ-2';
+
+  for (const [kind, type] of [['relates', 'Relates'], ['blocks', 'Blocks']]) {
+    it(`${kind} links the two cards, reads it back from both, and a rerun writes nothing`, () => {
+      onBoard({}, { others: { [OTHER]: {} } });
+      const r = run('link', KEY, kind, OTHER);
+      assert.equal(r.exit, 0, r.line);
+      assert.deepEqual(writes(), [`link workitem --id ${KEY} --target-id ${OTHER} --link-type-id ${type}`]);
+      assert.match(run('link', KEY, kind, OTHER).line, /nothing written/);
+      assert.equal(writes().length, 1);
+    });
+  }
+
+  it('refuses blocks when the other card already blocks this one', () => {
+    const back = { type: { name: 'Blocks' }, inwardIssue: { key: OTHER } };
+    onBoard({ issuelinks: [back] }, { others: { [OTHER]: {} } });
+    refuses(run('link', KEY, 'blocks', OTHER), 1, 'read', /PROJ-2 already blocks PROJ-1/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('exits 1 when blocks is stored the other way round', () => {
+    onBoard({}, { others: { [OTHER]: {} }, reverseLinks: true });
+    refuses(run('link', KEY, 'blocks', OTHER), 1, 'read-back', /PROJ-1 shows no Blocks link to PROJ-2; PROJ-2 shows no Blocks link from PROJ-1/);
+  });
+
+  it('exits 1 when the link is not on the other card', () => {
+    onBoard({}, { others: { [OTHER]: {} }, drop: [{ call: 'jira workitem link workitem' }] });
+    refuses(run('link', KEY, 'relates', OTHER), 1, 'read-back', /PROJ-1 shows no Relates link to PROJ-2; PROJ-2 shows no Relates link from PROJ-1/);
+  });
+
+  it('refuses an archived other card before any write', () => {
+    onBoard({}, { others: { [OTHER]: {} } });
+    const state = ctx.state();
+    state.meta[OTHER] = [];
+    writeFileSync(ctx.env.FAKE_TWG_STATE, JSON.stringify(state));
+    refuses(run('link', KEY, 'relates', OTHER), 1, 'archived', /PROJ-2 is archived/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('exits 2 on a duplicate, pointing at close', () => {
+    onBoard();
+    refuses(run('link', KEY, 'duplicates', OTHER), 2, 'args', /close <KEY> duplicate-of <OTHER>/);
+  });
+});
+
+describe('nest', () => {
+  const CHILD = 'PROJ-2';
+
+  it('makes the card a child and a rerun writes nothing', () => {
+    onBoard({}, { others: { [CHILD]: {} } });
+    const r = run('nest', KEY, CHILD);
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(writes(), [`update --id ${CHILD} --parent ${KEY}`]);
+    assert.match(run('nest', KEY, CHILD).line, /nothing written/);
+  });
+
+  it('refuses a child with another parent, naming it, unless --replace', () => {
+    onBoard({}, { others: { [CHILD]: { parent: { key: 'PROJ-9' } } } });
+    refuses(run('nest', KEY, CHILD), 1, 'read', /PROJ-2 already has the parent PROJ-9: pass --replace/);
+    assert.deepEqual(writes(), []);
+    const r = run('nest', KEY, CHILD, '--replace');
+    assert.equal(r.line, `OK nest ${KEY} has the child ${CHILD}, moved from PROJ-9`);
+  });
+
+  it('exits 2 for a card nested in itself', () => {
+    onBoard();
+    refuses(run('nest', KEY, KEY), 2, 'args', /needs the key of another card/);
+  });
+});
+
+describe('tie', () => {
+  const PR = 'https://github.com/acme/app/pull/3';
+
+  it('links the change, reads it back, and says the key must be in the branch or title', () => {
+    onBoard();
+    const r = run('tie', KEY, '--change', PR, '--title', 'PR 3');
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(writes(), [`link pr --id ${KEY} --target ${PR} --title PR 3`]);
+    assert.match(r.line, /links .*pull\/3\. .*the key must be in one of them/);
+    assert.match(run('tie', KEY, '--change', `${PR}/`).line, /already links/);
+    assert.equal(writes().length, 1);
+  });
+
+  it('exits 1 when the link does not read back', () => {
+    onBoard({}, { drop: [{ call: 'jira workitem link pr' }] });
+    refuses(run('tie', KEY, '--change', PR), 1, 'read-back', /shows no link to/);
+  });
+
+  it('exits 2 without a change address', () => {
+    onBoard();
+    refuses(run('tie', KEY, '--change', 'not a url'), 2, 'args', /tie needs --change <url>/);
+  });
+});
+
+describe('doctor', () => {
+  const SIZE = 'customfield_30';
+  const MARK = 'customfield_9';
+  const sized = { id: SIZE, name: 'Size', schema: { type: 'option' }, allowedValues: [{ value: 'S' }, { value: 'M' }, { value: 'L' }] };
+  const statuses = ['To Do', 'Ready', 'In Progress', 'Review', 'Done'].map((name) => ({ name, category: CATEGORY[name] }));
+  const board = ({ meta = [sized, { id: MARK, name: 'Claude Sessions' }], config = { jira: { sessionsField: MARK } }, ...state } = {}) =>
+    onBoard({}, { meta, config, blocked: [[issue(KEY)]], statuses: { PROJ: statuses }, profile: ['finish: review', `size: field ${SIZE}`, 'ready status: Ready'], ...state });
+  const outside = (...args) => {
+    const r = runScript(CLI, ['doctor', ...args, '--repo', ctx.dir], { env: ctx.env, threadChildren: true });
+    const [line, ...rest] = r.stdout.split('\n');
+    return { exit: r.status, line, json: JSON.parse(rest.join('\n')) };
+  };
+
+  it('passes a twg with every flag, signed in, on a board with what the profile needs', () => {
+    board();
+    const r = run('doctor');
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /^OK doctor PROJ twg 1\.4\.5 has every command and flag the Jira scripts send, is signed in, and PROJ has what the profile needs$/);
+    assert.deepEqual(r.json.checks.map((c) => [c.check, c.ok]), [['version', true], ['flags', true], ['auth', true], ['board', true]]);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('outside a Jira repo checks twg and says the board was not checked', () => {
+    board();
+    const r = outside();
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /no board was checked$/);
+  });
+
+  it('exits 1 listing everything the board lacks', () => {
+    board({ meta: [{ ...sized, allowedValues: [{ value: 'S' }] }], statuses: { PROJ: statuses.filter((s) => s.name !== 'Review') }, config: { jira: { sessionsField: 'customfield_99' } } });
+    const r = run('doctor');
+    refuses(r, 1, 'board', /customfield_99 is on the edit screen of none of PROJ-1, .*may be on another issue type's screen only\. .*discover <KEY>` on a card whose edit screen has the field/);
+    assert.match(r.line, /has no option for M, L/);
+    assert.match(r.line, /PROJ has no "Review" status, which the profile's `finish: review` needs/);
+    assert.equal(r.json.problems.length, 3);
+  });
+
+  it('reads one card of each issue type, and counts a field missing only when none of them has it', () => {
+    const bug = { ...issue('PROJ-2'), issuetype: { name: 'Bug' } };
+    board({ meta: [], blocked: [[{ ...issue(KEY), issuetype: { name: 'Story' } }, { ...issue('PROJ-3'), issuetype: { name: 'Story' } }, bug]], others: { 'PROJ-2': {} } });
+    const state = ctx.state();
+    state.meta['PROJ-2'] = [{ id: 'summary' }, sized, { id: MARK, name: 'Claude Sessions' }];
+    writeFileSync(ctx.env.FAKE_TWG_STATE, JSON.stringify(state));
+    const r = run('doctor');
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(r.json.sampled, [KEY, 'PROJ-2']);
+  });
+
+  it('exits 4 for a missing flag or command, naming the scripts that use each flag, and still checks the board', () => {
+    board({ hideFlags: ['jira workitem update --fields-json-input', 'jira workitem update --story-points', 'jira workitem similar', 'bb pull-requests merge --merge-strategy'], statuses: { PROJ: [] } });
+    const r = run('doctor');
+    refuses(r, 4, 'flags', /twg jira workitem update: lacks --story-points \(used by swf-card\.mjs\), --fields-json-input \(used by swf-card\.mjs, jira-claude-session\.mjs\);/);
+    assert.match(r.line, /twg jira workitem similar: has no such command \(used by swf-card\.mjs\)/);
+    assert.ok(!r.json.problems.some((p) => p.unchecked));
+    assert.doesNotMatch(r.line, /merge-strategy/, 'a Jira repo is not told about a Bitbucket flag');
+    assert.deepEqual(r.json.products, ['jira']);
+    assert.ok(r.json.problems.some((p) => p.exit === 1 && p.area === 'board'));
+  });
+
+  it('a --help that crashes is unchecked, never a gap', () => {
+    board({ helpCrash: ['jira workitem similar'] });
+    const r = run('doctor', '--flags-only');
+    refuses(r, 4, 'flags', /twg jira workitem similar: could not be checked: .*something broke/);
+    assert.doesNotMatch(r.line, /lacks|no such command/);
+    assert.deepEqual(r.json.problems.map((p) => p.unchecked), [true]);
+  });
+
+  const HIDDEN = ['jira workitem update --story-points', 'bb pull-requests merge --merge-strategy'];
+  const profileOf = (...lines) => writeFileSync(join(ctx.repo, 'CLAUDE.md'), `## Factory profile\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n`);
+
+  it('in a repo on Jira and Bitbucket checks all three scripts, each gap with its product', () => {
+    board({ hideFlags: HIDDEN });
+    profileOf('tracker: jira PROJ', 'host: bitbucket acme/app');
+    const r = run('doctor', '--flags-only');
+    refuses(r, 4, 'flags', /twg jira workitem update \(Jira\): lacks --story-points/);
+    assert.match(r.line, /twg bb pull-requests merge \(Bitbucket\): lacks --merge-strategy/);
+    assert.deepEqual(r.json.products, ['jira', 'bitbucket']);
+  });
+
+  it('in a repo that uses neither, says so and calls no twg', () => {
+    board({ hideFlags: HIDDEN });
+    profileOf('tracker: github-issues', 'host: github acme/app');
+    const r = run('doctor');
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /nothing to check: the profile uses neither Jira nor Bitbucket/);
+    assert.equal(ctx.state().log, undefined);
+  });
+
+  it('outside a repo, or with --all, checks every script, each gap with its product', () => {
+    board({ hideFlags: HIDDEN });
+    for (const r of [outside('--flags-only'), run('doctor', '--flags-only', '--all')]) {
+      refuses(r, 4, 'flags', /twg jira workitem update \(Jira\): lacks --story-points \(used by swf-card\.mjs\)/);
+      assert.match(r.line, /twg bb pull-requests merge \(Bitbucket\): lacks --merge-strategy \(used by swf-change\.mjs\)/);
+      assert.deepEqual(r.json.products, ['jira', 'bitbucket']);
+    }
+  });
+
+  it('exits 77 when twg is not signed in', () => {
+    board({ exitCode: 77 });
+    refuses(run('doctor'), 77, 'flags', /twg doctor/);
+  });
+
+  it('exits 4 when twg is not there, without saying anything is fine', () => {
+    board();
+    ctx.env.SWF_TWG = join(ctx.dir, 'no-such-twg');
+    const r = run('doctor');
+    refuses(r, 4, 'version', /could not run twg/);
+    assert.deepEqual(r.json.checks, [{ check: 'version', ok: false }]);
+  });
+
+  it('exits 4 when no card of the board can be read for its fields', () => {
+    board({ blocked: [[]] });
+    refuses(run('doctor'), 4, 'board', /no card of PROJ you can edit/);
+  });
+
+  it('--flags-only stops after the flags', () => {
+    board();
+    const r = run('doctor', '--flags-only');
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(ctx.state().log, [['--version']]);
+  });
 });
 
 describe('screenFields', () => {

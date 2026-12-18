@@ -1,15 +1,16 @@
 #!/usr/bin/env node
-// Carries out swf:verbs' verbs that file, edit, comment on and move a Jira card: every check that can refuse runs before
-// the first write, and what was written is read back.
-import { existsSync } from 'node:fs';
+// Carries out swf:verbs' tracker verbs on a Jira card: every check that can refuse runs before the first write, and what
+// was written is read back.
+import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { findField, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
+import { changeSession, findField, CALLS as SESSION_CALLS, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
+import { CALLS as CHANGE_CALLS } from './swf-change.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
-import { readProfile } from './swf-profile.mjs';
-import { EXIT, oneLine, parseVerbArgs, part, readText, runVerb, usage, VerbError } from './swf-verb.mjs';
+import { readProfile, twgProducts } from './swf-profile.mjs';
+import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, ROOT_FLAGS, runVerb, usage, VerbError, VerbRun } from './swf-verb.mjs';
 import { addMentions, bodyIs, bodyRepeats, documentText, evenSpaces, isNamed, isObject, markdownGap, markdownRepeats, mentionBound, strictGap, withNames } from './swf-verb-text.mjs';
-import { parseTwgOutput } from './twg-json.mjs';
+import { parseTwgOutput, runTwg } from './twg-json.mjs';
 
 const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const FINISH_STATUS = { done: 'Done', review: 'Review' };
@@ -18,6 +19,28 @@ const PAGE = 50;
 
 export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
 
+  search [<words>] [--label <a,b>] [--state open|done|all] [--assignee me|<person>] [--claimed-by <session id>]
+         [--similar <KEY>] [--limit <n>]           the board's cards: by default the open ones and those finished
+                                                     in the last 26 weeks, at most 50; each with its key, title,
+                                                     state, labels and assignee
+  read <KEY>... [--out <file>]                       body, comments, labels, state, assignee, links, parent,
+                                                     children, session marks, remote links and whether it is
+                                                     archived (or not editable by you); --out writes that JSON to
+                                                     the file and leaves the bodies out of what is printed
+  set <KEY> <field> <value>                          a planning field: priority, due (YYYY-MM-DD), sprint, estimate,
+                                                     component (+name adds, -name removes) or size (one of the
+                                                     profile's sizes); \`none\` clears due and sprint
+  label <KEY> <a,b>                                  add labels, keeping the others
+  unlabel <KEY> <a,b>                                remove labels, keeping the others
+  assign <KEY> me|<person>                           make them the assignee
+  claim <KEY> --session <id> [--mark-only] [--beside <id>]... [--link <url>]
+                                                     assign it to you when nobody has it, add the session's mark and
+                                                     a comment with its id; --mark-only leaves the assignee alone;
+                                                     --beside names another session's mark to keep
+  release <KEY> --session <id>                       remove the session's mark; the assignee stays
+  link <KEY> relates|blocks <OTHER>                  relate two cards; blocks reads "<KEY> blocks <OTHER>"
+  nest <PARENT> <CHILD> [--replace]                  make CHILD a child of PARENT; --replace moves it from another
+  tie <KEY> --change <url> [--title <text>]          link the change on the card
   file --title <text> --body-file <file> [--assignee me|<person>] [--labels <a,b>] [--parent <KEY>]
        [--priority <name>] [--type <name>]           create a card on the profile's board, assigned to you, as a Task
   edit <KEY> [--title <text>] [--body-file <file>]   replace the title, the body or both
@@ -31,6 +54,14 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
                                                      \`finish\` status, not-planned to Done
   close <KEY> duplicate-of <OTHER> --reason <text>   the same, after linking it as a duplicate
   reopen <KEY> --reason <text> [--to <status>]       comment the reason, then move it to the To Do status
+  doctor [--flags-only] [--all]                      check the installed twg: its version, and every command and flag
+                                                     the scripts the profile uses send (\`tracker: jira\`: this script
+                                                     and jira-claude-session.mjs; \`host: bitbucket\`: swf-change.mjs),
+                                                     each gap with the scripts that use it; for Jira, the sign-in and
+                                                     that the board has the cached field ids, the size field and the
+                                                     statuses the profile needs. Outside a repo, or with --all, every
+                                                     script, each gap with its product. --flags-only stops after the
+                                                     flags
 
   --repo <dir>          the repo whose Factory profile to read (default: the current folder)
   --body-file <file>    the body, in markdown
@@ -39,17 +70,18 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
   --reason-file <file>  the reason from a file, instead of --reason
 
 Prints one line, \`OK <verb> <KEY> <what is now true>\` or \`FAIL <verb> step=<step> <KEY> <why>\`, then the detail as
-JSON: every write twg accepted, the read-back, the cards a close unblocks, and twg's full error. \`file\` also prints
-\`filed <KEY>\` on stderr as soon as the card exists.
+JSON: every write twg accepted, the read-back, the cards a close unblocks, what search found (\`cards\`), what read
+read (\`cards\`), what doctor checked (\`checks\`, \`problems\`), and twg's full error. \`file\` also prints \`filed <KEY>\`
+on stderr as soon as the card exists.
 
 Exit codes:
   0   done, or nothing to do
   1   refused: a check failed, Jira or twg rejected a write, or the read-back doesn't match. \`writes\` lists what was
-      already sent; only \`readBack\` says what is on the card
+      already sent; only \`readBack\` says what is on the card. From doctor: the board lacks something the profile needs
   2   usage error, or a missing or broken profile or swf config
-  4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag.
+  4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag or a command.
       At step=read-back, the writes were sent but a value came back in a form that can't be compared. At step=create,
-      the card may exist
+      the card may exist. From read: the parts named weren't read; the rest is printed
   77  twg auth failed: run \`twg doctor\` once, then ask the human to run \`twg setup jira --force\``;
 
 export const CALLS = {
@@ -58,7 +90,15 @@ export const CALLS = {
   comments: { command: 'jira workitem get', flags: ['--comments', '-o'] },
   transitions: { command: 'jira workitem transition', flags: ['--id', '-o'] },
   statuses: { command: 'jira space status query', flags: ['--id-or-key', '-o'] },
-  blocked: { command: 'jira workitem query', flags: ['--jql', '--fields', '-n', '--after', '-o'] },
+  query: { command: 'jira workitem query', flags: ['--jql', '--fields', '-n', '--after', '-o'] },
+  similar: { command: 'jira workitem similar', flags: ['--limit', '-o'] },
+  remoteLinks: { command: 'jira workitem get', flags: ['--remote-links', '-o'] },
+  me: { command: 'user get', flags: ['-o'] },
+  labels: { command: 'jira workitem update', flags: ['--id', '--add-labels', '--remove-labels'] },
+  assign: { command: 'jira workitem update', flags: ['--id', '--assignee'] },
+  parent: { command: 'jira workitem update', flags: ['--id', '--parent'] },
+  plan: { command: 'jira workitem update', flags: ['--id', '--due-date', '--sprint', '--story-points', '--add-components', '--remove-components'] },
+  tie: { command: 'jira workitem link pr', flags: ['--id', '--target', '--title'] },
   move: { command: 'jira workitem transition', flags: ['--id', '--transition-id', '--field'] },
   setField: { command: 'jira workitem update', flags: ['--id', '--field'] },
   comment: { command: 'jira workitem comment create', flags: ['--issue-id', '--body', '--body-format'] },
@@ -67,7 +107,11 @@ export const CALLS = {
   edit: { command: 'jira workitem update', flags: ['--id', '--summary', '--description', '--description-format'], optional: ['--description-file'] },
   priority: { command: 'jira workitem update', flags: ['--id', '--priority'] },
   person: { command: 'user search', flags: ['--name', '--email', '--account-id', '-o'] },
+  // claim and release write the session mark through jira-claude-session.mjs.
+  markRead: SESSION_CALLS.get,
+  markWrite: SESSION_CALLS.update,
 };
+const MARKS = ['markRead', 'markWrite'];
 
 const string = { type: 'string' };
 const strings = { type: 'string', multiple: true };
@@ -77,15 +121,28 @@ const REASON = { ...FIELD, reason: string, 'reason-file': string };
 const TEXT = { title: string, 'body-file': string };
 const MOVES = ['editFields', 'card', 'transitions', 'statuses', 'move'];
 const COMMENTS = ['comments', 'comment'];
+const WRITES = ['editFields', 'card'];
 
 export const VERBS = {
+  search: { act: search, calls: ['query', 'person', 'similar'], options: { label: string, state: string, assignee: string, 'claimed-by': string, similar: string, limit: string } },
+  read: { act: read, calls: ['editFields', 'card', 'comments', 'remoteLinks', 'query'], options: { out: string } },
+  set: { act: set, calls: [...WRITES, 'priority', 'plan', 'setField', 'labels'] },
+  label: { act: label, calls: [...WRITES, 'labels'] },
+  unlabel: { act: label, calls: [...WRITES, 'labels'] },
+  assign: { act: assign, calls: [...WRITES, 'me', 'person', 'assign'] },
+  claim: { act: claim, calls: [...WRITES, 'me', 'assign', ...COMMENTS, ...MARKS], options: { session: string, 'mark-only': { type: 'boolean' }, beside: strings, link: string } },
+  release: { act: release, calls: [...WRITES, ...MARKS], options: { session: string } },
+  link: { act: link, calls: [...WRITES, 'link'] },
+  nest: { act: nest, calls: [...WRITES, 'parent'], options: { replace: { type: 'boolean' } } },
+  tie: { act: tie, calls: [...WRITES, 'remoteLinks', 'tie'], options: { change: string, title: string } },
+  doctor: { act: doctor, calls: [], options: { 'flags-only': { type: 'boolean' }, all: { type: 'boolean' } } },
   file: { act: file, calls: ['person', 'editFields', 'create', 'priority', 'card'], options: { ...TEXT, assignee: string, labels: string, parent: string, priority: string, type: string } },
   edit: { act: edit, calls: ['editFields', 'edit', 'card'], options: TEXT },
   comment: { act: comment, calls: ['editFields', 'person', ...COMMENTS], options: { 'body-file': string, mention: strings } },
   ready: { act: ready, calls: MOVES, options: FIELD },
   start: { act: start, calls: [...MOVES, 'setField'], options: FIELD },
   review: { act: review, calls: [...MOVES, ...COMMENTS], options: REASON },
-  close: { act: close, calls: [...MOVES, ...COMMENTS, 'link', 'blocked'], options: REASON },
+  close: { act: close, calls: [...MOVES, ...COMMENTS, 'link', 'query'], options: REASON },
   reopen: { act: reopen, calls: [...MOVES, ...COMMENTS], options: { ...REASON, to: string } },
 };
 
@@ -177,7 +234,6 @@ export function fieldHolds(actual, given) {
   return agrees(actual, wanted);
 }
 
-const listFields = (names) => names.map((n) => `"${n}"`).join(', ');
 
 async function checkFlags({ run }) {
   run.step = 'flags';
@@ -190,14 +246,20 @@ function editableFields(run, key) {
   return part(run, meta?.data?.fields, 'the edit metadata has no data.fields', Array.isArray);
 }
 
-async function checkWritable(c) {
-  const { run, key } = c;
-  await checkFlags(c);
+// The editable fields of each card, refusing the first that is archived.
+function checkArchived(run, keys) {
   run.step = 'archived';
-  const fields = editableFields(run, key);
-  c.editable = fields;
-  if (!fields.length) run.refuse(`${key} is archived, or you have no permission to edit it: put the note on the card you are working, naming ${key}`);
-  return fields;
+  return keys.map((key) => {
+    const fields = editableFields(run, key);
+    if (!fields.length) run.refuse(`${key} is archived, or you have no permission to edit it: put the note on the card you are working, naming ${key}`);
+    return fields;
+  });
+}
+
+async function checkWritable(c, others = []) {
+  await checkFlags(c);
+  [c.editable] = checkArchived(c.run, [c.key, ...others]);
+  return c.editable;
 }
 
 // An `optional` field missing from the answer is undefined; any other is an error.
@@ -224,17 +286,20 @@ function readStatus(c, extra = []) {
   return card;
 }
 
-function readComments({ run, key }) {
+// A card's comments, oldest first, as { body, at, author, created }.
+function commentList({ run, key }) {
   const items = run.read('comments', { '--comments': true, '-o': 'json' }, [key]);
   const item = Array.isArray(items) ? items[0] : null;
   if (!item?.ok) run.twgFailed(`reading ${key}'s comments failed`, item?.error ?? items ?? null);
   const raw = item.data?.comments ?? item.data?.comment;
   const list = part(run, Array.isArray(raw) ? raw : raw?.comments, `${key}'s comments are not a list`, Array.isArray);
-  const bodies = list.map((x) => ({ body: x?.body, at: Date.parse(x?.created ?? x?.createdAt) }));
-  if (bodies.length) part(run, list, 'no comment has a body', () => bodies.some((b) => b.body !== undefined));
-  if (bodies.every((b) => Number.isFinite(b.at))) bodies.sort((a, b) => a.at - b.at);
-  return bodies.map((b) => b.body);
+  const comments = list.map((x) => ({ body: x?.body, at: Date.parse(x?.created ?? x?.createdAt), created: x?.created ?? x?.createdAt ?? null, author: personName(x?.author) }));
+  if (comments.length) part(run, list, 'no comment has a body', () => comments.some((b) => b.body !== undefined));
+  if (comments.every((b) => Number.isFinite(b.at))) comments.sort((a, b) => a.at - b.at);
+  return comments;
 }
+
+const readComments = (c) => commentList(c).map((b) => b.body);
 
 function boardStatuses(c) {
   if (!c.statuses) {
@@ -259,7 +324,7 @@ function listTransitions({ run, key }) {
   return part(run, value?.data?.transitions, `${key}'s transitions are not a list with an id and a toName`, (v) => Array.isArray(v) && v.every((t) => typeof t?.toName === 'string' && /^\d+$/.test(t.id)));
 }
 
-const destinations = (transitions) => listFields(unique(transitions.map((t) => t.toName))) || 'nowhere';
+const destinations = (transitions) => quoted(unique(transitions.map((t) => t.toName))) || 'nowhere';
 
 // The transition to `target` as { id, toName, fields }, `fields` being the given ones with their ids.
 function pickTransition(c, transitions, from, target) {
@@ -267,7 +332,7 @@ function pickTransition(c, transitions, from, target) {
   const reaching = transitions.filter((t) => same(t.toName, target));
   if (!reaching.length) {
     const board = unique(boardStatuses(c).map((s) => s.name));
-    if (!board.some((s) => same(s, target))) run.refuse(`the board ${c.project} has no "${target}" status; it has ${listFields(board)}`, { boardStatuses: board });
+    if (!board.some((s) => same(s, target))) run.refuse(`the board ${c.project} has no "${target}" status; it has ${quoted(board)}`, { boardStatuses: board });
     run.refuse(`no transition takes the card from "${from}" to "${target}"; it can move to ${destinations(transitions)}`);
   }
   const options = reaching.map((t) => {
@@ -281,15 +346,15 @@ function pickTransition(c, transitions, from, target) {
   });
   const usable = options.filter((o) => !o.missing.length);
   if (!usable.length) {
-    const needs = unique(options.map((o) => listFields(o.missing))).join(', or ');
+    const needs = unique(options.map((o) => quoted(o.missing))).join(', or ');
     run.refuse(`moving to "${target}" requires ${needs}: ask the human for the value and pass it with --field "<name>=<value>"`, { requiredFields: options.map((o) => ({ transition: o.transition.id, fields: o.missing })) });
   }
   const takes = (o, g) => o.fields.some((f) => isField(f, g.name));
   const chosen = usable.find((o) => !o.unlisted && given.every((g) => takes(o, g))) ?? usable.find((o) => o.unlisted);
   if (!chosen) {
     const stray = given.filter((g) => !usable.some((o) => takes(o, g)));
-    const screens = listFields(unique(usable.flatMap((o) => o.fields.map((f) => f.name)))) || 'no field';
-    run.refuse(`no transition to "${target}" takes ${listFields((stray.length ? stray : given).map((g) => g.name))}${stray.length ? '' : ' together'}: the screen lists ${screens}`);
+    const screens = quoted(unique(usable.flatMap((o) => o.fields.map((f) => f.name)))) || 'no field';
+    run.refuse(`no transition to "${target}" takes ${quoted((stray.length ? stray : given).map((g) => g.name))}${stray.length ? '' : ' together'}: the screen lists ${screens}`);
   }
   if (chosen.unlisted) run.note(`the screen of transition ${chosen.transition.id} has fields twg's output didn't list, so a required one could not be checked`);
   const { id, toName } = chosen.transition;
@@ -308,7 +373,7 @@ function move(c, transition) {
   }
   run.step = 'transition';
   const { id, toName, fields } = transition;
-  const record = { sent: `the move to ${toName}${fields.length ? ` with ${listFields(fields.map((f) => f.name))}` : ''}`, transition: id, ...(fields.length ? { fields } : {}) };
+  const record = { sent: `the move to ${toName}${fields.length ? ` with ${quoted(fields.map((f) => f.name))}` : ''}`, transition: id, ...(fields.length ? { fields } : {}) };
   run.write('move', { '--id': key, '--transition-id': id, '--field': fields.map((f) => `${f.name}=${f.value}`) }, record);
   run.detail.to = toName;
   c.sentFields = fields;
@@ -357,7 +422,7 @@ function confirm(c, { comment, other, date } = {}) {
   if (comment?.post && detail.readBack.reasonComments <= comment.before) wrong.push('the comment is not there');
   if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
   const unsure = checked.filter((f) => f.holds === null);
-  if (unsure.length) run.twgFailed(`can't tell whether ${listFields(unsure.map((f) => f.name))} was set: check it on the card`, unsure.map((f) => ({ id: f.id, value: card[f.id] ?? null })));
+  if (unsure.length) run.twgFailed(`can't tell whether ${quoted(unsure.map((f) => f.name))} was set: check it on the card`, unsure.map((f) => ({ id: f.id, value: card[f.id] ?? null })));
 }
 
 async function ready(c) {
@@ -375,14 +440,17 @@ async function ready(c) {
 }
 
 // The Start date field to fill on this card's edit screen, or null with the reason it can't be.
-function startDateField({ run, env }, editable) {
-  run.step = 'start-date';
-  let jira;
+function jiraConfig(run) {
   try {
-    jira = readConfig(configPath(env)).jira ?? {};
+    return readConfig(configPath(run.env)).jira ?? {};
   } catch (e) {
     throw new VerbError(e.message, EXIT.usage);
   }
+}
+
+function startDateField({ run }, editable) {
+  run.step = 'start-date';
+  const jira = jiraConfig(run);
   if (jira.startDateField === null) return { field: null, why: 'this site has no such field' };
   let field = jira.startDateField;
   if (field === undefined) {
@@ -430,7 +498,7 @@ function openBlocked({ run, key }) {
   for (let after, seen = new Set(); ; ) {
     let page;
     try {
-      page = run.read('blocked', { '--jql': jql, '--fields': 'summary,status', '-n': PAGE, '--after': after, '-o': 'json' });
+      page = run.read('query', { '--jql': jql, '--fields': 'summary,status', '-n': PAGE, '--after': after, '-o': 'json' });
     } catch (e) {
       if (!(e instanceof VerbError) || e.exit !== EXIT.twg || !/link type\b[^\n]{0,20}\bblocks\b[^\n]{0,60}not (?:be |been )?(?:found|exist)/i.test(e.detail.twg ?? '')) throw e;
       run.note('the site has no "blocks" link type, so the card unblocks nothing');
@@ -483,7 +551,7 @@ function reopenTarget(c, transitions, finish) {
   }
   const open = unique(transitions.filter((t) => needCategory(c, t, t.toName) === 'todo').map((t) => t.toName));
   if (open.length === 1) return open[0];
-  return run.refuse(open.length ? `the card can reopen to ${listFields(open)}: ask which, and pass it with --to` : `the card can't move to any To Do status, only to ${destinations(transitions)}: ask which to use, and pass it with --to`);
+  return run.refuse(open.length ? `the card can reopen to ${quoted(open)}: ask which, and pass it with --to` : `the card can't move to any To Do status, only to ${destinations(transitions)}: ask which to use, and pass it with --to`);
 }
 
 async function reopen(c) {
@@ -555,7 +623,7 @@ function confirmCard(c, { title, type, body, labels, assignee, parent, priority 
     readBack.labels = card.labels;
     const held = Array.isArray(card.labels) ? card.labels.map((l) => l?.name ?? l) : null;
     const lost = labels.filter((l) => !held?.includes(l));
-    check(held && !lost.length, 'the labels', `lack ${listFields(lost)}`);
+    check(held && !lost.length, 'the labels', `lack ${quoted(lost)}`);
   }
   if (assignee) {
     readBack.assignee = card.assignee;
@@ -686,22 +754,18 @@ async function comment(c) {
   );
   const readings = [text, withNames(text, people)];
   const says = (body) => readings.some((t) => markdownGap(body, t) === null);
+  const exact = (body) => (readings.some((t) => markdownRepeats(body, t)) ? null : strictGap(body, text));
 
   run.step = 'comment';
   const before = readComments(c);
-  const repeats = before.length > 0 && readings.some((t) => markdownRepeats(before.at(-1), t));
+  const repeats = newestSays(before, exact);
   if (repeats) run.note('the newest comment already says this, so it was not posted again');
   else run.write('comment', { '--issue-id': key, '--body': text, '--body-format': 'markdown' }, { sent: 'the comment' });
 
   run.step = 'read-back';
-  const after = repeats ? before : readComments(c);
-  const matching = after.filter(says);
-  const arrived = after.length > before.length || JSON.stringify(after.at(-1)) !== JSON.stringify(before.at(-1));
-  const gap = arrived ? markdownGap(after.at(-1), text) : null;
-  run.detail.readBack.comments = matching.length;
-  if (!repeats && matching.length <= before.filter(says).length) run.refuse(gap ? `the comment was posted, but reads differently: ${gap}. Don't post it again` : 'the comment is not there');
-  const shown = repeats ? after.at(-1) : matching.at(-1);
-  if (!repeats && !readings.some((t) => markdownRepeats(shown, t))) run.note(`the comment has every word, but its punctuation, symbols, tick boxes or links differ: ${strictGap(shown, text)}. Don't post it again`);
+  let shown = before.at(-1);
+  if (repeats) run.detail.readBack.comments = before.filter(says).length;
+  else shown = confirmComment(run, { before, after: readComments(c), says, gap: (body) => markdownGap(body, text), exact, field: 'comments', where: 'the card' });
   const mentions = [...new Map(people.map((p) => [p.id, p])).values()].map(({ id, name }) => ({ id, name, bound: mentionBound(shown, id) }));
   if (mentions.length) run.detail.readBack.mentions = mentions;
   const names = (bound) => mentions.filter((m) => m.bound === bound).map((m) => m.name).join(', ');
@@ -709,6 +773,800 @@ async function comment(c) {
   if (names(null)) run.twgFailed(`the comment is there, but can't tell whether it notifies ${names(null)}: check it on the card`, shown);
   return `${repeats ? 'already has' : 'has'} the comment${people.length ? `, mentioning ${names(true)}` : ''}`;
 }
+
+const personName = (p) => (isObject(p) ? String(p.displayName ?? p.name ?? p.publicName ?? p.accountId ?? p.id ?? '') || null : (p ?? null));
+const accountOf = (p) => p?.accountId ?? p?.id;
+const nameOf = (v) => (v === null || v === undefined ? null : isObject(v) ? String(v.name ?? v.value ?? v.key ?? JSON.stringify(v)) : String(v));
+const textOf = (body) => (body === null || body === undefined ? '' : typeof body === 'string' ? body : documentText(body).trim());
+// A JQL string literal: a quote or a backslash in the text can't end it.
+const jqlString = (text) => `"${String(text).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+const fieldJql = (id) => (/^customfield_\d+$/.test(id) ? `cf[${id.slice('customfield_'.length)}]` : jqlString(id));
+const labelsOf = ({ run, key }, card) =>
+  part(run, card.labels, `${key}'s labels are not a list of names`, (v) => Array.isArray(v) && v.every((l) => typeof (l?.name ?? l) === 'string')).map((l) => l?.name ?? l);
+
+// The signed-in account, as { id, name }.
+function whoAmI({ run }) {
+  run.step = 'me';
+  const value = run.read('me', { '-o': 'json' });
+  const me = value?.data?.user ?? value?.data;
+  part(run, me, '`twg user get` shows no accountId for the signed-in account', (u) => typeof u?.accountId === 'string' && u.accountId);
+  return { id: me.accountId, name: personName(me) };
+}
+
+// The Claude Sessions field's id, or null on a site that has none.
+function sessionsField({ run, key = '<KEY>' }) {
+  run.step = 'sessions-field';
+  const jira = jiraConfig(run);
+  if (!Object.hasOwn(jira, 'sessionsField'))
+    throw new VerbError(`no Claude Sessions field id is known yet: run \`node ~/.claude/swf/bin/jira-claude-session.mjs discover ${key}\` on any card of the board you can edit, then run this again`, EXIT.usage);
+  return jira.sessionsField;
+}
+
+const sessionIds = ({ run, key }, value) => part(run, value ?? [], `${key}'s Claude Sessions field is not a list of session ids`, (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'));
+
+// Up to `limit` issues a query finds, over its pages, and whether it found more.
+function query({ run }, jql, fields, limit) {
+  const issues = [];
+  for (let after, seen = new Set(); ; ) {
+    const page = run.read('query', { '--jql': jql, '--fields': fields, '-n': Math.min(PAGE, limit - issues.length), '--after': after, '-o': 'json' });
+    const got = part(run, page?.issues, 'the query has no list of issues with keys', (v) => Array.isArray(v) && v.every((i) => typeof i?.key === 'string'));
+    issues.push(...got);
+    after = page._nextCursor;
+    if (issues.length >= limit) return { issues: issues.slice(0, limit), cut: Boolean(after) || issues.length > limit };
+    if (!after || !got.length) return { issues, cut: false };
+    if (seen.has(after)) run.twgFailed(`the query repeats page ${after}`);
+    seen.add(after);
+  }
+}
+
+const issueField = (issue, field) => (field in issue ? issue[field] : issue.fields?.[field]);
+const row = (issue) => ({
+  key: issue.key,
+  title: issueField(issue, 'summary') ?? null,
+  state: nameOf(issueField(issue, 'status')),
+  labels: (issueField(issue, 'labels') ?? []).map((l) => l?.name ?? l),
+  assignee: personName(issueField(issue, 'assignee')),
+});
+
+function similarKeys({ run }, key, limit) {
+  const value = run.read('similar', { '--limit': Math.min(limit, 100), '-o': 'json' }, [key]);
+  const data = value?.data ?? value;
+  const list = [data, data?.items, data?.results, data?.nodes, data?.issues].find(Array.isArray);
+  const keyOf = (item) => [item, item?.item, item?.issue, item?.node, item?.workItem].map((v) => v?.key ?? v?.issueKey).find((k) => typeof k === 'string' && KEY.test(k));
+  part(run, list, 'the similar items are not a list of cards with keys', (v) => Array.isArray(v) && v.every(keyOf));
+  return [...new Set(list.map(keyOf))].filter((k) => k !== key);
+}
+
+const STATES = { open: 'statusCategory != Done', done: 'statusCategory = Done', all: null, recent: '(statusCategory != Done OR resolved >= -26w)' };
+
+async function search(c) {
+  const { run, project, words, labels = [], state, assignee, claimedBy, similar, limit } = c;
+  run.detail.key = project;
+  run.detail.cards = [];
+  await checkFlags(c);
+  const clauses = [`project = ${jqlString(project)}`];
+  if (words) clauses.push(`text ~ ${jqlString(words)}`);
+  for (const l of labels) clauses.push(`labels = ${jqlString(l)}`);
+  if (STATES[state]) clauses.push(STATES[state]);
+  if (assignee) {
+    run.step = 'assignee';
+    clauses.push(`assignee = ${same(assignee, 'me') ? 'currentUser()' : jqlString(findPerson(c, assignee).id)}`);
+  }
+  const none = (why) => {
+    run.note(why);
+    return 'found no cards';
+  };
+  if (claimedBy) {
+    const field = sessionsField(c);
+    if (field === null) return none('this site has no Claude Sessions field, so no card carries a session mark');
+    clauses.push(`${fieldJql(field)} = ${jqlString(claimedBy)}`);
+  }
+  if (similar) {
+    run.step = 'similar';
+    const keys = similarKeys(c, similar, limit);
+    if (!keys.length) return none(`twg finds no card similar to ${similar}`);
+    clauses.push(`key in (${keys.map(jqlString).join(', ')})`);
+  }
+  run.step = 'search';
+  run.detail.jql = `${clauses.join(' AND ')} ORDER BY updated DESC`;
+  const { issues, cut } = query(c, run.detail.jql, 'summary,status,labels,assignee', limit);
+  run.detail.cards = issues.map(row);
+  return `found ${count(issues.length, 'card')}${cut ? `; the list is cut at ${limit}: narrow the search, or raise --limit` : ''}`;
+}
+
+function remoteLinksOf({ run }, key) {
+  const items = run.read('remoteLinks', { '--remote-links': true, '-o': 'json' }, [key]);
+  const item = Array.isArray(items) ? items[0] : null;
+  if (!item?.ok) run.twgFailed(`reading ${key}'s remote links failed`, item?.error ?? items ?? null);
+  const urlOf = (l) => l?.object?.url ?? l?.url;
+  const list = part(run, item.data?.remoteLinks ?? item.data?.remotelinks, `${key}'s remote links are not a list with URLs`, (v) => Array.isArray(v) && v.every((l) => typeof urlOf(l) === 'string'));
+  return list.map((l) => ({ url: urlOf(l), title: l.object?.title ?? l.title ?? null }));
+}
+
+// Each link as read from this card: "<this card> <phrase> <key>".
+const linkRows = (links) =>
+  links.map((l) => {
+    const out = Boolean(l?.outwardIssue);
+    return { type: l?.type?.name ?? null, phrase: (out ? l?.type?.outward : l?.type?.inward) ?? null, key: (out ? l.outwardIssue : l?.inwardIssue)?.key ?? null };
+  });
+
+const withoutBodies = ({ body, comments, ...card }) => ({ ...card, ...(comments ? { comments: comments.map(({ body: _, ...rest }) => rest) } : {}) });
+
+async function read(c) {
+  const { run, keys, out } = c;
+  await checkFlags(c);
+  let field;
+  try {
+    field = sessionsField(c);
+  } catch (e) {
+    if (e.exit !== EXIT.usage || !/no Claude Sessions field id/.test(e.message)) throw e;
+  }
+  if (field === null) run.note('this site has no Claude Sessions field, so no card carries a session mark');
+  const unread = [];
+  const cards = keys.map((key) => {
+    const card = { key };
+    const on = { run, key };
+    const missing = (what, why, detail = {}) => {
+      unread.push(`${key}'s ${what}`);
+      (card.unread ??= []).push({ part: what, error: why, ...detail });
+    };
+    const attempt = (what, fn) => {
+      try {
+        fn();
+      } catch (e) {
+        if (!(e instanceof VerbError) || e.exit !== EXIT.twg) throw e;
+        missing(what, e.message, e.detail);
+      }
+    };
+    run.step = 'read';
+    attempt('fields', () => {
+      const got = readCard(on, ['status', 'summary', 'description', 'labels', 'assignee', 'issuelinks'], ['parent', ...(field ? [field] : [])]);
+      Object.assign(card, {
+        title: got.summary,
+        state: got.status.name,
+        category: categoryOf(got.status),
+        body: textOf(got.description),
+        labels: labelsOf(on, got),
+        assignee: got.assignee ? { id: accountOf(got.assignee) ?? null, name: personName(got.assignee) } : null,
+        parent: got.parent?.key ?? got.parent ?? null,
+        links: linkRows(linksOf(on, got)),
+      });
+      if (field === undefined) missing('session marks', 'no Claude Sessions field id is known yet: run `node ~/.claude/swf/bin/jira-claude-session.mjs discover <KEY>`');
+      else if (field === null) card.sessions = null;
+      else if (got[field] === undefined) missing('session marks', `${key} came back without ${field}`);
+      else card.sessions = sessionIds(on, got[field]);
+    });
+    attempt('comments', () => {
+      card.comments = commentList(on).map(({ author, created, body }) => ({ author, created, body: textOf(body) }));
+    });
+    attempt('remote links', () => {
+      card.remoteLinks = remoteLinksOf(c, key);
+    });
+    attempt('children', () => {
+      const { issues, cut } = query(c, `parent = ${jqlString(key)} ORDER BY key`, 'summary,status', 1000);
+      card.children = issues.map((i) => ({ key: i.key, title: issueField(i, 'summary') ?? null, state: nameOf(issueField(i, 'status')) }));
+      if (cut) run.note(`${key} has more than 1000 children; only the first 1000 are listed`);
+    });
+    attempt('archived', () => {
+      card.archived = !editableFields(run, key).length;
+    });
+    return card;
+  });
+  run.detail.cards = out ? cards.map(withoutBodies) : cards;
+  if (out) {
+    run.step = 'out';
+    try {
+      writeFileSync(out, `${JSON.stringify(cards, null, 2)}\n`);
+    } catch (e) {
+      throw new VerbError(`can't write --out: ${e.message}`, EXIT.usage);
+    }
+    run.detail.out = resolve(out);
+  }
+  run.step = 'read';
+  if (unread.length) throw new VerbError(`could not read ${unread.join(', ')}; what was read is in cards`, EXIT.twg);
+  return `read ${keys.length === 1 ? 'the card' : `${keys.length} cards`}${out ? `; the JSON is in ${run.detail.out}` : ''}`;
+}
+
+const sprintNames = (v) => [v].flat().filter((s) => s !== null && s !== undefined).map(nameOf);
+const isNone = (v) => v === null || v === undefined || (Array.isArray(v) && !v.length);
+// Each planning field: where it is on the edit screen, how a value reads, and whether a read value is the one given
+// (null when it can't tell).
+const PLANNING = {
+  priority: { names: ['priority'], label: 'Priority', show: (v) => nameOf(v) ?? 'none', holds: (v, want) => (isNone(v) ? false : fieldHolds(v, want)) },
+  due: {
+    names: ['duedate', 'Due date'],
+    label: 'Due date',
+    flag: '--due-date',
+    clears: true,
+    show: (v) => (isNone(v) ? 'none' : String(v).slice(0, 10)),
+    holds: (v, want) => (want === 'none' ? isNone(v) : typeof v === 'string' ? v.slice(0, 10) === want : isNone(v) ? false : null),
+  },
+  sprint: {
+    names: ['Sprint'],
+    label: 'Sprint',
+    flag: '--sprint',
+    clears: true,
+    show: (v) => sprintNames(v).join(', ') || 'none',
+    holds: (v, want) => (want === 'none' ? isNone(v) : sprintNames(v).some((n) => same(n, want))),
+  },
+  estimate: {
+    names: ['Story point estimate', 'Story Points'],
+    label: 'Story point estimate',
+    flag: '--story-points',
+    show: (v) => (isNone(v) ? 'none' : String(v)),
+    holds: (v, want) => (isNone(v) ? false : typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v)) ? Number(v) === Number(want) : null),
+  },
+  component: { names: ['components'], label: 'Components', show: (v) => (v ?? []).map(nameOf).join(', ') || 'none' },
+};
+
+async function set(c) {
+  const { run, key, field, value } = c;
+  run.step = 'field';
+  if (field === 'milestone') run.refuse('Jira has no milestone in this adapter: use a sprint, a due date or a fix version the human names');
+  if (value === 'none' && !PLANNING[field]?.clears)
+    run.refuse(`twg can't clear ${field === 'size' ? 'a size' : `the ${field}`}${field === 'component' ? ': pass -<name> to remove one component' : ''}`);
+  if (field === 'size') return setSize(c);
+  const spec = PLANNING[field];
+  const editable = await checkWritable(c);
+  run.step = 'field';
+  const meta = editable.find((f) => spec.names.some((n) => isField(f, n)));
+  if (!meta) run.refuse(`${key}'s edit screen has no ${spec.label} field, so twg can't set it: tell the human, who can add ${spec.label} to the edit screen of the card's type`);
+  run.step = 'read';
+  const before = readCard(c, ['status', meta.id])[meta.id];
+  const old = spec.show(before);
+  run.detail.from = old;
+  if (field === 'component') return setComponent(c, meta.id, before);
+  const already = spec.holds(before, value);
+  if (already === true) return `${field} is already ${old}: nothing written`;
+  run.step = 'set';
+  if (field === 'priority') run.write('priority', { '--id': key, '--priority': value }, { sent: `the priority ${value}` });
+  else run.write('plan', { '--id': key, [spec.flag]: value }, { sent: `the ${spec.label} ${value}` });
+  run.step = 'read-back';
+  const after = readCard(c, ['status', meta.id])[meta.id];
+  const now = spec.show(after);
+  run.detail.to = now;
+  run.detail.readBack[field] = after ?? null;
+  const holds = spec.holds(after, value);
+  if (holds === false) run.refuse(`${key} doesn't read back as written: ${field} reads ${now}, not ${value}`);
+  if (holds === null) run.twgFailed(`can't tell whether ${field} was set: it reads ${JSON.stringify(after)}`, after);
+  return `${field} ${old} → ${now}`;
+}
+
+function setComponent(c, id, before) {
+  const { run, key, value } = c;
+  const removing = value.startsWith('-');
+  const name = value.replace(/^[+-]/, '');
+  const list = (v) => part(run, v ?? [], `${key}'s components are not a list`, Array.isArray).map(nameOf);
+  const names = list(before);
+  const has = (all) => all.some((n) => same(n, name));
+  if (has(names) !== removing) return `component ${removing ? 'has no' : 'already has'} ${name}: nothing written`;
+  run.step = 'set';
+  run.write('plan', { '--id': key, [removing ? '--remove-components' : '--add-components']: name }, { sent: `the component ${value}` });
+  run.step = 'read-back';
+  const after = list(readCard(c, ['status', id])[id]);
+  run.detail.readBack.component = after;
+  run.detail.to = after.join(', ') || 'none';
+  const wrong = [];
+  if (has(after) === removing) wrong.push(`${name} is ${removing ? 'still there' : 'not there'}`);
+  const lost = names.filter((n) => !same(n, name) && !after.some((a) => same(a, n)));
+  if (lost.length) wrong.push(`${quoted(lost)} went missing`);
+  if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
+  return `component ${names.join(', ') || 'none'} → ${run.detail.to}`;
+}
+
+async function setSize(c) {
+  const { run, key, profile, value } = c;
+  if (!profile.size) run.refuse("the profile has no `size` line, so there is nowhere to write a size: put it in the triage note or the run brief");
+  const size = profile.sizes.find((s) => same(s, value));
+  if (!size) run.refuse(`"${value}" is not one of the profile's sizes: ${profile.sizes.join(' ')}`);
+  const editable = await checkWritable(c);
+  if (profile.size.kind === 'label') return sizeLabel(c, profile.size.prefix, size);
+  const { field } = profile.size;
+  run.step = 'field';
+  const meta = editable.find((f) => same(f.id, field));
+  if (!meta) run.refuse(`${key}'s edit screen has no field ${field}, the profile's size field: tell the human`);
+  const type = meta.schema?.type;
+  let sent;
+  if (type === 'option') {
+    const allowed = part(run, meta.allowedValues, `the size field ${field} lists no allowed values`, Array.isArray);
+    const hit = allowed.find((a) => same(a?.value ?? a?.name ?? '', size));
+    if (!hit) run.refuse(`the size field ${field} allows ${quoted(allowed.map((a) => a?.value ?? a?.name))}, none of them ${size}: ask the human which to use`);
+    sent = JSON.stringify({ value: hit.value ?? hit.name });
+  } else if (type === 'string') sent = JSON.stringify(size);
+  else run.refuse(`the size field ${field} is of type ${type ?? 'unknown'}, which can't hold a size name: tell the human`);
+  run.step = 'read';
+  const before = readCard(c, ['status', field])[field];
+  const old = nameOf(before) ?? 'none';
+  run.detail.from = old;
+  if (fieldHolds(before, sent) === true) return `size is already ${old}: nothing written`;
+  run.step = 'set';
+  run.write('setField', { '--id': key, '--field': `${field}=${sent}` }, { sent: `the size ${size}`, field });
+  run.step = 'read-back';
+  const after = readCard(c, ['status', field])[field];
+  run.detail.readBack.size = after ?? null;
+  run.detail.to = nameOf(after) ?? 'none';
+  const holds = fieldHolds(after, sent);
+  if (holds === false) run.refuse(`${key} doesn't read back as written: the size reads ${JSON.stringify(after)}, not ${size}`);
+  if (holds === null) run.twgFailed(`can't tell whether the size was set: it reads ${JSON.stringify(after)}`, after);
+  return `size ${old} → ${run.detail.to}`;
+}
+
+// A size as one label: the new one is added before the others go, so a failure between leaves two, never none.
+function sizeLabel(c, prefix, size) {
+  const { run, key } = c;
+  const label = `${prefix}${size.toLowerCase()}`;
+  run.step = 'read';
+  const before = labelsOf(c, readCard(c, ['status', 'labels']));
+  const sizes = (all) => all.filter((l) => l.startsWith(prefix));
+  const old = sizes(before).join(', ') || 'none';
+  const others = sizes(before).filter((l) => l !== label);
+  run.detail.from = old;
+  if (before.includes(label) && !others.length) return `size is already ${label}: nothing written`;
+  let failed;
+  run.step = 'set';
+  if (!before.includes(label)) run.write('labels', { '--id': key, '--add-labels': label }, { sent: `the label ${label}` });
+  if (others.length) {
+    try {
+      run.write('labels', { '--id': key, '--remove-labels': others.join(',') }, { sent: `the removal of ${others.join(', ')}` });
+    } catch (e) {
+      if (e.exit === EXIT.auth) throw e;
+      failed = e;
+    }
+  }
+  run.step = 'read-back';
+  const after = labelsOf(c, readCard(c, ['status', 'labels']));
+  run.detail.readBack.labels = after;
+  run.detail.to = sizes(after).join(', ') || 'none';
+  const lost = before.filter((l) => !after.includes(l) && !others.includes(l));
+  const wrong = [];
+  if (!after.includes(label)) wrong.push(`${label} is not there`);
+  if (sizes(after).length > 1) wrong.push(`it has ${sizes(after).length} size labels, ${run.detail.to}: remove all but ${label}`);
+  if (lost.length) wrong.push(`${quoted(lost)} went missing`);
+  if (failed) {
+    run.step = 'set';
+    failed.message = `${failed.message}. ${wrong.length ? `${key} reads: ${wrong.join('; ')}` : `${key} reads as written`}`;
+    throw failed;
+  }
+  if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
+  return `size ${old} → ${run.detail.to}`;
+}
+
+async function label(c) {
+  const { run, key, verb } = c;
+  const adding = verb === 'label';
+  const labels = [...new Set(c.labels)];
+  await checkWritable(c);
+  run.step = 'read';
+  const before = labelsOf(c, readCard(c, ['status', 'labels']));
+  const todo = labels.filter((l) => before.includes(l) !== adding);
+  if (!todo.length) return `${adding ? 'already has' : 'has none of'} ${labels.join(', ')}: nothing written`;
+  run.step = verb;
+  run.write('labels', { '--id': key, [adding ? '--add-labels' : '--remove-labels']: todo.join(',') }, { sent: `the ${adding ? 'labels' : 'removal of'} ${todo.join(', ')}` });
+  run.step = 'read-back';
+  const after = labelsOf(c, readCard(c, ['status', 'labels']));
+  run.detail.readBack.labels = after;
+  const wrong = [];
+  const stuck = todo.filter((l) => after.includes(l) !== adding);
+  if (stuck.length) wrong.push(`${quoted(stuck)} ${adding ? 'is not there' : 'is still there'}`);
+  const lost = before.filter((l) => !after.includes(l) && (adding || !todo.includes(l)));
+  if (lost.length) wrong.push(`${quoted(lost)} went missing`);
+  if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
+  return `has the labels ${after.join(', ') || 'none'}`;
+}
+
+async function assign(c) {
+  const { run, key } = c;
+  await checkWritable(c);
+  run.step = 'assignee';
+  const person = same(c.person, 'me') ? { ...whoAmI(c), me: true } : findPerson(c, c.person);
+  run.step = 'read';
+  const was = readCard(c, ['status', 'assignee']).assignee;
+  const wasName = was ? personName(was) : 'nobody';
+  run.detail.from = wasName;
+  if (was && accountOf(was) === undefined) run.twgFailed(`can't tell who ${key} is assigned to`, was);
+  if (accountOf(was) === person.id) return `is already assigned to ${person.name}: nothing written`;
+  run.step = 'assign';
+  run.write('assign', { '--id': key, '--assignee': person.me ? 'me' : person.id }, { sent: `the assignee ${person.name}` });
+  run.step = 'read-back';
+  const now = readCard(c, ['status', 'assignee']).assignee;
+  run.detail.readBack.assignee = now ?? null;
+  run.detail.to = personName(now) ?? 'nobody';
+  if (now && accountOf(now) === undefined) run.twgFailed(`can't tell who ${key} is assigned to now`, now);
+  if (accountOf(now) !== person.id) run.refuse(`${key} doesn't read back as written: the assignee is ${run.detail.to}, not ${person.name}`);
+  return `is assigned to ${person.name}, was ${wasName}`;
+}
+
+// The session mark's write, as jira-claude-session.mjs does it.
+function changeMark(c, op, field) {
+  const { run, key, session } = c;
+  run.step = 'mark';
+  let result;
+  try {
+    result = changeSession(op, key, session, { field, env: run.env });
+  } catch (e) {
+    if (e?.status === EXIT.auth) run.twgFailed('', '', { status: EXIT.auth });
+    throw new VerbError(`the Claude Sessions field: ${e.message}. Read the card before you run this again`, EXIT.twg, { mayHaveWritten: true });
+  }
+  if (result.changed) run.detail.writes.push({ step: 'mark', sent: `the ${op === 'add' ? 'session mark' : "mark's removal"}` });
+  if (result.missed)
+    run.refuse(`the Claude Sessions field didn't take the change after ${result.attempts} tries, as other sessions kept writing it: ${op} ${c.session} with \`node ~/.claude/swf/bin/jira-claude-session.mjs ${op} ${key} ${c.session}\``, { restore: op === 'add' ? [c.session] : [] });
+  if (result.lost?.length)
+    run.refuse(`the write lost the marks of ${result.lost.join(', ')}: add each back with \`node ~/.claude/swf/bin/jira-claude-session.mjs add ${key} <id>\``, { restore: result.lost });
+  return result;
+}
+
+// The id ends a word, never a sentence: a session id may hold a dot.
+const claimText = (session, link) => `Agent session ${session} claimed this card${link ? `: ${link}` : ''}`;
+const namesSession = (body, session) => new RegExp(`(?<![\\w.:-])${session.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.:-])`).test(textOf(body));
+
+async function claim(c) {
+  const { run, key, session, markOnly, beside, link } = c;
+  const { readBack } = run.detail;
+  await checkWritable(c);
+  const field = sessionsField(c);
+  const marked = field ? [field] : [];
+  run.step = 'read';
+  const card = readCard(c, ['status', 'assignee', ...marked]);
+  const ids = field ? sessionIds(c, card[field]) : [];
+  let me;
+  if (!markOnly) {
+    me = whoAmI(c);
+    run.step = 'read';
+    if (card.assignee && accountOf(card.assignee) === undefined) run.twgFailed(`can't tell who ${key} is assigned to`, card.assignee);
+    if (card.assignee && accountOf(card.assignee) !== me.id) run.refuse(`${key} is assigned to ${personName(card.assignee)}, not to you: ask the human before you take it over`);
+  }
+  const othersIn = (list) => list.filter((id) => id !== session && !beside.includes(id));
+  const refuseOthers = (others, lead) =>
+    run.refuse(
+      `${key} ${lead}${others.length === 1 ? 'another session' : 'other sessions'}: ${others.join(', ')}. For each: still running, stop and don't work the card; finished, run \`release ${key} --session <id>\`; can't tell, ask the human, then claim again with \`--beside <id>\``,
+      { otherSessions: others },
+    );
+  const others = othersIn(ids);
+  if (others.length) refuseOthers(others, 'carries the mark of ');
+  run.step = 'comment';
+  const commented = readComments(c).some((b) => namesSession(b, session));
+
+  if (!markOnly && !card.assignee) {
+    run.step = 'assignee';
+    run.write('assign', { '--id': key, '--assignee': 'me' }, { sent: 'you as the assignee' });
+  }
+  if (field) changeMark(c, 'add', field);
+  else run.note("this site has no Claude Sessions field, so the card carries no session mark and other sessions can't see the claim");
+  if (commented) run.note('a comment already names this session, so none was posted');
+  else {
+    run.step = 'comment';
+    run.write('comment', { '--issue-id': key, '--body': claimText(session, link), '--body-format': 'plain' }, { sent: 'the claim comment' });
+  }
+
+  run.step = 'read-back';
+  const after = readCard(c, ['status', 'assignee', ...marked]);
+  const wrong = [];
+  if (!markOnly) {
+    readBack.assignee = after.assignee ?? null;
+    if (accountOf(after.assignee) !== me.id) wrong.push(after.assignee ? `the assignee is ${personName(after.assignee)}` : 'nobody is the assignee');
+  }
+  if (field) {
+    const now = sessionIds(c, after[field]);
+    readBack.sessions = now;
+    if (!now.includes(session)) wrong.push("the session's mark is not there");
+  }
+  if (!commented) {
+    readBack.claimComments = readComments(c).filter((b) => namesSession(b, session)).length;
+    if (!readBack.claimComments) wrong.push('the claim comment is not there');
+  }
+  if (wrong.length) run.refuse(`${key} doesn't read back as written: ${wrong.join('; ')}`);
+  const newcomers = field ? othersIn(readBack.sessions).filter((id) => !ids.includes(id)) : [];
+  if (newcomers.length) refuseOthers(newcomers, 'carries your mark, but it was claimed at the same time by ');
+  return `is claimed by session ${session}${markOnly ? ', its assignee left alone' : ', assigned to you'}${field ? '' : ', with no session mark: this site has no field for one'}`;
+}
+
+async function release(c) {
+  const { run, key, session } = c;
+  await checkWritable(c);
+  const field = sessionsField(c);
+  if (field === null) return 'has no session mark to remove, as this site has no Claude Sessions field: nothing written';
+  run.step = 'read';
+  const ids = sessionIds(c, readCard(c, ['status', field])[field]);
+  if (!ids.includes(session)) return `carries no mark of session ${session}: nothing written`;
+  changeMark(c, 'remove', field);
+  run.step = 'read-back';
+  const now = sessionIds(c, readCard(c, ['status', field])[field]);
+  run.detail.readBack.sessions = now;
+  if (now.includes(session)) run.refuse(`${key} doesn't read back as written: the session's mark is still there`);
+  return `no longer carries the mark of session ${session}; the assignee stays`;
+}
+
+const LINK_TYPES = { relates: 'Relates', blocks: 'Blocks' };
+// Whether `links` (read from one card) has a link of `type` to `key`: 'out' from this card, 'in' to it, or either.
+const hasLink = (links, type, key, way) =>
+  links.some((l) => same(l?.type?.name ?? '', type) && ((way !== 'in' && l?.outwardIssue?.key === key) || (way !== 'out' && l?.inwardIssue?.key === key)));
+
+async function link(c) {
+  const { run, key, kind, other } = c;
+  const type = LINK_TYPES[kind];
+  await checkWritable(c, [other]);
+  run.step = 'read';
+  const links = (k) => linksOf({ run, key: k }, readCard({ run, key: k }, ['status', 'issuelinks']));
+  const mine = links(key);
+  const out = kind === 'blocks' ? 'out' : 'any';
+  if (kind === 'blocks' && hasLink(mine, type, other, 'in')) run.refuse(`${other} already blocks ${key}; ${key} blocking ${other} too would make a loop: ask the human which way it goes`);
+  const phrase = kind === 'blocks' ? `blocks ${other}` : `relates to ${other}`;
+  if (hasLink(mine, type, other, out)) return `already ${phrase}: nothing written`;
+  run.step = 'link';
+  run.write('link', { '--id': key, '--target-id': other, '--link-type-id': type }, { sent: `the ${type} link to ${other}` });
+  run.step = 'read-back';
+  const [from, to] = [links(key), links(other)];
+  run.detail.readBack.links = { [key]: linkRows(from), [other]: linkRows(to) };
+  const wrong = [];
+  if (!hasLink(from, type, other, out)) wrong.push(`${key} shows no ${type} link to ${other}`);
+  if (!hasLink(to, type, key, kind === 'blocks' ? 'in' : 'any')) wrong.push(`${other} shows no ${type} link from ${key}`);
+  if (wrong.length) run.refuse(`the link doesn't read back from both cards: ${wrong.join('; ')}`);
+  return phrase;
+}
+
+function parentOf({ run, key }) {
+  const { parent } = readCard({ run, key }, ['status'], ['parent']);
+  const now = parent?.key ?? (typeof parent === 'string' ? parent : parent ? undefined : null);
+  if (now === undefined) run.twgFailed(`can't read ${key}'s parent`, parent);
+  return now;
+}
+
+async function nest(c) {
+  const { run, key, child, replace } = c;
+  await checkWritable(c, [child]);
+  run.step = 'read';
+  const was = parentOf({ run, key: child });
+  if (was === key) return `already has the child ${child}: nothing written`;
+  if (was && !replace) run.refuse(`${child} already has the parent ${was}: pass --replace to move it to ${key}`, { parent: was });
+  run.step = 'nest';
+  run.write('parent', { '--id': child, '--parent': key }, { sent: `${key} as ${child}'s parent` });
+  run.step = 'read-back';
+  const now = parentOf({ run, key: child });
+  run.detail.readBack.parent = now;
+  if (now !== key) run.refuse(`${child} doesn't read back as written: its parent is ${now ?? 'none'}, not ${key}`);
+  return `has the child ${child}${was ? `, moved from ${was}` : ''}`;
+}
+
+const sameUrl = (a, b) => same(String(a).replace(/\/+$/, ''), String(b).replace(/\/+$/, ''));
+const SEEN_BY_KEY = "Jira can't see the change's branch or title from here: the key must be in one of them";
+
+async function tie(c) {
+  const { run, key, change, title } = c;
+  await checkWritable(c);
+  run.step = 'read';
+  if (remoteLinksOf(c, key).some((l) => sameUrl(l.url, change))) return `already links ${change}: nothing written. ${SEEN_BY_KEY}`;
+  run.step = 'tie';
+  run.write('tie', { '--id': key, '--target': change, '--title': title }, { sent: `the link to ${change}` });
+  run.step = 'read-back';
+  const links = remoteLinksOf(c, key);
+  run.detail.readBack.remoteLinks = links;
+  if (!links.some((l) => sameUrl(l.url, change))) run.refuse(`${key} doesn't read back as written: it shows no link to ${change}`);
+  return `links ${change}. ${SEEN_BY_KEY}`;
+}
+
+// The scripts whose twg calls doctor checks, by the product they reach, each with its CALLS.
+const CHECKED = {
+  jira: { 'swf-card.mjs': CALLS, 'jira-claude-session.mjs': SESSION_CALLS },
+  bitbucket: { 'swf-change.mjs': CHANGE_CALLS },
+};
+const PRODUCT_NAMES = { jira: 'Jira', bitbucket: 'Bitbucket' };
+const productOf = Object.fromEntries(Object.entries(CHECKED).flatMap(([product, scripts]) => Object.keys(scripts).map((s) => [s, product])));
+const PROBLEM_ORDER = [EXIT.twg, EXIT.auth, EXIT.refused];
+
+// Every command and flag the products' scripts send, each command's --help on its own so one failure hides none of the
+// others. With more than one product, each gap says whose it is.
+async function flagProblems(env, products) {
+  const wanted = new Map();
+  const scripts = products.flatMap((p) => Object.entries(CHECKED[p]));
+  const whose = (names) => (products.length > 1 ? ` (${[...new Set([...names].map((s) => PRODUCT_NAMES[productOf[s]]))].join(', ')})` : '');
+  for (const [script, calls] of scripts) {
+    for (const { command, flags } of Object.values(calls)) {
+      for (const flag of flags) {
+        const owner = ROOT_FLAGS.includes(flag) ? '' : command;
+        const flags = wanted.get(owner) ?? new Map();
+        flags.set(flag, (flags.get(flag) ?? new Set()).add(script));
+        wanted.set(owner, flags);
+      }
+    }
+  }
+  const results = await Promise.all(
+    [...wanted].map(async ([command, flags]) => {
+      const check = new VerbRun({ calls: { it: { command, flags: [...flags.keys()] } }, product: command.startsWith('bb ') ? 'bitbucket' : 'jira', env });
+      const used = (flag) => [...flags.get(flag)].join(', ');
+      try {
+        await check.checkFlags(['it']);
+        return null;
+      } catch (e) {
+        if (!(e instanceof VerbError)) throw e;
+        const missing = e.detail?.missingFlags?.[0]?.flags;
+        const users = new Set((missing ?? [...flags.keys()]).flatMap((f) => [...flags.get(f)]));
+        const check = `twg ${command}`.trim() + whose(users);
+        if (missing) return { exit: e.exit, check, why: `lacks ${missing.map((f) => `${f} (used by ${used(f)})`).join(', ')}` };
+        if (e.exit === EXIT.twg && /unknown command/i.test(`${e.detail?.twg ?? ''}`)) return { exit: e.exit, check, why: `has no such command (used by ${[...users].join(', ')})` };
+        // A crash, timeout or spawn failure says nothing about the build: never a gap.
+        return { exit: e.exit, check, why: `could not be checked: ${e.message}`, unchecked: true };
+      }
+    }),
+  );
+  return { count: wanted.size, problems: results.filter(Boolean) };
+}
+
+function boardProblems(c, profile) {
+  const { run } = c;
+  const problems = [];
+  const lack = (check, why) => problems.push({ exit: EXIT.refused, check, why });
+  run.step = 'board';
+  // Edit screens differ by issue type, so one recent card of each type is read, and a field is missing only when none has it.
+  const { issues } = query(c, `project = ${jqlString(c.project)} ORDER BY updated DESC`, 'summary,issuetype', 20);
+  const byType = new Map();
+  for (const i of issues) {
+    const type = String(i.issuetype?.name ?? i.issuetype ?? '');
+    if (!byType.has(type)) byType.set(type, i.key);
+  }
+  const samples = [...byType.values()]
+    .slice(0, 5)
+    .map((key) => ({ key, fields: editableFields(run, key) }))
+    .filter((s) => s.fields.length);
+  if (!samples.length) run.twgFailed(`no card of ${c.project} you can edit was found to read the board's fields from`);
+  run.detail.sampled = samples.map((s) => s.key);
+  const field = (id) => samples.map((s) => s.fields.find((f) => same(f.id, id))).find(Boolean);
+  const nowhere = `is on the edit screen of none of ${run.detail.sampled.join(', ')}, one recent card of each issue type; it may be on another issue type's screen only`;
+  const jira = jiraConfig(run);
+  for (const key of ['sessionsField', 'startDateField'])
+    if (typeof jira[key] === 'string' && !field(jira[key]))
+      lack(`jira.${key}`, `the swf config's ${jira[key]} ${nowhere}. If no card shows it, run \`node ~/.claude/swf/bin/jira-claude-session.mjs discover <KEY>\` on a card whose edit screen has the field`);
+  if (profile.size?.kind === 'field') {
+    const meta = field(profile.size.field);
+    const type = meta?.schema?.type;
+    if (!meta) lack('size', `the profile's size field ${profile.size.field} ${nowhere}`);
+    else if (type === 'option') {
+      const allowed = (meta.allowedValues ?? []).map((a) => String(a?.value ?? a?.name));
+      const absent = profile.sizes.filter((s) => !allowed.some((a) => same(a, s)));
+      if (absent.length) lack('size', `the size field ${profile.size.field} has no option for ${absent.join(', ')}; it allows ${quoted(allowed) || 'none'}`);
+    } else if (type !== 'string') lack('size', `the size field ${profile.size.field} is of type ${type ?? 'unknown'}, which can't hold a size name`);
+  }
+  const statuses = boardStatuses(c);
+  const need = [...(profile.finish === 'review' ? ['Review'] : []), ...(profile.readyStatus ? [profile.readyStatus] : [])];
+  for (const name of need)
+    if (!statuses.some((s) => same(s.name, name))) lack('statuses', `${c.project} has no "${name}" status, which the profile's ${name === 'Review' && profile.finish === 'review' ? '`finish: review`' : '`ready status`'} needs; it has ${quoted(statuses.map((s) => s.name))}`);
+  return problems;
+}
+
+async function doctor(c) {
+  const { run, flagsOnly } = c;
+  const checks = [];
+  const problems = [];
+  Object.assign(run.detail, { checks, problems });
+  const record = (area, found) => {
+    problems.push(...found.map((p) => ({ area, ...p })));
+    checks.push({ check: area, ok: !found.length });
+  };
+  const verdict = (what) => {
+    if (!problems.length) return what;
+    const exit = PROBLEM_ORDER.find((e) => problems.some((p) => p.exit === e)) ?? EXIT.twg;
+    run.step = problems.find((p) => p.exit === exit).area;
+    throw new VerbError(problems.map((p) => `${p.check}: ${p.why}`).join('; '), exit);
+  };
+
+  // A repo is checked for the products its profile reaches; elsewhere, or with --all, every script is.
+  run.step = 'profile';
+  const read = readProfile(c.repo);
+  const products = read.ok && !c.all ? twgProducts(read.profile) : Object.keys(CHECKED);
+  run.detail.products = products;
+  if (!products.length) {
+    run.note('the profile names neither `tracker: jira` nor `host: bitbucket`, so no script here sends twg calls');
+    return 'nothing to check: the profile uses neither Jira nor Bitbucket (--all checks every script)';
+  }
+  if (!read.ok && !c.all) run.note(`no profile could be read (${read.errors[0].message}), so every script was checked`);
+  const scope = products.length > 1 ? 'the scripts send' : `the ${PRODUCT_NAMES[products[0]]} scripts send`;
+
+  run.step = 'version';
+  const v = runTwg(['--version'], { env: run.env, timeout: 30_000 });
+  if (v.error || v.status !== 0) {
+    record('version', [{ exit: EXIT.twg, check: 'twg --version', why: `could not run twg: ${v.error?.message ?? (v.stderr || `exit ${v.status}`).trim()}` }]);
+    return verdict();
+  }
+  run.detail.version = v.stdout.trim();
+  checks.push({ check: 'version', ok: true, what: run.detail.version });
+
+  run.step = 'flags';
+  const flags = await flagProblems(run.env, products);
+  record('flags', flags.problems);
+  if (flagsOnly) return verdict(`twg ${run.detail.version} has every command and flag ${scope}`);
+  if (!products.includes('jira')) {
+    run.note('the sign-in and board checks are Jira\'s, so they were not run');
+    return verdict(`twg ${run.detail.version} has every command and flag ${scope}`);
+  }
+
+  // A check that couldn't run is a problem too, never a pass.
+  const attempt = (check, fn) => {
+    try {
+      record(check, fn() ?? []);
+    } catch (e) {
+      if (!(e instanceof VerbError)) throw e;
+      record(check, [{ exit: e.exit === EXIT.auth ? EXIT.auth : EXIT.twg, check, why: e.message }]);
+    }
+  };
+  run.step = 'auth';
+  attempt('auth', () => void whoAmI(c));
+  if (problems.some((p) => p.exit === EXIT.auth)) return verdict();
+
+  if (!read.ok || read.profile.tracker.kind !== 'jira') {
+    run.note('not in a repo whose profile says `tracker: jira`, so no board was checked');
+    return verdict(`twg ${run.detail.version} has every command and flag ${scope} and is signed in; no board was checked`);
+  }
+  c.project = read.profile.tracker.project;
+  run.detail.key = c.project;
+  attempt('board', () => boardProblems(c, read.profile));
+  return verdict(`twg ${run.detail.version} has every command and flag ${scope}, is signed in, and ${c.project} has what the profile needs`);
+}
+
+const labelList = (text) => {
+  const names = text.split(',').map((l) => l.trim());
+  const bad = names.find((l) => !l || /\s/.test(l));
+  if (bad !== undefined) usage(`"${bad}" is not a label: a label has no white space, and commas separate them`);
+  return names;
+};
+
+const SESSION = /^[\w.:-]+$/;
+function sessionId(value, flag = '--session') {
+  if (value === undefined) usage(`${flag} <session id> is required`);
+  if (!SESSION.test(value)) usage(`"${value}" is not a session id: one word of letters, digits and . : _ -`);
+  return value;
+}
+
+const SET_FIELDS = ['priority', 'due', 'sprint', 'estimate', 'component', 'size', 'milestone'];
+function readSet(field, value) {
+  if (!SET_FIELDS.includes(field)) usage(`set takes ${SET_FIELDS.join(', ')}, not "${field}"`);
+  if (value === undefined || !value.trim()) usage(`set ${field} needs a value`);
+  const v = value.trim();
+  if (field === 'due' && v !== 'none' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) usage(`due takes YYYY-MM-DD or none, not "${v}"`);
+  if (field === 'estimate' && v !== 'none' && !/^\d+(\.\d+)?$/.test(v)) usage(`estimate takes a number, not "${v}"`);
+  if (field === 'component' && !v.replace(/^[+-]/, '').trim()) usage('component needs a name after + or -');
+  return { field, value: v };
+}
+
+function readSearch(values, positionals) {
+  const { state = 'recent', limit = String(PAGE), similar, label: labels, assignee, 'claimed-by': claimedBy } = values;
+  if (values.state !== undefined && !Object.hasOwn(STATES, state)) usage(`--state takes open, done or all, not "${state}"`);
+  if (!/^\d+$/.test(limit) || Number(limit) < 1 || Number(limit) > 1000) usage(`--limit takes a whole number from 1 to 1000, not "${limit}"`);
+  if (similar !== undefined && !KEY.test(similar)) usage(`--similar takes a card key like PROJ-123, not "${similar}"`);
+  return {
+    words: positionals.join(' ').trim() || undefined,
+    labels: labels === undefined ? undefined : labelList(labels),
+    state,
+    assignee: assignee?.trim(),
+    claimedBy: claimedBy === undefined ? undefined : sessionId(claimedBy, '--claimed-by'),
+    similar,
+    limit: Number(limit),
+  };
+}
+
+const take = (rest, what) => rest.shift() ?? usage(`no ${what} given`);
+function otherKey(rest, key, what) {
+  const other = rest.shift();
+  if (!KEY.test(other ?? '') || other === key) usage(`${what} needs the key of another card, not ${other ? `"${other}"` : 'nothing'}`);
+  return other;
+}
+// The arguments after the key of each verb added in wave 3; each takes what it reads off `rest`.
+const KEYED = {
+  set: (key, rest) => readSet(take(rest, 'field'), take(rest, 'value')),
+  label: (key, rest) => ({ labels: labelList(take(rest, 'labels')) }),
+  unlabel: (key, rest) => ({ labels: labelList(take(rest, 'labels')) }),
+  assign: (key, rest) => ({ person: take(rest, 'person').trim().replace(/^@/, '') || usage('no person given') }),
+  claim: (key, rest, v) => ({ session: sessionId(v.session), markOnly: Boolean(v['mark-only']), beside: (v.beside ?? []).map((b) => sessionId(b, '--beside')), link: v.link?.trim() || undefined }),
+  release: (key, rest, v) => ({ session: sessionId(v.session) }),
+  link: (key, rest) => {
+    const kind = rest.shift();
+    if (!Object.hasOwn(LINK_TYPES, kind ?? '')) usage(`link takes relates or blocks, not ${kind ? `"${kind}"` : 'nothing'}; a duplicate is \`close <KEY> duplicate-of <OTHER>\``);
+    return { kind, other: otherKey(rest, key, `link ${kind}`) };
+  },
+  nest: (key, rest, v) => ({ child: otherKey(rest, key, 'nest'), replace: Boolean(v.replace) }),
+  tie: (key, rest, v) => {
+    if (!/^https?:\/\/\S+$/.test(v.change ?? '')) usage(`tie needs --change <url>, the change's address, not ${v.change ? `"${v.change}"` : 'nothing'}`);
+    return { change: v.change, title: v.title?.trim() || undefined };
+  },
+};
 
 function readReason({ reason, 'reason-file': file }) {
   if (reason !== undefined && file !== undefined) throw new VerbError('pass --reason or --reason-file, not both', EXIT.usage);
@@ -733,25 +1591,45 @@ function readContent(verb, values) {
   if (verb !== 'edit' && file === undefined) usage(`${verb} needs a --body-file`);
   if (title === undefined && file === undefined) usage('edit needs a --title, a --body-file or both');
   if (/[\r\n]/.test(title ?? '')) usage('a title is one line');
-  const names = labels?.split(',').map((l) => l.trim());
-  const bad = names?.find((l) => !l || /\s/.test(l));
-  if (bad !== undefined) usage(`"${bad}" is not a label: a label has no white space, and commas separate them`);
+  const names = labels === undefined ? undefined : labelList(labels);
   if (parent !== undefined && !KEY.test(parent)) usage(`--parent takes a card key like PROJ-123, not "${parent}"`);
   const body = file === undefined ? undefined : readText('--body-file', file);
   if (body !== undefined && !body.trim()) usage('the --body-file is empty');
   return { title, body, bodyFile: file && resolve(file), assignee: assignee.trim(), labels: names, parent, priority: priority?.trim(), type: type.trim(), mentions: mention.map((m) => m.trim().replace(/^@/, '')) };
 }
 
-function readArgs(run, argv) {
+function readArgs(run, original) {
+  const argv = [...original];
   if (Object.hasOwn(VERBS, argv[0] ?? '')) run.detail.verb = argv[0];
+  // `set <KEY> component -<name>` removes one: the value is not an option.
+  if (argv[0] === 'set' && argv[2] === 'component' && /^-[^-]/.test(argv[3] ?? '')) argv.push('--', ...argv.splice(3, 1));
   const { verb, values, positionals } = parseVerbArgs(argv, VERBS, SHARED);
   if (verb === 'file') {
     if (positionals.length) usage(`unexpected "${positionals[0]}"`);
     return { verb, repo: values.repo, ...readContent(verb, values) };
   }
+  if (verb === 'search') return { verb, repo: values.repo, ...readSearch(values, positionals) };
+  if (verb === 'doctor') {
+    if (positionals.length) usage(`unexpected "${positionals[0]}"`);
+    return { verb, repo: values.repo, flagsOnly: Boolean(values['flags-only']), all: Boolean(values.all) };
+  }
+  if (verb === 'read') {
+    if (!positionals.length) usage('no card key given');
+    const bad = positionals.find((k) => !KEY.test(k));
+    if (bad !== undefined) usage(`"${bad}" is not a card key like PROJ-123`);
+    const keys = [...new Set(positionals)];
+    run.detail.key = keys.join(',');
+    if (values.out !== undefined && !values.out.trim()) usage('--out needs a file');
+    return { verb, key: keys[0], keys, out: values.out, repo: values.repo };
+  }
   const [key, ...rest] = positionals;
   if (!KEY.test(key ?? '')) usage(key ? `"${key}" is not a card key like PROJ-123` : 'no card key given');
   run.detail.key = key;
+  if (KEYED[verb]) {
+    const args = KEYED[verb](key, rest, values);
+    if (rest.length) usage(`unexpected "${rest[0]}"`);
+    return { verb, key, repo: values.repo, ...args };
+  }
   let outcome;
   let other;
   if (verb === 'close') {
@@ -781,6 +1659,10 @@ function jiraProfile(run, repo) {
 
 async function act(run, argv) {
   const args = readArgs(run, argv);
+  if (args.verb === 'doctor') {
+    if (args.repo !== undefined && !existsSync(args.repo)) throw new VerbError(`no such directory: ${args.repo}`, EXIT.usage);
+    return doctor({ ...args, run });
+  }
   const profile = jiraProfile(run, args.repo);
   const project = args.key ? args.key.slice(0, args.key.lastIndexOf('-')) : profile.tracker.project;
   if (project !== profile.tracker.project) run.note(`${args.key} is on the board ${project}, not the profile's ${profile.tracker.project}`);
