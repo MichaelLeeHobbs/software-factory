@@ -67,7 +67,7 @@ function refuses(r, exit, step, why) {
 const board = (rules) => ({ boards: { PROJ: rules } });
 
 // The verbs that write nothing to a board, which the site file never refuses.
-const NOT_WRITES = ['search', 'read', 'doctor'];
+const NOT_WRITES = ['search', 'read', 'doctor', 'gap'];
 // Arguments for each verb that writes to PROJ-1, or to PROJ for `file`.
 const WRITE_ARGS = {
   set: [KEY, 'priority', 'High'],

@@ -72,7 +72,7 @@ function changesDependencies([tool, ...args]) {
 
 const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
 const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card', 'swf-change.mjs': 'swf-change' };
-const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
+export const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
 
 // `A="x y"` is two tokens, `A=` and the value, which must not read as a word of the command.
 const isQuotedValue = (tokens, i) => i > 0 && /^[A-Za-z_]\w*=$/.test(tokens[i - 1]) && /^["']/.test(tokens[i]);

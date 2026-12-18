@@ -28,7 +28,7 @@ Write bodies and comments to a scratch file and pass `--body-file`: shell quotin
 | --- | --- | --- |
 | `search` | `gh issue list R --state open --search "<words>" --json number,title,state,labels,assignees --limit 100`, then `--state closed --search "<words> closed:>=<six months ago>"`. By label or assignee: `--label <a>` / `--assignee <login>` | The output |
 | `search` claim | See details.md | The output |
-| `read` | `gh issue view <n> R --json number,title,body,state,stateReason,labels,assignees,milestone,comments,parent,subIssues,blockedBy,blocking,url` (old gh: drop the last four relation fields) | None |
+| `read` | `gh issue view <n> R --json number,title,body,state,stateReason,closedAt,labels,assignees,milestone,comments,parent,subIssues,blockedBy,blocking,url` (old gh: drop the last four relation fields) | None |
 | `file` | `gh issue create R --title "..." --body-file <f> --assignee @me [--label a,b] [--parent <n>]`; the number is the URL's last segment | `read` it |
 | `edit` | `gh issue edit <n> R --title "..." --body-file <f>` | `title`, `body` |
 | `set` | Milestone: `gh issue edit <n> R --milestone "<title>"`. Size, when the profile says `size: label <prefix>*`: `label` it `<prefix><size in lower case>`, then `unlabel` any other `<prefix>` label `read` shows. Issues have no priority, due date, sprint, estimate or component field: refuse, don't fake one with a label | `milestone`, or `labels` |

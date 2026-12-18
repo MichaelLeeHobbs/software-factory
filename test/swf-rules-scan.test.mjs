@@ -375,6 +375,38 @@ test("the report counts the end-of-turn report check's refusals by day and by ch
   assert.doesNotMatch(renderMarkdown(none), /End-of-turn report check/);
 });
 
+test('raw twg writes count unless their session logged a gap of the same form, and only the forms are reported', async () => {
+  const update = 'twg jira workitem update --id PROJ-12 --customfield_10010 "Fix the login"';
+  const form = 'twg jira workitem update --id <value> --<flag> <value>';
+  const comment = 'twg jira workitem comment create --issue-id PROJ-12 --body "hi there" 2>&1';
+  transcript('p/s1.jsonl', [
+    bash(update),
+    bash(comment),
+    bash('twg jira workitem get PROJ-12 -o json'),
+    bash('twg jira workitem transition --id PROJ-12'),
+    bash('twg jira workitem create --help'),
+    bash(`node ~/.claude/swf/bin/swf-card.mjs gap "set a field" --used '${update}'`),
+    bash('node ~/.claude/swf/bin/swf-card.mjs close PROJ-12 done --reason x'),
+  ]);
+  transcript('p/s2/subagents/agent-1.jsonl', [bash(update)]);
+  transcript('p/s1/subagents/agent-2.jsonl', [bash(update)]);
+  transcript('p/s3.jsonl', [bash(update.replace('twg', 'C:/tools/TWG.EXE'))]);
+  const gapsFile = join(work, 'gaps.jsonl');
+  writeFileSync(gapsFile, `${JSON.stringify({ at: ago(1), session: 's1', need: 'set a field', command: form })}\nnot json\n`);
+  const r = await scanRules({ projectsDir: projects, home: HOME, gapsFile });
+  assert.deepEqual(r.rawTwgWrites, { total: 5, unlogged: 3, forms: { [form]: 2, 'twg jira workitem comment create --issue-id <value> --body <value>': 1 } });
+  const line = renderMarkdown(r).split('\n').find((l) => l.startsWith('Raw twg writes'));
+  assert.match(line, /^Raw twg writes, outside the verb scripts: 3 of 5 had no gap entry \(`twg jira workitem update/);
+  for (const value of ['PROJ-12', 'customfield_10010', 'Fix the login', 'hi there']) {
+    assert.ok(!line.includes(value), `the report holds ${value}`);
+    assert.ok(!JSON.stringify(r.rawTwgWrites).includes(value), `the JSON holds ${value}`);
+  }
+
+  const unreadable = await scanRules({ projectsDir: projects, home: HOME, gapsFile: work });
+  assert.equal(unreadable.rawTwgWrites.unlogged, null);
+  assert.match(renderMarkdown(unreadable), /: 5, and the gap log couldn't be read/);
+});
+
 test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
   transcript('p/s5.jsonl', [bash('pnpm add a')]);
   const out = join(work, 'out');

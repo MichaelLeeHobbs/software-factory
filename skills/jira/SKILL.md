@@ -11,7 +11,7 @@ metadata:
 
 # Jira tracker adapter
 
-The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this file says how to do them on Jira. `CARD` below is `node ~/.claude/swf/bin/swf-card.mjs`: every tracker verb runs through it, and it holds the twg command forms. Don't call twg for a verb by hand. For a read no verb covers, look up `twg <command> --help` and run only reads.
+The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this file says how to do them on Jira. `CARD` below is `node ~/.claude/swf/bin/swf-card.mjs`: every tracker verb runs through it, and it holds the twg command forms. Don't call twg for a verb by hand. For a read no verb covers, look up `twg <command> --help` and run only reads. After any twg call you ran by hand because no verb could do it, log the gap: `CARD gap "<what you needed>" --used "<the twg command>"`. It keeps the command with every value left out, and the need as you wrote it, so keep site details out of the need.
 
 ## Before the first write
 
