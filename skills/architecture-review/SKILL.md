@@ -67,6 +67,7 @@ Compare the stated rules with the package graph and the main folders. Then show 
 
 - **Rules about imports** (a layer, a package boundary, a cycle): write each as a rule in the map's config and let the tool list the candidates.
 - **Rules about what code does** (business rules or queries in a controller, a service going around its repository, a role used for two jobs or one job under two names): reader agents, one package or layer each.
+- **The seven structural practices** in [references/practices.md](references/practices.md), in every review: the readers answer each that fits their package, holds, breaks or n/a, with its evidence.
 
 Brief the readers, then the re-check, with [references/findings.md](references/findings.md). **Every candidate from either source is re-checked by a fresh agent that reads the code.** An import alone is not a break: when ten controllers import a schema file only for a constant, the finding is one misplaced constant and the fix is moving it, not ten controllers to rewrite.
 
@@ -91,7 +92,7 @@ For each rule that found breaks, or whose **Held by** is `nothing` or `unknown`,
 
 Draft the doc in `<work>` from the agreed rules only, with [references/architecture-doc.md](references/architecture-doc.md): a new one, or a diff of the existing one. Today's breaks never go in it as if they were the design.
 
-Save the full report as `<work>/report.md`: commit and scope, verdict, agreed rules and where each came from, `open` rules, findings, risks, checks with their proof, doc drift, what was not read, limits. Then close in the order `swf:where-we-stand`'s [references/end-of-turn.md](../where-we-stand/references/end-of-turn.md) gives:
+Save the full report as `<work>/report.md`: commit and scope, verdict, agreed rules and where each came from, `open` rules, findings, the practices table, risks, checks with their proof, doc drift, what was not read, limits. Then close in the order `swf:where-we-stand`'s [references/end-of-turn.md](../where-we-stand/references/end-of-turn.md) gives:
 
 - **The verdict** first, with its reason, then how many findings there are and the ones that matter most, each with its `path:line` and fix.
 - **Waiting on you:** open the doc as a docs-only PR? File the cards? One line each, with what they would hold. Then each rule still `open`, and each check that needs a new dependency.
@@ -111,6 +112,7 @@ Before reporting, from the files and not from memory:
 - the import map's completeness check passed on the last run, with its counts in the report;
 - every finding names an agreed rule and has a fix, every `path:line` opens on the code it describes, and its re-check verdict is in `<work>`;
 - every strength and risk has its evidence, and every count comes from a tool's output;
+- the practices table has all seven rows, each answer has its evidence, and every `breaks` place has its re-check verdict;
 - every proposed check has a failing run and a passing run you can show;
 - every agreed rule has one name in the doc, the findings and the checks, the doc names it in a Rules row of its own or in its table's, and no `open` rule is in the doc;
 - the packages read plus the packages named as not read make up the whole scope.

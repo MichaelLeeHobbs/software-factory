@@ -16,9 +16,10 @@ At most six in all, one package or layer each. Give each:
    - a module that reads or writes another module's tables, or depends on the order another module runs in;
    - in a library or UI package too: a decision another module owns, made a second time; an input checked in one place and trusted as checked in another;
    - roles: what each `*Service`, `*Manager`, `*Repository`, `*Handler` really does. Two names for one role, or one name for two.
-5. What to return: the rows below, the strengths and structural risks it saw, each with a `path:line`, and the files it did not read.
+5. The practices in [practices.md](practices.md) that fit its package, to answer as its Answering section says.
+6. What to return: the rows below, its practice answers, the strengths and structural risks it saw, each with a `path:line`, and the files it did not read.
 
-Tell it: report only a break of a rule on the list. Something that looks wrong but breaks none is a risk, or a rule to suggest. Finding nothing is a good result.
+Tell it: report only a break of a rule on the list, or of a practice it was given. Something that looks wrong but breaks none is a risk, or a rule to suggest. Finding nothing is a good result.
 
 ## A row
 
