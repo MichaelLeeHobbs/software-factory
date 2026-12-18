@@ -5,13 +5,26 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ancestors, assess, countProcesses, EXIT_NO_ROOM, gatherLoad, limits, loadChecks, parsePs, parseVmStat, settleCpu } from '../bin/swf-capacity.mjs';
+import {
+  ancestors,
+  assess,
+  countProcesses,
+  EXIT_NO_ROOM,
+  gatherLoad,
+  isHeadless,
+  limits,
+  loadChecks,
+  parseArgs,
+  parsePs,
+  parseVmStat,
+  settleCpu,
+} from '../bin/swf-capacity.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-capacity.mjs');
 const GB = 1024 ** 3;
 
-const LIMITS = { maxCpuPercent: 75, minFreeMemoryGB: 8, maxWorkingSessions: 3, sampleSeconds: 2, maxHeavy: 2, maxVeryHeavy: 1 };
+const LIMITS = { maxCpuPercent: 75, minFreeMemoryGB: 8, maxWorkingSessions: 3, sampleSeconds: 2, confirmSeconds: 15, maxReadOnlyWorkers: 4, maxHeavy: 2, maxVeryHeavy: 1 };
 const machine = (over = {}) => ({
   cpuPercent: 40,
   freeBytes: 20 * GB,
@@ -26,12 +39,14 @@ const machine = (over = {}) => ({
 const busy = (pid) => ({ pid, sessionId: `s${pid}`, status: 'busy' });
 const idle = (pid) => ({ pid, sessionId: `s${pid}`, status: 'idle' });
 
-test('limits default to 75% CPU, 8 GB free, two cores held back, two heavy and one very heavy session', () => {
+test('limits default to 75% CPU held over a 15s recheck, 8 GB free, two cores held back, four read-only workers, two heavy and one very heavy session', () => {
   assert.deepEqual(limits({}, { cores: 8, totalBytes: 64 * GB }), {
     maxCpuPercent: 75,
     minFreeMemoryGB: 8,
     maxWorkingSessions: 6,
     sampleSeconds: 2,
+    confirmSeconds: 15,
+    maxReadOnlyWorkers: 4,
     maxHeavy: 2,
     maxVeryHeavy: 1,
   });
@@ -44,7 +59,9 @@ test('the default free-memory floor is a fifth of memory on a small machine, and
 });
 
 test('configured limits win over the defaults', () => {
-  const config = { capacity: { maxCpuPercent: 60, minFreeMemoryGB: 12, maxWorkingSessions: 3, sampleSeconds: 5, maxHeavy: 3, maxVeryHeavy: 2 } };
+  const config = {
+    capacity: { maxCpuPercent: 60, minFreeMemoryGB: 12, maxWorkingSessions: 3, sampleSeconds: 5, confirmSeconds: 30, maxReadOnlyWorkers: 2, maxHeavy: 3, maxVeryHeavy: 2 },
+  };
   assert.deepEqual(limits(config, { cores: 8, totalBytes: 64 * GB }), config.capacity);
 });
 
@@ -62,7 +79,7 @@ test('a quiet machine has room', () => {
 
 test('each limit alone stops a start, and says which and by how much', () => {
   const cases = [
-    [{ cpuPercent: 76 }, 'CPU at 76% over 2s (limit 75%)'],
+    [{ cpuPercent: 76 }, 'CPU at 76% held over a 15s recheck (limit 75%)'],
     [{ freeBytes: 7.9 * GB }, '7.9 GB memory free (needs 8 GB)'],
     [{ sessions: [busy(1), busy(2), busy(3)] }, '3 other Claude Code sessions working (limit 3)'],
   ];
@@ -108,8 +125,9 @@ test('processes are counted as Claude, node, browser and dev server', () => {
     { pid: 6, ppid: 0, name: 'headless_shell.exe', cmd: 'headless_shell.exe' },
     { pid: 7, ppid: 0, name: 'python.exe', cmd: 'python -m vite' },
     { pid: 8, ppid: 0, name: 'Code.exe', cmd: 'Code.exe' },
+    { pid: 9, ppid: 0, name: 'claude.exe', cmd: 'claude -p "review the diff" --output-format json' },
   ];
-  assert.deepEqual(countProcesses(processes), { claude: 1, node: 3, browser: 2, devServer: 2 });
+  assert.deepEqual(countProcesses(processes), { claude: 2, headless: 1, node: 3, browser: 2, devServer: 2 });
 });
 
 test("the desktop app's Claude.exe is not counted as a Claude Code session process", () => {
@@ -133,6 +151,81 @@ test('CPU over the limit is sampled again and the lower reading wins', async () 
   const quiet = sampler([30]);
   assert.equal(await settleCpu(quiet.sample, 75), 30);
   assert.equal(quiet.calls.length, 1);
+});
+
+test('the recheck after a high reading is its own, longer sample', async () => {
+  const short = [];
+  const long = [];
+  const blip = await settleCpu(async () => (short.push(1), 76), 75, async () => (long.push(1), 50));
+  assert.equal(blip, 50);
+  assert.deepEqual([short.length, long.length], [1, 1]);
+  const sustained = await settleCpu(async () => 90, 75, async () => 85);
+  assert.equal(sustained, 85);
+  assert.equal(assess(machine({ cpuPercent: sustained })).room, false);
+});
+
+test('a headless worker is a claude run with the print flag; desktop and interactive sessions are not', () => {
+  const p = (name, cmd) => ({ pid: 1, ppid: 0, name, cmd });
+  assert.equal(isHeadless(p('claude.exe', 'claude -p "brief"')), true);
+  assert.equal(isHeadless(p('claude', 'claude --print --resume x')), true);
+  assert.equal(isHeadless(p('claude.exe', 'claude.exe --output-format stream-json --permission-prompt-tool=stdio')), false);
+  assert.equal(isHeadless(p('claude.exe', 'rg --ant-search-server')), false);
+  assert.equal(isHeadless(p('node.exe', 'node x.mjs -p')), false);
+  assert.equal(isHeadless(p('node', 'node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js -p "brief"')), true);
+});
+
+// The caller is session 3; its tool runs this check through bash.
+const callerTree = [
+  { pid: 999, ppid: 50, name: 'node.exe', cmd: 'node swf-capacity.mjs' },
+  { pid: 50, ppid: 3, name: 'bash.exe', cmd: 'bash' },
+  { pid: 3, ppid: 1, name: 'claude.exe', cmd: 'claude' },
+];
+const worker = (pid, ppid) => [
+  { pid: pid + 1, ppid, name: 'bash.exe', cmd: 'bash' },
+  { pid, ppid: pid + 1, name: 'claude.exe', cmd: 'claude -p "review" --output-format json' },
+];
+
+test('a read-only check passes beside three heavy working sessions and a brief 76% CPU', () => {
+  const heavy = { candidate: repo('x', 'heavy'), working: [at('a', 'heavy'), at('b', 'heavy'), at('c', 'very heavy')] };
+  const sessions = [busy(10), busy(11), busy(12)];
+  const build = assess(machine({ cpuPercent: 76, sessions, processes: callerTree, load: heavy }));
+  assert.equal(build.room, false);
+  assert.equal(build.reasons.length, 3, build.reasons.join('; '));
+  const read = assess(machine({ cpuPercent: 76, sessions, processes: callerTree, load: heavy, readOnly: true }));
+  assert.equal(read.room, true, read.reasons.join('; '));
+  assert.equal(read.kind, 'read-only');
+  assert.equal('load' in read, false);
+});
+
+test('a read-only check is held only by low memory or the machine-wide worker cap, its own session aside', () => {
+  const others = [100, 200, 300].flatMap((pid) => worker(pid, 1));
+  const three = assess(machine({ processes: [...callerTree, ...others], readOnly: true }));
+  assert.equal(three.room, true);
+  const four = assess(machine({ processes: [...callerTree, ...others, ...worker(400, 1)], readOnly: true }));
+  assert.deepEqual(four.reasons, ['4 headless Claude Code workers running (limit 4)']);
+  const headlessCaller = callerTree.map((p) => (p.pid === 3 ? { ...p, cmd: 'claude -p "research"' } : p));
+  assert.equal(assess(machine({ processes: [...headlessCaller, ...others], readOnly: true })).room, true, "the caller's own process isn't a worker against it");
+  assert.deepEqual(assess(machine({ freeBytes: 2 * GB, readOnly: true })).reasons, ['2 GB memory free (needs 8 GB)']);
+});
+
+test('with no room and none of its workers running, the check tells the caller to report the hold and end its turn', () => {
+  const held = assess(machine({ cpuPercent: 90, processes: [...callerTree, ...worker(100, 1)] }));
+  assert.equal(held.room, false);
+  assert.equal(held.ownWorkers, 0, "another session's worker never wakes this caller");
+  assert.match(held.next, /tell the human it's held and why/);
+  assert.match(held.next, /end your turn/);
+
+  const blind = assess(machine({ cpuPercent: 90, processes: null }));
+  assert.equal(blind.ownWorkers, null);
+  assert.match(blind.next, /end your turn/, 'an unreadable process list is no promise of a wake-up');
+
+  const waiting = assess(machine({ cpuPercent: 90, processes: [...callerTree, ...worker(100, 3)] }));
+  assert.equal(waiting.ownWorkers, 1);
+  assert.match(waiting.next, /^1 of your workers is running: check again when one's exit wakes you/);
+
+  const free = assess(machine({ processes: [...callerTree, ...worker(100, 3)] }));
+  assert.equal(free.room, true);
+  assert.equal('next' in free, false);
 });
 
 test('macOS free memory counts free, inactive, speculative and purgeable pages', () => {
@@ -345,4 +438,27 @@ test("an unreadable record of suites in progress doesn't block a start; it warns
 
 test('the CLI refuses an argument it does not know', () => {
   assert.equal(runCli({ snapshot: SNAPSHOT, args: ['--rep', 'x'] }).status, 2);
+});
+
+test('--read-only and --repo go in either order, each once', () => {
+  assert.deepEqual(parseArgs(['--read-only', '--repo', 'a b']), { repo: 'a b', readOnly: true });
+  assert.deepEqual(parseArgs(['--repo', 'a', '--read-only']), { repo: 'a', readOnly: true });
+  assert.deepEqual(parseArgs([]), { repo: null, readOnly: false });
+  for (const bad of [['--repo'], ['--read-only', '--read-only'], ['--repo', 'a', '--repo', 'b'], ['--readonly']]) {
+    assert.equal(parseArgs(bad), null, bad.join(' '));
+  }
+});
+
+test('the CLI with --read-only lets a reader through on a busy machine full of heavy sessions', () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
+  const api = profiledRepo(root, 'api', ['load: heavy']);
+  const sessions = [1, 2, 3].map((pid) => ({ ...busy(pid), cwd: api }));
+  const snapshot = { ...SNAPSHOT, cpuPercent: 76 };
+  const config = { capacity: { maxWorkingSessions: 2 } };
+  const build = runCli({ snapshot, sessions, args: ['--repo', api], config });
+  assert.equal(build.status, EXIT_NO_ROOM, build.stderr);
+  assert.match(JSON.parse(build.stdout).next, /end your turn/);
+  const read = runCli({ snapshot, sessions, args: ['--read-only', '--repo', api], config });
+  assert.equal(read.status, 0, read.stdout);
+  assert.equal(JSON.parse(read.stdout).kind, 'read-only');
 });
