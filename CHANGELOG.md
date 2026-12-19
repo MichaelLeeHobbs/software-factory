@@ -2,7 +2,7 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## Unreleased
+## 0.86.0 (2026-12-18)
 
 - **`swf:architecture-review` answers seven structural practices in every repo** (#337). Composition root, caller-owned transactions, authorization in a service or middleware, contracts defined once, server state in a query cache, one writer per table and job, and structural rules held by a check rather than prose. The readers answer each that fits their package, every claimed break is re-checked like any candidate, and the report has a row per practice: holds, breaks with its places, or n/a with why. A break is a finding only when an agreed rule says the same; otherwise it is a risk with the rule that would hold it.
 - **`swf-capacity.mjs --read-only` lets reviews and research reads through a build gate** (#336). A worker that runs no install, build, typecheck or test was held by the CPU limit, the working-session count and the heavy-repo caps, which exist for builds. With `--read-only` it skips all three and the CPU sample. Free memory still applies, and it waits while `capacity.maxReadOnlyWorkers` (default 4) headless `claude -p` workers run on the machine. `swf:upkeep` passes it for waves that build and test nothing.
@@ -30,7 +30,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 - **A manager's reversible pick can go ahead on its own** (#306). Set `manager.pickStandsAfter` in the swf config to a duration (`30m`, `4h`, `2d`); the default `never` changes nothing. A manager marks its own pending decisions that one later edit undoes as `reversible` when it asks, never a merge, deploy, security change, product direction, message to people or a child's question. At its next wake after that time, `swf-manager-ledger.mjs due-picks` lists them, and the manager takes its stated pick and reports it under **Decided for you** in the next digest with how to reverse it. A manager with nothing running doesn't wake, so this isn't a deadline. A bad value is named and read as `never`.
 - **Approving a Bitbucket pull request you already approved is nothing to do** (#332, part of #309). `swf-change.mjs approve-change` exited 4 on a repeat approval, because twg's approve answer names no user and Bitbucket takes a repeat silently. It now finds you as the signed-in account (`twg user get`) before writing: already among the approvers, it says so, writes nothing and exits 0; otherwise it approves and reads back your own approval, so another reviewer approving at the same moment no longer confuses it.
 
-By hand: nothing.
+By hand: optional: say "publish my swf pages" to update the maintenance skill's summary in your Quick Reference.
 
 ## 0.85.0 (2026-12-17)
 
