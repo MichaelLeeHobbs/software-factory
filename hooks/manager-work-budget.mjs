@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { isMain } from '../bin/swf-cli.mjs';
 import { ledgerHome } from '../bin/swf-manager-ledger.mjs';
+import { longPath } from '../bin/swf-worktree-owners.mjs';
 import { blocks, hookState, hostSessionId, humanStarted, isTool, loadsManager, log, mayBeManager, parseLines, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
 import { deny, runGuard } from './lib/run-guards.mjs';
 
@@ -19,7 +20,7 @@ const WORK_MCP_TOOLS = ['search_session_transcripts', 'export_transcript'];
 
 const slash = (p) => String(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const swfHome = slash(join(homedir(), '.claude', 'swf'));
-const tempHome = slash(tmpdir());
+const tempHomes = [...new Set([slash(tmpdir()), slash(longPath(tmpdir()))])];
 const under = (p, root) => p === root || p.startsWith(`${root}/`);
 // An installed plugin's skill pages, not a skills/ folder in some repo (old skills are research material).
 const INSTALLED_SKILL_DOC = /\/\.claude\/plugins\/.*\/skills\/[^/]+\/(?:skill\.md$|references\/|assets\/)/;
@@ -30,7 +31,7 @@ const isBookkeepingPath = (name, path, ledgers) => {
   const p = slash(path);
   if (!p) return false;
   if (under(p, ledgers)) return true;
-  if ((name === 'Write' || name === 'Read') && under(p, tempHome)) return true;
+  if ((name === 'Write' || name === 'Read') && tempHomes.some((t) => under(p, t))) return true;
   return name === 'Read' && (under(p, swfHome) || INSTALLED_SKILL_DOC.test(p));
 };
 
@@ -39,7 +40,7 @@ const isBookkeepingPath = (name, path, ledgers) => {
 const RESEARCH_SUBCOMMANDS = { gh: /^(search|browse|gist|codespace)$/, git: /^(grep|show|blame|cat-file|ls-files|ls-tree)$/, twg: /^(?!jira$|bb$|setup$|user$|version$)/ };
 const NEUTRAL_COMMANDS = new Set(['cd', 'export', 'echo', 'set', 'true', 'set-location', 'write-output']);
 const PIPE_FILTERS = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'grep', 'cut', 'select-object', 'select-string', 'measure-object', 'out-string', 'convertfrom-json']);
-const CHECK_SCRIPTS = new Set(['swf-manager-ledger.mjs', 'swf-profile.mjs', 'twg-json.mjs', 'jira-claude-session.mjs', 'swf-wait-bitbucket.mjs', 'swf-capacity.mjs']);
+const CHECK_SCRIPTS = new Set(['swf-manager-ledger.mjs', 'swf-profile.mjs', 'twg-json.mjs', 'jira-claude-session.mjs', 'swf-card.mjs', 'swf-change.mjs', 'swf-wait-bitbucket.mjs', 'swf-capacity.mjs']);
 
 const commandWords = (segment) => {
   const words = segment.trim().split(/\s+/).map((w) => w.replace(/^["']+|["']+$/g, ''));
@@ -65,8 +66,21 @@ const isCheckSegment = (segment) => {
   return CHECK_SCRIPTS.has(script);
 };
 
+// Separators inside a quoted argument (a close's reason) don't start a command. Where Bash and PowerShell could read the
+// quotes differently, or a string could run a command, every separator counts: calling a chore work is the safe mistake.
+const withoutQuotedSeparators = (command) => {
+  // PowerShell takes a curly quote for a straight one.
+  if (/\$\(|[`\r\n‘-„]|\\["']/.test(command)) return command;
+  let unsure = false;
+  const blanked = command.replace(/"[^"]*"?|'[^']*'?/g, (quoted, at) => {
+    if ((at && !/[\s=]/.test(command[at - 1])) || quoted.length < 2 || quoted.at(-1) !== quoted[0]) unsure = true;
+    return quoted.replace(/[;&|]/g, ' ');
+  });
+  return unsure ? command : blanked;
+};
+
 const isCheckCommand = (command) =>
-  String(command ?? '')
+  withoutQuotedSeparators(String(command ?? ''))
     .split(/&&|\|\||;|\r?\n/)
     .filter((s) => s.trim())
     .every((statement) => {

@@ -194,6 +194,36 @@ export const appAsks = (turnEntries) => {
   return [...calls.values()];
 };
 
+// A turn marked blocked on the human that leaves a wake-up pending shows as working, so the ask goes unseen
+// (#319). Returns the scheduling tools still pending at the turn's end when a `wrap_up` set `blocked: true`,
+// else []. A call the app refused counts for nothing; a cancel clears what was scheduled before it.
+const SCHEDULERS = ['ScheduleWakeup', 'CronCreate'];
+export const wakeupsOnBlockedAsk = (turnEntries) => {
+  const calls = new Map();
+  for (const e of turnEntries) {
+    if (e.isSidechain) continue;
+    for (const u of e.type === 'assistant' ? blocks(e, 'tool_use') : []) {
+      const input = u.input ?? {};
+      if (isTool(u.name, 'wrap_up')) {
+        if (input.blocked === true) calls.set(u.id, { blocked: true });
+      } else if (isTool(u.name, 'CronDelete') || (isTool(u.name, 'ScheduleWakeup') && input.stop === true)) calls.set(u.id, { cancel: true });
+      else {
+        const tool = SCHEDULERS.find((t) => isTool(u.name, t));
+        if (tool) calls.set(u.id, { tool });
+      }
+    }
+    for (const r of e.type === 'user' ? blocks(e, 'tool_result') : []) if (r.is_error) calls.delete(r.tool_use_id);
+  }
+  let blocked = false;
+  let pending = [];
+  for (const c of calls.values()) {
+    if (c.blocked) blocked = true;
+    else if (c.cancel) pending = [];
+    else pending.push(c.tool);
+  }
+  return blocked ? [...new Set(pending)] : [];
+};
+
 // A step left until a condition (#218). Phrasings that as often mean a wait inside this session (a suite, CI, a
 // PR's merge) are left out, so a refusal names a step someone has to own; so are "when" and UI states
 // ("disabled", "paused"), which as often describe how code behaves. The hook logs each hit to tune the list from.

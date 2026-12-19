@@ -13,7 +13,7 @@
 // output goes to stderr and this exits with twg's own status (77 = AUTH_INVALID).
 //
 // Env SWF_TWG replaces the twg executable (a .mjs/.js path runs under node), for tests.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isMain, toolCommand } from './swf-cli.mjs';
 
@@ -32,6 +32,28 @@ export const twgCommand = (env = process.env) => toolCommand('twg', 'SWF_TWG', e
 export function runTwg(args, { env = process.env, timeout } = {}) {
   const [cmd, prefix] = twgCommand(env);
   return spawnSync(cmd, [...prefix, ...args], { encoding: 'utf8', env, maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout });
+}
+
+// runTwg for calls that can run side by side: resolves to the same { status, stdout, stderr, error } and never rejects.
+export function runTwgAsync(args, { env = process.env } = {}) {
+  const [cmd, prefix] = twgCommand(env);
+  return new Promise((resolve) => {
+    const result = { status: null, stdout: '', stderr: '' };
+    let child;
+    try {
+      child = spawn(cmd, [...prefix, ...args], { env, windowsHide: true });
+    } catch (error) {
+      // Windows refuses a .cmd or .bat file before the process exists.
+      return resolve({ ...result, error });
+    }
+    for (const name of ['stdout', 'stderr']) {
+      child[name].setEncoding('utf8');
+      child[name].on('data', (text) => (result[name] += text));
+    }
+    child.on('error', (error) => resolve({ ...result, error }));
+    child.on('close', (status) => resolve({ ...result, status }));
+    child.stdin.end();
+  });
 }
 
 export function withJsonOutput(args) {

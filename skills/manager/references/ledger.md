@@ -50,6 +50,7 @@ told 11:30
 ## Decided for you
 
 - APP-753 Order desk facility scope: kept the old column as nullable, because two reports still read it. Made in [app-753](#local_…), under the full send. (Every decision made for the human under a full send, yours and the children's, for the digest; plain merges left out.)
+- APP-1012 Export filters: filed the follow-up card under APP, not REPORTS; my pick stood after 4h with no answer. Reverse: move the card to REPORTS. (A pick that stood: runs.md, Picks that stand.)
 
 ## Relayed
 
@@ -73,7 +74,7 @@ told 11:30
 
 `swf-manager-ledger.mjs create` writes the title line, the header and the empty Runs table; add the other sections as you need them. Its `open` and `can-archive` commands read the Runs table by its header row, so keep the `State` column and the table under `## Runs`. The header's four `key: value` lines are what other managers read to tell whose file it is: `owner` is your own session id (from `list_sessions` or `get_session`), `type` is `general`, `scoped`, `send-it` or `global`. Leave out empty sections.
 
-An `[ask <id> <kind> <option ids> v<version>]` tag on a pending decision (or in a who `human` row's Notes, after the reason) ties it to its asks-page document ([asks-page.md](asks-page.md)); it moves with the line when the row is carried, and it is what the page's answers are checked against. Card titles are the tracker's titles, unparaphrased. Session links use the real `local_…` id from `start_session` or `list_sessions`. Record the worktree path from `get_session` when you first see it; the archive checks need it. A row carried from another ledger ends its Notes with `from <date>/<slug>`; a run another session started and you adopted (runs.md section 4) has Notes `started elsewhere by <sender's title>`, and is otherwise your own child's row.
+An `[ask <id> <kind> <option ids> v<version>]` tag on a pending decision (or in a who `human` row's Notes, after the reason) ties it to its asks-page document ([asks-page.md](asks-page.md)); it moves with the line when the row is carried, and it is what the page's answers are checked against. A pending decision you may take yourself once `manager.pickStandsAfter` passes ([runs.md](runs.md#picks-that-stand)) ends its tag with `reversible <UTC time asked>`: `[ask a7f3c1 choice a,b v1 reversible 2026-12-06T10:00:00Z]`. Card titles are the tracker's titles, unparaphrased. Session links use the real `local_…` id from `start_session` or `list_sessions`. Record the worktree path from `get_session` when you first see it; the archive checks need it. A row carried from another ledger ends its Notes with `from <date>/<slug>`; a run another session started and you adopted (runs.md section 4) has Notes `started elsewhere by <sender's title>`, and is otherwise your own child's row.
 
 ## Who and Produces
 

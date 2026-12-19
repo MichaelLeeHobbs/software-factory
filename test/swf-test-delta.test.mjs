@@ -220,10 +220,13 @@ test("with no --base, the profile's `base branch` on origin is the base, and ori
   assert.equal(d.base, 'origin/next');
   assert.deepEqual(d.cases, { added: 1, removed: 0, edited: 0 });
 
-  git(wt, 'switch', '--quiet', 'next');
-  const release = testDelta(wt);
-  assert.equal(release.base, 'origin/main', 'on the base branch itself, as a release PR is, origin main is the base');
-  assert.deepEqual(release.cases, { added: 1, removed: 0, edited: 0 });
+  git(wt, 'branch', '--quiet', 'release-1.0.0', 'next');
+  for (const branch of ['next', 'release-1.0.0']) {
+    git(wt, 'switch', '--quiet', branch);
+    const release = testDelta(wt);
+    assert.equal(release.base, 'origin/main', `on ${branch}, at the base branch's tip, origin main is the base`);
+    assert.deepEqual(release.cases, { added: 1, removed: 0, edited: 0 });
+  }
   git(wt, 'switch', '--quiet', 'work');
 
   git(wt, 'push', '--quiet', 'origin', '--delete', 'next');

@@ -149,3 +149,58 @@ it('passes exit 77 (auth) through so the agent asks the human to re-run twg setu
   const r = run(['add', 'APP-1', 'local_abc', '--field', F]);
   assert.equal(r.status, 77);
 });
+
+it('declares in CALLS every command and flag it sends, for swf-card doctor', async () => {
+  const { CALLS } = await import('../bin/jira-claude-session.mjs');
+  ctx = fakeTwgEnv({ fields: { 'APP-1': { [F]: ['other_1'] } }, meta: { 'APP-1': [{ id: F, name: 'Claude Sessions' }] } });
+  assert.equal(run(['add', 'APP-1', 'local_abc', '--field', F]).status, 0);
+  assert.equal(run(['discover', 'APP-1']).status, 0);
+  const declared = Object.values(CALLS);
+  for (const call of ctx.state().log) {
+    const line = call.join(' ');
+    const match = declared.find((c) => line.startsWith(`${c.command} `));
+    assert.ok(match, `${line} is not declared`);
+    for (const flag of call.filter((a) => a.startsWith('-'))) assert.ok(match.flags.includes(flag), `${flag} on ${match.command} is not declared`);
+  }
+});
+
+describe('the site file', () => {
+  // APP-1 with a site file making APP read-only; `site` replaces the file's text, `key: false` leaves jira.siteFile out.
+  const setup = ({ site = JSON.stringify({ boards: { APP: { readOnly: 'APP changes go through its owners' } } }), key = true } = {}) => {
+    ctx = fakeTwgEnv({ fields: { 'APP-1': { [F]: ['other_1'] } } });
+    const siteFile = `${ctx.dir}/plugin-site.json`;
+    if (site !== null) writeFileSync(siteFile, site);
+    writeConfig({ jira: { sessionsField: F, ...(key ? { siteFile } : {}) } });
+    return siteFile;
+  };
+
+  for (const op of ['add', 'remove']) {
+    it(`${op} on a read-only board exits 1 with the site's reason and sends no twg call`, () => {
+      setup();
+      const r = run([op, 'APP-1', 'other_1']);
+      assert.equal(r.status, 1, r.stderr);
+      assert.equal(r.stderr, 'APP is read-only: APP changes go through its owners\n');
+      assert.equal(ctx.state().log, undefined);
+    });
+  }
+
+  for (const [name, site, why] of [
+    ['missing', null, /the file does not exist/],
+    ['broken', '{"boards":{"APP":{"writable":true}}}', /unknown key boards\.APP\.writable/],
+  ]) {
+    it(`a ${name} file exits 2 naming it and sends no twg call`, () => {
+      const file = setup({ site });
+      const r = run(['add', 'APP-1', 'local_abc']);
+      assert.equal(r.status, 2, r.stderr);
+      assert.ok(r.stderr.includes(file), r.stderr);
+      assert.match(r.stderr, why);
+      assert.equal(ctx.state().log, undefined);
+    });
+  }
+
+  it('with no jira.siteFile, a site file on disk changes nothing', () => {
+    setup({ key: false });
+    assert.equal(run(['add', 'APP-1', 'local_abc']).status, 0);
+    assert.deepEqual(ctx.state().fields['APP-1'][F], ['other_1', 'local_abc']);
+  });
+});

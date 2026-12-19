@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Is there room on this machine for one more session or worker?
-//   node swf-capacity.mjs [--repo <dir>]
+//   node swf-capacity.mjs [--repo <dir>] [--read-only]
 // Prints JSON (room, reasons, a plain summary, what it measured, the limits) and exits 0 when there is room,
 // 3 when not, 1 on bad config. With --repo it also caps sessions by the repo's load class (swf-load.mjs).
+// --read-only is for a worker that runs no install, build, typecheck or test: only free memory and the
+// machine's headless worker count can hold it.
 // Limits come from `capacity` in ~/.claude/swf/config.json (README, Configuration).
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -34,6 +36,8 @@ export function limits(config, { cores, totalBytes }) {
     minFreeMemoryGB: pick('minFreeMemoryGB', round1(Math.min(8, (totalBytes / GB) * 0.2))),
     maxWorkingSessions: pick('maxWorkingSessions', Math.max(2, cores - 2)),
     sampleSeconds: pick('sampleSeconds', 2),
+    confirmSeconds: pick('confirmSeconds', 15),
+    maxReadOnlyWorkers: pick('maxReadOnlyWorkers', 4),
     maxHeavy: pick('maxHeavy', 2),
     maxVeryHeavy: pick('maxVeryHeavy', 1),
   };
@@ -46,10 +50,10 @@ export async function sampleCpu(seconds) {
   return busyPercent(a, cpuTimes());
 }
 
-// A test run elsewhere can spike one sample; refuse on CPU only when a second sample agrees.
-export async function settleCpu(sample, maxCpuPercent) {
+// A short sample is noise on a many-core machine; refuse on CPU only when a longer recheck agrees.
+export async function settleCpu(sample, maxCpuPercent, recheck = sample) {
   const first = await sample();
-  return first > maxCpuPercent ? Math.min(first, await sample()) : first;
+  return first > maxCpuPercent ? Math.min(first, await recheck()) : first;
 }
 
 // macOS's os.freemem() counts only free pages, leaving out the inactive and purgeable memory it hands back
@@ -119,11 +123,18 @@ const BROWSER = /^(chrome|chromium|msedge|firefox|brave|headless_shell|chrome-he
 const DEV_SERVER =
   /\b(vite|next(-server|\s+dev|\s+start)|webpack(-dev-server|\s+serve)|nuxt|astro\s+dev|remix\s+dev|nodemon|tsx\s+watch|ts-node-dev|http-server|storybook|run-server|wrangler\s+dev|react-scripts\s+start)\b/i;
 
+// A `claude -p` run, the way headless workers are started; an interactive or desktop session has no print flag.
+const PRINT_FLAG = /(^|\s)(-p|--print)(?=\s|=|$)/;
+// An npm install runs as node with the package's cli.js.
+const NPM_CLAUDE = /[\\/]claude-code[\\/]cli\.js\b/;
+export const isHeadless = (p) => (CLAUDE.test(p.name) || (NODE.test(p.name) && NPM_CLAUDE.test(p.cmd ?? ''))) && PRINT_FLAG.test(p.cmd ?? '');
+
 export function countProcesses(processes) {
   if (!processes) return null;
   const count = (test) => processes.filter(test).length;
   return {
     claude: count((p) => CLAUDE.test(p.name)),
+    headless: count(isHeadless),
     node: count((p) => NODE.test(p.name)),
     browser: count((p) => BROWSER.test(p.name)),
     devServer: count((p) => NODE.test(p.name) && DEV_SERVER.test(p.cmd)),
@@ -168,36 +179,62 @@ export function loadChecks(load, lim) {
   return out;
 }
 
+// The caller's own headless workers: their exit is what wakes it to check again. Null when the processes can't be read.
+export function ownWorkers(selfPid, processes) {
+  if (!processes) return null;
+  const above = ancestors(selfPid, processes);
+  const byPid = new Map(processes.map((p) => [p.pid, p]));
+  const caller = [...above].map((pid) => byPid.get(pid)).find((p) => p && CLAUDE.test(p.name));
+  if (!caller) return 0;
+  return processes.filter((p) => p.pid !== selfPid && isHeadless(p) && !above.has(p.pid) && ancestors(p.pid, processes).has(caller.pid)).length;
+}
+
+export function nextStep(own) {
+  if (own > 0) return `${own} of your workers ${own === 1 ? 'is' : 'are'} running: check again when one's exit wakes you.`;
+  return "Nothing of yours is running to wake you: tell the human it's held and why (the summary), and end your turn. Don't poll or sleep.";
+}
+
 // A session file's status is `busy` while it works on a turn and `idle` while it waits.
-export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid, limits: lim, load = null }) {
+export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid, limits: lim, load = null, readOnly = false }) {
   const above = ancestors(selfPid, processes);
   const self = sessions.find((s) => above.has(s.pid)) ?? null;
   const working = sessions.filter((s) => s.status === 'busy');
   const workingOthers = working.filter((s) => s !== self).length;
   const freeMemoryGB = round1(freeBytes / GB);
   const checks = [];
-  const cpuOver = cpuPercent > lim.maxCpuPercent;
+  const cpuOver = !readOnly && cpuPercent > lim.maxCpuPercent;
   if (cpuOver) {
-    checks.push({ reason: `CPU at ${cpuPercent}% over ${lim.sampleSeconds}s (limit ${lim.maxCpuPercent}%)`, plain: `the machine is busy (CPU ${cpuPercent}%)` });
+    checks.push({ reason: `CPU at ${cpuPercent}% held over a ${lim.confirmSeconds}s recheck (limit ${lim.maxCpuPercent}%)`, plain: `the machine is busy (CPU ${cpuPercent}%)` });
   }
   if (freeMemoryGB < lim.minFreeMemoryGB) {
     checks.push({ reason: `${freeMemoryGB} GB memory free (needs ${lim.minFreeMemoryGB} GB)`, plain: `memory is low (${freeMemoryGB} GB free)` });
   }
-  if (workingOthers >= lim.maxWorkingSessions) {
+  const headless = processes ? processes.filter((p) => isHeadless(p) && !above.has(p.pid)).length : null;
+  if (readOnly && headless !== null && headless >= lim.maxReadOnlyWorkers) {
+    checks.push({
+      reason: `${headless} headless Claude Code workers running (limit ${lim.maxReadOnlyWorkers})`,
+      plain: `${headless} workers are already running`,
+    });
+  }
+  if (!readOnly && workingOthers >= lim.maxWorkingSessions) {
     checks.push({
       reason: `${workingOthers} other Claude Code sessions working (limit ${lim.maxWorkingSessions})`,
       plain: `${workingOthers} other sessions are already working`,
     });
   }
   const machineFull = checks.length > 0;
-  const loadOthers = load ? { ...load, working: (load.working ?? []).filter((w) => w.sessionId !== self?.sessionId) } : null;
+  const loadOthers = load && !readOnly ? { ...load, working: (load.working ?? []).filter((w) => w.sessionId !== self?.sessionId) } : null;
   checks.push(...loadChecks(loadOthers, lim));
   const reasons = checks.map((c) => c.reason);
+  const room = reasons.length === 0;
+  const own = ownWorkers(selfPid, processes);
   return {
-    room: reasons.length === 0,
+    room,
+    kind: readOnly ? 'read-only' : 'build',
     machineFull,
     reasons,
     summary: checks.map((c) => c.plain).join(' and '),
+    ...(!room && { ownWorkers: own, next: nextStep(own ?? 0) }),
     ...(cpuOver && { see: HIGH_CPU_DOCS }),
     ...(loadOthers && { load: loadSummary(loadOthers) }),
     cpuPercent,
@@ -260,36 +297,46 @@ export function gatherLoad(repo, sessions, env = process.env, alive = undefined)
 
 // SWF_CAPACITY_SNAPSHOT names a JSON file of measurements (cpuPercent, freeBytes, totalBytes, cores, processes,
 // selfPid) to use instead of the live machine: for tests and for replaying a capture.
-export async function measure(env = process.env, { repo = null } = {}) {
+export async function measure(env = process.env, { repo = null, readOnly = false } = {}) {
   const config = readConfig();
   const sessions = runningSessions(env);
-  const load = () => (repo ? gatherLoad(repo, sessions, env) : null);
+  const load = () => (repo && !readOnly ? gatherLoad(repo, sessions, env) : null);
   if (env.SWF_CAPACITY_SNAPSHOT) {
     const snap = JSON.parse(readFileSync(env.SWF_CAPACITY_SNAPSHOT, 'utf8'));
-    return assess({ ...snap, sessions, limits: limits(config, snap), load: load() });
+    return assess({ ...snap, sessions, limits: limits(config, snap), load: load(), readOnly });
   }
   const cores = cpus().length;
   const totalBytes = totalmem();
   const lim = limits(config, { cores, totalBytes });
   // List first: the list's own powershell start would otherwise land inside the CPU sample.
   const processes = await listProcesses();
-  const cpuPercent = await settleCpu(() => sampleCpu(lim.sampleSeconds), lim.maxCpuPercent);
+  // A read-only worker isn't held on CPU, so it skips the sample and its wait.
+  const cpuPercent = readOnly ? null : await settleCpu(() => sampleCpu(lim.sampleSeconds), lim.maxCpuPercent, () => sampleCpu(lim.confirmSeconds));
   const vmStat = process.platform === 'darwin' ? await run('vm_stat', []) : null;
   const freeBytes = (vmStat && parseVmStat(vmStat)) || freemem();
-  return assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid: process.pid, limits: lim, load: load() });
+  return assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid: process.pid, limits: lim, load: load(), readOnly });
 }
 
-const USAGE = 'usage: swf-capacity.mjs [--repo <dir>]';
+const USAGE = 'usage: swf-capacity.mjs [--repo <dir>] [--read-only]';
+
+export function parseArgs(argv) {
+  const out = { repo: null, readOnly: false };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--read-only' && !out.readOnly) out.readOnly = true;
+    else if (argv[i] === '--repo' && argv[i + 1] && out.repo === null) out.repo = argv[++i];
+    else return null;
+  }
+  return out;
+}
 
 if (isMain(import.meta.url)) {
-  const argv = process.argv.slice(2);
-  const repo = argv[0] === '--repo' && argv[1] ? argv[1] : null;
-  if (argv.length && !(repo && argv.length === 2)) {
+  const args = parseArgs(process.argv.slice(2));
+  if (!args) {
     process.stderr.write(`swf-capacity: ${USAGE}\n`);
     process.exitCode = 2;
   } else {
     try {
-      const result = await measure(process.env, { repo });
+      const result = await measure(process.env, args);
       process.stdout.write(JSON.stringify(result, null, 2) + '\n');
       process.exitCode = result.room ? 0 : EXIT_NO_ROOM;
     } catch (err) {

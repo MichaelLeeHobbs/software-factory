@@ -270,6 +270,105 @@ test('bad input, a broken state file or a broken config says nothing beyond what
   assert.match(run(), /shared files/);
 });
 
+const FAKE_TWG = join(REPO_ROOT, 'test', 'fixtures', 'fake-twg.mjs');
+const twgCheck = (set = 'all') => JSON.parse(readFileSync(join(dataDir, `twg-check-${set}.json`), 'utf8'));
+// A twg that is its own build: its own file, which runs the fake, with its state. A copy of the fake would lose the
+// modules it imports.
+function twg(name, state = {}) {
+  const file = join(work, `${name}.mjs`);
+  writeFileSync(file, `import ${JSON.stringify(pathToFileURL(FAKE_TWG).href)};\n`);
+  writeJson(join(work, `${name}.json`), state);
+  return { SWF_TWG: file, FAKE_TWG_STATE: join(work, `${name}.json`) };
+}
+// Waits for the detached check to save an answer; the test's timeout catches one that never does.
+async function checked(signal, set) {
+  for (;;) {
+    signal.throwIfAborted();
+    try {
+      if (twgCheck(set).result) return twgCheck(set);
+    } catch {}
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+// A session started outside any repo.
+const away = () => JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', cwd: work });
+
+test('outside a repo, with a jira config, a twg lacking a flag is checked once in the background, then told 3 times a day until a build without the gap', FETCH_WAIT, async (t) => {
+  stamp('1.0.0');
+  writeJson(join(work, 'config.json'), { jira: { sessionsField: null } });
+  const old = twg('old', { hideFlags: ['jira workitem update --fields-json-input'] });
+  assert.equal(run(old, away()), null);
+  const { result } = await checked(t.signal);
+  assert.equal(result.version, '1.4.5');
+  assert.match(result.problems[0].why, /lacks --fields-json-input \(used by .*jira-claude-session\.mjs\)/);
+  const started = twgCheck().startedAt;
+  for (let i = 0; i < 3; i++) assert.match(run(old, away()), /the installed twg \(1\.4\.5\) lacks .*\(Jira\): lacks --fields-json-input/);
+  assert.equal(run(old, away()), null);
+  assert.equal(twgCheck().startedAt, started);
+
+  root = plugin('1.1.0');
+  stamp('1.1.0');
+  assert.equal(run(old, away()), null, "a new plugin version may send new flags, so the old answer isn't used");
+  assert.match(twgCheck().key, /\|all\|1\.1\.0$/);
+  assert.equal((await checked(t.signal)).result.problems.length, 1);
+  assert.match(run(old, away()), /lacks --fields-json-input/);
+
+  const fixed = twg('fixed');
+  assert.equal(run(fixed, away()), null);
+  assert.deepEqual((await checked(t.signal)).result.problems, []);
+  assert.equal(run(fixed, away()), null);
+});
+
+// A repo with this profile; a session started in it.
+function repoWith(name, ...lines) {
+  const dir = join(work, name);
+  mkdirSync(join(dir, '.git'), { recursive: true });
+  writeFileSync(join(dir, 'CLAUDE.md'), `## Factory profile\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n`);
+  return JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', cwd: dir });
+}
+
+test("each repo's twg check covers the products its profile uses, so a Jira repo's clean result hides no Bitbucket gap", FETCH_WAIT, async (t) => {
+  stamp('1.0.0');
+  const gap = twg('gap', { hideFlags: ['bb pull-requests merge --merge-strategy'] });
+  const jira = repoWith('jira-repo', 'tracker: jira PROJ', 'host: github acme/app');
+  const bitbucket = repoWith('bb-repo', 'tracker: jira PROJ', 'host: bitbucket acme/app');
+  const neither = repoWith('gh-repo', 'tracker: github-issues', 'host: github acme/app');
+
+  assert.equal(run(gap, jira), null);
+  assert.deepEqual((await checked(t.signal, 'jira')).result.problems, []);
+  assert.equal(run(gap, jira), null);
+
+  assert.equal(run(gap, bitbucket), null);
+  const { result } = await checked(t.signal, 'jira+bitbucket');
+  assert.match(result.problems[0].why, /lacks --merge-strategy \(used by swf-change\.mjs\)/);
+  assert.match(run(gap, bitbucket), /twg bb pull-requests merge \(Bitbucket\): lacks --merge-strategy/);
+  assert.equal(run(gap, jira), null);
+
+  writeJson(join(work, 'config.json'), { jira: { sessionsField: null } });
+  assert.equal(run(gap, neither), null);
+  assert.equal(existsSync(join(dataDir, 'twg-check-all.json')), false, 'a repo that uses neither is not checked, even with a jira config');
+});
+
+test('a --help that crashes is saved as an error to try again, never told as missing', FETCH_WAIT, async (t) => {
+  stamp('1.0.0');
+  writeJson(join(work, 'config.json'), { jira: { sessionsField: null } });
+  const broken = twg('broken', { helpCrash: ['jira workitem similar'] });
+  assert.equal(run(broken, away()), null);
+  const { result } = await checked(t.signal);
+  assert.match(result.error, /jira workitem similar.*could not be checked/);
+  assert.equal(result.problems, undefined);
+  assert.equal(run(broken, away()), null);
+});
+
+test('no twg check where the factory uses no twg, or where twg is not installed', () => {
+  stamp('1.0.0');
+  assert.equal(run(twg('unused'), away()), null);
+  writeJson(join(work, 'config.json'), { jira: { sessionsField: null } });
+  assert.equal(run({ SWF_TWG: join(work, 'missing.mjs') }, away()), null);
+  assert.equal(existsSync(join(dataDir, 'twg-check-all.json')), false);
+});
+
 test('compareVersions and byHandSince', () => {
   assert.equal(compareVersions('0.10.0', '0.9.9'), 1);
   assert.equal(compareVersions('1.0.0', '1.0.0'), 0);

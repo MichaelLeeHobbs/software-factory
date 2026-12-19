@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const hook = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'manager-work-budget.mjs');
 const SESSION = 'cli-manager';
@@ -40,7 +41,7 @@ const write = (env, entries) => writeFileSync(env.transcript, entries.map((e) =>
 const run = (env, toolName, toolInput, extra = {}) => {
   const result = spawnSync(process.execPath, [hook], {
     input: JSON.stringify({ session_id: SESSION, transcript_path: env.transcript, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: toolInput, tool_use_id: 'toolu_current', ...extra }),
-    env: { ...process.env, SWF_CONFIG: env.config, SWF_HOOK_STATE_DIR: env.state, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1' },
+    env: { ...process.env, SWF_CONFIG: env.config, SWF_HOOK_STATE_DIR: env.state, SWF_HOOK_SESSIONS_DIR: env.sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1', ...env.hookEnv },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
@@ -130,8 +131,10 @@ test('the Jira and Bitbucket adapters checks do not count, nor PowerShell call f
   const checks = [
     call('Bash', { command: 'node ~/.claude/swf/bin/twg-json.mjs jira workitem get APP-1' }),
     call('Bash', { command: 'node ~/.claude/swf/bin/jira-claude-session.mjs claim APP-1' }),
+    call('Bash', { command: 'node ~/.claude/swf/bin/swf-card.mjs close APP-1 done --reason "Shipped; tests & build pass | see #12"' }),
     call('Bash', { command: 'node ~/.claude/swf/bin/swf-wait-bitbucket.mjs acme/app 12' }),
     call('Bash', { command: 'twg jira workitem query "project = APP" | head -50' }),
+    call('Bash', { command: 'node ~/.claude/swf/bin/swf-change.mjs read-change 12' }),
     call('Bash', { command: 'twg bb pull-requests get 12' }),
     call('Bash', { command: 'GH_PAGER= gh pr view 12' }),
     call('PowerShell', { command: '& gh pr checks 12' }),
@@ -147,6 +150,18 @@ const researchCommands = [
   'node C:/scratch/scan-transcripts.mjs',
   'grep -c list_events ~/.claude/projects/x/*.jsonl',
   'gh issue view 82 && node C:/scratch/compare.mjs',
+  'gh issue comment 82 --body "$(cat a.md | node C:/scratch/compare.mjs)"',
+  'gh issue comment 82 --body "$(cat "$f" | node C:/scratch/compare.mjs)"',
+  "gh issue list # what's open\nnode C:/scratch/analyze.mjs 'x'",
+  'cd "C:\\repo\\"; node C:/scratch/compare.mjs "x"',
+  "echo it\\'s; node C:/scratch/analyze.mjs 'x'",
+  "echo it's 'a; node C:/scratch/analyze.mjs 'x'",
+  'gh issue comment 82 --body "`cat a.md | node C:/scratch/compare.mjs`"',
+  "gh issue list # 's\ngh pr list; node C:/scratch/analyze.mjs # 't",
+  'gh issue comment 82 --body "a \\" " ; node C:/scratch/analyze.mjs # "',
+  'gh issue comment 82 --body "a ” ; node C:/scratch/analyze.mjs "',
+  "gh issue comment 82 --body a'; node C:/scratch/analyze.mjs '",
+  "gh issue comment 82 --body 'a; node C:/scratch/analyze.mjs",
   'gh api repos/acme/app/pulls | node C:/scratch/analyze.mjs',
   'node ~/.claude/swf/bin/swf-usage-scan.mjs --days 7',
   'node ~/.claude/swf/bin/swf-session-extract.mjs --session local_x --out C:/scratch/x',
@@ -180,6 +195,21 @@ test('tracker chores done in place do not count: a verb body written to and read
   assert.equal(run(env, ...NEXT_READ), null);
   write(env, [MANAGER_START, HUMAN_TURN, ...chores, ...reads(5)]);
   assert.equal(run(env, 'Edit', { file_path: join(scratch, 'body-1.md'), old_string: 'a', new_string: 'b' })?.permissionDecision, 'deny');
+});
+
+test('the temp-folder exemption holds when the hook sees a short TEMP and the app writes under the long spelling (issue 327)', (t) => {
+  const env = setup();
+  const short = shortPath(env.root);
+  if (!short) return t.skip(SHORT_SKIP);
+  const chores = [1, 2, 3, 4, 5, 6].flatMap((n) => call('Write', { file_path: join(realpathSync.native(env.root), `body-${n}.md`), content: 'x' }));
+  write(env, [MANAGER_START, HUMAN_TURN, ...chores]);
+  const shortTemp = dirname(short);
+  env.hookEnv = { TEMP: shortTemp, TMP: shortTemp };
+  assert.equal(run(env, ...NEXT_READ), null);
+  assert.equal(run(env, 'Read', { file_path: join(realpathSync.native(env.root), 'body-1.md') }), null);
+  env.hookEnv = undefined;
+  write(env, [MANAGER_START, HUMAN_TURN, ...reads(6)]);
+  assert.equal(run(env, ...NEXT_READ)?.permissionDecision, 'deny', 'a path outside the temp folder still counts');
 });
 
 test('writing outside the ledger, reading a repo skill page and editing the factory config count as work', () => {
