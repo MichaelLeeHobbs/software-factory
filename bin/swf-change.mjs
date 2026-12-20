@@ -148,11 +148,18 @@ function needHead(run, change) {
   return change.head;
 }
 
-function listChanges({ run, repo }, filters, limit) {
+// twg prints a bare array, or since 1.5 with --merged-since a page: `{ values, hasMore, partial, failures }`, where
+// `partial` means some pull requests' merge dates couldn't be read, so matching ones may be missing.
+function queryChanges({ run, repo }, filters, limit) {
   const flags = Object.fromEntries(Object.entries(filters).map(([k, v]) => [`--${k}`, v]));
-  const rows = run.read('changes', { ...flags, '-n': limit, '--repo': repo, ...AS_JSON });
-  return part(run, rows, 'the query is not a list of pull requests with ids, states and branches', (v) => Array.isArray(v) && v.every((r) => Number.isInteger(r?.id) && hasBranches(r)));
+  const page = run.read('changes', { ...flags, '-n': limit, '--repo': repo, ...AS_JSON });
+  const rows = Array.isArray(page) ? page : page?.values;
+  part(run, page, 'the query is not a list of pull requests with ids, states and branches', () => Array.isArray(rows) && rows.every((r) => Number.isInteger(r?.id) && hasBranches(r)));
+  const partial = page?.partial === true ? [page.failures].flat().filter((f) => Number.isInteger(f?.pullRequestId)).map((f) => f.pullRequestId) : null;
+  return { rows, more: page?.hasMore === true, partial };
 }
+
+const listChanges = (c, filters, limit) => queryChanges(c, filters, limit).rows;
 
 function conflictFiles({ run, n, repo }) {
   const value = run.read('conflicts', { '--repo': repo, ...AS_JSON }, [n]);
@@ -237,16 +244,17 @@ async function searchChanges(c) {
   await checkFlags(c);
   run.step = 'query';
   const filters = { state, author, source, dest, query };
-  const { rows, cut } = since ? mergedSince(c, filters) : openList(c, filters, limit ?? LIST_LIMIT);
+  const { rows, cut, partial = null } = since ? mergedSince(c, filters) : openList(c, filters, limit ?? LIST_LIMIT);
   const changes = since ? rows.map((row) => readMerged(c, row.id)) : rows.map(changeOf);
   const unread = changes.filter((r) => r.state === undefined).length;
   if (unread) run.note(`${count(unread, 'pull request')} could not be read and ${unread === 1 ? 'has' : 'have'} only an id`);
-  Object.assign(run.detail, { count: changes.length, cut, ...(out ? { out } : { changes }) });
+  Object.assign(run.detail, { count: changes.length, cut, ...(partial && { partial: true, undated: partial }), ...(out ? { out } : { changes }) });
   if (out) saveTo(run, out, `${JSON.stringify(changes, null, 2)}\n`);
   return [
     `has ${count(changes.length, `${state} pull request`)} that match${changes.length === 1 ? 'es' : ''}`,
     unread && `${unread} of them unreadable`,
     cut && 'the list may be cut: pass a higher --limit',
+    partial && `twg marked it partial: some merged ones may be missing${partial.length ? ` (${count(partial.length, 'merge date')} unread)` : ''}`,
     out && `written to ${out}`,
   ].filter(Boolean).join('; ');
 }
@@ -263,9 +271,9 @@ function mergedSince(c, filters) {
   const { limit, since } = c;
   const windows = [...MERGED_WINDOWS.filter((w) => !limit || w < limit), ...(limit ? [limit] : [])];
   for (const window of windows) {
-    const rows = listChanges(c, { ...filters, 'merged-since': since }, window);
-    const cut = mayBeCut(rows, window);
-    if (!cut || window === windows.at(-1)) return { rows, cut };
+    const { rows, more, partial } = queryChanges(c, { ...filters, 'merged-since': since }, window);
+    const cut = more || mayBeCut(rows, window);
+    if (!cut || window === windows.at(-1)) return { rows, cut, partial };
   }
 }
 

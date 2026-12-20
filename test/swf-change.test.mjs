@@ -255,6 +255,29 @@ describe('search-changes', () => {
       assert.equal(r.json.cut, true);
     });
   }
+  it("--merged-since reads twg's page of values, and the bare array older twg prints", () => {
+    for (const bareQuery of [false, true]) {
+      host({ bb: { prs: merged(3), bareQuery } });
+      const out = join(ctx.dir, 'changes.json');
+      holds(run('search-changes', '--merged-since', '2026-03-01', '--out', out), /^OK search-changes acme\/app has 3 MERGED pull requests that match; written to /);
+      assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).map((c) => c.id), [3, 2, 1]);
+    }
+  });
+  it("--merged-since takes twg's hasMore as a list that may be cut, however short", () => {
+    host({ bb: { prs: merged(40), cap: 30 } });
+    const r = run('search-changes', '--merged-since', '2026-03-01', '--out', join(ctx.dir, 'x.json'));
+    holds(r, /has 30 MERGED .*may be cut/);
+    assert.equal(r.json.cut, true);
+    assert.deepEqual(log().filter((a) => a.startsWith('pull-requests query')).map((a) => / -n (\d+)/.exec(a)[1]), ['50', '200', '800']);
+  });
+  it('--merged-since says when twg marks the page partial, with the pull requests it could not date', () => {
+    host({ bb: { prs: merged(2), undated: [9, 11] } });
+    const r = run('search-changes', '--merged-since', '2026-03-01', '--out', join(ctx.dir, 'x.json'));
+    holds(r, /has 2 MERGED pull requests that match; twg marked it partial: some merged ones may be missing \(2 merge dates unread\); written to /);
+    assert.equal(r.json.cut, false);
+    assert.equal(r.json.partial, true);
+    assert.deepEqual(r.json.undated, [9, 11]);
+  });
   it('an auth failure half way is a failure, not an unreadable row', () => {
     host({ bb: { prs: merged(2) }, refuse: [{ call: 'bb pull-requests get', nth: 2, status: 77 }] });
     refuses(run('search-changes', '--merged-since', '2026-03-01'), 77, 'query', /auth failed/);

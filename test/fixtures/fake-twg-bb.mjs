@@ -72,7 +72,13 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
       .filter((p) => !used.has('--query') || `${p.title} ${p.description}`.includes(opt('--query')))
       .filter((p) => !used.has('--merged-since') || Date.parse(p.merged_on ?? p.updated_on) >= Date.parse(opt('--merged-since')))
       .sort((a, b) => Date.parse(b.updated_on) - Date.parse(a.updated_on));
-    json(rows.slice(0, Math.min(Number(opt('-n')), bb.cap ?? Infinity)).map(({ description, participants, reviewers, ...row }) => row));
+    const values = rows.slice(0, Math.min(Number(opt('-n')), bb.cap ?? Infinity)).map(({ description, participants, reviewers, ...row }) => row);
+    // twg 1.5 pages a --merged-since query; `bb.bareQuery` keeps the older bare array.
+    if (!used.has('--merged-since') || bb.bareQuery) json(values);
+    else {
+      const failures = (bb.undated ?? []).map((n) => ({ code: 'merge_date_unavailable', pullRequestId: n, message: 'Bitbucket API error: 429 ' }));
+      json({ values, returned: values.length, hasMore: values.length < rows.length, ...(bb.undated && { partial: true, failures }) });
+    }
   } else if (call === 'pull-requests conflicts') json(bb.conflicts?.[id] ?? []);
   else if (call === 'pull-requests diff') process.stdout.write(bb.diff ?? '');
   else if (call === 'pull-requests create') {
