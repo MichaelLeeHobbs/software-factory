@@ -263,8 +263,8 @@ async function searchChanges(c) {
 const mayBeCut = (rows, limit) => rows.length >= limit || (rows.length > 0 && rows.length % BITBUCKET_PAGE === 0);
 
 function openList(c, filters, limit) {
-  const rows = listChanges(c, filters, limit);
-  return { rows, cut: mayBeCut(rows, limit) };
+  const { rows, more } = queryChanges(c, filters, limit);
+  return { rows, cut: more || mayBeCut(rows, limit) };
 }
 
 function mergedSince(c, filters) {
