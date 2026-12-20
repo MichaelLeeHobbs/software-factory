@@ -40,6 +40,6 @@ A repeat with a row has its check, so add its trend to the headline instead (`we
 
 `- [reviews: check not working <class>] <count> PRs in 30 days, was <count> on <date> (<repos>): sharpen its review line or turn on its lint rule, per finding-checks.md; <PR links>`
 
-When any PR was unreadable, add one item: `- [reviews: unreadable PR bodies] <u> merged PRs in <repos> had no body the script could read: check the host adapter's search-changes row`.
+When any PR was unreadable, add one item: `- [reviews: unreadable PR bodies] <u> merged PRs in <repos> had no body the script could read: check the host adapter's search-changes row`. When an adapter said a repo's search was partial, add one item: `- [reviews: partial search] <repos>: the host couldn't date <n> merged PRs, so the counts may be low`.
 
-"For the human: nothing" only when no repeat gets an item and no PR was unreadable. Classes, counts and links only: never quote a finding, a PR body or a transcript.
+"For the human: nothing" only when no repeat gets an item, no PR was unreadable and no search was partial. Classes, counts and links only: never quote a finding, a PR body or a transcript.

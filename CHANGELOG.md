@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## 0.87.0 (2026-12-20)
+
+- **`swf-change.mjs search-changes --merged-since` reads twg 1.5's paged answer** (#341). twg 1.5 answers a `--merged-since` query with `{ values, hasMore, partial, failures }` instead of a bare array, so every Bitbucket search failed with "twg's output has changed" and the nightly's review-findings step read no Bitbucket PRs. It now takes either shape, counts `hasMore` as a list that may be cut, and says in the verdict (and `partial`, `undated` in the JSON) when twg couldn't date some pull requests, so matching ones may be missing.
+
+By hand: nothing.
+
 ## 0.86.0 (2026-12-18)
 
 - **`swf:architecture-review` answers seven structural practices in every repo** (#337). Composition root, caller-owned transactions, authorization in a service or middleware, contracts defined once, server state in a query cache, one writer per table and job, and structural rules held by a check rather than prose. The readers answer each that fits their package, every claimed break is re-checked like any candidate, and the report has a row per practice: holds, breaks with its places, or n/a with why. A break is a finding only when an agreed rule says the same; otherwise it is a risk with the rule that would hold it.
