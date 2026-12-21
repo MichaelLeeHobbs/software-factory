@@ -12,7 +12,7 @@ Before presenting any, write every open decision in `<scratchpad>/shape/draft.md
 
 ## Verify each premise
 
-Before presenting a decision, re-check each fact under its **Rests on** against the code, config or card it comes from, and note where (`path:line`, a config key, a card) and `checked`. A fact you can't check (another team's system, production state you can't read) is marked `not verified` with why. A premise that turns out wrong changes the decision: rewrite it, or drop it when it no longer is one.
+Before presenting a decision, re-check each fact under its **Rests on** against the code, config or card it comes from, and note where (`path:line`, a config key, a card) and `checked`. A fact about who does a job, or what they may do, is `checked` only against the human or a doc, never code alone ([Premises](../SKILL.md#1-listen-then-play-it-back)). A fact you can't check (another team's system, production state you can't read) is marked `not verified` with why. A premise that turns out wrong changes the decision: rewrite it, or drop it when it no longer is one.
 
 ## Present them
 
