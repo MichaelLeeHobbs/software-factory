@@ -103,6 +103,19 @@ test('a deleted test file counts as removals, a "---" or "+++" line inside a hun
   assert.deepEqual(diffCases(diff), { added: 1, removed: 3, edited: 0 });
 });
 
+test('an empty branch over a repo with no tests is a zero delta, and one case added is one (#358)', () => {
+  git(wt, 'switch', '--quiet', '-c', 'work');
+  const empty = testDelta(wt, { base: 'origin/main' });
+  assert.deepEqual([empty.files, empty.cases, empty.suite], [
+    { added: 0, deleted: 0, changed: 0 },
+    { added: 0, removed: 0, edited: 0 },
+    { before: { files: 0, cases: 0 }, after: { files: 0, cases: 0 } },
+  ]);
+  commitFiles({ 'test/one.test.mjs': "test('only', () => {});\n" }, 'one');
+  const one = testDelta(wt, { base: 'origin/main' });
+  assert.deepEqual([one.cases, one.suite.after], [{ added: 1, removed: 0, edited: 0 }, { files: 1, cases: 1 }]);
+});
+
 test('the delta counts the branch since it left its base, from any folder: adds, removes, moves, renames, odd names and the suite at both ends', () => {
   commitFiles(
     {

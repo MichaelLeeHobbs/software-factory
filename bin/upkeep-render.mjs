@@ -6,12 +6,14 @@ import { chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, openS
 import { createServer } from 'node:http';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { hookStateDir } from './swf-config.mjs';
 import { isAlive, processStarts, sameProcess } from './swf-sessions.mjs';
 import { longPath } from './swf-worktree-owners.mjs';
 import { removeTree } from './swf-worktree-remove.mjs';
 import { catalogHome } from './upkeep-lib.mjs';
+
+const EXIT = exitTable({ ok: 0, changed: 1, usage: 2 }, { aliases: { busy: 'changed', failed: 'usage' } });
 
 const USAGE = `usage:
   upkeep-render.mjs export --root <repo> --commit <rev> --to <dir> [--modules]
@@ -387,22 +389,22 @@ export async function main(argv) {
   switch (command) {
     case 'export':
       print(exportCommit({ root: resolve(values.root), commit: values.commit, to: resolve(values.to), modules: values.modules === true }));
-      return 0;
+      return EXIT.ok;
     case 'remove':
       print(removeExport(resolve(values.dir)));
-      return 0;
+      return EXIT.ok;
     case 'snapshot': {
       const top = topLevel(resolve(values.root));
       if (inside(values.root, values.out) || inside(top, values.out) || inside(longPath(top), longPath(values.out))) throw new RenderError('inside_repo', '--out must be outside the repo');
       const snap = snapshot(resolve(values.root));
       writeFileSync(resolve(values.out), `${JSON.stringify(snap)}\n`);
       print({ t: 'snapshot', head: snap.head, entries: Object.keys(snap.entries).length });
-      return 0;
+      return EXIT.ok;
     }
     case 'unchanged': {
       const result = compare(resolve(values.root), JSON.parse(readFileSync(resolve(values.from), 'utf8')));
       print(result);
-      return result.ok ? 0 : 1;
+      return result.ok ? EXIT.ok : EXIT.changed;
     }
     case 'serve': {
       const server = serveFolder(values.dir, { spa: values.spa === true });
@@ -410,24 +412,24 @@ export async function main(argv) {
       print({ t: 'serving', url: `http://127.0.0.1:${server.address().port}/`, pid: process.pid, ttl_minutes: ttl });
       await sleep(ttl * 60000);
       server.close();
-      return 0;
+      return EXIT.ok;
     }
     case 'lock': {
       const port = count(values.port, 0);
       const got = await takeLock({ host: values.host, port, waitSeconds: count(values.wait, 3600), ttlMinutes: ttl, onWait: (held) => print({ t: 'waiting', holder: held.pid }) });
       if (got.busy) {
         print({ t: 'busy', holder: got.busy.pid, path: got.path });
-        return 1;
+        return EXIT.busy;
       }
       const release = () => releaseLock(got.path);
       process.on('exit', release);
-      for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
+      for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(EXIT.ok));
       print({ t: 'locked', pid: process.pid, path: got.path, ttl_minutes: ttl });
       await sleep(ttl * 60000);
-      return 0;
+      return EXIT.ok;
     }
   }
-  return 2;
+  return EXIT.usage;
 }
 
 if (isMain(import.meta.url)) {
@@ -435,7 +437,7 @@ if (isMain(import.meta.url)) {
     (code) => process.exit(code),
     (e) => {
       print({ t: 'error', reason: e instanceof RenderError ? e.reason : 'error', message: e.message });
-      process.exit(2);
+      process.exit(e instanceof RenderError && e.reason === 'usage' ? EXIT.usage : EXIT.failed);
     },
   );
 }

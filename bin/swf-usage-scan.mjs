@@ -2,10 +2,12 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { isMain, localDate } from './swf-cli.mjs';
+import { exitTable, isMain, localDate } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
 import { BIG_OUTPUT_CHARS, gitCall, simpleCommands, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, newCall, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
+
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 // One weight set for every model: swf-model.mjs and upkeep-run.mjs budget their calls in these units.
 // The scan ranks by PRICES instead, since cache-read discounts and model prices differ by model.
@@ -621,7 +623,7 @@ if (isMain(import.meta.url)) {
     opts = parseArgs(process.argv.slice(2));
   } catch (err) {
     console.error(`${err.message}\n\n${USAGE}`);
-    process.exit(2);
+    process.exit(EXIT.usage);
   }
   if (opts.help) {
     console.log(USAGE);
@@ -636,7 +638,7 @@ if (isMain(import.meta.url)) {
       console.log(renderMarkdown(result, { outFile }));
     } catch (err) {
       console.error(`Scan failed: ${err.message}`);
-      process.exitCode = 1;
+      process.exitCode = EXIT.failed;
     }
   }
 }

@@ -13,14 +13,14 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig as readConfigFile } from './swf-config.mjs';
 import { boardOf, readOnlyRefusal, readSiteRules } from './swf-site-rules.mjs';
 import { runTwg, twgJson, TwgError } from './twg-json.mjs';
 
 export const SESSIONS_FIELD_NAME = 'Claude Sessions';
 export const START_DATE_FIELD_NAME = 'Start date';
-export const EXIT = Object.freeze({ ok: 0, refused: 1, usage: 2, noField: 3, twg: 4, lost: 5, auth: 77 });
+export const EXIT = exitTable({ ok: 0, refused: 1, usage: 2, noField: 3, twg: 4, lost: 5, auth: 77 });
 const ATTEMPTS = 4;
 
 // What this script sends, for swf-card.mjs doctor's flag check.

@@ -2,8 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { globToRegExp, isMain, repoRoot } from './swf-cli.mjs';
+import { exitTable, globToRegExp, isMain, repoRoot } from './swf-cli.mjs';
 import { CatalogHomeError, catalogCandidates, catalogHome } from './upkeep-lib.mjs';
+
+export const EXIT = exitTable({ ok: 0, refused: 1, usage: 2, ownerYes: 3 }, { aliases: { failed: 'usage' } });
 
 const BOM = String.fromCharCode(0xfeff);
 const stripBom = (text) => (text.startsWith(BOM) ? text.slice(1) : text);
@@ -276,7 +278,7 @@ export function checkWrite(input, { log = () => {}, remaining = () => Infinity }
 }
 
 export class GuardError extends Error {
-  constructor(message, exitCode = 2) {
+  constructor(message, exitCode = EXIT.failed) {
     super(message);
     this.exitCode = exitCode;
   }
@@ -424,7 +426,7 @@ export function formatCheck(result, base) {
   return out.join('\n');
 }
 
-export const checkExitCode = (result) => (result.refused.length ? 1 : result.owner.length ? 3 : 0);
+export const checkExitCode = (result) => (result.refused.length ? EXIT.refused : result.owner.length ? EXIT.ownerYes : EXIT.ok);
 
 const USAGE = `usage:
   swf-guard.mjs add --name <name> --path <canonical file> --signature <text> --behaviour <text> [--allow <glob>]... [--repo <dir>]
@@ -448,20 +450,20 @@ export function main(argv) {
       },
     }));
   } catch (e) {
-    throw new GuardError(`${e.message}\n${USAGE}`);
+    throw new GuardError(`${e.message}\n${USAGE}`, EXIT.usage);
   }
   if (command === 'add') {
     const missing = ['name', 'path', 'signature', 'behaviour'].filter((k) => values[k] === undefined);
-    if (missing.length) throw new GuardError(`add needs --${missing.join(', --')}\n${USAGE}`);
+    if (missing.length) throw new GuardError(`add needs --${missing.join(', --')}\n${USAGE}`, EXIT.usage);
     const { file, count } = addRule(values);
-    return { code: 0, out: `added \`${values.name}\` to ${file} (${count} rule line(s)). Commit it in a reviewed PR.` };
+    return { code: EXIT.ok, out: `added \`${values.name}\` to ${file} (${count} rule line(s)). Commit it in a reviewed PR.` };
   }
   if (command === 'check') {
-    if (!values.base) throw new GuardError(`check needs --base <ref>\n${USAGE}`);
+    if (!values.base) throw new GuardError(`check needs --base <ref>\n${USAGE}`, EXIT.usage);
     const result = checkChange(values);
     return { code: checkExitCode(result), out: formatCheck(result, values.base) };
   }
-  throw new GuardError(USAGE);
+  throw new GuardError(USAGE, EXIT.usage);
 }
 
 if (isMain(import.meta.url)) {
@@ -471,6 +473,6 @@ if (isMain(import.meta.url)) {
     process.exitCode = code;
   } catch (e) {
     process.stderr.write(`swf-guard: ${e.message}\n`);
-    process.exitCode = e instanceof GuardError ? e.exitCode : 2;
+    process.exitCode = e instanceof GuardError ? e.exitCode : EXIT.failed;
   }
 }

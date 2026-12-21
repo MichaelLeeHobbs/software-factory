@@ -3,10 +3,12 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } 
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig, usageLogPath } from './swf-config.mjs';
 import { forEachEntry, newCall } from './swf-transcripts.mjs';
 import { priceCall, WEIGHTS } from './swf-usage-scan.mjs';
+
+const EXIT = exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } });
 
 const USAGE = `Usage: node upkeep-spend.mjs --since <ISO time> [--until <ISO time>] [--session <id>]...
        [--brief <text>]... [--agent <id>]... [--work <folder>]... [--usage <file>]... [--projects <dir>]
@@ -73,6 +75,7 @@ function firstPrompt(file) {
 }
 
 export class SpendError extends Error {}
+class SpendUsageError extends SpendError {}
 
 export function findSession(projectsDir, session) {
   let projects = [];
@@ -239,7 +242,7 @@ export function summarize(byModel, transcripts, lean, badLines = 0, usd = false)
 
 const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const parseTime = (text, flag) => {
-  if (!ISO_WITH_ZONE.test(text ?? '')) throw new SpendError(`${flag} must be an ISO time with Z or an offset, like 2026-12-08T14:02:00Z`);
+  if (!ISO_WITH_ZONE.test(text ?? '')) throw new SpendUsageError(`${flag} must be an ISO time with Z or an offset, like 2026-12-08T14:02:00Z`);
   return Date.parse(text);
 };
 
@@ -262,7 +265,7 @@ export async function spendCli(argv, env = process.env) {
   const until = values.until === undefined ? Date.now() : parseTime(values.until, '--until');
   const picked = values.brief !== undefined || values.agent !== undefined;
   const sessions = values.session ?? (env.CLAUDE_CODE_SESSION_ID ? [env.CLAUDE_CODE_SESSION_ID] : []);
-  if (!sessions.length) throw new SpendError('no --session and no CLAUDE_CODE_SESSION_ID');
+  if (!sessions.length) throw new SpendUsageError('no --session and no CLAUDE_CODE_SESSION_ID');
   const projectsDir = values.projects ?? join(homedir(), '.claude', 'projects');
   const files = [];
   for (const session of sessions) {
@@ -289,6 +292,6 @@ if (isMain(import.meta.url)) {
     process.stdout.write(`${JSON.stringify(await spendCli(process.argv.slice(2)))}\n`);
   } catch (err) {
     process.stderr.write(`${err.message}\n\n${USAGE}\n`);
-    process.exitCode = 2;
+    process.exitCode = err instanceof SpendUsageError || err?.code?.startsWith?.('ERR_PARSE_ARGS') ? EXIT.usage : EXIT.failed;
   }
 }

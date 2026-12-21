@@ -43,6 +43,12 @@ function switchCall(words, dir) {
   return call && switchesBranch(call) ? call : null;
 }
 
+// The first call in a command that moves a branch, by its words alone: the parse the guard's tests pin.
+export const switchingCall = (command, cwd) =>
+  commandsWithDir(command, cwd)
+    .map(({ words, dir }) => switchCall(words, dir))
+    .find(Boolean) ?? null;
+
 function refusal(command, cwd) {
   for (const { words, dir } of commandsWithDir(command, cwd)) {
     const switching = switchCall(words, dir);

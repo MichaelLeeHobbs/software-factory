@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, posix, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { byteCompare, byteSort, contentHash } from './upkeep-lib.mjs';
 
 export const TS_RANGE = '>=5.0.0 <7.0.0';
@@ -61,7 +61,7 @@ names the one used. When neither fits, the only record is
 Exit codes: 0 inventory printed; 2 usage error or not a git work tree; 3 internal error;
 4 degraded: parser.`;
 
-const EXIT ={ ok: 0, usage: 2, internal: 3, degraded: 4 };
+const EXIT = exitTable({ ok: 0, usage: 2, internal: 3, degraded: 4 });
 
 // TypeScript 7 has no classic compiler API; its release notes tell tools that need one to keep this 6.x compatibility
 // package beside it. Why not a 7.x driver: issue #32.

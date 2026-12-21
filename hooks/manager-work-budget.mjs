@@ -79,7 +79,7 @@ const withoutQuotedSeparators = (command) => {
   return unsure ? command : blanked;
 };
 
-const isCheckCommand = (command) =>
+export const isCheckCommand = (command) =>
   withoutQuotedSeparators(String(command ?? ''))
     .split(/&&|\|\||;|\r?\n/)
     .filter((s) => s.trim())
