@@ -172,6 +172,19 @@ test("the profile's base branch is the base, and neither it nor origin's default
   assert.equal(res.skipped.base, 3, 'main, next and trunk, the default branch');
 });
 
+test("a checkout behind origin takes the base branch from origin's profile, not its own working tree", () => {
+  const up = join(dir, 'up');
+  git(dir, 'clone', '--quiet', join(dir, 'origin.git'), up);
+  writeFileSync(join(up, 'CLAUDE.md'), '## Factory profile\n\n```\ntracker: github-issues\nhost: github\nbase branch: next\n```\n');
+  git(up, 'add', 'CLAUDE.md');
+  git(up, 'commit', '--quiet', '-m', 'profile');
+  git(up, 'push', '--quiet', 'origin', 'main', 'main:next');
+  git(wt, 'remote', 'set-head', 'origin', 'main');
+  const res = prune({ fetch: true });
+  assert.equal(res.base, 'origin/next');
+  assert.equal(existsSync(join(wt, 'CLAUDE.md')), false, 'the checkout is never pulled');
+});
+
 test('checked-out, recently touched and kept-by-pattern branches are never candidates', () => {
   git(wt, 'worktree', 'add', '--quiet', '-b', 'in-worktree', join(dir, 'other-wt'), 'main');
   git(wt, 'branch', '--quiet', 'keep/me', 'main');
