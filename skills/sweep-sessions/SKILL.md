@@ -13,7 +13,7 @@ metadata:
 
 The human names a session; you find out whether it can go, rescue anything that would be lost with it, and archive it on their yes. One session at a time, short answers between them: they're usually clearing several in a row.
 
-This needs the Claude desktop app's session tools (`list_sessions`, `get_session`, `list_events`, `search_session_transcripts`, `archive_session`, `set_pinned`; names may carry a prefix). Without them (the CLI), ask the human for the session's folder, branch and last report, do steps 3 and 4 from that, and leave the archive to them.
+This needs the Claude desktop app's session tools (`list_sessions`, `get_session`, `list_events`, `search_session_transcripts`, `send_message`, `archive_session`, `set_pinned`; names may carry a prefix). Without them (the CLI), ask the human for the session's folder, branch and last report, do steps 3 and 4 from that, and leave the archive to them.
 
 ## 1. Find it
 
@@ -56,6 +56,8 @@ When a helper session reports back, verify its result yourself: the commit is on
 
 Each archive needs the human's ask in this chat, per session. "It can go" or "archive it" counts; the session's own "safe to archive" doesn't.
 
+- **Clear its background tasks first:** the app won't archive a session with live background work, and a stale CI wait, dev server or worker often lingers. `send_message` it `About to archive you: list your background tasks, stop each one that's stale or stalled, and reply "clean", or the state of any you still need.` Archive once it replies clean; a task it still needs goes in your report as not done.
+- **Still refused:** quote the error's exact words in your report. Never record "archive is refused" as a standing fact.
 - **Pinned:** archiving refuses it. Unpin first with `set_pinned` (they asked for it to go, so unpinning is part of that).
 - **Refused as kept for the user while unpinned:** it's open on their screen. Ask them to close it, or archive it from the sidebar.
 - If a call is refused for a missing field, reissue it with the exact input the error quotes.
