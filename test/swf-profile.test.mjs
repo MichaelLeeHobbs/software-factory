@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import {
   baseBranch,
   BITBUCKET_CI_WAIT_DEFAULT,
-  GATE_KEYS,
   GITHUB_CI_WAIT_DEFAULT,
   matchesGenerated,
   parseBlock,
@@ -395,7 +394,9 @@ describe('finding the block', () => {
   test('no section proposes one from the remote', () => {
     const r = parseProfile('# app\n', { remoteUrl: 'https://github.com/acme/app.git' });
     assert.equal(r.ok, false);
-    assert.equal(r.proposal, '## Factory profile\n\n```\ntracker: github-issues\nhost: github acme/app\n```\n');
+    const proposal = '## Factory profile\n\n```\ntracker: github-issues\nhost: github acme/app\n```\n';
+    assert.equal(r.proposal, proposal);
+    assert.equal(proposeProfile('git@github.com:acme/app.git'), proposal, 'a github remote proposes github-issues and the repo');
   });
 });
 
@@ -416,11 +417,6 @@ describe('remotes and proposals', () => {
   for (const [url, expected] of remotes) {
     test(`parseRemote(${JSON.stringify(url)})`, () => assert.deepEqual(parseRemote(url), expected));
   }
-
-  test('github remote proposes github-issues and the repo', () => {
-    assert.equal(proposeProfile('git@github.com:acme/app.git'),
-      '## Factory profile\n\n```\ntracker: github-issues\nhost: github acme/app\n```\n');
-  });
 
   test('bitbucket remote proposes a jira placeholder and no ci wait line', () => {
     const p = proposeProfile('https://bitbucket.org/acme/app.git');
@@ -585,23 +581,20 @@ describe('readGate: the merge gate comes from the base branch', () => {
   };
   const PROFILE = 'tracker: github-issues\nhost: github';
 
-  test('a head adding `pace: fast` gets no standing yes', () => {
-    base(PROFILE);
-    commit('CLAUDE.md', doc(`${PROFILE}\npace: fast`));
+  test('a head loosening every strict key gets none of it: the base keeps `merge`, `pace`, `risk gate` and `main deploys`', () => {
+    base(`${PROFILE}\nmerge: gated\nmain deploys: prod`);
+    commit('CLAUDE.md', doc(`${PROFILE}\npace: fast\nrisk gate: note\nmain deploys: none`));
     assert.equal(readProfile(work).profile.pace, 'fast');
-    const r = readGate(work, { base: 'main' });
+    const r = readGate(work, { base: 'origin/main' });
     assert.equal(r.ok, true);
     assert.equal(r.from, 'base');
-    assert.equal(r.gate.pace, 'careful');
-    assert.deepEqual(r.changed, [{ key: 'pace', base: 'careful', head: 'fast', applied: 'careful' }]);
-  });
-
-  test('a head setting `risk gate: note` still asks', () => {
-    base(PROFILE);
-    commit('CLAUDE.md', doc(`${PROFILE}\nrisk gate: note`));
-    const r = readGate(work, { base: 'main' });
-    assert.equal(r.gate.riskGate, 'ask');
-    assert.deepEqual(r.changed, [{ key: 'risk gate', base: 'ask', head: 'note', applied: 'ask' }]);
+    assert.deepEqual([r.gate.merge, r.gate.pace, r.gate.riskGate, r.gate.mainDeploys], ['gated', 'careful', 'ask', 'prod']);
+    assert.deepEqual(r.changed, [
+      { key: 'merge', base: 'gated', head: 'open', applied: 'gated' },
+      { key: 'pace', base: 'careful', head: 'fast', applied: 'careful' },
+      { key: 'risk gate', base: 'ask', head: 'note', applied: 'ask' },
+      { key: 'main deploys', base: 'prod', head: 'none', applied: 'prod' },
+    ]);
   });
 
   test('a base saying `risk gate: note` keeps it', () => {
@@ -609,15 +602,6 @@ describe('readGate: the merge gate comes from the base branch', () => {
     const r = readGate(work, { base: 'main' });
     assert.equal(r.gate.riskGate, 'note');
     assert.deepEqual(r.changed, []);
-  });
-
-  test('a head removing `merge: gated` or lowering `main deploys` stays gated', () => {
-    base(`${PROFILE}\nmerge: gated\nmain deploys: prod`);
-    commit('CLAUDE.md', doc(`${PROFILE}\nmain deploys: none`));
-    const r = readGate(work, { base: 'origin/main' });
-    assert.equal(r.gate.merge, 'gated');
-    assert.equal(r.gate.mainDeploys, 'prod');
-    assert.deepEqual(r.changed.map((c) => c.key), ['merge', 'mainDeploys'].map((k) => GATE_KEYS[k]));
   });
 
   test('a head deleting its profile changes nothing', () => {
