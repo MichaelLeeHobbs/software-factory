@@ -563,7 +563,7 @@ test('the hook refuses once, outside manager sessions, a turn marked blocked tha
   assert.equal(out?.decision, 'block', 'a message with no Where we stand block is still checked');
   assert.match(out.reason, /blocked: true[\s\S]*ScheduleWakeup[\s\S]*end the turn on the ask/);
   assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-1'), ...blockedWrap(), ...wake(), SAID(msg)] }), null, 'one refusal a turn');
-  assert.match(readFileSync(join(dir, 'state', 'end-of-turn-shape.log'), 'utf8'), /refused blocked-wakeup$/m);
+  assert.match(readFileSync(join(dir, 'state', 'end-of-turn-shape.log'), 'utf8'), /refused blocked-wakeup v\d+\.\d+\.\d+$/m);
   assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-2'), ...blockedWrap(), SAID(msg)] }), null, 'blocked with no wake-up ends');
   assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-3'), ...blockedWrap(), ...wake(), SAID(msg), TURN('u-4'), SAID('ok')] }), null, "an earlier turn's wake-up");
   const both = run(dir, { lastMessage: BAD, transcript: [TURN('u-5'), ...blockedWrap(), ...wake(), SAID(BAD)] });
