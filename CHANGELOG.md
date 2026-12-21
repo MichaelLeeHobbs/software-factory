@@ -4,6 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
+- **The repo is MIT licensed.** A `LICENSE` file (MIT, copyright Michael Lee Hobbs) and a `license: "MIT"` field in `package.json` and the plugin manifests, and a License line at the end of the README.
 - **Issue PRs into `next` run only the tests their change can break; the release into `main` runs them all** (#371). A new profile key, `changed tests: <command>`, names the run: with `ci wait: none`, a change into a `base branch` that isn't origin's default branch passes the merge gate on it, and a change into the default branch still passes on the full checks. Like the other gate keys it's read from the base branch. `bin/swf-test-select.mjs` picks the test files from the files a branch changed against its base: a test covers what it imports, directly or through other files, the scripts its code names, and the paths its strings spell (a folder it walks covers everything under it). `package.json`, the lockfile, `test/fixtures/**`, the selector and the two modules it imports, and any code file no test reaches run the full suite; a changed test also runs the tests that read the suite's sources. This repo sets `changed tests: npm run test:changed`.
 
 By hand: nothing.

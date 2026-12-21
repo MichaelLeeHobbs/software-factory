@@ -211,3 +211,7 @@ scripts/           install.mjs
 test/              node:test tests (npm test)
 evals/             model-scored checks run by hand, each with its own README (end-of-turn: the closing-message rules; corrections: what a manager counts as a correction; planning: which wording of the planning rules gives the better plans)
 ```
+
+## License
+
+[MIT](LICENSE)

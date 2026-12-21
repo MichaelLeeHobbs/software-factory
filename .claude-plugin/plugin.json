@@ -3,6 +3,7 @@
   "version": "0.88.0",
   "description": "Software factory: the process from idea to verified change (capture, shape, triage, pick, build, review, merge, verify, learn), with shared rules and tracker and host adapters.",
   "author": { "name": "Michael Lee Hobbs" },
+  "license": "MIT",
   "homepage": "https://github.com/MichaelLeeHobbs/software-factory",
   "repository": "https://github.com/MichaelLeeHobbs/software-factory",
   "keywords": ["workflow", "skills", "jira", "github", "bitbucket", "agents"]
