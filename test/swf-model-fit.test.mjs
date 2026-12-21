@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import {
+  addEvidence,
   factsFromScan,
   family,
   initReference,
@@ -14,6 +15,7 @@ import {
   record,
   referencePath,
   renderReference,
+  rescore,
   seedRows,
   suggestion,
 } from '../bin/swf-model-fit.mjs';
@@ -105,21 +107,22 @@ test('record appends outcomes, writes the evidence column and names a strong mod
   assert.equal(readFileSync(join(home, 'model-fit', 'outcomes.jsonl'), 'utf8').trim().split('\n').length, 2);
 });
 
-test('an empty scan lists no units and an empty classified list records none; no arguments exits 2, and an empty or missing file 1, saying which', () => {
+test('an empty scan lists no units and an empty classified list records none; no arguments exits 2, and an empty or missing file 1, saying which', async () => {
   const file = (name, text) => {
     writeFileSync(join(home, name), text);
     return join(home, name);
   };
-  const run = (...args) => {
+  const run = async (...args) => {
     const said = [];
     const say = (s) => said.push(s);
-    return { code: main(args, say, say), text: said.join('\n') };
+    const code = await main(args, say, say);
+    return { code, text: said.join('\n') };
   };
   const list = file('list.json', '[]');
-  const none = run('facts', '--scan', file('scan.json', '{"groups":[]}'));
+  const none = await run('facts', '--scan', file('scan.json', '{"groups":[]}'));
   assert.equal(none.code, 0, none.text);
   assert.match(none.text, /^0 units /);
-  const recorded = run('record', '--facts', list, '--in', list, '--date', '2026-12-10', '--home', home);
+  const recorded = await run('record', '--facts', list, '--in', list, '--date', '2026-12-10', '--home', home);
   assert.equal(recorded.code, 0, recorded.text);
   assert.match(recorded.text, /^Model fit: 0 outcomes recorded/);
   assert.equal(existsSync(join(home, 'model-fit', 'outcomes.jsonl')), false);
@@ -130,8 +133,9 @@ test('an empty scan lists no units and an empty classified list records none; no
     [['facts', '--scan', file('blank.json', '')], /^could not read the scan file /, 1],
     [['facts', '--scan', join(home, 'gone.json')], /^could not read the scan file .*ENOENT/, 1],
     [['record', '--date', '2026-12-10'], /^record needs --facts, --in and --date/],
+    [['record', '--facts', list, '--in', list, '--date', '2999-01-01', '--home', home], /^--date 2999-01-01 is in the future/],
   ]) {
-    const r = run(...args);
+    const r = await run(...args);
     assert.equal(r.code, code, args.join(' '));
     assert.match(r.text, why);
   }
@@ -157,11 +161,13 @@ test('model and cost come from the facts, and a bad entry is rejected by name', 
 });
 
 test('a success far over the job median counts as a struggle', () => {
-  const lines = ['1', '2', '3', '4', '5'].map((n) => JSON.stringify({ date: '2026-12-0' + n, id: `p${n}`, job: 'feature', family: 'opus', outcome: 'success', dollars: 2 }));
+  // Cheap subagents of the same job, which must not lower a session's median.
+  const past = (kind, dollars) => ['1', '2', '3', '4', '5'].map((n) => JSON.stringify({ date: '2026-12-0' + n, id: `${kind}${n}`, kind, job: 'feature', family: 'opus', outcome: 'success', dollars }));
+  const lines = [...past('session', 2), ...past('subagent', 0.1)];
   mkdirSync(join(home, 'model-fit'), { recursive: true });
   writeFileSync(join(home, 'model-fit', 'outcomes.jsonl'), lines.join('\n') + '\n');
-  const res = record({ home, facts: [unitFor('big', 'opus', 9)], classified: [{ id: 'big', job: 'feature', outcome: 'success' }], date: '2026-12-10' });
-  assert.equal(res.struggle, 1);
+  const res = record({ home, facts: [unitFor('big', 'opus', 9), unitFor('usual', 'opus', 2.5)], classified: ['big', 'usual'].map((id) => ({ id, job: 'feature', outcome: 'success' })), date: '2026-12-10' });
+  assert.deepEqual([res.success, res.struggle], [1, 1]);
   assert.match(res.mismatches[0].evidence, /cost 5x the job median \$2\.00/);
 });
 
@@ -171,6 +177,8 @@ test('a long session scanned on several nights is one record with its dollars su
     { id: 'x', date: '2026-12-09', dollars: 2.5, outcome: 'success' },
   ]);
   assert.deepEqual(merged.map((r) => [r.id, r.date, r.dollars, r.outcome]), [['x', '2026-12-09', 3.5, 'success']]);
+  const later = mergeRecords([...merged, { id: 'x', date: '2026-12-10', dollars: 1, outcome: 'unknown' }]);
+  assert.deepEqual(later.map((r) => [r.date, r.dollars, r.outcome]), [['2026-12-09', 4.5, 'success']], 'a later night nobody scored hides nothing');
 });
 
 test('the evidence moves a default down only with enough clean outcomes, and up only when the default struggles and a stronger one succeeds', () => {
@@ -181,36 +189,95 @@ test('the evidence moves a default down only with enough clean outcomes, and up 
   assert.equal(suggestion('sonnet', { sonnet: t(4, 2, 2), opus: t(3, 3) })?.family, 'opus');
 });
 
-test('an owner note keeps its default and the run reports what the evidence suggests instead', () => {
-  const facts = ['1', '2', '3', '4', '5'].map((n) => unitFor(`h${n}`, 'haiku', 0.1));
-  const classified = facts.map((u) => ({ id: u.id, job: 'cleanup', outcome: 'success' }));
-  const res = record({ home, facts: [...facts, unitFor('t', 'haiku', 0.1)], classified: [...classified, { id: 't', job: 'triage', outcome: 'success' }], date: '2026-12-10' });
-  const rows = parseReference(readFileSync(referencePath(home), 'utf8'));
-  assert.equal(rows.find((r) => r.job === 'cleanup').default, 'sonnet (medium effort)');
-  assert.ok(res.changes.some((c) => /^cleanup: the evidence points to haiku/.test(c)), res.changes.join('\n'));
+const readTable = () => parseReference(readFileSync(referencePath(home), 'utf8'));
+const row = (job) => readTable().find((r) => r.job === job);
+const writeLedger = (rows) => {
+  mkdirSync(join(home, 'model-fit'), { recursive: true });
+  writeFileSync(join(home, 'model-fit', 'outcomes.jsonl'), rows.map((r) => JSON.stringify(r) + '\n').join(''));
+};
+const ledgerText = () => readFileSync(join(home, 'model-fit', 'outcomes.jsonl'), 'utf8');
+
+test('the run never changes a default, with or without an owner note, and reports what the evidence points to', () => {
+  const facts = ['1', '2', '3', '4', '5'].flatMap((n) => [unitFor(`c${n}`, 'haiku', 0.1), unitFor(`t${n}`, 'haiku', 0.1)]);
+  const classified = facts.map((u) => ({ id: u.id, job: u.id.startsWith('c') ? 'cleanup' : 'triage', outcome: 'success' }));
+  const seeded = Object.fromEntries(seedRows().map((r) => [r.job, r]));
+  assert.ok(seeded.cleanup.notes && !seeded.triage.notes, 'one row with an owner note and one without');
+  const res = record({ home, facts, classified, date: '2026-12-10' });
+  assert.deepEqual(res.changes, ['cleanup', 'triage'].map((job) => `${job}: the evidence points to haiku (haiku 5/5 ok); the default stays ${seeded[job].default}`));
+  assert.deepEqual(readTable().map(({ evidence, ...rest }) => rest), seedRows().map(({ evidence, ...rest }) => rest));
 });
 
-test('a row with no owner note takes the default the evidence backs', () => {
-  const facts = ['1', '2', '3', '4', '5'].map((n) => unitFor(`t${n}`, 'haiku', 0.1));
-  const res = record({ home, facts, classified: facts.map((u) => ({ id: u.id, job: 'triage', outcome: 'success' })), date: '2026-12-10' });
-  assert.deepEqual(res.changes, ['triage: default sonnet -> haiku (haiku 5/5 ok)']);
-  assert.equal(parseReference(readFileSync(referencePath(home), 'utf8')).find((r) => r.job === 'triage').default, 'haiku');
+test('a run for an older night, or with nothing to record, keeps the evidence the ledger holds', () => {
+  const rows = seedRows().map((r) => (r.job === 'feature' ? { ...r, default: 'opus (low effort)', notes: 'mine' } : r));
+  writeFileSync(referencePath(home), renderReference(rows));
+  writeLedger([{ date: '2026-12-20', id: 'a', kind: 'session', job: 'feature', family: 'opus', outcome: 'success', dollars: 1 }]);
+  const before = ledgerText();
+  record({ home, facts: [], classified: [], date: '2026-12-01' });
+  assert.deepEqual(row('feature'), { ...rows.find((r) => r.job === 'feature'), evidence: 'opus 1 ok (12-20 to 12-20)' });
+  assert.equal(ledgerText(), before);
+  record({ home, facts: [unitFor('old', 'opus', 1)], classified: [{ id: 'old', job: 'review', outcome: 'success' }], date: '2026-12-01' });
+  assert.equal(row('feature').evidence, 'opus 1 ok (12-20 to 12-20)');
+  assert.equal(row('review').evidence, 'opus 1 ok (12-01 to 12-01)');
 });
 
-test('the CLI runs facts then record end to end', () => {
+test('facts carry the outcome a unit\'s own work proves, and record takes it only where the classifier left unknown', async () => {
+  const units = [{ ...unitFor('s1', 'opus', 1), file: 's1.jsonl' }, { ...unitFor('s2', 'opus', 1), file: 's2.jsonl' }, { ...unitFor('s1/agent-a', 'opus', 1, 'subagent'), file: 'a.jsonl' }];
+  const merged = { outcome: 'success', evidence: 'merged: acme/app#1' };
+  const facts = await addEvidence(units, { gather: async () => new Map([['s1', merged], ['s2', merged]]) });
+  assert.deepEqual(facts.map((u) => [u.id, u.outcome, u.evidence]), [
+    ['s1', 'success', 'merged: acme/app#1'],
+    ['s2', 'success', 'merged: acme/app#1'],
+    ['s1/agent-a', null, 'its session: merged: acme/app#1'],
+  ]);
+  const classified = [{ id: 's1', job: 'feature', outcome: 'unknown', evidence: 'not checked' }, { id: 's2', job: 'feature', outcome: 'struggle', evidence: 'handed off' }, { id: 's1/agent-a', job: 'feature', outcome: 'unknown' }];
+  record({ home, facts, classified, date: '2026-12-10' });
+  assert.deepEqual(readLedger(home).map((r) => [r.outcome, r.evidence]), [['success', 'merged: acme/app#1'], ['struggle', 'handed off'], ['unknown', null]]);
+});
+
+test('rescore scores the unknown units whose work now proves an outcome, on their newest row, and leaves the rest', async () => {
+  const projectsDir = join(home, 'projects');
+  mkdirSync(join(projectsDir, 'app', 's1', 'subagents'), { recursive: true });
+  for (const f of ['s1.jsonl', 's2.jsonl', 's1/subagents/agent-a.jsonl']) writeFileSync(join(projectsDir, 'app', f), '');
+  const unknown = (id, date, kind = 'session') => ({ date, id, kind, job: 'feature', family: 'opus', outcome: 'unknown', dollars: 1, evidence: 'not checked' });
+  const night = [unknown('s1', '2026-12-18'), unknown('s1', '2026-12-19'), unknown('s2', '2026-12-19'), unknown('s1/agent-a', '2026-12-19', 'subagent'), unknown('gone', '2026-12-19'), { ...unknown('done', '2026-12-19'), outcome: 'success' }];
+  writeLedger(night);
+  const before = ledgerText();
+  const asked = [];
+  const gather = async (units) => {
+    asked.push(...units.map((u) => u.file.slice(projectsDir.length + 1).replaceAll('\\', '/')));
+    return new Map([['s1', { outcome: 'success', evidence: 'merged: acme/app#1' }], ['s2', { outcome: null, evidence: 'still open: acme/app#2' }]]);
+  };
+  const dry = await rescore({ home, projectsDir, gather, dryRun: true });
+  assert.deepEqual([dry.units, dry.before, dry.success, dry.unknown], [5, 4, 1, 3]);
+  assert.equal(ledgerText(), before);
+  assert.equal(existsSync(referencePath(home)), false);
+  assert.deepEqual(asked.sort(), ['app/s1.jsonl', 'app/s1/subagents/agent-a.jsonl', 'app/s2.jsonl']);
+  await rescore({ home, projectsDir, gather });
+  assert.deepEqual(readLedger(home), night.map((r, i) => (i === 1 ? { ...r, outcome: 'success', evidence: 'merged: acme/app#1' } : r)));
+  assert.equal(row('feature').evidence, 'opus 2 ok (12-19 to 12-19)');
+});
+
+test('rescore with an empty ledger or no transcripts folder writes nothing', async () => {
+  const said = [];
+  assert.equal(await main(['rescore', '--home', home, '--projects', join(home, 'none')], (s) => said.push(s)), 0);
+  assert.match(said[0], /^Model fit rescore: 0 of 0 units were unknown/);
+  assert.equal(existsSync(referencePath(home)), false);
+});
+
+test('the CLI runs facts then record end to end', async () => {
   const scanFile = join(home, 'scan.json');
   writeFileSync(scanFile, JSON.stringify(scan([{ sessionId: 's1', title: 'Fix login', main: transcript({ 'claude-opus-5-5': { calls: 2, dollars: 4 } }), subagents: [] }])));
   const out = [];
   const factsFile = join(home, 'facts.json');
-  assert.equal(main(['facts', '--scan', scanFile, '--out', factsFile], (s) => out.push(s)), 0);
+  assert.equal(await main(['facts', '--scan', scanFile, '--out', factsFile], (s) => out.push(s)), 0);
   assert.match(out.join('\n'), /\| s1 \| session \| opus \| \$4\.00 \| Fix login \|/);
   const inFile = join(home, 'in.json');
   writeFileSync(inFile, JSON.stringify([{ id: 's1', job: 'feature', outcome: 'success', evidence: 'PR #3 merged' }]));
   out.length = 0;
-  assert.equal(main(['record', '--facts', factsFile, '--in', inFile, '--date', '2026-12-10', '--home', home], (s) => out.push(s)), 0);
+  assert.equal(await main(['record', '--facts', factsFile, '--in', inFile, '--date', '2026-12-10', '--home', home], (s) => out.push(s)), 0);
   assert.match(out[0], /^Model fit: 1 outcomes recorded \(1 success/);
   const errs = [];
-  assert.equal(main(['record', '--facts', factsFile], () => {}, (s) => errs.push(s)), 2);
+  assert.equal(await main(['record', '--facts', factsFile], () => {}, (s) => errs.push(s)), 2);
   assert.match(errs[0], /needs --facts, --in and --date/);
 });
 

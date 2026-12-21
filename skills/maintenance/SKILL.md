@@ -113,7 +113,7 @@ Write `<home>/<date>.md`, at most about 30 lines, plain English, each line leadi
 - Waits on: <its headline>
 
 ## Model fit
-<the model fit step's report: counts, changes to model-fit.md, top mismatches>
+<the model fit step's report: counts, what the evidence suggests, top mismatches>
 
 <the open items tool's output>
 ```

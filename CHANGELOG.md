@@ -17,6 +17,10 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
   - Failure 2 → 1: `twg-json` (output that isn't JSON, or twg wouldn't start), `upkeep-plan`, `upkeep-probe`, `upkeep-spend`. 2 → 3: `batch-check`, `upkeep-render`. 2 → 4: `swf-guard`.
 
   `exitTable` refuses a table where `usage` shares a code or is any other number.
+- **The model-fit Evidence column keeps what the ledger holds, and far fewer outcomes are `unknown`** (#391). `swf-model-fit.mjs record` counted the 28 days up to the `--date` it was given, so one run for an older night, or with nothing to record, blanked every row while the ledger kept its outcomes. The window now ends at the ledger's newest night, a future `--date` is refused, and a later unscored night no longer hides a unit's scored one. The next nightly run fills a blanked column.
+  - `facts` reads what each unit's own work came to (`bin/swf-outcome-evidence.mjs`): the pull requests it opened or merged and the cards it closed, live from the host or tracker, and whether a merge was reverted. `record` takes a proved outcome where the classifier left `unknown`.
+  - A new `rescore` command, run nightly before `record`, does the same for the ledger's unknown units of the last 28 days.
+  - The run never changes a Default, whether or not its row has an owner note: it reports where the evidence points instead. The cost check compares a session with sessions and a subagent with subagents.
 
 By hand: nothing.
 

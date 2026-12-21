@@ -5,11 +5,15 @@
 //
 //   node swf-model-fit.mjs facts --scan <usage scan json> [--out <file>] [--top 60]
 //   node swf-model-fit.mjs record --facts <facts json> --in <classified json> --date <YYYY-MM-DD> [--home <dir>] [--dry-run]
+//   node swf-model-fit.mjs rescore [--home <dir>] [--projects <dir>] [--dry-run]
 //   node swf-model-fit.mjs init [--home <dir>]
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { exitTable, isMain } from './swf-cli.mjs';
+import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
+import { gatherEvidence } from './swf-outcome-evidence.mjs';
+import { transcriptsNamed } from './swf-transcripts.mjs';
 import { PRICES } from './swf-usage-scan.mjs';
 
 const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
@@ -95,7 +99,7 @@ export function factsFromScan(scan, { readMeta = readMetaFile } = {}) {
   const units = [];
   for (const g of scan.groups ?? []) {
     const title = g.title ?? g.sessionId;
-    if (g.main?.calls) units.push(unit(g.main, { id: g.sessionId, kind: 'session', label: title, parent: null, folder: folderOf(g.cwd), subagents: g.subagentCount ?? 0 }));
+    if (g.main?.calls) units.push(unit(g.main, { id: g.sessionId, kind: 'session', label: title, parent: null, folder: folderOf(g.cwd), subagents: g.subagentCount ?? 0, file: g.main.file ?? null }));
     for (const s of g.subagents ?? []) {
       if (!s.calls) continue;
       const meta = (s.file && readMeta(s.file)) || {};
@@ -107,6 +111,7 @@ export function factsFromScan(scan, { readMeta = readMetaFile } = {}) {
         modelGiven: meta.launchedWithDefaults === undefined ? null : !meta.launchedWithDefaults,
         parent: title,
         folder: folderOf(s.cwd ?? g.cwd),
+        file: s.file ?? null,
       });
       if (meta.finished === false) u.signals.push('unfinished');
       units.push(u);
@@ -115,13 +120,25 @@ export function factsFromScan(scan, { readMeta = readMetaFile } = {}) {
   return units.sort((a, b) => b.dollars - a.dollars || a.id.localeCompare(b.id));
 }
 
+// Adds each unit's `outcome` (null unless its own pull requests or cards prove one) and the `evidence` read for it. A
+// subagent with none of its own shows its session's, unscored: whether the session used its work is the model's to judge.
+export async function addEvidence(units, { gather = gatherEvidence, env } = {}) {
+  const found = await gather(units.filter((u) => u.file), { env });
+  return units.map((u) => {
+    const own = found.get(u.id);
+    const session = own ? null : found.get(u.id.split('/')[0]);
+    return { ...u, outcome: own?.outcome ?? null, evidence: own?.evidence ?? (session?.evidence ? `its session: ${session.evidence}` : null) };
+  });
+}
+
 export function renderFacts(units, top = 60) {
   const shown = units.slice(0, top);
   const rest = units.slice(top);
-  const out = [`${units.length} units (sessions and subagents) with model calls; ${shown.length} listed, by cost.`, '', '| id | kind | model | cost | what | parent | signals |', '|---|---|---|---|---|---|---|'];
+  const out = [`${units.length} units (sessions and subagents) with model calls; ${shown.length} listed, by cost.`, '', '| id | kind | model | cost | label | parent | signals | evidence |', '|---|---|---|---|---|---|---|---|'];
   for (const u of shown) {
-    const what = [u.label ?? '-', u.agentType && u.agentType !== 'general-purpose' ? `(${u.agentType})` : '', u.modelGiven === false ? '(no model given)' : ''].filter(Boolean).join(' ');
-    out.push(`| ${u.id} | ${u.kind} | ${u.family ?? u.model ?? '-'} | ${usd(u.dollars)} | ${what.replaceAll('|', '/')} | ${(u.parent ?? '-').replaceAll('|', '/')} | ${u.signals.join(', ') || '-'} |`);
+    const label = [u.label ?? '-', u.agentType && u.agentType !== 'general-purpose' ? `(${u.agentType})` : '', u.modelGiven === false ? '(no model given)' : ''].filter(Boolean).join(' ');
+    const evidence = [u.outcome, u.evidence].filter(Boolean).join(': ') || '-';
+    out.push(`| ${u.id} | ${u.kind} | ${u.family ?? u.model ?? '-'} | ${usd(u.dollars)} | ${cell(label)} | ${cell(u.parent ?? '-')} | ${u.signals.join(', ') || '-'} | ${cell(evidence)} |`);
   }
   if (rest.length) out.push('', `${rest.length} more under ${usd(shown.at(-1)?.dollars ?? 0)} each, ${usd(rest.reduce((n, u) => n + u.dollars, 0))} together: not listed.`);
   return out.join('\n');
@@ -145,7 +162,7 @@ export function renderReference(rows) {
   return [
     '# Model fit',
     '',
-    'Which model to give which job. `swf:maintenance` keeps the Evidence column from outcomes it counts each night. Edit Default, Brief style and Owner notes by hand, with no `|` inside a cell; the nightly run rewrites everything outside the table. Owner notes win over the numbers: the nightly run changes a Default only on a row with no owner note, and otherwise reports what the evidence suggests.',
+    'Which model to give which job. `swf:maintenance` keeps the Evidence column from outcomes it counts each night. Edit Default, Brief style and Owner notes by hand, with no `|` inside a cell; the nightly run rewrites everything outside the table. The nightly run never changes those three: its report says where the evidence points to another model.',
     '',
     'Models by price and strength: `haiku` < `sonnet` < `opus` < `fable`. Brief style is what worked: a tight brief (exact steps, limits) or an open goal with few restrictions.',
     '',
@@ -199,15 +216,17 @@ export function readLedger(home) {
 }
 
 // A long session shows up in several nightly scans, each counting only its own 24 hours: one record per id,
-// dollars summed, the latest job and outcome kept.
+// dollars summed, the latest scored night kept. A later night nobody scored never hides one that was.
 export function mergeRecords(records) {
   const byId = new Map();
   for (const r of records) {
     const was = byId.get(r.id);
-    byId.set(r.id, was ? { ...was, ...r, dollars: round((was.dollars ?? 0) + (r.dollars ?? 0)), first: was.first ?? was.date } : r);
+    const keep = was && r.outcome === 'unknown' && was.outcome !== 'unknown' ? was : { ...was, ...r };
+    byId.set(r.id, was ? { ...keep, dollars: round((was.dollars ?? 0) + (r.dollars ?? 0)), first: was.first ?? was.date } : r);
   }
   return [...byId.values()];
 }
+
 
 const daysBefore = (date, days) => {
   const [y, m, d] = date.split('-').map(Number);
@@ -219,6 +238,10 @@ export function windowed(records, date) {
   const from = daysBefore(date, WINDOW_DAYS);
   return records.filter((r) => r.date > from && r.date <= date);
 }
+
+// Each unit of the ledger's last window. It ends at the newest night recorded, not at the date a run was given: a run for
+// an older night, or one with nothing to record, would otherwise count an empty window and blank every row (#391).
+const recentUnits = (records) => (records.length ? windowed(mergeRecords(records), records.reduce((max, r) => (r.date > max ? r.date : max), '')) : []);
 
 const median = (nums) => {
   const s = [...nums].sort((a, b) => a - b);
@@ -304,12 +327,13 @@ export function validate(classified, facts) {
 }
 
 // Tonight's records from the classified list joined with the facts (model and dollars come from the scan, never
-// from the classifier's copy). A success that cost far over the job's median counts as a struggle.
+// from the classifier's copy). An outcome the classifier left unknown takes the one the facts prove.
 export function newRecords(classified, facts, date, history) {
   const byId = validate(classified, facts);
   const past = windowed(mergeRecords(history), date);
   return classified.map((c) => {
     const u = byId.get(c.id);
+    const proved = c.outcome === 'unknown' && OUTCOMES.includes(u.outcome);
     const r = {
       date,
       id: c.id,
@@ -317,27 +341,28 @@ export function newRecords(classified, facts, date, history) {
       job: c.job,
       family: u.family,
       model: u.model,
-      outcome: c.outcome,
+      outcome: proved ? u.outcome : c.outcome,
       dollars: round(u.dollars),
       launchedBy: c.launchedBy ?? null,
       brief: c.brief ?? null,
-      evidence: c.evidence ?? null,
+      evidence: (proved ? u.evidence : c.evidence) ?? null,
       label: u.label ?? null,
     };
-    const same = past.filter((p) => p.job === r.job && p.id !== r.id).map((p) => p.dollars);
-    if (r.outcome === 'success' && same.length >= OUTLIER_MIN) {
-      const m = median(same);
-      if (m > 0 && r.dollars > OUTLIER_FACTOR * m) {
-        r.outcome = 'struggle';
-        r.evidence = [r.evidence, `cost ${Math.round(r.dollars / m)}x the job median ${usd(m)}`].filter(Boolean).join('; ');
-      }
-    }
-    return r;
+    return overrun(r, past);
   });
 }
 
-export function updateRows(rows, records, date) {
-  const t = tally(windowed(mergeRecords(records), date));
+// A success that cost far over the median of the job's other sessions, or subagents for a subagent, counts as a struggle.
+function overrun(r, past) {
+  const same = past.filter((p) => p.job === r.job && p.kind === r.kind && p.id !== r.id).map((p) => p.dollars);
+  if (r.outcome !== 'success' || same.length < OUTLIER_MIN) return r;
+  const m = median(same);
+  if (!(m > 0 && r.dollars > OUTLIER_FACTOR * m)) return r;
+  return { ...r, outcome: 'struggle', evidence: [r.evidence, `cost ${Math.round(r.dollars / m)}x the job median ${usd(m)}`].filter(Boolean).join('; ') };
+}
+
+export function updateRows(rows, records) {
+  const t = tally(recentUnits(records));
   const changes = [];
   const known = new Set(rows.map((r) => r.job));
   const next = rows.map((r) => ({ ...r }));
@@ -350,38 +375,69 @@ export function updateRows(rows, records, date) {
   for (const r of next) {
     r.evidence = evidenceText(t[r.job]);
     const s = suggestion(family(r.default), t[r.job]);
-    if (!s) continue;
-    if (r.notes) {
-      changes.push(`${r.job}: the evidence points to ${s.family} (${s.why}); the owner note keeps ${r.default}`);
-    } else {
-      changes.push(`${r.job}: default ${r.default} -> ${s.family} (${s.why})`);
-      r.default = s.family;
-    }
+    if (s) changes.push(`${r.job}: the evidence points to ${s.family} (${s.why}); the default stays ${r.default}`);
   }
   return { rows: next, changes };
 }
 
+const readRows = (home) => (existsSync(referencePath(home)) ? parseReference(readFileSync(referencePath(home), 'utf8')) : seedRows());
+const asLines = (records) => records.map((r) => JSON.stringify(r) + '\n').join('');
+const countOf = (records) => Object.fromEntries(OUTCOMES.map((o) => [o, records.filter((r) => r.outcome === o).length]));
+
 export function record({ home, facts, classified, date, dryRun = false, top = 3 }) {
   const ref = referencePath(home);
-  const rows = existsSync(ref) ? parseReference(readFileSync(ref, 'utf8')) : seedRows();
+  const rows = readRows(home);
   // A rerun for the same night replaces that night's outcomes rather than counting them twice.
   const all = readLedger(home);
   const history = all.filter((r) => r.date !== date);
   const fresh = newRecords(classified, facts, date, history);
-  const { rows: next, changes } = updateRows(rows, [...history, ...fresh], date);
+  const { rows: next, changes } = updateRows(rows, [...history, ...fresh]);
   if (!dryRun) {
     mkdirSync(dirname(ledgerPath(home)), { recursive: true });
-    if (history.length < all.length) writeFileSync(ledgerPath(home), [...history, ...fresh].map((r) => JSON.stringify(r) + '\n').join(''));
-    else if (fresh.length) appendFileSync(ledgerPath(home), fresh.map((r) => JSON.stringify(r) + '\n').join(''));
-    writeFileSync(ref, renderReference(next));
+    if (history.length < all.length) replaceFile(ledgerPath(home), asLines([...history, ...fresh]));
+    else if (fresh.length) appendFileSync(ledgerPath(home), asLines(fresh));
+    replaceFile(ref, renderReference(next));
   }
-  const by = (o) => fresh.filter((r) => r.outcome === o).length;
-  return { recorded: fresh.length, success: by('success'), struggle: by('struggle'), failure: by('failure'), unknown: by('unknown'), changes, mismatches: mismatches(fresh, next).slice(0, top), reference: ref };
+  return { recorded: fresh.length, ...countOf(fresh), changes, mismatches: mismatches(fresh, next).slice(0, top), reference: ref };
 }
+
+// A subagent's transcript is in its session's folder, under the name the usage scan gave its id.
+function transcriptOf(id, projectsDir) {
+  const [session, agent] = id.split('/');
+  const files = [...transcriptsNamed([session], projectsDir)];
+  if (!agent) return files[0] ?? null;
+  return files.map((f) => join(f.replace(/\.jsonl$/, ''), 'subagents', `${agent}.jsonl`)).find((f) => existsSync(f)) ?? null;
+}
+
+// Looks again at the window's units nobody could score: a pull request open the night it was recorded has often merged
+// since. Only the outcome and evidence of a unit's newest row change, and only when its own work proves one.
+export async function rescore({ home, projectsDir, dryRun = false, gather = gatherEvidence, env }) {
+  const all = readLedger(home);
+  const merged = recentUnits(all);
+  const open = merged.filter((r) => r.outcome === 'unknown');
+  const units = open.map((r) => ({ id: r.id, file: transcriptOf(r.id, projectsDir) })).filter((u) => u.file);
+  const found = await gather(units, { env });
+  const scored = new Map(open.flatMap((r) => (found.get(r.id)?.outcome ? [[r.id, overrun({ ...r, ...found.get(r.id) }, merged)]] : [])));
+  const newest = new Map(all.map((r, i) => [r.id, i]));
+  const next = all.map((r, i) => (scored.has(r.id) && newest.get(r.id) === i ? { ...r, outcome: scored.get(r.id).outcome, evidence: scored.get(r.id).evidence } : r));
+  const { rows, changes } = updateRows(readRows(home), next);
+  if (!dryRun && all.length) {
+    if (scored.size) replaceFile(ledgerPath(home), asLines(next));
+    replaceFile(referencePath(home), renderReference(rows));
+  }
+  return { units: merged.length, before: open.length, ...countOf([...scored.values()]), unknown: open.length - scored.size, changes };
+}
+
+export const renderRescore = (res) =>
+  [
+    `Model fit rescore: ${res.before} of ${res.units} units were unknown; ${res.before - res.unknown} now scored from their pull requests and cards (${res.success} success, ${res.struggle} struggle, ${res.failure} failure), ${res.unknown} still unknown.`,
+    changesLine(res.changes),
+  ].join('\n');
+const changesLine = (changes) => (changes.length ? `For the owner: ${changes.join('; ')}.` : 'For the owner: nothing; every default still fits the evidence.');
 
 export function renderRecord(res) {
   const out = [`Model fit: ${res.recorded} outcomes recorded (${res.success} success, ${res.struggle} struggle, ${res.failure} failure, ${res.unknown} unknown).`];
-  out.push(res.changes.length ? `Changes to model-fit.md: ${res.changes.join('; ')}.` : 'Changes to model-fit.md: none.');
+  out.push(changesLine(res.changes));
   for (const m of res.mismatches) {
     const who = m.label ? `"${m.label}"` : m.id;
     const by = m.launchedBy ? `, launched by ${m.launchedBy}` : '';
@@ -397,7 +453,7 @@ export function renderRecord(res) {
 function parseArgs(argv) {
   const [cmd, ...rest] = argv;
   const opts = { cmd, top: undefined, dryRun: false };
-  const flags = { '--scan': 'scan', '--out': 'out', '--top': 'top', '--facts': 'facts', '--in': 'in', '--date': 'date', '--home': 'home' };
+  const flags = { '--scan': 'scan', '--out': 'out', '--top': 'top', '--facts': 'facts', '--in': 'in', '--date': 'date', '--home': 'home', '--projects': 'projects' };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === '--dry-run') opts.dryRun = true;
@@ -421,16 +477,17 @@ const readJson = (path, what) => {
 const USAGE = `Usage:
   swf-model-fit.mjs facts --scan <usage scan json> [--out <facts json>] [--top 60]
   swf-model-fit.mjs record --facts <facts json> --in <classified json> --date <YYYY-MM-DD> [--home <dir>] [--dry-run]
+  swf-model-fit.mjs rescore [--home <dir>] [--projects <dir>] [--dry-run]
   swf-model-fit.mjs init [--home <dir>]
 Classified file: [{"id", "job", "outcome", "evidence", "launchedBy", "brief"}], job one of ${Object.keys(JOBS).join(', ')}; outcome one of ${OUTCOMES.join(', ')}.`;
 
-export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env) {
+export async function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env) {
   try {
     const opts = parseArgs(argv);
     const home = opts.home ? expandHome(opts.home) : maintenanceHome(env);
     if (opts.cmd === 'facts') {
       if (!opts.scan) throw new FitUsageError('facts needs --scan <usage scan json>.');
-      const units = factsFromScan(readJson(opts.scan, 'scan'));
+      const units = await addEvidence(factsFromScan(readJson(opts.scan, 'scan')), { env });
       if (opts.out) {
         mkdirSync(dirname(opts.out), { recursive: true });
         writeFileSync(opts.out, JSON.stringify(units, null, 1));
@@ -440,8 +497,14 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
     }
     if (opts.cmd === 'record') {
       if (!opts.facts || !opts.in || !/^\d{4}-\d{2}-\d{2}$/.test(opts.date ?? '')) throw new FitUsageError('record needs --facts, --in and --date YYYY-MM-DD.');
+      if (opts.date > localDate()) throw new FitUsageError(`--date ${opts.date} is in the future.`);
       const res = record({ home, facts: readJson(opts.facts, 'facts'), classified: readJson(opts.in, 'classified'), date: opts.date, dryRun: opts.dryRun, top: opts.top ?? 3 });
       out(renderRecord(res));
+      return EXIT.ok;
+    }
+    if (opts.cmd === 'rescore') {
+      const projectsDir = opts.projects ? expandHome(opts.projects) : join(homedir(), '.claude', 'projects');
+      out(renderRescore(await rescore({ home, projectsDir, dryRun: opts.dryRun, env })));
       return EXIT.ok;
     }
     if (opts.cmd === 'init') {
@@ -456,4 +519,4 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
   }
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
