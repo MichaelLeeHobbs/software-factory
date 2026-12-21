@@ -278,6 +278,10 @@ describe('search-changes', () => {
     assert.equal(r.json.partial, true);
     assert.deepEqual(r.json.undated, [9, 11]);
   });
+  it("twg's exit 3 is a failure when what it printed is not a page marked partial", () => {
+    host({ bb: { prs: merged(2) }, refuse: [{ call: 'bb pull-requests query', status: 3, stderr: 'fake incomplete result' }] });
+    refuses(run('search-changes', '--merged-since', '2026-03-01'), 4, 'query', /fake incomplete result/);
+  });
   it('an auth failure half way is a failure, not an unreadable row', () => {
     host({ bb: { prs: merged(2) }, refuse: [{ call: 'bb pull-requests get', nth: 2, status: 77 }] });
     refuses(run('search-changes', '--merged-since', '2026-03-01'), 77, 'query', /auth failed/);

@@ -64,7 +64,7 @@ const JSON_FLAGS = ['--repo', ...Object.keys(AS_JSON)];
 
 export const CALLS = {
   change: { command: 'bb pull-requests get', flags: ['--statuses', ...JSON_FLAGS] },
-  changes: { command: 'bb pull-requests query', flags: ['--state', '--author', '--source', '--dest', '--query', '--merged-since', '-n', ...JSON_FLAGS] },
+  changes: { command: 'bb pull-requests query', flags: ['--state', '--author', '--source', '--dest', '--query', '--merged-since', '-n', ...JSON_FLAGS], partial: true },
   conflicts: { command: 'bb pull-requests conflicts', flags: JSON_FLAGS },
   diff: { command: 'bb pull-requests diff', flags: ['--repo', '-o'] },
   comments: { command: 'bb pull-requests comment query', flags: ['-n', ...JSON_FLAGS] },

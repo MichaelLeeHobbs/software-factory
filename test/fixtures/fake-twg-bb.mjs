@@ -5,6 +5,7 @@
 //   alterComment: ['<from>', '<to>']   a posted comment is kept with each <from> replaced
 //   cap: <n>   the most rows a query answers, whatever its -n   a pull request's merged_on, else updated_on, is its merge time
 // A query's --source matches part of a branch name, so a caller must check the whole name itself.
+//   undated: [<n>]   a --merged-since page marked partial with those ids in its failures, exit 3 as twg does
 //   before / after: [{ call: '<command words>', nth, pr, set }]   pull request fields set just before that command runs,
 //     or just after, to stand for another person's push or for a value Bitbucket changed; each nth call, or every one
 // `refuse`, `drop` and `hideFlags` work as in fake-twg.mjs, and `failAfter`, shaped like `refuse`, fails a call whose
@@ -78,6 +79,8 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
     else {
       const failures = (bb.undated ?? []).map((n) => ({ code: 'merge_date_unavailable', pullRequestId: n, message: 'Bitbucket API error: 429 ' }));
       json({ values, returned: values.length, hasMore: values.length < rows.length, ...(bb.undated && { partial: true, failures }) });
+      // Real twg exits 3 on a partial page.
+      if (bb.undated) process.exitCode = 3;
     }
   } else if (call === 'pull-requests conflicts') json(bb.conflicts?.[id] ?? []);
   else if (call === 'pull-requests diff') process.stdout.write(bb.diff ?? '');
