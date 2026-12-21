@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { rawTwgWrite, readGaps } from './swf-card.mjs';
 import { gapsPath, hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
 import { deliveredRules, REFUSED, RULES, shellCommand, simpleCommands, slash, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
+import { isInside, norm } from './swf-worktree-owners.mjs';
 
 function readsRule(c) {
   const target = slash(
@@ -17,8 +18,19 @@ function readsRule(c) {
 }
 
 const UI_SKILL = /(^|[:/])(modern-web-guidance|create-ui|refactor-ui)$/;
-const loadsUiSkill = (c) => c.name === 'Skill' && UI_SKILL.test(String(c.input?.skill ?? '').trim());
-const repoOf = (folder) => slash(folder).replace(/\/\.claude\/worktrees\/.*$/, '').split('/').filter(Boolean).at(-1) ?? '?';
+const UI_SKILL_FILE = /(^|\/)(modern-web-guidance|create-ui|refactor-ui)\/SKILL\.md$/i;
+// Builder briefs say to read the skill's file, which loads it as surely as a Skill call.
+const loadsUiSkill = (c) =>
+  (c.name === 'Skill' && UI_SKILL.test(String(c.input?.skill ?? '').trim())) ||
+  (c.name === 'Read' && UI_SKILL_FILE.test(slash(String(c.input?.file_path ?? ''))));
+const repoFolder = (folder) => slash(folder).replace(/\/\.claude\/worktrees\/.*$/, '');
+const repoOf = (folder) => repoFolder(folder).split('/').filter(Boolean).at(-1) ?? '?';
+// Artifact and comment pages written to a scratchpad are not the repo's UI.
+function inRepo(path, cwd) {
+  const p = norm(path);
+  if (!cwd || !/^([a-z]:)?\//.test(p)) return true;
+  return isInside(p, norm(repoFolder(cwd)));
+}
 
 async function scanFile(file, since, home) {
   const info = transcriptInfo(file);
@@ -26,6 +38,7 @@ async function scanFile(file, since, home) {
   const firstRead = {};
   let index = 0;
   let uiSkillAt;
+  let uiEdit;
   let cwd = null;
   let startedAt = null;
   let sessionId = info.sessionId;
@@ -63,6 +76,7 @@ async function scanFile(file, since, home) {
       if (read && firstRead[read] === undefined) firstRead[read] = index;
       if (uiSkillAt === undefined && loadsUiSkill(c)) uiSkillAt = index;
       if (!inWindow) continue;
+      if (uiEdit === undefined && RULES.ui.call(c, home) && inRepo(c.input.file_path, cwd)) uiEdit = index;
       for (const words of simpleCommands(withoutHeredocs(shellCommand(c)))) {
         const form = rawTwgWrite(words);
         if (form) rawWrites.push(form);
@@ -83,7 +97,6 @@ async function scanFile(file, since, home) {
     const status = r === undefined ? 'missed' : r < t.index ? 'read-first' : 'read-late';
     return { rule, status, trigger: t.label, at: t.at };
   });
-  const uiEdit = firstTrigger.ui?.index;
   const ui = uiEdit === undefined ? null : { loaded: uiSkillAt !== undefined, first: uiSkillAt < uiEdit };
   return { ...info, sessionId, cwd, startedAt, badLines, results, ui, rawWrites };
 }
@@ -152,7 +165,18 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   const since = now - hours * 3600_000;
   const skipped = [];
   const transcripts = [];
+  // A continued session copies its subagents' transcripts into its own folder, byte for byte; scan each subagent once.
+  const subagents = new Set();
   for (const f of files ?? transcriptFiles(projectsDir, since)) {
+    const { isSubagent, project } = transcriptInfo(f);
+    if (isSubagent) {
+      let key = null;
+      try {
+        key = `${project}/${basename(f)}/${statSync(f).size}`;
+      } catch {}
+      if (key && subagents.has(key)) continue;
+      if (key) subagents.add(key);
+    }
     try {
       transcripts.push(await scanFile(f, since, home));
     } catch (e) {
@@ -307,8 +331,9 @@ transcripts are checked separately; Bash and PowerShell calls both count.
 A session normally keeps the hooks it started with, so "Since the update" counts only the sessions
 started after the swf plugin's last update (installed_plugins.json, in the plugins folder
 beside the transcripts' folder).
-It also counts the transcripts that edit a UI file and how many of them load a UI skill
-(a Skill call for modern-web-guidance, create-ui or refactor-ui), overall and per repo.
+It also counts the transcripts that edit a UI file inside their repo and how many of them load a
+UI skill (a Skill call for modern-web-guidance, create-ui or refactor-ui, or a Read of its SKILL.md),
+overall and per repo. A subagent transcript copied into a continued session is scanned once.
 And it counts twg writes run by hand (not through swf-card or swf-change) in sessions that logged
 no \`swf-card gap\` of the same placeholder form (gaps.jsonl beside the swf config), giving only
 those forms, never the commands.

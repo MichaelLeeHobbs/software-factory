@@ -12,7 +12,7 @@ It prints one row per rule over the last 7 days: transcripts and sessions where 
 
 **Since the update** counts only the sessions started after the swf plugin's last update on this machine (`sinceUpdate` in the JSON; null when there is no install record). A session normally keeps the hooks it started with, so a miss from before the update says nothing about the installed version; the miss list marks those.
 
-It also prints the UI skill adoption line: of the transcripts that edited a UI file, how many loaded `modern-web-guidance` or a repo's `create-ui`/`refactor-ui` (a `Skill` call), how many before the first UI edit, subagents apart, and the top repos (`uiSkill` in the JSON). Typing a skill's slash command isn't a `Skill` call, so the count runs low.
+It also prints the UI skill adoption line: of the transcripts that edited a UI file inside their repo (a page written to a scratchpad doesn't count), how many loaded `modern-web-guidance` or a repo's `create-ui`/`refactor-ui` (a `Skill` call or a `Read` of its `SKILL.md`), how many before the first UI edit, subagents apart, and the top repos (`uiSkill` in the JSON). Typing a skill's slash command isn't a `Skill` call, so the count runs low.
 
 It also prints how often the end-of-turn report check (`hooks/end-of-turn-shape.mjs`) refused a turn, by day and by check, from its log (`end-of-turn-shape.log` in the OS temp folder's `swf-manager-hooks/`; `endOfTurnRefusals` in the JSON, null when there is no log). Each refusal makes the session send a second message after its report.
 

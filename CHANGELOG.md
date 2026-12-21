@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **The nightly's UI skill adoption count reads the transcripts right** (#349). A page written outside the repo (a plan overview or comment page in the scratchpad) no longer counts as a UI edit, a `Read` of a `create-ui`, `refactor-ui` or `modern-web-guidance` `SKILL.md` counts as a load, as builder briefs ask, and a subagent transcript a continued session copied into its own folder is scanned once, for every rule's count. On one machine's last week this moved the line from 1 of 47 to 3 of 30.
+
+By hand: nothing.
+
 ## 0.87.0 (2026-12-20)
 
 - **`swf-change.mjs search-changes --merged-since` reads twg 1.5's paged answer** (#341). twg 1.5 answers a `--merged-since` query with `{ values, hasMore, partial, failures }` instead of a bare array, so every Bitbucket search failed with "twg's output has changed" and the nightly's review-findings step read no Bitbucket PRs. It now takes either shape, counts `hasMore` as a list that may be cut, and says in the verdict (and `partial`, `undated` in the JSON) when twg couldn't date some pull requests, so matching ones may be missing.

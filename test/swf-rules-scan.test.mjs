@@ -345,11 +345,11 @@ test('the report shows each rule with its rate and the misses, newest first', as
 test('UI skill adoption: transcripts that edit a UI file, how many load a UI skill and how many before the edit, per repo', async () => {
   const skill = (name) => call('Skill', { skill: name });
   const inWorktree = (entry) => ({ ...entry, cwd: 'C:/work/acme/app/.claude/worktrees/ui-12' });
-  transcript('p/first.jsonl', [skill('modern-web-guidance:modern-web-guidance'), call('Edit', { file_path: 'D:/app/src/App.tsx' })]);
-  transcript('p/late.jsonl', [inWorktree(call('Edit', { file_path: 'D:/app/src/a.css' })), skill('create-ui')]);
-  transcript('p/never.jsonl', [{ ...call('Write', { file_path: 'D:/site/index.html' }), cwd: 'C:/work/acme/site' }, skill('other-ui'), skill('create-ui-app')]);
-  transcript('p/never/subagents/agent-a.jsonl', [call('MultiEdit', { file_path: 'D:/app/src/b.vue' })]);
-  transcript('p/no-ui.jsonl', [skill('modern-web-guidance'), call('Edit', { file_path: 'D:/app/src/App.test.tsx' })]);
+  transcript('p/first.jsonl', [skill('modern-web-guidance:modern-web-guidance'), call('Edit', { file_path: 'C:\\work\\acme\\app\\src\\App.tsx' })]);
+  transcript('p/late.jsonl', [inWorktree(call('Edit', { file_path: 'C:/work/acme/app/.claude/worktrees/ui-12/src/a.css' })), skill('create-ui')]);
+  transcript('p/never.jsonl', [{ ...call('Write', { file_path: 'C:/work/acme/site/index.html' }), cwd: 'C:/work/acme/site' }, skill('other-ui'), skill('create-ui-app')]);
+  transcript('p/never/subagents/agent-a.jsonl', [call('MultiEdit', { file_path: 'src/b.vue' })]);
+  transcript('p/no-ui.jsonl', [skill('modern-web-guidance'), call('Edit', { file_path: 'C:/work/acme/app/src/App.test.tsx' })]);
   const r = await scanRules({ projectsDir: projects, home: HOME });
   assert.deepEqual(r.uiSkill, {
     transcripts: 4,
@@ -361,6 +361,30 @@ test('UI skill adoption: transcripts that edit a UI file, how many load a UI ski
   const md = renderMarkdown(r);
   assert.match(md, /loaded in 2 of 4 UI-editing transcripts \(50%\), 1 before the first UI edit; subagents 0 of 1\./);
   assert.ok(md.indexOf('- app: 2 of 3') < md.indexOf('- site: 0 of 1'));
+});
+
+test('UI skill adoption skips pages written outside the repo and counts a Read of the skill file as a load', async () => {
+  const scratch = 'C:\\Users\\dev\\AppData\\Local\\Temp\\claude\\s\\1\\scratchpad\\plan\\index.html';
+  transcript('p/artifact.jsonl', [call('Write', { file_path: scratch }), call('Edit', { file_path: 'C:/work/acme/app/src/x.ts' })]);
+  transcript('p/read.jsonl', [call('Read', { file_path: 'C:\\work\\acme\\app\\.claude\\skills\\create-ui\\SKILL.md' }), call('Edit', { file_path: 'C:/work/acme/app/src/App.tsx' })]);
+  transcript('p/reads-other.jsonl', [call('Read', { file_path: 'C:/work/acme/app/.claude/skills/create-ui/references/visual-language.md' }), call('Edit', { file_path: 'C:/work/acme/app/src/B.tsx' })]);
+  transcript('p/late-repo.jsonl', [call('Write', { file_path: scratch }), call('Edit', { file_path: 'C:/work/acme/app/src/C.tsx' }), call('Skill', { skill: 'create-ui' })]);
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(r.uiSkill, { transcripts: 3, loaded: 2, loadedFirst: 1, subagents: { transcripts: 0, loaded: 0 }, repos: { app: { transcripts: 3, loaded: 2 } } });
+  assert.equal(r.rules.ui.triggered, 4, 'the on-demand ui rule still triggers on the scratchpad page');
+});
+
+test('a subagent transcript copied byte for byte into a continued session is scanned once; a same-named one that differs is not a copy', async () => {
+  const entries = [call('Edit', { file_path: 'C:/work/acme/app/src/App.tsx' }), bash('pnpm add zod')];
+  transcript('p/s1/subagents/agent-x.jsonl', entries);
+  transcript('p/s2/subagents/agent-x.jsonl', entries);
+  transcript('p/s2/subagents/agent-y.jsonl', entries);
+  transcript('q/s3/subagents/agent-x.jsonl', entries);
+  transcript('p/s4/subagents/agent-x.jsonl', [...entries, bash('pnpm add other')]);
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.equal(r.transcriptCount, 4);
+  assert.equal(r.rules.deps.triggered, 4);
+  assert.equal(r.uiSkill.subagents.transcripts, 4);
 });
 
 test("the report counts the end-of-turn report check's refusals by day and by check, and says when it has no log", async () => {
