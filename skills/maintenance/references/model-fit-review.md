@@ -12,7 +12,7 @@ The token efficiency step has already saved tonight's usage scan. Run:
 node ~/.claude/swf/bin/swf-model-fit.mjs facts --scan <home>/efficiency/data/<date>.json --out <home>/model-fit/facts-<date>.json
 ```
 
-It prints the 60 costliest sessions and subagents: id, kind, model family, cost, what it was (session title, or the subagent's description and type, and `(no model given)` when its launcher passed none, so it ran on the parent's model), its parent session, signals (`models opus+fable`: it switched models; `handed off`; many tool errors; `unfinished`), and the evidence the script read live: the pull requests the unit opened or merged and the cards it closed, led by the outcome when they prove one (`success: merged: acme/app#12`). A subagent with none of its own shows its session's (`its session: merged: ...`). In the facts file each unit has `id`, `kind`, `family`, `dollars`, `label`, `agentType`, `parent`, `signals`, `outcome` and `evidence`. If the scan file is missing, report `no scan tonight` and stop.
+It prints the 60 costliest sessions and subagents: id, kind, model family, cost, what it was (session title, or the subagent's description and type, and `(no model given)` when its launcher passed none, so it ran on the parent's model), its parent session, signals (`models opus+fable`: it switched models; `handed off`; many tool errors; `unfinished`), and the evidence the script read live: the pull requests the unit opened or merged and the cards it closed, led by the outcome when they prove one (`success: merged: acme/app#12`). A subagent with none of its own shows its session's (`its session: success: merged: ...`, or `its session: not proved: ...`). In the facts file each unit has `id`, `kind`, `family`, `dollars`, `label`, `agentType`, `parent`, `signals`, `outcome` and `evidence`. If the scan file is missing, report `no scan tonight` and stop.
 
 ## 2. Classify and score
 
@@ -24,7 +24,7 @@ For each listed unit, decide the **job** and the rest. A unit whose evidence alr
   - `struggle`: it escalated to a stronger model, hit the same error after repeated tries, handed off mid-task, redid a big piece, the human corrected it, its review found real problems.
   - `failure`: abandoned, reverted, or redone by another session.
   - `unknown`: no evidence either way. Unknown isn't counted; prefer it to a guess.
-  - A subagent whose evidence reads `its session: merged: ...`, with no signal, is a `success` when its label is work that went into that change (a build slice, a fix, a review of it) and no other unit repeats it, which would be a relaunch.
+  - A subagent whose evidence starts `its session: success:`, with no signal, is a `success` when its label is work that went into that change (a build slice, a fix, a review of it) and no other unit repeats it, which would be a relaunch.
 - **launchedBy**: `manager`, `skill:<name>` (the skill that briefed it, such as `skill:run-plan`), `brief with no Model column`, or `human`.
 - **brief**: `tight` (exact steps and limits) or `open` (a goal with few restrictions), when you can tell.
 - **evidence**: a few words: `PR #12 merged`, `same test failed 6 times`.

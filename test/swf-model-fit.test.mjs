@@ -179,7 +179,7 @@ test('a long session scanned on several nights is one record with its dollars su
   ]);
   assert.deepEqual(merged.map((r) => [r.id, r.date, r.dollars, r.outcome]), [['x', '2026-12-09', 3.5, 'success']]);
   const later = mergeRecords([...merged, { id: 'x', date: '2026-12-10', dollars: 1, outcome: 'unknown' }]);
-  assert.deepEqual(later.map((r) => [r.date, r.dollars, r.outcome]), [['2026-12-09', 4.5, 'success']], 'a later night nobody scored hides nothing');
+  assert.deepEqual(later.map((r) => [r.date, r.dollars, r.outcome]), [['2026-12-10', 4.5, 'success']], 'a later night nobody scored hides nothing, and the unit counts from its newest night');
 });
 
 test('the evidence moves a default down only with enough clean outcomes, and up only when the default struggles and a stronger one succeeds', () => {
@@ -229,8 +229,11 @@ test('facts carry the outcome a unit\'s own work proves, and record takes it onl
   assert.deepEqual(facts.map((u) => [u.id, u.outcome, u.evidence]), [
     ['s1', 'success', 'merged: acme/app#1'],
     ['s2', 'success', 'merged: acme/app#1'],
-    ['s1/agent-a', null, 'its session: merged: acme/app#1'],
+    ['s1/agent-a', null, 'its session: success: merged: acme/app#1'],
   ]);
+  const mixed = { outcome: null, evidence: 'merged: acme/app#1; closed unmerged: acme/app#2' };
+  const { units: unproved } = await addEvidence([units[2]], { gather: async () => ({ found: new Map([['s1', mixed]]), lookups: 2, unread: 0 }) });
+  assert.equal(unproved[0].evidence, 'its session: not proved: merged: acme/app#1; closed unmerged: acme/app#2');
   const classified = [{ id: 's1', job: 'feature', outcome: 'unknown', evidence: 'not checked' }, { id: 's2', job: 'feature', outcome: 'struggle', evidence: 'handed off' }, { id: 's1/agent-a', job: 'feature', outcome: 'unknown' }];
   record({ home, facts, classified, date: '2026-12-10' });
   assert.deepEqual(readLedger(home).map((r) => [r.outcome, r.evidence]), [['success', 'merged: acme/app#1'], ['struggle', 'handed off'], ['unknown', null]]);

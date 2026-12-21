@@ -21,7 +21,7 @@ Ten steps keep a machine that runs many Claude Code sessions cheap, tidy and fol
 | Repeated review findings | [references/review-findings.md](references/review-findings.md) | reads merged PRs, writes a report only |
 | Stray-process cleanup | [references/stray-processes.md](references/stray-processes.md) | kills orphaned dev process trees (Windows) |
 | Worktree prune | [references/worktree-prune.md](references/worktree-prune.md) | removes finished Claude worktrees, then deletes local branches whose work is on the base branch |
-| Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` only |
+| Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` and `model-fit/` only |
 | Upkeep due | [references/upkeep-due.md](references/upkeep-due.md) | reads upkeep ledgers, raises an item for a scope due a test purge |
 | twg doctor | [references/twg-doctor.md](references/twg-doctor.md) | runs `swf-card.mjs doctor`, raises an item for each gap |
 | Gap drafts | [references/gap-drafts.md](references/gap-drafts.md) | drafts an issue for each logged raw twg call no verb or open issue covers, files nothing |

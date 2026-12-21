@@ -161,7 +161,8 @@ const SHOWN = 3;
 const listed = (refs) => refs.slice(0, SHOWN).map(nameOf).join(', ') + (refs.length > SHOWN ? ` and ${refs.length - SHOWN} more` : '');
 const SAYS = { reverted: 'merged, then reverted', merged: 'merged', closed: 'closed unmerged', done: 'card done', open: 'still open', unread: "couldn't be read" };
 
-// The outcome the refs prove, or null with what was found, for a model to judge. Mixed results are never scored.
+// The outcome the refs prove, or null with what was found, for a model to judge. One closed or reverted change keeps
+// the merged ones from scoring; one still open or unread doesn't.
 export function scoreRefs(refs) {
   if (!refs.length) return { outcome: null, evidence: null };
   const of = (state) => refs.filter((r) => r.state === state);
@@ -176,11 +177,13 @@ export function scoreRefs(refs) {
 }
 
 const LOOKUPS_AT_ONCE = 6;
+// The nightly step runs under a 10-minute timeout, and a killed run saves nothing: a hung network must end sooner.
+const BUDGET_MS = 5 * 60_000;
 
 // `units` as [{ id, file }], file a transcript. Resolves to { found, lookups, unread }: `found` maps an id to its
 // { outcome, evidence }, with no entry for a unit whose transcript is gone or shows no write; `unread` counts the
-// lookups that failed, so a signed-out gh or twg doesn't pass for a unit with nothing to show.
-export async function gatherEvidence(units, { env = process.env, remoteOf = remoteOfDir, atOnce = LOOKUPS_AT_ONCE } = {}) {
+// lookups that failed or came after `budget` ms, so a signed-out gh or twg doesn't pass for a unit with nothing to show.
+export async function gatherEvidence(units, { env = process.env, remoteOf = remoteOfDir, atOnce = LOOKUPS_AT_ONCE, budget = BUDGET_MS } = {}) {
   const refsOf = new Map();
   for (const { id, file } of units) {
     const collector = refCollector({ remoteOf });
@@ -193,9 +196,10 @@ export async function gatherEvidence(units, { env = process.env, remoteOf = remo
   }
   const queue = [...new Map([...refsOf.values()].flat().map((r) => [keyOf(r), r])).values()];
   const states = new Map();
+  const end = Date.now() + budget;
   const worker = async () => {
     for (let ref = queue.shift(); ref; ref = queue.shift()) {
-      const got = await stateOf(ref, env);
+      const got = Date.now() < end ? await stateOf(ref, env) : { state: 'unread' };
       states.set(keyOf(ref), got.state === 'merged' && wasReverted(ref, got, remoteOf) ? 'reverted' : got.state);
     }
   };

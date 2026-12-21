@@ -114,6 +114,8 @@ test('each pull request and card is read live from its own host or tracker, once
   });
   assert.deepEqual([lookups, unread], [8, 1]);
   assert.equal(JSON.parse(readFileSync(ghState, 'utf8')).log.filter((p) => p.endsWith('/pulls/1')).length, 1);
+  const late = await gatherEvidence([units[0]], { budget: 0, remoteOf: () => null, env: { ...process.env, SWF_GH: FAKE_GH, FAKE_GH_STATE: ghState } });
+  assert.deepEqual([late.found.get('merged').outcome, late.lookups, late.unread], [null, 1, 1], 'past its time budget a lookup counts as failed');
 });
 
 test('a merge the base branch reverts is a failure, by its commit or by its number, and only in a checkout of its repo', async () => {

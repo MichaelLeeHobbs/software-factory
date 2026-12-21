@@ -130,7 +130,7 @@ export async function addEvidence(units, { gather = gatherEvidence, env } = {}) 
   const withEvidence = units.map((u) => {
     const own = found.get(u.id);
     const session = own ? null : found.get(u.id.split('/')[0]);
-    return { ...u, outcome: own?.outcome ?? null, evidence: own?.evidence ?? (session?.evidence ? `its session: ${session.evidence}` : null) };
+    return { ...u, outcome: own?.outcome ?? null, evidence: own?.evidence ?? (session?.evidence ? `its session: ${session.outcome ?? 'not proved'}: ${session.evidence}` : null) };
   });
   return { units: withEvidence, warning: unreadLine(got) };
 }
@@ -225,12 +225,11 @@ export function mergeRecords(records) {
   const byId = new Map();
   for (const r of records) {
     const was = byId.get(r.id);
-    const keep = was && r.outcome === 'unknown' && was.outcome !== 'unknown' ? was : { ...was, ...r };
+    const keep = was && r.outcome === 'unknown' && was.outcome !== 'unknown' ? { ...was, date: r.date } : { ...was, ...r };
     byId.set(r.id, was ? { ...keep, dollars: round((was.dollars ?? 0) + (r.dollars ?? 0)), first: was.first ?? was.date } : r);
   }
   return [...byId.values()];
 }
-
 
 const daysBefore = (date, days) => {
   const [y, m, d] = date.split('-').map(Number);
