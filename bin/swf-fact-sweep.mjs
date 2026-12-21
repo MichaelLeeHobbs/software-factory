@@ -5,12 +5,13 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { ledgerHome } from './swf-manager-ledger.mjs';
 import { git } from './swf-profile.mjs';
 import { PROSE } from './swf-rule-triggers.mjs';
 import { electronAppData, subdirs } from './swf-sessions.mjs';
 
+const EXIT = exitTable({ ok: 0, found: 1, usage: 2 });
 const SKIP = new Set(['node_modules', '.git']);
 const HISTORY = /(^|[\\/])CHANGELOG\.md$/i;
 
@@ -103,12 +104,12 @@ function main(argv) {
   if (json) process.stdout.write(`${JSON.stringify(hits, null, 2)}\n`);
   else for (const h of hits) process.stdout.write(`${h.kind}\t${h.file}:${h.line}\t${h.text}\n`);
   if (!json) process.stdout.write(`${hits.length} ${hits.length === 1 ? 'copy' : 'copies'} of /${source}/\n`);
-  return hits.length ? 1 : 0;
+  return hits.length ? EXIT.found : EXIT.ok;
 }
 
 function usage(problem) {
   process.stderr.write(`swf-fact-sweep: ${problem}\nUsage: swf-fact-sweep.mjs <regex> [--repo <dir>]... [--json]\n`);
-  return 2;
+  return EXIT.usage;
 }
 
 if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

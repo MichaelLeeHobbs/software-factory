@@ -59,7 +59,7 @@ test('no copies exits 0; a folder that is no git checkout is named, not swept', 
   assert.match(r.stderr, /not a git checkout, skipped: .*plain/);
 });
 
-test('no pattern, or one that is no regex, is a usage error', () => {
+test('no arguments (a missing pattern), or a pattern that is no regex, is a usage error', () => {
   assert.equal(runScript(SCRIPT, [], { env }).status, 2);
   const r = runScript(SCRIPT, ['('], { env });
   assert.equal(r.status, 2);
