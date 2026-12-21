@@ -45,10 +45,16 @@ for (const [name, body, want] of [
   ['a release with a v', '**Waits on:** acme/app release v7.2', ['release acme/app release 7.2']],
   ['two joined by ;', '- Waits on: acme/app#7; acme/app release 2', ['item acme/app#7', 'release acme/app release 2']],
   ['two lines, case-insensitive', 'waits on: acme/app#7\nWAITS ON: acme/app#8', ['item acme/app#7', 'item acme/app#8']],
+  ['the colon outside the bold, in a quote', '> **Waits on**: acme/app#7', ['item acme/app#7']],
+  ['a condition with prose after it', 'Waits on: acme/app#7 (the docs PR).', ['item acme/app#7']],
   ['prose naming no condition', 'Waits on: the 7.2 release', ['unreadable the 7.2 release']],
+  ['a readable condition, then an unreadable one', 'Waits on: acme/app#7; the 7.2 release', ['item acme/app#7', 'unreadable the 7.2 release']],
   ['an empty line', 'Waits on:', ['unreadable ']],
   ['a line in a code block', '```\nWaits on: acme/app#7\n```\nWaits on: acme/app#8', ['item acme/app#8']],
   ['a mention mid-sentence', 'This card waits on: acme/app#7', []],
+  // swf-card's Jira `read` gives a document's paragraphs as one line, each ending in a space (documentText).
+  ['a flattened Jira body, mid-text', 'What we saw. Returns later. Waits on: https://github.com/acme/lib/pull/12; acme/lib release 2.4 Then more prose. ', ['item acme/lib#12', 'release acme/lib release 2.4']],
+  ['a flattened Jira body, first paragraph', 'Waits on: acme/lib#12 What we saw: it breaks. ', ['item acme/lib#12']],
 ]) {
   test(`parseWaits reads ${name}`, () => {
     const got = parseWaits(body).map(({ text, condition: c }) => (c ? `${c.kind} ${c.ref}` : `unreadable ${text}`));
@@ -93,15 +99,17 @@ test('a met condition is one item naming the card; a waiting one only counts', (
   ]);
 });
 
-test('two cards waiting on one PR read it once; a Jira key stands alone; cards with no line are not counted', () => {
+test('two cards waiting on one PR read it once; a Jira key stands alone; a card two repos share counts once; cards with no line are not counted', () => {
+  const jira = { repo: 'acme/web', key: 'APP-12', body: 'Waits on: https://github.com/microsoft/TypeScript/pull/65981' };
   const cards = [
     { repo: 'acme/app', key: '#1', body: 'Waits on: microsoft/TypeScript#65981' },
-    { repo: 'acme/web', key: 'APP-12', body: 'Waits on: https://github.com/microsoft/TypeScript/pull/65981' },
+    jira,
+    { ...jira, repo: 'acme/api' },
     { repo: 'acme/app', key: '#2', body: 'nothing here' },
   ];
   const r = run(cards, { [PR]: mergedPr });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^- \[waits: APP-12 microsoft\/TypeScript#65981\] APP-12: /m);
+  assert.equal(r.stdout.match(/^- \[waits: APP-12 microsoft\/TypeScript#65981\] APP-12: /gm)?.length, 1, r.stdout);
   assert.match(r.stdout, /checked 2 cards, 2 conditions: 2 met/);
   assert.deepEqual(ghLog(), [PR]);
 });
@@ -113,13 +121,23 @@ test('an unreadable line is an item and needs no gh call', () => {
   assert.deepEqual(ghLog(), []);
 });
 
-test('a gh failure is an unchecked line, never an item; exit 3 when nothing could be read', () => {
-  const card = { repo: 'acme/app', key: '#4', body: 'Waits on: microsoft/TypeScript#65981; acme/gone#9' };
-  const some = run([card], { [PR]: openPr });
+test('a condition gh finds no such thing for is an item, so a typo is not watched forever', () => {
+  const r = run([{ repo: 'acme/app', key: '#4', body: 'Waits on: microsoft/TypeScript#65981; acme/gone#9' }], { [PR]: openPr });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split('\n'), [
+    "- [waits: acme/app#4 acme/gone#9] gh finds no acme/gone#9 (a typo, or a repo gh can't see): fix the card's Waits on line",
+    'checked 1 card, 2 conditions: 0 met, 1 waiting, 0 unchecked, 1 unreadable',
+  ]);
+});
+
+test('any other gh failure is an unchecked line, never an item; exit 3 when nothing could be read', () => {
+  const card = { repo: 'acme/app', key: '#4', body: 'Waits on: microsoft/TypeScript#65981; microsoft/TypeScript release 7.2' };
+  const some = run([card], { [PR]: openPr, [RELEASES]: { fail: 'gh: API rate limit exceeded (HTTP 403)' } });
   assert.equal(some.status, 0, some.stderr);
-  assert.match(some.stdout, /^unchecked acme\/app#4 acme\/gone#9: gh api repos\/acme\/gone\/issues\/9 failed: gh: Not Found/m);
+  assert.match(some.stdout, /^unchecked acme\/app#4 microsoft\/TypeScript release 7\.2: gh api .* failed: gh: API rate limit exceeded/m);
   assert.doesNotMatch(some.stdout, /^- /m);
-  const none = run([card], { [PR]: { fail: 'gh: To get started with GitHub CLI, please run: gh auth login' } });
+  const login = { fail: 'gh: To get started with GitHub CLI, please run: gh auth login' };
+  const none = run([card], { [PR]: login, [RELEASES]: login });
   assert.equal(none.status, 3);
   assert.match(none.stdout, /0 met, 0 waiting, 2 unchecked/);
 });

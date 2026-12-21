@@ -12,13 +12,23 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isMain, toolCommand } from './swf-cli.mjs';
 
-export class WaitsError extends Error {}
+export class WaitsError extends Error {
+  constructor(message, { notFound = false } = {}) {
+    super(message);
+    this.notFound = notFound;
+  }
+}
 
 const NAME = '[\\w.-]+';
 const PR_URL = new RegExp(`^https?://github\\.com/(${NAME})/(${NAME})/(?:pull|issues)/(\\d+)(?:[/#?].*)?$`, 'i');
 const SHORT = new RegExp(`^(${NAME})/(${NAME})#(\\d+)$`);
 const RELEASE = new RegExp(`^(${NAME})/(${NAME})\\s+release\\s+v?(\\d+(?:\\.\\d+){0,2})$`, 'i');
-const LINE = /^\s*(?:[-*]\s+)?(?:\*\*|__)?waits on:(?:\*\*|__)?\s*(.*)$/i;
+const MARK = /(?<=^|\s)(?:>\s*)?(?:[-*]\s+)?(?:\*\*|__)?(waits on)(?:\*\*|__)?:(?:\*\*|__)?/gi;
+const END = '(?=$|[\\s;.,`>)])';
+const HEAD = new RegExp(
+  `^(?:https?://github\\.com/${NAME}/${NAME}/(?:pull|issues)/\\d+(?:[/#?][^\\s;\`>]*)?|${NAME}/${NAME}#\\d+${END}|${NAME}/${NAME}\\s+release\\s+v?\\d+(?:\\.\\d+){0,2}${END})`,
+  'i',
+);
 const FENCE = /^\s*(```|~~~)/;
 const RELEASE_TAG = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/;
 
@@ -37,7 +47,28 @@ export function parseCondition(text) {
   return null;
 }
 
-// Lines inside code blocks are examples of the format, not watches.
+// Conditions are read from the marker until text that is none, so trailing prose ends the list: swf-card's Jira
+// `read` flattens a document's paragraphs into one line (documentText), leaving no line end to stop at.
+function readConditions(rest) {
+  const out = [];
+  let s = rest;
+  for (;;) {
+    s = s.replace(/^\s+/, '');
+    const head = HEAD.exec(s.replace(/^[`<]+/, ''));
+    if (!head) {
+      const text = s.split(';')[0].trim();
+      if (text || !out.length) out.push({ text, condition: null });
+      return out;
+    }
+    out.push({ text: head[0], condition: parseCondition(head[0]) });
+    s = s.replace(/^[`<]+/, '').slice(head[0].length).replace(/^[`>]+/, '');
+    if (!/^\s*;/.test(s)) return out;
+    s = s.replace(/^\s*;/, '');
+  }
+}
+
+// Lines inside code blocks are examples of the format, not watches. Mid-line, only `Waits on:` as written counts
+// (a flattened paragraph's start), so prose that "waits on: x" isn't read as a watch.
 export function parseWaits(body) {
   const out = [];
   let fenced = false;
@@ -47,11 +78,10 @@ export function parseWaits(body) {
       continue;
     }
     if (fenced) continue;
-    const m = LINE.exec(line);
-    if (!m) continue;
-    const parts = m[1].split(';').map((s) => s.trim()).filter(Boolean);
-    if (!parts.length) out.push({ text: '', condition: null });
-    for (const text of parts) out.push({ text, condition: parseCondition(text) });
+    for (const m of line.matchAll(MARK)) {
+      const atStart = !line.slice(0, m.index).trim();
+      if (atStart || m[1] === 'Waits on') out.push(...readConditions(line.slice(m.index + m[0].length)));
+    }
   }
   return out;
 }
@@ -97,7 +127,7 @@ export function ghApi(path, env = process.env) {
     return JSON.parse(execFileSync(cmd, [...pre, 'api', path], { encoding: 'utf8', env, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] }));
   } catch (e) {
     const why = String(e.stderr ?? '').trim().split(/\r?\n/)[0] || e.message.split(/\r?\n/)[0];
-    throw new WaitsError(`gh api ${path} failed: ${why}`);
+    throw new WaitsError(`gh api ${path} failed: ${why}`, { notFound: /\bHTTP 404\b/.test(why) });
   }
 }
 
@@ -116,19 +146,22 @@ export function check(cards, { api = ghApi } = {}) {
       try {
         cache.set(path, { data: api(path) });
       } catch (e) {
-        cache.set(path, { error: e.message });
+        if (!(e instanceof WaitsError)) throw e;
+        cache.set(path, { error: e });
       }
     }
     return cache.get(path);
   };
   const out = [];
   const n = { cards: 0, conditions: 0, met: 0, waiting: 0, unchecked: 0, unreadable: 0 };
+  const seen = new Set();
   for (const card of cards) {
     if (!card || card.key == null) throw new WaitsError('every card needs a key');
     const waits = parseWaits(card.body);
-    if (!waits.length) continue;
-    n.cards++;
     const ref = cardRef(card);
+    if (!waits.length || seen.has(ref)) continue;
+    seen.add(ref);
+    n.cards++;
     const link = card.url ? ` (${card.url})` : '';
     for (const { text, condition: c } of waits) {
       if (!c) {
@@ -140,10 +173,15 @@ export function check(cards, { api = ghApi } = {}) {
       const got = read(c);
       let verdict;
       try {
-        if (got.error) throw new WaitsError(got.error);
+        if (got.error) throw got.error;
         verdict = c.kind === 'item' ? decideItem(got.data) : decideRelease(got.data, c.version);
       } catch (e) {
         if (!(e instanceof WaitsError)) throw e;
+        if (e.notFound) {
+          n.unreadable++;
+          out.push(`- [waits: ${ref} ${c.ref}] gh finds no ${c.ref} (a typo, or a repo gh can't see): fix the card's Waits on line${link}`);
+          continue;
+        }
         n.unchecked++;
         out.push(`unchecked ${ref} ${c.ref}: ${e.message}`);
         continue;
