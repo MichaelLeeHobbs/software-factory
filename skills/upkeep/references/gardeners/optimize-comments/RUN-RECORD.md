@@ -10,7 +10,8 @@ Show the user:
 - comments kept by kind, and as a share of those judged, with every Keep's edit and breakage;
 - **Kept for a reason:** one line per kind (outside fact, oddity, caller rule, security limit), each
   listing its kept comments by `file:line`, then one line of the Moves, each with the name, type or test
-  that now carries it, and one of the keeps the second reader disputed;
+  that now carries it, and one line listing the keeps the second reader disputed;
+- decision-record candidates: kept comments still long because no record holds the rest;
 - the fixed exceptions kept, by kind, and the guard comments kept, by kind;
 - unverified claims kept;
 - deleted claims that were uncheckable or about the repo itself, with their text and the setting or code

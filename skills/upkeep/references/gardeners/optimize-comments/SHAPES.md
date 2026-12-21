@@ -63,15 +63,17 @@ comment.
 ## A cost only real load shows
 
 All Keep, once checked:
-- "The CASE keeps the child-table probe to the few deleted rows (Postgres does not guarantee AND
+- "The CASE runs the child-table probe only for deleted rows (Postgres does not guarantee AND
   short-circuits)": an outside fact. Without it, an agent "simplifies" the CASE into an AND, and the
-  query scans every row.
+  query probes every row. "The few deleted rows" would add a count about the repo: cut "few".
 - "Async stdout in production so log bursts don't block the event loop (awslogs driver)": an outside
   fact. Without it, an agent makes logging synchronous for ordering.
 - "Injected so this package never imports @acme/db": a caller rule, a boundary the types can't show.
-- "Unindexed on purpose: runs only on a condition's critical or ok edge": an oddity. Without it, an
-  agent adds the index, and every write pays for it. A trailing "over a small table kept 90 days" is a
-  claim about the repo: cut that clause unless a policy outside the repo sets the 90 days.
+- "Unindexed on purpose: this query serves only the critical and ok edges of a condition": an oddity
+  the design owns, since the query is defined for those transitions, not a count of its callers.
+  Without it, an agent adds the index, and every write pays for it. A trailing "over a small table kept
+  90 days" is a claim about the repo: cut that clause unless a policy outside the repo sets the 90 days.
+  "Only three callers" stays Delete: it counts what the repo does today.
 
 Not one of these: "A retry tally's starting value; not a limit". Move it into the name (`retriesSoFar`)
 when code changes are allowed, else Keep it as a caller rule.

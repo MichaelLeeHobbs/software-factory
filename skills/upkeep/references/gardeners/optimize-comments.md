@@ -7,7 +7,7 @@ vendored files.
 
 Every comment is paid for on every read, and a stale one is worse than none: the agent believes it. So the
 default verdict is **Delete**, and a comment has to earn its place. This entry edits comments (and, with
-permission, renames tests); it builds no tool and plants no canaries. From the run protocol it uses R1
+permission, renames tests and private names); it builds no tool and plants no canaries. From the run protocol it uses R1
 (work folder, no commits), R3, R9's "a condition that could not be checked counts as holding" and R12; its report and run
 record are in [RUN-RECORD.md](optimize-comments/RUN-RECORD.md).
 
@@ -32,12 +32,11 @@ Keep a comment only when all four hold:
 4. **It is the shortest form that still does the job.** One clause beats a sentence; a sentence beats a
    paragraph.
 
-**A reason never just vanishes.** A comment that passes rules 1 and 2 (it is one of the four kinds and an
-agent would act differently without it) is kept, shortened, or moved: into a name (`timeoutSeconds`), a
-type, or a test name that states it. It is deleted only when step 3 finds it false (Contradiction) or
-cannot check it and it is not a kind that stays unverified, or when the same fact already sits in a name,
-type or test name. Failing rule 3 or 4 alone means Shorten or Move, never Delete: cut the clause that
-drifts and keep the reason.
+**A reason never just vanishes.** A comment that passes rules 1 and 2 (it is one of the four kinds, and
+it names an edit an agent would make without it and what that edit breaks) is kept, shortened, or moved
+into a name or a test name that states it. It is deleted only when step 3 finds it false (Contradiction),
+or cannot check it and it is not a kind that stays unverified. Failing rule 3 or 4 alone means Shorten or
+Move, never Delete: cut the clause that drifts and keep the reason.
 
 **Claims about the repo itself are always Delete,** except in a guard comment (below). How long
 something takes, which step dominates, how big, how many, "cheap", what else shares a server or a file:
@@ -95,7 +94,7 @@ work, take the files in order.
 | Verdict | When |
 |---|---|
 | **Delete** | Fails the keep test. This includes narration, doc comments that repeat a name or a type, section banners, commented-out code, history notes, and any comment describing what the code does |
-| **Move** | Passes rules 1 and 2, and a name, a type or a test can carry it. Delete the comment once one states the cause: a test's name or assertion message, a name (`timeoutSeconds`), or a type (a branded unit, a narrower union). If none does yet and code changes are allowed, rename the test, the variable or the type to state it, then delete. Without permission, Keep or Shorten |
+| **Move** | Passes rules 1 and 2, and a name or a test can carry it. Delete the comment once one states the cause: a test's name or assertion message, or a name (`timeoutSeconds`, a type alias). If none does yet and code changes are allowed, rename the test or a name that is not public API of a published package, then delete. A change to what a type accepts, or to a public name, is a finding (R12), not a Move. Without permission, Keep or Shorten |
 | **Shorten** | Passes the test with more words than it needs |
 | **Keep** | Passes the test, or is a fixed exception or guard comment. Name its rule-2 kind, the edit it prevents and what that edit breaks, or which exception or guard it is |
 | **Contradiction** | The comment states a fact that the code or a check disproves. Report both readings. Do not delete it to make the conflict disappear: it may be the only record of intended behaviour, and the code may be the bug |
@@ -150,9 +149,10 @@ lists both readings. Each Keep that is not a fixed exception says how its claim 
 Cut each kept comment to its fact. Drop the subject when the code makes it plain ("vendor caps batches at
 500" over "We need to do this because the vendor API caps batches at 500 items"). Keep the qualifier that
 bounds the claim (a runtime version, a condition): a shorter comment must never claim more than the
-original. Cut a clause that restates the code; keep one that names the breakage. If it is still long with
-its condition, Delete and report it. Replace a long explanation with one line and a pointer to the issue
-or decision record that holds the rest.
+original. Cut a clause that restates the code; keep one that names the breakage. Replace a long
+explanation with one line and a pointer to the issue or decision record that holds the rest. If it is
+still long with its condition and no record holds the rest, keep it and list it as a decision-record
+candidate.
 
 Add a comment only for a deliberate oddity you found evidence for in this pass, such as an issue or a
 commit message that explains it. Never add a doc comment, a summary, a comment that describes the code, or
@@ -163,13 +163,15 @@ shortened guard comment keeps its mark ("control", "deliberate copy") and its ca
 
 **Judge the keeps again.** Give every Keep and Shorten except fixed exceptions, with its code but not its
 verdict, to a separate worker; without one, do it yourself as a fresh pass after the edits. If the second
-reader would not keep it, it must name the keep-test rule it fails. Delete and report only when it shows
-the comment is not one of the four kinds or names no edit; when it disputes only whether an agent would
-act differently, keep it and list it as disputed. A security limit or guard comment stays and is reported.
+reader would not keep it, it must name the keep-test rule it fails. Delete and report only when the
+comment is not one of the four kinds, or the second reader can name no edit an agent would plausibly make
+without it. When it disputes whether that edit breaks anything, or whether the fact drifts, keep it and
+list it as disputed; when it disproves the claim, it is a Contradiction. A security limit or guard comment
+stays and is reported.
 
 Run what reads comments: the type checker, the linter, the formatter, the doc build for a published
 package, and doctests. Any failure means a comment you removed was code: restore it and record it as a
-fixed exception.
+fixed exception. When a Move renamed code, run the tests too, and undo the rename if they fail.
 
 Show the diff and report everything RUN-RECORD.md "The report" lists. When the edits go into a PR, its
 body carries the **Kept for a reason** list from that report, so the reviewer checks those keeps instead
