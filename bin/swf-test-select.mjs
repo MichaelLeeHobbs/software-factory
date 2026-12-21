@@ -14,10 +14,12 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { globToRegExp, isMain } from './swf-cli.mjs';
+import { exitTable, globToRegExp, isMain } from './swf-cli.mjs';
 import { git, profiledBase, originDefault } from './swf-profile.mjs';
 
 export const TEST_GLOB = 'test/**/*.test.mjs';
+
+export const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed', notRepo: 'failed' } });
 
 // What every test runs on, and this script and what it imports, whose mistakes would hide in a pick it made.
 export const FULL_SUITE_PATHS = ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc', 'test/fixtures/**', 'test/*.mjs', 'bin/swf-test-select.mjs', 'bin/swf-cli.mjs', 'bin/swf-profile.mjs'];
@@ -291,30 +293,37 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--json') opts.json = true;
     else if (a === '--run') opts.run = true;
-    else if (a === '--base' || a === '--tests') opts[a.slice(2)] = argv[++i];
-    else if (a.startsWith('--')) throw new Error(`unknown flag ${a}`);
+    else if (a === '--base' || a === '--tests') {
+      if (argv[i + 1] === undefined) return { error: `${a} needs a value` };
+      opts[a.slice(2)] = argv[++i];
+    } else if (a.startsWith('--')) return { error: `unknown flag ${a}` };
     else opts.dir = a;
   }
   return opts;
 }
 
-if (isMain(import.meta.url)) {
-  const opts = parseArgs(process.argv.slice(2));
+function main(argv) {
+  const opts = parseArgs(argv);
+  if (opts.error) {
+    console.error(`swf-test-select: ${opts.error}`);
+    return EXIT.usage;
+  }
   const root = git(opts.dir, ['rev-parse', '--show-toplevel']);
   if (!root) {
     console.error(`swf-test-select: ${opts.dir} is not in a git repo`);
-    process.exit(1);
+    return EXIT.notRepo;
   }
   const started = Date.now();
   const result = pick(root, opts);
   const ms = Date.now() - started;
   if (opts.json) console.log(JSON.stringify({ ...result, ms }, null, 2));
   else if (!opts.run) console.log(result.full ? `full suite: ${result.full}` : result.tests.join('\n') || 'no tests: nothing a test reads changed');
-  if (opts.run) {
-    const targets = result.full ? [opts.tests ?? TEST_GLOB] : result.tests;
-    console.error(result.full ? `swf-test-select: full suite (${result.full})` : `swf-test-select: ${result.tests.length} test files for ${result.changed.length} changed files`);
-    if (!targets.length) process.exit(0);
-    const run = spawnSync(process.execPath, ['--test', '--test-concurrency=3', ...targets], { cwd: root, stdio: 'inherit' });
-    process.exit(run.status ?? 1);
-  }
+  if (!opts.run) return EXIT.ok;
+  const targets = result.full ? [opts.tests ?? TEST_GLOB] : result.tests;
+  console.error(result.full ? `swf-test-select: full suite (${result.full})` : `swf-test-select: ${result.tests.length} test files for ${result.changed.length} changed files`);
+  if (!targets.length) return EXIT.ok;
+  const run = spawnSync(process.execPath, ['--test', '--test-concurrency=3', ...targets], { cwd: root, stdio: 'inherit' });
+  return run.status === 0 ? EXIT.ok : EXIT.failed;
 }
+
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
