@@ -278,6 +278,16 @@ describe('search-changes', () => {
     assert.equal(r.json.partial, true);
     assert.deepEqual(r.json.undated, [9, 11]);
   });
+  it('an open list says when twg marks its page partial', () => {
+    host({ bb: { prs: { 1: change({ id: 1 }) }, undated: [5] } });
+    const r = run('search-changes');
+    holds(r, /has 1 OPEN pull request that matches; twg marked it partial: some open ones may be missing \(1 pull request unread\)/);
+    assert.deepEqual(r.json.undated, [5]);
+  });
+  it("twg's exit 3 is a failure when what it printed is not a page marked partial", () => {
+    host({ bb: { prs: merged(2) }, refuse: [{ call: 'bb pull-requests query', status: 3, stderr: 'fake incomplete result' }] });
+    refuses(run('search-changes', '--merged-since', '2026-03-01'), 4, 'query', /fake incomplete result/);
+  });
   it('an auth failure half way is a failure, not an unreadable row', () => {
     host({ bb: { prs: merged(2) }, refuse: [{ call: 'bb pull-requests get', nth: 2, status: 77 }] });
     refuses(run('search-changes', '--merged-since', '2026-03-01'), 77, 'query', /auth failed/);
