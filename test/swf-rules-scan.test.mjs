@@ -170,6 +170,18 @@ test('dependency commands: changes count, plain installs and other verbs do not'
     assert.equal(isDependencyCommand(c), false, c);
 });
 
+test('tool-facts: prose or a brief that adds or removes a "can\'t" matches; code, and prose without one, do not (#361)', () => {
+  const call = (name, input) => RULES['tool-facts'].call({ name, input });
+  assert.equal(call('Write', { file_path: 'C:/n/note.md', content: "twg can't set priority" }), 'Write note.md');
+  assert.equal(call('Edit', { file_path: 'D:/r/docs/a.md', old_string: 'gh cannot list them', new_string: 'gh lists them' }), 'Edit a.md', 'retiring a fact');
+  assert.equal(call('MultiEdit', { file_path: 'D:/r/a.txt', edits: [{ old_string: 'x', new_string: 'the app can\u2019t start it' }] }), 'MultiEdit a.txt');
+  assert.equal(call('mcp__ccd_session__start_session', { prompt: "Note: archiving can't be done from here." }), 'start_session brief');
+  assert.equal(call('Agent', { prompt: 'twg cannot set it.' }), 'Agent brief');
+  assert.equal(call('Write', { file_path: 'D:/r/bin/a.mjs', content: "throw new Error(\"can't start\")" }), null, 'code');
+  assert.equal(call('Write', { file_path: 'C:/n/note.md', content: 'twg sets priority' }), null);
+  assert.equal(call('Agent', { prompt: 'Review the diff.' }), null);
+});
+
 test('machine-load: text that starts several processes running a loop that only burns CPU matches; a near miss in any one of the three does not (#292)', () => {
   const call = (name, text) => RULES['machine-load'].call({ name, input: name === 'Write' ? { file_path: 'D:/t/burn.mjs', content: text } : { command: text } });
   const forked = "for (let i = 0; i < 8; i++) fork('w.js');\n";

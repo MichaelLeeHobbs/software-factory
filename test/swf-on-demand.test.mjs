@@ -243,6 +243,7 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
     leftovers: ['Bash', { command: 'gh issue close 3' }],
     tests: ['Edit', { file_path: 'D:/r/test/a.test.mjs' }],
     sessions: ['mcp__ccd_session__start_session', { title: 'x', prompt: 'y' }],
+    'tool-facts': ['Write', { file_path: 'C:/n/note.md', content: "twg can't set it" }],
     review: ['Agent', { description: 'Review the diff', prompt: 'Review the diff of branch x.' }],
     'machine-load': ['Write', { file_path: 'D:/r/burn.mjs', content: LOAD_SCRIPT }],
     search: ['Read', { file_path: 'a.log' }, { hook_event_name: 'PostToolUse', tool_response: 'x'.repeat(BIG_OUTPUT_CHARS) }],
