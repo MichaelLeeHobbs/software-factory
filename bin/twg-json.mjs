@@ -37,13 +37,15 @@ export function runTwg(args, { env = process.env, timeout } = {}) {
 }
 
 // runTwg for calls that can run side by side: resolves to the same { status, stdout, stderr, error } and never rejects.
-export function runTwgAsync(args, { env = process.env } = {}) {
-  const [cmd, prefix] = twgCommand(env);
+export const runTwgAsync = (args, { env = process.env } = {}) => runToolAsync(twgCommand(env), args, { env });
+
+// The same for any tool, given toolCommand's answer. One that outlives `timeout` ms is killed: its status is null.
+export function runToolAsync([cmd, prefix], args, { env = process.env, timeout } = {}) {
   return new Promise((resolve) => {
     const result = { status: null, stdout: '', stderr: '' };
     let child;
     try {
-      child = spawn(cmd, [...prefix, ...args], { env, windowsHide: true });
+      child = spawn(cmd, [...prefix, ...args], { env, windowsHide: true, timeout });
     } catch (error) {
       // Windows refuses a .cmd or .bat file before the process exists.
       return resolve({ ...result, error });

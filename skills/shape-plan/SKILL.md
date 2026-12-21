@@ -65,7 +65,7 @@ Once the plan needs more than one card, end each round that changed it by runnin
 - **Project skills for grounding:** the UI, route, schema or worker skill tells you what is cheap and what is expensive here. Read them before sizing.
 - **`swf:triage-card`** for existing cards the idea touches: fold them in, supersede them or leave them, and say which.
 
-Research subagents that make no edits run as `Explore` or on the fast model. When several need the same guide, read it once and hand each the digest.
+Research subagents that make no edits run as `Explore` or on the `triage` job's pick. When several need the same guide, read it once and hand each the digest.
 
 ## 4. Refine until nothing is open
 
@@ -76,7 +76,7 @@ Loop until:
 - you've re-checked the plan's key facts against the code;
 - a plan with a screen has a **sign-off list** the human agrees to: the tasks they'll do by hand to accept it, in their words, with click counts where they matter. For a replacement it covers every job in the inventory. There is no late "parity" slice.
 
-After the human's answers change the design, have a fresh subagent (strongest model, given the conventions sheet) review just the changed parts adversarially. Tell the human in a few lines what it changed. Don't rerun the whole debate.
+After the human's answers change the design, have a fresh subagent (the `review` job's pick, given the conventions sheet) review just the changed parts adversarially. Tell the human in a few lines what it changed. Don't rerun the whole debate.
 
 A real defect found on the way gets its own card at once (sensitive data reaching the wrong audience first). It isn't fixed here.
 
@@ -101,7 +101,7 @@ When the plan is an explore (step 3), file **one card** and no children. Its des
 
 ## 7. Hand off
 
-`release` any card this session claimed. Ask whether to start the build now. On a yes, start it here, in that turn, even when a manager started this session: a fresh session in the repo with only `/swf:run-plan <KEY>` (`/swf:explore <KEY>` for an explore card), since the brief is the whole hand-off. Never relay the yes to a manager to start: the app refuses that start. Without `start_session`, give the human that line.
+`release` any card this session claimed. Ask whether to start the build now. On a yes, start it here, in that turn, even when a manager started this session: a fresh session in the repo with only `/swf:run-plan <KEY>` (`/swf:explore <KEY>` for an explore card), since the brief is the whole hand-off, its `model` and `effort` from the `coordination` job's pick (the `exploration` job's pick for an explore card; `~/.claude/swf/on-demand/dispatch.md`). Never relay the yes to a manager to start: the app refuses that start. Without `start_session`, give the human that line.
 
 ## Report
 

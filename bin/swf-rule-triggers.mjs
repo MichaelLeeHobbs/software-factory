@@ -173,6 +173,8 @@ function cardCall([tool, area, verb, sub, ...rest]) {
 }
 const firstCardCall = (c) => simpleCommands(shellCommand(c)).map(cardCall).find(Boolean) ?? null;
 
+const isSessionStart = (name) => /(^|__)start_session$/.test(String(name ?? ''));
+
 // The first line of the block rules/on-demand/review.md tells a reviewer's brief to carry.
 export const REVIEW_CHECKS = 'Repeated findings, check each:';
 const FIXES_A_REVIEW = /^\W*(?:re-?)?(?:fix|build|apply|address|implement|plan|write)\b/i;
@@ -186,6 +188,22 @@ function bareReviewBrief({ name, input }) {
   const description = String(input?.description ?? '');
   const prompt = String(input?.prompt ?? '');
   return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
+}
+
+// An agent or session start that leaves out its model or its effort, so it would run at whatever its parent does (#390).
+// A fork, a cloud session and an offer take neither, and any other agent type can name its own. Returns what started it.
+const PLAIN_AGENTS = new Set([undefined, 'general-purpose', 'claude']);
+function bareDispatch(c) {
+  const i = c.input ?? {};
+  const headless = simpleCommands(withoutHeredocs(shellCommand(c))).some(([tool, ...args]) => {
+    const has = (...flags) => args.some((a) => flags.some((f) => a === f || a.startsWith(`${f}=`)));
+    return tool === 'claude' && has('-p', '--print') && !(has('--model') && has('--effort'));
+  });
+  if (headless) return 'claude -p';
+  if (i.model && i.effort) return null;
+  if (c.name === 'Agent' || c.name === 'Task') return PLAIN_AGENTS.has(i.subagent_type) ? c.name : null;
+  const takesBoth = !i.proposal_id && i.initiation !== 'offer' && i.context !== 'fork' && i.target !== 'cloud';
+  return isSessionStart(c.name) && takesBoth ? 'start_session' : null;
 }
 
 // Prose that writes or removes text holding a "can't" (issue #361): a doc, note, ledger or memory file, by an edit or a
@@ -206,7 +224,7 @@ function cantClaim(c) {
   const edits = Array.isArray(input.edits) ? input.edits : [input];
   const texts = (key) => edits.map((e) => e?.[key]).filter((t) => typeof t === 'string');
   if (PROSE.test(editedPath(c))) return [...texts('content'), ...texts('new_string'), ...texts('old_string')].some((t) => CANT.test(t)) ? fileLabel(c) : null;
-  const brief = /(^|__)start_session$/.test(String(c.name ?? '')) || c.name === 'Agent' || c.name === 'Task';
+  const brief = isSessionStart(c.name) || c.name === 'Agent' || c.name === 'Task';
   return brief && typeof input.prompt === 'string' && CANT.test(input.prompt) ? `${c.name.replace(/^mcp__\w+__/, '')} brief` : null;
 }
 
@@ -323,7 +341,14 @@ export const RULES = {
       return GITIGNORE_APPEND.test(shellCommand(c)) ? '>> .gitignore' : null;
     },
   },
-  sessions: { call: (c) => (/(^|__)start_session$/.test(String(c.name ?? '')) ? 'start_session' : null), refuse: true },
+  sessions: { call: (c) => (isSessionStart(c.name) ? 'start_session' : null), refuse: true },
+  dispatch: {
+    call: (c) => {
+      const started = bareDispatch(c);
+      return started && `${started} with no model or effort`;
+    },
+    refuse: true,
+  },
   'tool-facts': { call: cantClaim },
   review: { call: (c) => (bareReviewBrief(c) ? `${c.name} review` : null), refuse: true },
   'machine-load': {

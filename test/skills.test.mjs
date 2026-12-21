@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join, dirname, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { JOBS } from '../bin/swf-model-pick.mjs';
 import { githubSlug } from '../bin/swf-readme.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -176,17 +177,42 @@ function doc(path) {
   return readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
 }
 
-test('mechanical work runs on sonnet however many files it touches, in the run brief and the builder brief fallback', () => {
+// A line that spells out a `start_session` call: it must say where the model and the effort come from.
+const bareStarts = (text) => text.split('\n').filter((l) => /initiation: "(?:user_asked|own_initiative)"/.test(l) && /start_session|context: "fresh"/.test(l) && !/never call|refuses `start_session` with/.test(l) && !(/`model`/.test(l) && /`effort`/.test(l)));
+
+// What would make a dispatch skip the owner's table: a model named without its effort, or one asked for by strength.
+// Upkeep's entries may say "a cheaper model": its rule R4 turns that into a job's pick. The reinvention finder's tool
+// keeps its stored answers by model, so its pages name them.
+function unpicked(path, text) {
+  const own = [];
+  if (!path.startsWith('skills/upkeep/references/finders/find-reinvention')) own.push(/\b(?:haiku|sonnet|opus|fable)\b(?! \((?:low|medium|high|xhigh|max) effort\))/gi);
+  if (!path.startsWith('skills/upkeep/')) own.push(/\b(?:strongest|fast|faster|cheap|cheaper|cheapest|most (?:capable|expensive)|next) model\b|\bthe configured model\b/gi);
+  return own.flatMap((re) => [...text.matchAll(re)].map((m) => `${path}: "${m[0]}"`));
+}
+
+test("no skill, rule or scheduled task names a model without an effort, or one the owner's table can't override (#390)", () => {
+  for (const [path, text, n] of [
+    ['skills/x/SKILL.md', 'Each builder runs on `sonnet` by default.', 1],
+    ['skills/x/SKILL.md', 'The review runs on the strongest model.', 1],
+    ['skills/x/SKILL.md', 'A cell reads `opus (high effort)`.', 0],
+    ['skills/upkeep/SKILL.md', 'Describing: a cheaper model.', 0],
+    ['skills/upkeep/SKILL.md', 'Describing: `haiku`.', 1],
+  ]) assert.equal(unpicked(path, text).length, n, text);
+  const files = ['skills', 'rules', 'scheduled-tasks'].flatMap((d) => markdownFiles(join(root, d)));
+  assert.ok(files.length > 100, 'the three folders were found');
+  assert.deepEqual(files.flatMap((f) => unpicked(relative(root, f).split(sep).join('/'), readFileSync(f, 'utf8'))), []);
+  assert.equal(bareStarts('Start it: `start_session` with `initiation: "user_asked"`, `context: "fresh"`.').length, 1);
+  assert.deepEqual(files.flatMap((f) => bareStarts(readFileSync(f, 'utf8')).map((l) => `${relative(root, f)}: ${l.slice(0, 80)}`)), []);
+  const jobs = files.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/swf-model-pick\.mjs ([a-z][\w-]*)|`([a-z][\w-]*)` (?:job's )?pick\b/g)].map((m) => m[1] ?? m[2]));
+  assert.deepEqual([...new Set(jobs)].filter((j) => !(j in JOBS)), [], 'every job a skill asks for is in the table');
+  assert.match(doc('skills/upkeep/SKILL.md'), /a cheaper model[\s\S]{0,120}swf-model-pick\.mjs triage[\s\S]{0,120}most capable model[\s\S]{0,120}swf-model-pick\.mjs review/);
+});
+
+test('a slice is mechanical by its kind of work, however many files it touches', () => {
   const rule = doc('skills/shape-plan/references/run-brief.md').match(/^## Model rule\n([\s\S]*?)\n## /m)?.[1] ?? '';
-  const fast = rule.match(/^- The fast model \(`sonnet`\):.*$/m)?.[0] ?? '';
-  const strong = rule.match(/^- The strongest model \(`opus`\):.*$/m)?.[0] ?? '';
-  for (const word of [/mechanical/, /many files/, /lint/, /codemod/]) assert.match(fast, word);
-  assert.doesNotMatch(strong, /many files/, 'file count alone must not put a slice on opus');
-  const fallback = doc('skills/run-plan/references/builder-brief.md').match(/^.*A batch card without a run brief.*$/m)?.[0] ?? '';
-  const split = fallback.lastIndexOf('`opus` for');
-  assert.ok(split > 0, 'the fallback names what goes to `opus` for a batch card without a run brief');
-  for (const word of [/`sonnet`/, /mechanical/, /many files/, /lint/, /codemod/]) assert.match(fallback.slice(0, split), word);
-  assert.doesNotMatch(fallback.slice(split), /many files/);
+  const mechanical = rule.match(/^- `mechanical`:.*$/m)?.[0] ?? '';
+  for (const word of [/lint/, /codemod/, /many files/]) assert.match(mechanical, word);
+  assert.match(rule, /File count alone never/);
 });
 
 test('the builder brief tells mechanical slices to autofix, run one codemod over the slice, then hand-edit the rest', () => {

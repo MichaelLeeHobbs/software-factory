@@ -106,21 +106,24 @@ test('search: the first big output of a read, search, listing or shell call gets
   assert.equal(afterTool('Grep', {}, { content: big }, { session_id: 'b0' }), null, 'once per session');
 });
 
+// Both named, so the dispatch rule stays out of the other rules' tests.
+const PICKED = { model: 'claude-opus-5-5', effort: 'high' };
+
 test('sessions: the first start_session is refused once with the rule as the reason, so its brief can follow it (#180)', () => {
-  const reason = refused('mcp__ccd_session__start_session', { title: 'x' });
+  const reason = refused('mcp__ccd_session__start_session', { title: 'x', ...PICKED });
   assert.deepEqual([...reason.matchAll(REFUSED)].map((m) => m[1]), ['sessions']);
   assert.match(reason, /send it again, rewritten to follow it/);
   assert.match(reason, /use_worktree: true/);
-  assert.equal(run('mcp__ccd_session__start_session', { title: 'x' }), null);
-  assert.equal(refused('mcp__ccd_session__start_session', { title: 'x' }, { agent_id: 'a1' }).includes('use_worktree'), true);
+  assert.equal(run('mcp__ccd_session__start_session', { title: 'x', ...PICKED }), null);
+  assert.equal(refused('mcp__ccd_session__start_session', { title: 'x', ...PICKED }, { agent_id: 'a1' }).includes('use_worktree'), true);
   assert.equal(hook(JSON.stringify({ hook_event_name: 'SessionStart', source: 'compact', session_id: 's1' })), null);
-  assert.match(refused('mcp__ccd_session__start_session', { title: 'z' }), /use_worktree/);
+  assert.match(refused('mcp__ccd_session__start_session', { title: 'z', ...PICKED }), /use_worktree/);
 });
 
 test('sessions: with nowhere to save that it refused, the hook lets start_session through with the rule as context rather than refuse every retry', () => {
   const notADir = join(stateDir, 'file');
   writeFileSync(notADir, 'x');
-  const r = runScript(HOOK, [], { input: preInput('mcp__ccd_session__start_session', { title: 'x' }), env: { ...process.env, SWF_HOOK_STATE_DIR: notADir } });
+  const r = runScript(HOOK, [], { input: preInput('mcp__ccd_session__start_session', { title: 'x', ...PICKED }), env: { ...process.env, SWF_HOOK_STATE_DIR: notADir } });
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout).hookSpecificOutput;
   assert.equal(out.permissionDecision, undefined);
@@ -134,7 +137,7 @@ test('sessions: reading or messaging sessions gets nothing', () => {
 
 test("review: a change reviewer's brief without the repeated-finding checks is refused once; with them, or for other work, it passes (#257)", () => {
   const prompt = "Review one branch's diff adversarially, once. Read-only.";
-  const brief = { description: 'Adversarial review of #12 diff', prompt };
+  const brief = { description: 'Adversarial review of #12 diff', prompt, ...PICKED };
   const reason = refused('Agent', brief);
   assert.deepEqual([...reason.matchAll(REFUSED)].map((m) => m[1]), ['review']);
   assert.equal(run('Agent', brief), null, 'the retry passes, rewritten or not');
@@ -142,7 +145,7 @@ test("review: a change reviewer's brief without the repeated-finding checks is r
   for (const [i, input] of [
     { description: 'Adversarial review of #12 diff', prompt: 'Read the change on branch x.' },
     { description: 'Independent review of 12 fix', prompt: 'You are reviewing ONE commit with fresh eyes.' },
-  ].entries()) assert.match(refused('Agent', input, { session_id: `rc${i}` }), /Stale docs/, JSON.stringify(input));
+  ].entries()) assert.match(refused('Agent', { ...input, ...PICKED }, { session_id: `rc${i}` }), /Stale docs/, JSON.stringify(input));
   const block = reason.slice(reason.indexOf('> **'));
   assert.ok(block.includes(REVIEW_CHECKS), 'the block the rule hands over is the one the trigger looks for');
   for (const [i, input] of [
@@ -152,7 +155,27 @@ test("review: a change reviewer's brief without the repeated-finding checks is r
     { description: 'Review the plan', prompt: 'Review a build plan adversarially. Do not commit.' },
     { description: 'Preview the diff page', prompt: 'Open the diff page and screenshot it.' },
     {},
-  ].entries()) assert.equal(run('Agent', input, { session_id: `rv${i}` }), null, JSON.stringify(input));
+  ].entries()) assert.equal(run('Agent', { ...input, ...PICKED }, { session_id: `rv${i}` }), null, JSON.stringify(input));
+});
+
+test('dispatch: the first agent, session or claude -p start with no model or no effort is refused once; one that names both, or takes neither, passes (#390)', () => {
+  const START = 'mcp__ccd_session__start_session';
+  const names = (reason) => [...reason.matchAll(REFUSED)].map((m) => m[1]);
+  const build = { description: 'Build slice 3', prompt: 'Build it.' };
+  const reason = refused('Agent', build);
+  assert.deepEqual(names(reason), ['dispatch']);
+  assert.match(reason, /swf-model-pick\.mjs <job>/);
+  assert.equal(run('Agent', build), null, 'the retry passes, rewritten or not');
+  for (const [i, [tool, input]] of [
+    ['Agent', { ...build, model: 'opus' }],
+    ['Task', { ...build, effort: 'high', subagent_type: 'general-purpose' }],
+    [START, { title: 'x', context: 'fresh', model: 'claude-opus-5-5' }],
+    ['Bash', { command: "cd /work && FOO='a b' claude -p --model opus < brief.md > out.json" }],
+    ['PowerShell', { command: 'claude.exe --print "x" --effort=high' }],
+  ].entries()) assert.ok(names(refused(tool, input, { session_id: `da${i}` })).includes('dispatch'), JSON.stringify(input));
+  for (const [i, input] of [{ ...build, ...PICKED }, { ...build, subagent_type: 'fork' }, { ...build, subagent_type: 'Explore' }].entries()) assert.equal(run('Agent', input, { session_id: `db${i}` }), null, JSON.stringify(input));
+  for (const [i, command] of ['claude -p --model opus --effort high < brief.md', 'claude --version', 'grep -n "claude -p" notes.txt'].entries()) assert.equal(bash(command, { session_id: `dd${i}` }), null, command);
+  for (const [i, input] of [{ title: 'x', initiation: 'offer' }, { proposal_id: 'task_1' }, { title: 'x', context: 'fork' }, { title: 'x', target: 'cloud' }].entries()) assert.deepEqual(names(refused(START, input, { session_id: `dc${i}` })), ['sessions'], JSON.stringify(input));
 });
 
 const LOAD_SCRIPT = "import { cpus } from 'node:os';\nfor (let i = 0; i < cpus().length; i++) new Worker('while (true) {}', { eval: true });";
@@ -222,9 +245,9 @@ test('a lost delivery waits for a later reply: a call made in the same reply set
 
 test('a refusal counts as delivered once the call result carries it', () => {
   const t = { session_id: 'c4', transcript_path: join(stateDir, 'c4.jsonl') };
-  const reason = refused('mcp__ccd_session__start_session', { title: 'x' }, { ...t, tool_use_id: 'tu1' });
+  const reason = refused('mcp__ccd_session__start_session', { title: 'x', ...PICKED }, { ...t, tool_use_id: 'tu1' });
   transcript('c4.jsonl', [reply('m1', ['tu1', '']), result('tu1', `Hook PreToolUse denied this tool: ${reason}`), reply('m2', ['tu2', ''])]);
-  assert.equal(run('mcp__ccd_session__start_session', { title: 'x' }, { ...t, tool_use_id: 'tu2' }), null);
+  assert.equal(run('mcp__ccd_session__start_session', { title: 'x', ...PICKED }, { ...t, tool_use_id: 'tu2' }), null);
 });
 
 test("a subagent's lost delivery is found in its own transcript beside the session's", () => {
@@ -243,6 +266,7 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
     leftovers: ['Bash', { command: 'gh issue close 3' }],
     tests: ['Edit', { file_path: 'D:/r/test/a.test.mjs' }],
     sessions: ['mcp__ccd_session__start_session', { title: 'x', prompt: 'y' }],
+    dispatch: ['Agent', { description: 'Map the routes', prompt: 'y' }],
     'tool-facts': ['Write', { file_path: 'C:/n/note.md', content: "twg can't set it" }],
     review: ['Agent', { description: 'Review the diff', prompt: 'Review the diff of branch x.' }],
     'machine-load': ['Write', { file_path: 'D:/r/burn.mjs', content: LOAD_SCRIPT }],

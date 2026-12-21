@@ -21,7 +21,7 @@ Eleven steps keep a machine that runs many Claude Code sessions cheap, tidy and 
 | Repeated review findings | [references/review-findings.md](references/review-findings.md) | reads merged PRs, writes a report only |
 | Stray-process cleanup | [references/stray-processes.md](references/stray-processes.md) | kills orphaned dev process trees (Windows) |
 | Worktree prune | [references/worktree-prune.md](references/worktree-prune.md) | removes finished Claude worktrees, then deletes local branches whose work is on the base branch |
-| Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` only |
+| Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` and `model-fit/` only |
 | Upkeep due | [references/upkeep-due.md](references/upkeep-due.md) | reads upkeep ledgers, raises an item for a scope due a test purge |
 | twg doctor | [references/twg-doctor.md](references/twg-doctor.md) | runs `swf-card.mjs doctor`, raises an item for each gap |
 | Gap drafts | [references/gap-drafts.md](references/gap-drafts.md) | drafts an issue for each logged raw twg call no verb or open issue covers, files nothing |
@@ -80,7 +80,7 @@ Started by the `swf-nightly-maintenance` scheduled task, or by the human ("run t
 
 ### Steps
 
-Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open. Before you write them, run `node ~/.claude/swf/bin/swf-open-items.mjs --answers '<prefix>:' --home <home>` (one `--answers` per prefix of yours) for the human's answers, and keep raising an answered item with its same label while it is true: the report tool applies the answer. Two answers change what you do. For a `won't do` whose thing is now clearly worse than its "it read then" line (not just a day older), start the explanation with `(worse)` and say what changed. For a `do`, carry out the instruction when your Unattended run rules already allow that action, and say so in your report; when they don't, change nothing and raise the item again." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`), `model-fit`, `upkeep`, `twg`, `gaps`, `waits` and `overreach`.
+Run these in order, one at a time, each with the Agent tool (general-purpose, foreground), on the `cleanup` job's pick for the stray-process and prune steps and the `triage` job's for the rest (`node ~/.claude/swf/bin/swf-model-pick.mjs <job>`). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open. Before you write them, run `node ~/.claude/swf/bin/swf-open-items.mjs --answers '<prefix>:' --home <home>` (one `--answers` per prefix of yours) for the human's answers, and keep raising an answered item with its same label while it is true: the report tool applies the answer. Two answers change what you do. For a `won't do` whose thing is now clearly worse than its "it read then" line (not just a day older), start the explanation with `(worse)` and say what changed. For a `do`, carry out the instruction when your Unattended run rules already allow that action, and say so in your report; when they don't, change nothing and raise the item again." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`), `model-fit`, `upkeep`, `twg`, `gaps`, `waits` and `overreach`.
 
 1. `token-efficiency`
 2. `rules-compliance`
@@ -115,7 +115,7 @@ Write `<home>/<date>.md`, at most about 30 lines, plain English, each line leadi
 - Waits on: <its headline>
 
 ## Model fit
-<the model fit step's report: counts, changes to model-fit.md, top mismatches>
+<the model fit step's report: counts, what the evidence suggests, top mismatches>
 
 <the overreach step's section, which opens with its own `## Overreach` heading; `failed: <reason>` under that heading when the step failed>
 
