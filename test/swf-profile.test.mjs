@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
@@ -15,11 +15,13 @@ import {
   parseProfile,
   parseRemote,
   proposeProfile,
+  profiledBase,
   readGate,
+  readOriginProfile,
   readProfile,
   readProfileAt,
 } from '../bin/swf-profile.mjs';
-import { fromTemplate, initRepo, pointOrigin } from './fixtures/git-sandbox.mjs';
+import { cloneWithOrigin, commitAll, fromTemplate, initRepo, pointOrigin, git as sandboxGit } from './fixtures/git-sandbox.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -809,5 +811,126 @@ describe('readGate: the merge gate comes from the base branch', () => {
     assert.match(readProfileAt(work, '--all').errors[0].message, /no commit/);
     commit('CLAUDE.md', '# app\n');
     assert.match(readProfileAt(work, 'HEAD').errors[0].message, /no `## Factory profile` section in CLAUDE\.md on HEAD/);
+  });
+});
+
+describe('readOriginProfile: a checkout behind origin still reads the profile origin has', () => {
+  let tmp;
+  let origin;
+  let wt;
+  let up;
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'swf-origin-profile-'));
+    ({ origin, wt } = cloneWithOrigin(tmp));
+    // The template clones an empty origin, which leaves no origin/HEAD; a real clone has one.
+    sandboxGit(wt, 'remote', 'set-head', 'origin', 'main');
+    up = join(tmp, 'up');
+    sandboxGit(tmp, 'clone', '--quiet', origin, up);
+  });
+  afterEach(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+
+  const PROFILE = 'tracker: github-issues\nhost: github';
+  const pushUp = (branch, text, file = 'CLAUDE.md') => {
+    sandboxGit(up, 'checkout', '--quiet', '-B', branch);
+    writeFileSync(join(up, file), text);
+    commitAll(up, `${file} on ${branch}`);
+    sandboxGit(up, 'push', '--quiet', 'origin', branch);
+  };
+  const cli = (...args) => {
+    const r = runScript(CLI, args);
+    return { status: r.status, json: r.stdout && r.stdout.startsWith('{') ? JSON.parse(r.stdout) : null, stdout: r.stdout, stderr: r.stderr };
+  };
+
+  test('a profile pushed since the checkout was last pulled is read from origin, and the checkout is left as it was', () => {
+    pushUp('main', doc(PROFILE));
+    const before = sandboxGit(wt, 'rev-parse', 'HEAD');
+    assert.equal(readProfile(wt).ok, false);
+    const r = readOriginProfile(wt);
+    assert.equal(ok(r).tracker.kind, 'github-issues');
+    assert.equal(r.from, 'origin');
+    assert.equal(r.branch, 'main');
+    assert.equal(r.commit, sandboxGit(up, 'rev-parse', 'HEAD'));
+    assert.equal(sandboxGit(wt, 'rev-parse', 'HEAD'), before);
+    assert.equal(existsSync(join(wt, 'CLAUDE.md')), false);
+  });
+
+  test('the base branch the default branch names holds the newer profile', () => {
+    pushUp('main', doc(`${PROFILE}\nbase branch: next`));
+    pushUp('next', doc(`${PROFILE}\nbase branch: next\npace: fast`));
+    const r = readOriginProfile(wt);
+    assert.equal(r.branch, 'next');
+    assert.equal(ok(r).pace, 'fast');
+    assert.equal(profiledBase(wt, { origin: true }), 'next');
+    assert.equal(profiledBase(wt), null);
+  });
+
+  test('a base branch origin lacks leaves the default branch\'s profile', () => {
+    pushUp('main', doc(`${PROFILE}\nbase branch: next`));
+    const r = readOriginProfile(wt);
+    assert.equal(r.from, 'origin');
+    assert.equal(r.branch, 'main');
+  });
+
+  test('origin/HEAD missing: origin is asked for its default branch', () => {
+    pushUp('main', doc(PROFILE));
+    sandboxGit(wt, 'remote', 'set-head', 'origin', '--delete');
+    const r = readOriginProfile(wt);
+    assert.equal(r.from, 'origin');
+    assert.equal(r.branch, 'main');
+  });
+
+  test('no fetch reads the remote-tracking refs as the last fetch left them', () => {
+    pushUp('main', doc(PROFILE));
+    assert.equal(readOriginProfile(wt, { fetch: false }).ok, false);
+    sandboxGit(wt, 'fetch', '--quiet', 'origin');
+    assert.equal(readOriginProfile(wt, { fetch: false }).from, 'origin');
+  });
+
+  test('an unreachable origin falls back to the working tree and says why', () => {
+    writeFileSync(join(wt, 'CLAUDE.md'), doc(PROFILE));
+    sandboxGit(wt, 'remote', 'set-url', 'origin', join(tmp, 'gone.git'));
+    const r = readOriginProfile(wt);
+    assert.equal(ok(r).host.kind, 'github');
+    assert.equal(r.from, 'working tree');
+    assert.match(r.fallback, /couldn't fetch `main`/);
+    sandboxGit(wt, 'remote', 'set-head', 'origin', '--delete');
+    assert.match(readOriginProfile(wt).fallback, /couldn't reach origin/);
+    assert.match(readOriginProfile(wt, { fetch: false }).fallback, /no origin\/HEAD/);
+  });
+
+  test('no origin remote falls back to the working tree', () => {
+    writeFileSync(join(wt, 'CLAUDE.md'), doc(PROFILE));
+    sandboxGit(wt, 'remote', 'remove', 'origin');
+    const r = readOriginProfile(wt);
+    assert.equal(r.from, 'working tree');
+    assert.match(r.fallback, /no `origin` remote/);
+  });
+
+  test('a profile only in the working tree is used, saying origin has none', () => {
+    writeFileSync(join(wt, 'CLAUDE.md'), doc(PROFILE));
+    const r = readOriginProfile(wt);
+    assert.equal(ok(r).tracker.kind, 'github-issues');
+    assert.equal(r.from, 'working tree');
+    assert.match(r.fallback, /origin\/main has no profile/);
+  });
+
+  test('no profile anywhere names the origin branch it read', () => {
+    pushUp('main', '# app\n');
+    const r = readOriginProfile(wt);
+    assert.equal(r.ok, false);
+    assert.equal(r.from, 'origin');
+    assert.match(r.errors[0].message, /no `## Factory profile` section in CLAUDE\.md on origin\/main/);
+    assert.ok(r.proposal);
+  });
+
+  test('the CLI: --origin reads origin, --origin --base-branch prints its base, --origin --gate is refused', () => {
+    pushUp('main', doc(`${PROFILE}\nbase branch: next`));
+    pushUp('next', doc(`${PROFILE}\nbase branch: next\npace: careful`));
+    const read = cli('--repo', wt, '--origin');
+    assert.equal(read.status, 0, read.stderr);
+    assert.equal(read.json.from, 'origin');
+    assert.equal(cli('--repo', wt).status, 1);
+    assert.equal(cli('--repo', wt, '--origin', '--base-branch').stdout.trim(), 'next');
+    assert.equal(cli('--repo', wt, '--origin', '--gate').status, 2);
   });
 });
