@@ -10,6 +10,7 @@ const doc = (path) => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\
 // Issue #258's Keep and Add lists, in reading order: what each section of the page must carry.
 const SECTIONS = {
   summary: [/<h1\b/, /class="lede"/, /\{\{status\}\}/, /\{\{round\}\}/, /\{\{cardsState\}\}/, /\{\{sliceCount\}\}/, /\{\{waveCount\}\}/, /\{\{newTableCount\}\}/, /<time datetime="\{\{\w+\}\}">\{\{\w+\}\}<\/time>/],
+  premises: [/class="premise-source">\{\{premiseSource\}\}</, /\{\{premise\}\}/, /up to 5, every assumed one first/],
   'why-now': [/Source: \{\{/],
   'how-it-works': [/<svg class="diagram"/, /class="box-new"/, /class="box-old"/, />NEW</, /class="key"/, /The key change:/],
   assumptions: [/Rests on/, /If it's wrong/],
@@ -75,6 +76,7 @@ test('the overview template carries every section, both themes, the freshness fi
 const dropSection = (id) => (html) => html.replace(new RegExp(`<section id="${id}"[\\s\\S]*?</section>`), '');
 const BREAKS = [
   ...Object.keys(SECTIONS).map((id) => [`the ${id} section dropped`, dropSection(id), /^sections: /]),
+  ['a premise without its source tag', (h) => h.replace('<span class="premise-source">{{premiseSource}}</span> ', ''), /^premises: no .*premise-source/],
   ['the round dropped', (h) => h.replace('<li>Round {{round}}</li>', ''), /^summary: no .*round/],
   ['the timestamp dropped', (h) => h.replace(/Updated <time.*?<\/time>/, ''), /^summary: no .*time/],
   ['the system dark block dropped', (h) => h.replace(/@media \(prefers-color-scheme: dark\) \{[\s\S]*?\n  \}\n/, ''), /^no system dark block/],
@@ -179,4 +181,25 @@ test('the run brief offers an Overview line and never requires it, so a brief wi
   assert.ok(required?.includes('**Design:**'), 'the required list was read');
   assert.doesNotMatch(required, /overview/i);
   assert.match(optional, /\*\*Overview:\*\*/);
+});
+
+test('shape-plan looks for an existing plan before any groundwork, so a second session extends it instead of planning it again (#359)', () => {
+  const step = markdownSection(doc('skills/shape-plan/SKILL.md'), '1. Listen, then play it back');
+  const first = step.split('\n').find((l) => l.trim() && !l.startsWith('#')) ?? '';
+  assert.match(first, /^\*\*Already planned\?\*\* Before any other groundwork, `search` the tracker/);
+  assert.match(first, /open cards and epics, and those finished recently/);
+  assert.match(first, /A match means extending that plan/);
+});
+
+test('premises are asked with the Horizon, and who does a job is never checked against code alone (#359)', () => {
+  const step = markdownSection(doc('skills/shape-plan/SKILL.md'), '1. Listen, then play it back');
+  const horizon = step.indexOf('**Horizon.**');
+  const premises = step.indexOf('**Premises.**');
+  assert.ok(horizon >= 0 && premises > horizon, 'Premises follows the Horizon');
+  const rule = step.slice(premises).split('\n')[0];
+  assert.match(rule, /before round 1's draft and before any debate-plan panel runs/);
+  assert.match(rule, /cites the human or a doc .*never code alone/);
+  assert.match(rule, /becomes a question on the plan, not a blocker/);
+  assert.match(markdownSection(doc('skills/shape-plan/references/decisions.md'), 'Verify each premise'), /`checked` only against the human or a doc, never code alone/);
+  assert.match(markdownSection(doc('skills/plan-overview/SKILL.md'), 'Check'), /premises are 5 lines or fewer.*no `assumed` line comes after another kind/);
 });
