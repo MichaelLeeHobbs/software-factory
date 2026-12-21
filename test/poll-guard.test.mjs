@@ -162,7 +162,7 @@ test('a background poll passes: its exit notifies the session', () => {
 });
 
 test('a loop around the room check is refused in the background too, once, naming --wait and what to do with an older script', () => {
-  const loop = `for i in $(seq 1 60); do ${ROOM} && break; sleep 60; done`;
+  const loop = `for i in $(seq 1 60); do ${ROOM} && break; done`;
   const reason = hook(loop, { background: true });
   assert.match(reason, /swf-capacity\.mjs --repo <repo> --wait <minutes>/);
   assert.match(reason, /exits 2 .* install script/);
