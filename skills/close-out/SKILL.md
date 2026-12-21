@@ -1,10 +1,9 @@
 ---
 name: close-out
 description: >-
-  Wind this session down: settle every item it still owes, one decision at a time, then say whether
-  it is safe to archive. Use for "/close-out", "settle what's left before I archive", "wind this
-  session down". NOT for a card's close-out after a merge (run-plan, land-pr, batch, full-send), a
-  status check (swf:where-we-stand) or another session (swf:sweep-sessions).
+  Settle what this session still owes, one item at a time, then say if it's safe to archive. Use for
+  "/close-out", "settle what's left before I archive", "wind this session down". NOT for a card's
+  close-out after a merge, a status check (swf:where-we-stand) or another session (swf:sweep-sessions).
 metadata:
   group: "Sessions"
   summary: "Settle a session's open items one by one, then say whether it is safe to archive"
