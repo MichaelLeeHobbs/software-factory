@@ -69,6 +69,7 @@ describe('docs/profile.md examples', () => {
       pace: 'careful',
       riskGate: 'ask',
       ciWait: 'node tools/wait-pipeline.mjs --pr <n>',
+      changedTests: null,
       review: '.claude/skills/review/SKILL.md',
       verify: 'pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)',
       seedData: 'pnpm db:seed --synthetic (generated customers, never a prod copy)',

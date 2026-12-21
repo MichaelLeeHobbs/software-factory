@@ -102,6 +102,18 @@ test('a folder path follows the string parts after it and stops at the first tha
   assert.deepEqual([...folderPaths("read('../rules/on-demand/')", tops)], ['rules/on-demand']);
   assert.deepEqual([...folderPaths('`${ROOT}/docs/profile.md`', tops)], ['docs/profile.md']);
   assert.deepEqual([...folderPaths("'other', 'x'", tops)], []);
+  assert.deepEqual([...folderPaths("for (const d of ['skills', 'docs']) walk(d);", tops)].sort(), ['docs', 'skills']);
+});
+
+test('a module a folder walk reaches first is still walked, so what it imports stays covered', () => {
+  const repo = {
+    'bin/run.mjs': "import { x } from '../lib/x.mjs';\n",
+    'lib/x.mjs': 'export const x = 1;\n',
+    'test/walk.test.mjs': `${ROOT_LINE}\nreaddirSync(join(ROOT, 'bin'));\nimport '../bin/run.mjs';\n`,
+  };
+  const walked = coverage(Object.keys(repo), (p) => repo[p] ?? null);
+  assert.deepEqual(selectTests(['lib/x.mjs'], walked).tests, ['test/walk.test.mjs']);
+  assert.deepEqual(why(walked, 'test/walk.test.mjs', 'lib/x.mjs'), ['test/walk.test.mjs', 'bin/run.mjs', 'lib/x.mjs']);
 });
 
 test('the CLI picks the tests for what a branch changed since its base, uncommitted files included', (t) => {

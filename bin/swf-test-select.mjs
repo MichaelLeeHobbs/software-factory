@@ -121,17 +121,21 @@ export function stripComments(text) {
 
 const words = (text) => new Set(text.match(/[\w.@-]+/g) ?? []);
 const PART = /^\s*,\s*(['"`])([\w.@/-]+)\1/;
+// The start of a join(...) or resolve(...) call's arguments, up to where a string part begins: names, member
+// expressions and earlier strings, each followed by a comma.
+const IN_JOIN = /\b(?:join|resolve)\(\s*(?:(?:[\w$.]+(?:\([^()]*\))?|(['"`])[\w.@/-]*\1)\s*,\s*)*$/;
 
 // The repo paths a text spells out from a top-level folder: a string that starts with one (`'rules/x.md'`, `'../docs/'`),
 // a template part after `}/`, and the string parts a `join(...)` adds after it (`'skills', 'verbs', 'SKILL.md'`). The
-// path stops at the first part that isn't a plain string, so `join(ROOT, 'skills', name)` is the whole folder.
+// path stops at the first part that isn't a plain string, so `join(ROOT, 'skills', name)` is the whole folder; outside
+// a join, a list such as `['skills', 'docs']` is each folder on its own.
 export function folderPaths(text, tops) {
   const out = new Set();
   for (const m of text.matchAll(/(?:(['"`])(?:\.{1,2}\/)*|\}\/)([\w.@-]+)((?:\/[\w.@-]+)*)\/?(['"`]?)/g)) {
     if (!tops.has(m[2])) continue;
     let path = m[2] + m[3];
     const closed = m[1] ? m[4] === m[1] : false;
-    if (closed) {
+    if (closed && IN_JOIN.test(text.slice(Math.max(0, m.index - 300), m.index))) {
       let rest = text.slice(m.index + m[0].length);
       for (let part = PART.exec(rest); part; part = PART.exec(rest)) {
         path += `/${part[2].replace(/^\/+|\/+$/g, '')}`;
@@ -196,14 +200,16 @@ export function coverage(files, read, { tests = TEST_GLOB } = {}) {
   const covered = new Map();
   for (const test of testFiles) {
     const queue = [test];
+    const queued = new Set(queue);
     const via = new Map([[test, null]]);
     while (queue.length) {
       const from = queue.shift();
       const { walk, named } = reach(from);
       for (const p of named) if (!via.has(p)) via.set(p, from);
       for (const p of walk) {
-        if (via.has(p)) continue;
-        via.set(p, from);
+        if (!via.has(p)) via.set(p, from);
+        if (queued.has(p)) continue;
+        queued.add(p);
         queue.push(p);
       }
     }
