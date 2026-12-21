@@ -363,53 +363,70 @@ test('UI skill adoption: transcripts that edit a UI file, how many load a UI ski
   assert.ok(md.indexOf('- app: 2 of 3') < md.indexOf('- site: 0 of 1'));
 });
 
-test("the report counts the end-of-turn report check's refusals by day and by check, and says when it has no log", async () => {
+// Refusal times are set against a fixed noon, so a run near midnight counts the same days.
+const NOON = new Date().setHours(12, 0, 0, 0);
+const before = (hours) => new Date(NOON - hours * 3600_000).toISOString();
+const refusalLog = (lines) => {
   const hookDir = join(work, 'hooks');
   mkdirSync(hookDir, { recursive: true });
-  const at = new Date(Date.now() - 3600_000);
-  writeFileSync(join(hookDir, 'end-of-turn-shape.log'), `${at.toISOString()} refused undated,no-ask-label\n${at.toISOString()} refused no-ask-label\n`);
-  const md = renderMarkdown(await scanRules({ projectsDir: projects, home: HOME, hookDir }));
-  assert.ok(md.includes(`End-of-turn report check: 2 refusals (by day: ${localDate(at)} 2; by check: undated 1, no-ask-label 2).`), md);
-  assert.doesNotMatch(md, /Since the update \(/, 'no install record, so no since-the-update count');
-  const none = await scanRules({ projectsDir: projects, home: HOME, hookDir: join(work, 'no-hooks') });
+  writeFileSync(join(hookDir, 'end-of-turn-shape.log'), `${lines.join('\n')}\n`);
+  return hookDir;
+};
+const installed = (version) => {
+  mkdirSync(join(work, 'plugins'), { recursive: true });
+  writeFileSync(join(work, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'swf@acme-market': [{ lastUpdated: before(24), version }] } }));
+};
+
+test("the report counts the end-of-turn report check's refusals by day and by check, and says when it has no log", async () => {
+  const hookDir = refusalLog([`${before(1)} refused undated,no-ask-label`, `${before(1)} refused no-ask-label`]);
+  const md = renderMarkdown(await scanRules({ projectsDir: projects, home: HOME, hookDir, now: NOON }));
+  assert.ok(md.includes(`End-of-turn report check: 2 refusals (by day: ${localDate(new Date(NOON))} 2; by check: undated 1, no-ask-label 2).`), md);
+  assert.doesNotMatch(md, /Logged by the installed/, 'no install record, so no count for the installed version');
+  const none = await scanRules({ projectsDir: projects, home: HOME, hookDir: join(work, 'no-hooks'), now: NOON });
   assert.equal(none.endOfTurnRefusals, null);
   assert.doesNotMatch(renderMarkdown(none), /End-of-turn report check/);
 });
 
-test('a refusal log that starts inside the window is named, so a total that can only grow is not read as a rise', async () => {
-  const hookDir = join(work, 'hooks');
-  mkdirSync(hookDir, { recursive: true });
-  const logFile = join(hookDir, 'end-of-turn-shape.log');
-  const start = ago(30);
-  writeFileSync(logFile, `${start} refused undated\n${ago(2)} refused no-ask-label\n`);
-  const young = await scanRules({ projectsDir: projects, home: HOME, hookDir });
+test('a refusal log that starts inside the window is named, and a day with no refusals shows as 0', async () => {
+  const start = before(50);
+  let hookDir = refusalLog([`${start} refused undated`, `${before(1)} refused no-ask-label`]);
+  const young = await scanRules({ projectsDir: projects, home: HOME, hookDir, now: NOON });
   assert.equal(young.endOfTurnRefusals.logStart, start);
+  const day = (hours) => localDate(new Date(NOON - hours * 3600_000));
+  assert.deepEqual(young.endOfTurnRefusals.byDay, { [day(50)]: 1, [day(26)]: 0, [day(0)]: 1 }, 'the quiet day between is counted, not dropped');
   assert.match(renderMarkdown(young), new RegExp(`The log starts ${start.slice(0, 16)}, inside the window, so the total grows until the window fills\\.`));
 
-  writeFileSync(logFile, `${ago(200)} allowed stop after the per-turn block cap: x\n${ago(2)} refused no-ask-label\n`);
-  const full = await scanRules({ projectsDir: projects, home: HOME, hookDir });
+  hookDir = refusalLog([`${before(200)} allowed stop after the per-turn block cap: x`, `${before(2)} refused no-ask-label`]);
+  const full = await scanRules({ projectsDir: projects, home: HOME, hookDir, now: NOON });
   assert.equal(full.endOfTurnRefusals.total, 1);
   assert.equal(full.endOfTurnRefusals.logStart, null);
+  assert.equal(Object.keys(full.endOfTurnRefusals.byDay).length, 8, 'a full window lists all of its days');
   assert.doesNotMatch(renderMarkdown(full), /The log starts/);
 });
 
-test('refusals since the plugin update are counted apart, since older sessions ran the checks of the version before it', async () => {
-  const hookDir = join(work, 'hooks');
-  mkdirSync(hookDir, { recursive: true });
-  writeFileSync(
-    join(hookDir, 'end-of-turn-shape.log'),
-    [`${ago(200)} refused no-ask-label`, `${ago(48)} refused no-ask-label`, `${ago(30)} refused no-ask-label,undated`, `${ago(5)} refused undated`, `${ago(1)} refused undated,deferral`].join('\n') + '\n',
-  );
-  mkdirSync(join(work, 'plugins'));
-  writeFileSync(join(work, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'swf@acme-market': [{ lastUpdated: ago(24) }] } }));
-  const r = await scanRules({ projectsDir: projects, home: HOME, hookDir });
+test("refusals logged by the installed version are counted apart, so a session still on the old version's checks doesn't count", async () => {
+  installed('0.9.0');
+  const hookDir = refusalLog([
+    `${before(200)} refused no-ask-label v0.9.0`,
+    `${before(48)} refused no-ask-label`,
+    `${before(30)} refused no-ask-label,undated v0.8.0`,
+    `${before(5)} refused you-in-left-open v0.8.0`,
+    `${before(5)} refused undated v0.9.0`,
+    `${before(1)} refused undated,deferral v0.9.0`,
+  ]);
+  const r = await scanRules({ projectsDir: projects, home: HOME, hookDir, now: NOON });
   const refusals = r.endOfTurnRefusals;
-  assert.equal(refusals.total, 4);
-  assert.deepEqual(refusals.byCheck, { 'no-ask-label': 2, undated: 3, deferral: 1 });
+  assert.equal(refusals.total, 5);
+  assert.deepEqual(refusals.byCheck, { 'no-ask-label': 2, undated: 3, 'you-in-left-open': 1, deferral: 1 });
   assert.equal(refusals.sinceUpdate.at, r.sinceUpdate.at);
-  assert.equal(refusals.sinceUpdate.total, 2);
+  assert.equal(refusals.sinceUpdate.version, '0.9.0');
+  assert.equal(refusals.sinceUpdate.total, 2, 'the v0.8.0 refusal after the update ran the old checks');
   assert.deepEqual(refusals.sinceUpdate.byCheck, { undated: 2, deferral: 1 });
-  assert.ok(renderMarkdown(r).includes(`Since the update (${r.sinceUpdate.at.slice(0, 16)}): 2 refusals (by check: undated 2, deferral 1).`));
+  const today = localDate(new Date(NOON));
+  assert.ok(
+    renderMarkdown(r).includes(`Logged by the installed 0.9.0 (updated ${r.sinceUpdate.at.slice(0, 16)}): 2 refusals (by day: ${localDate(new Date(NOON - 24 * 3600_000))} 0, ${today} 2; by check: undated 2, deferral 1).`),
+    renderMarkdown(r),
+  );
 });
 
 test('raw twg writes count unless their session logged a gap of the same form, and only the forms are reported', async () => {

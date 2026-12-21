@@ -398,11 +398,12 @@ test('the hook refuses a report with a deferral and no card once a turn, logs th
   assert.match(out.reason, /describes how something works leaves no step: say which in one line, and file nothing/, 'the escape for a false hit');
   assert.equal(run(dir, { lastMessage: report({ top: `**Done:** ${deferral}` }) }), null, 'one refusal a turn');
   const log = readFileSync(logFile, 'utf8');
-  assert.match(log, /refused deferral$/m, 'the refusal line the rules scan counts');
+  const { version } = JSON.parse(read('.claude-plugin', 'plugin.json'));
+  assert.ok(log.split('\n').includes(`${log.match(/^\S+ refused deferral/m)?.[0]} v${version}`), 'the refusal line the rules scan counts, with the version that refused it');
   assert.match(log, /deferral hits: ".*FEATURE_X stays unset until/);
   const both = run(dir, { lastMessage: `${deferral}\n\n${BAD}`, session: 'both' });
   assert.match(both.reason, /left until a condition/, 'a shape problem and a deferral refuse together');
-  assert.match(readFileSync(logFile, 'utf8'), /refused [\w,-]*,deferral$/m);
+  assert.match(readFileSync(logFile, 'utf8'), /refused [\w,-]*,deferral v\d+\.\d+\.\d+$/m);
 });
 
 test('the hook says nothing for a good report, a message with no block, or a turn with no message', () => {
