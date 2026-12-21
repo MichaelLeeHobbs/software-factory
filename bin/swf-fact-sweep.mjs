@@ -8,9 +8,9 @@ import { join, resolve } from 'node:path';
 import { isMain } from './swf-cli.mjs';
 import { ledgerHome } from './swf-manager-ledger.mjs';
 import { git } from './swf-profile.mjs';
+import { PROSE } from './swf-rule-triggers.mjs';
 import { electronAppData, subdirs } from './swf-sessions.mjs';
 
-const TEXT = /\.(md|mdx|txt)$/i;
 const SKIP = new Set(['node_modules', '.git']);
 const HISTORY = /(^|[\\/])CHANGELOG\.md$/i;
 
@@ -36,13 +36,13 @@ function* textFiles(path) {
     return;
   }
   if (stat.isFile()) {
-    if (TEXT.test(path)) yield path;
+    if (PROSE.test(path)) yield path;
     return;
   }
   if (!stat.isDirectory()) return;
   for (const entry of readdirSync(path, { withFileTypes: true })) {
     if (entry.isDirectory() && !SKIP.has(entry.name)) yield* textFiles(join(path, entry.name));
-    else if (entry.isFile() && TEXT.test(entry.name)) yield join(path, entry.name);
+    else if (entry.isFile() && PROSE.test(entry.name)) yield join(path, entry.name);
   }
 }
 

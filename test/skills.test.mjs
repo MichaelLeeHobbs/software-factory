@@ -274,7 +274,7 @@ test('batching lives in swf:batch; run-plan routes a pile of small cards there a
 const CANT_SET = /\b(?:can['\u2019]?t|cannot|can not|unable to)\s+(?:be\s+)?set\b/i;
 const TOOL_CANT = /\b(?:twg|gh|the (?:desktop )?app|the harness|Claude Code)\s+(?:\w+\s+){0,2}?(?:can['\u2019]?t|cannot|can not|is unable to)\b/i;
 const NOT_A_TRACKER_FIELD = [/the PR's branch can't set them/];
-const TESTED_ON = /\b20\d\d-\d\d-\d\d\b|\b\d+\.\d+\.\d+\b|\bAB-\d+\b/;
+const TESTED_ON = /\b20\d\d-\d\d-\d\d\b|\b\d+\.\d+\.\d+\b/;
 const QUOTED_ERROR = /\b(?:exits?\s+\d+\s+with|fails?\s+with|error(?:\s+text)?:?)\s+`[^`\n]+`/i;
 
 function unbackedCantSet(text) {
@@ -300,7 +300,7 @@ test('a "can\'t set" claim about a field, or a "can\'t" about an outside tool, c
   assert.equal(unbackedCantSet('- twg can\'t read the auto-merge state.').length, 1, 'a tool limit with nothing behind it (#361)');
   assert.equal(unbackedCantSet('- gh still cannot list them.').length, 1);
   assert.equal(unbackedCantSet('- twg can\'t read the auto-merge state (twg 1.5.0).').length, 0, 'a version backs it');
-  assert.equal(unbackedCantSet('- The app can\'t start it there (antibody AB-0125).').length, 0, 'an antibody id backs it');
+  assert.equal(unbackedCantSet('- The app can\'t start it there (antibody AB-0125).').length, 1, "an antibody id is one install's own, so it backs nothing in a shared rule");
   assert.equal(unbackedCantSet('- A session can\'t set a cap: ask the human.').length, 1, 'a field claim still needs backing');
   assert.equal(unbackedCantSet('- A builder can\'t ask mid-run, so its question comes back as its result.').length, 0, 'a claim about our own agents is policy, not a tool fact');
   const found = [];

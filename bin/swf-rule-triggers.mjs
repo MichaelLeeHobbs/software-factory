@@ -188,9 +188,9 @@ function bareReviewBrief({ name, input }) {
   return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
 }
 
-// Prose that adds or removes a "can't" (issue #361): a doc, note, ledger or memory file, or a session's or subagent's brief.
+// Prose that writes or removes text holding a "can't" (issue #361): a doc, note, ledger or memory file, or a session's or subagent's brief.
 const CANT = /\bcan['’]?t\b|\bcannot\b|\bcan no longer\b/i;
-const PROSE = /\.(md|mdx|txt)$/i;
+export const PROSE = /\.(md|mdx|txt)$/i;
 function cantClaim(c) {
   const input = c.input ?? {};
   const edits = Array.isArray(input.edits) ? input.edits : [input];
