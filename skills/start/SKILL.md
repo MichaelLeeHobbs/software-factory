@@ -77,4 +77,4 @@ One line each:
 4. **Lost:** `/swf:help` lists every skill; `/swf:start <step>` repeats a step.
 5. **A new version:** the README's [Upgrading](../../README.md#upgrading) steps, on every machine; `/swf:start setup` afterwards confirms them.
 
-When the session tools are here, look in `list_sessions` for an unarchived session titled `Manager: global`; if one runs, link it instead of item 1. Don't start the Global manager from here: a session you start reports to you, and the Global manager stands alone. End the tour there.
+When the session tools are here, `get_session` each id `node ~/.claude/swf/bin/swf-manager-ledger.mjs lookup-session --role global` prints; if one is unarchived, the Global manager runs: link it instead of item 1. Don't start the Global manager from here: a session you start reports to you, and the Global manager stands alone. End the tour there.
