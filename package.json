@@ -1,6 +1,7 @@
 {
   "name": "software-factory",
   "description": "A Claude Code plugin marketplace: the software factory process, shared rules and adapters.",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "engines": {
