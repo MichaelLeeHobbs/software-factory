@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-- **Builders are told to call the UI skill before any UI code** (#350). In `swf:run-plan`'s builder brief, the UI step now comes first, as an imperative step: call the `Skill` tool for the repo's `create-ui`/`refactor-ui`, or `modern-web-guidance`, then say so in the report, which the coordinator checks. Before, the brief quoted the UI line as a sentence, and builders that had it word for word still skipped the skill. A hook that refused the first UI write was ruled out, because a file extension can't tell a screen from an artifact page.
+- **Builders are told to call the UI skill before any UI code** (#350). In `swf:run-plan`'s builder brief, the UI item (item 5) now opens with an imperative step, ahead of the UI line: call the `Skill` tool for the repo's `create-ui`/`refactor-ui`, or `modern-web-guidance`, then say so in the report, which the coordinator checks. Before, the brief quoted the UI line as a sentence, and builders that had it word for word still skipped the skill. A hook that refused the first UI write was ruled out, because a file extension can't tell a screen from an artifact page.
 
 By hand: nothing.
 
