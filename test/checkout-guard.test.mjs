@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { check } from '../hooks/checkout-guard.mjs';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
+import { verdictMismatches } from './fixtures/command-variants.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(ROOT, 'hooks', 'checkout-guard.mjs');
@@ -95,6 +97,16 @@ test('every branch-moving form is refused; restoring files and reading are not',
     'git worktree add .claude/worktrees/x -b x origin/main',
   ]) {
     assert.equal(hook(command, { session: command }), null, command);
+  }
+});
+
+test('a branch switch is refused, and a file restore passes, however the command is spelled (#358)', () => {
+  process.env.SWF_HOOK_STATE_DIR = stateDir;
+  let n = 0;
+  const refuses = (cwd) => (command) => Boolean(check({ hook_event_name: 'PreToolUse', session_id: `v${n++}`, tool_name: 'Bash', tool_input: { command }, cwd }));
+  for (const [command, refused, cwd = main] of [['git checkout -b fix/x', true], ['git -C app switch main', true, work], ['git checkout -- notes.md', false]]) {
+    assert.equal(refuses(cwd)(command), refused, command);
+    assert.deepEqual(verdictMismatches(command, refuses(cwd)), [], command);
   }
 });
 

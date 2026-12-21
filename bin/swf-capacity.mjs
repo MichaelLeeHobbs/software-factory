@@ -11,12 +11,13 @@ import { readFileSync } from 'node:fs';
 import { cpus, freemem, totalmem } from 'node:os';
 import { basename } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { readConfig } from './swf-config.mjs';
 import { busyPercent, cpuTimes, loadProfilesPath, readStore, repoLoad, round1, runningDir, runningSteps } from './swf-load.mjs';
 import { runningSessions } from './swf-sessions.mjs';
 
-export const EXIT_NO_ROOM = 3;
+export const EXIT = exitTable({ ok: 0, failed: 1, usage: 2, noRoom: 3 });
+export const EXIT_NO_ROOM = EXIT.noRoom;
 const GB = 1024 ** 3;
 // A URL because the installed copy of this script has no docs folder beside it.
 const HIGH_CPU_DOCS = 'high CPU with no busy process to blame: https://github.com/MichaelLeeHobbs/software-factory/tree/main/docs/performance';
@@ -333,15 +334,15 @@ if (isMain(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
   if (!args) {
     process.stderr.write(`swf-capacity: ${USAGE}\n`);
-    process.exitCode = 2;
+    process.exitCode = EXIT.usage;
   } else {
     try {
       const result = await measure(process.env, args);
       process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-      process.exitCode = result.room ? 0 : EXIT_NO_ROOM;
+      process.exitCode = result.room ? EXIT.ok : EXIT_NO_ROOM;
     } catch (err) {
       process.stderr.write(`swf-capacity: ${err.message}\n`);
-      process.exitCode = 1;
+      process.exitCode = EXIT.failed;
     }
   }
 }

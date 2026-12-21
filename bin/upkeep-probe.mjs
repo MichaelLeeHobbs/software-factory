@@ -3,9 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, posix, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { globToRegExp, isMain } from './swf-cli.mjs';
+import { exitTable, globToRegExp, isMain } from './swf-cli.mjs';
 import { readJson } from './swf-sessions.mjs';
 import { SCOPE_UNITS } from './upkeep-lib.mjs';
+
+const EXIT = exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } });
+
+class ProbeUsageError extends Error {}
 
 const usage = () => `Usage: node upkeep-probe.mjs <repo> [--entry <name>]...
        node upkeep-probe.mjs candidates --root <repo> --entry <name> [--package <repo path>]
@@ -394,23 +398,23 @@ export function candidates({ root: given, entry, scope = '.', since, at = 'HEAD'
 
 function candidatesCli(argv) {
   const { values } = parseArgs({ args: argv, options: { root: { type: 'string' }, entry: { type: 'string' }, package: { type: 'string' }, since: { type: 'string' }, at: { type: 'string' }, work: { type: 'string' } } });
-  if (!values.root || !values.entry) throw new Error('give --root and --entry');
-  if (!Object.hasOwn(CANDIDATES, values.entry)) throw new Error(`no candidate check for ${values.entry}: its R0 step is in survey.md`);
-  if (!statSync(values.root, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${values.root} is not a folder`);
-  if ((values.since || values.at) && !existsSync(join(resolve(values.root), '.git'))) throw new Error('--since and --at need a git repo');
+  if (!values.root || !values.entry) throw new ProbeUsageError('give --root and --entry');
+  if (!Object.hasOwn(CANDIDATES, values.entry)) throw new ProbeUsageError(`no candidate check for ${values.entry}: its R0 step is in survey.md`);
+  if (!statSync(values.root, { throwIfNoEntry: false })?.isDirectory()) throw new ProbeUsageError(`${values.root} is not a folder`);
+  if ((values.since || values.at) && !existsSync(join(resolve(values.root), '.git'))) throw new ProbeUsageError('--since and --at need a git repo');
   const scope = posix.normalize((values.package ?? '.').replace(/\\/g, '/')).replace(/\/$/, '') || '.';
-  if (scope.split('/').includes('..') || posix.isAbsolute(scope)) throw new Error('give --package as a repo path');
+  if (scope.split('/').includes('..') || posix.isAbsolute(scope)) throw new ProbeUsageError('give --package as a repo path');
   return [candidates({ root: values.root, entry: values.entry, scope, since: values.since, at: values.at ?? 'HEAD', work: values.work })];
 }
 
 export function probeCli(argv) {
   if (argv[0] === 'candidates') return candidatesCli(argv.slice(1));
   const { values, positionals } = parseArgs({ args: argv, options: { entry: { type: 'string', multiple: true } }, allowPositionals: true });
-  if (positionals.length !== 1) throw new Error('give one repo folder');
+  if (positionals.length !== 1) throw new ProbeUsageError('give one repo folder');
   const entries = values.entry ?? ENTRIES;
   const unknown = entries.filter((e) => !Object.hasOwn(PROBES, e));
-  if (unknown.length) throw new Error(`no probe for ${unknown.join(', ')}: it is not a package-scope entry`);
-  if (!statSync(positionals[0], { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${positionals[0]} is not a folder`);
+  if (unknown.length) throw new ProbeUsageError(`no probe for ${unknown.join(', ')}: it is not a package-scope entry`);
+  if (!statSync(positionals[0], { throwIfNoEntry: false })?.isDirectory()) throw new ProbeUsageError(`${positionals[0]} is not a folder`);
   return probeRepo(positionals[0], entries);
 }
 
@@ -419,6 +423,6 @@ if (isMain(import.meta.url)) {
     process.stdout.write(probeCli(process.argv.slice(2)).map((r) => `${JSON.stringify(r)}\n`).join(''));
   } catch (err) {
     process.stderr.write(`${err.message}\n\n${usage()}\n`);
-    process.exitCode = 2;
+    process.exitCode = err instanceof ProbeUsageError || err?.code?.startsWith?.('ERR_PARSE_ARGS') ? EXIT.usage : EXIT.failed;
   }
 }

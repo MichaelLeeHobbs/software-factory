@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { matchesGenerated, readProfileAt } from './swf-profile.mjs';
+
+const EXIT = exitTable({ ok: 0, checksFailed: 1, usage: 2 }, { aliases: { failed: 'usage' } });
 
 const USAGE = `Usage: batch-check.mjs --base <ref> --batch <ref> --card <KEY>=<branch>... [--regen <branch>] [--dropped-rebuilt <KEY>]... [--dropped-reverted <KEY>]... [--repo <dir>]
 
@@ -191,18 +193,18 @@ if (isMain(import.meta.url)) {
     opts = parseArgs(process.argv.slice(2));
   } catch (e) {
     console.error(`${e.message}\n\n${USAGE}`);
-    process.exit(2);
+    process.exit(EXIT.usage);
   }
   if (opts.help) {
     console.log(USAGE);
-    process.exit(0);
+    process.exit(EXIT.ok);
   }
   try {
     const out = runChecks(opts);
     console.log(format(out));
-    process.exit(Object.values(out).some((p) => p.length) ? 1 : 0);
+    process.exit(Object.values(out).some((p) => p.length) ? EXIT.checksFailed : EXIT.ok);
   } catch (e) {
     console.error(e.message);
-    process.exit(2);
+    process.exit(EXIT.failed);
   }
 }

@@ -1,0 +1,186 @@
+// The checks for repeated review findings that a tool can decide (#358, skills/maintenance/references/finding-checks.md).
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const ts = createRequire(import.meta.url)('typescript');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT_DIRS = ['bin', 'hooks', 'hooks/lib', 'scripts', ...readdirSync(join(ROOT, 'evals')).map((d) => `evals/${d}`)];
+const scripts = () => SCRIPT_DIRS.flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith('.mjs')).map((f) => `${d}/${f}`));
+const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
+
+// Numeric literals an exit expression can hand back: its value, a conditional's branches, either side of `||`/`??`/`&&`.
+function exitLiterals(node) {
+  if (!node) return [];
+  if (ts.isParenthesizedExpression(node) || ts.isAwaitExpression(node)) return exitLiterals(node.expression);
+  if (ts.isNumericLiteral(node) || (ts.isPrefixUnaryExpression(node) && ts.isNumericLiteral(node.operand))) return [node];
+  if (ts.isConditionalExpression(node)) return [...exitLiterals(node.whenTrue), ...exitLiterals(node.whenFalse)];
+  const logical = [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.AmpersandAmpersandToken];
+  if (ts.isBinaryExpression(node) && logical.includes(node.operatorToken.kind)) return [...exitLiterals(node.left), ...exitLiterals(node.right)];
+  return [];
+}
+
+const isExitTableCall = (node) => node && ts.isCallExpression(node) && node.expression.getText() === 'exitTable';
+const isTableEntry = (node) => node && ts.isPropertyAccessExpression(node) && /^EXIT/.test(node.expression.getText());
+
+// Where a script hands back an exit code by number instead of by a name from its exit table.
+export function exitCodeProblems(file, source) {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const problems = [];
+  const report = (node, what) => problems.push(`${file}:${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${what}`);
+  const visit = (node, inMain) => {
+    if (ts.isFunctionLike(node)) inMain = node.name?.getText() === 'main';
+    if (ts.isCallExpression(node) && node.expression.getText() === 'process.exit') {
+      for (const n of exitLiterals(node.arguments[0])) report(n, `process.exit(${n.getText()})`);
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && node.left.getText() === 'process.exitCode') {
+      for (const n of exitLiterals(node.right)) report(n, `process.exitCode = ${n.getText()}`);
+    }
+    if (inMain && ts.isReturnStatement(node)) for (const n of exitLiterals(node.expression)) report(n, `main returns ${n.getText()}`);
+    if (ts.isVariableDeclaration(node) && /^EXIT/.test(node.name.getText()) && !isExitTableCall(node.initializer) && !isTableEntry(node.initializer)) {
+      report(node, `${node.name.getText()} is not built by exitTable() or read from a table it built`);
+    }
+    ts.forEachChild(node, (c) => visit(c, inMain));
+  };
+  visit(sf, false);
+  return problems;
+}
+
+test('exit codes: a script names every exit code from its exitTable(), so a caller can tell one failure from another', () => {
+  const problems = scripts().flatMap((f) => exitCodeProblems(f, read(f)));
+  assert.deepEqual(
+    problems,
+    [],
+    'Declare the codes once with exitTable() from bin/swf-cli.mjs (one name per code; alias a code that means two things) and exit with EXIT.<name>.',
+  );
+});
+
+test('exit codes: exitTable refuses a code with two names, a table with no 0 and a dangling alias; an alias shares its code', async () => {
+  const { exitTable } = await import('../bin/swf-cli.mjs');
+  assert.deepEqual(exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } }), { ok: 0, failed: 1, usage: 1 });
+  assert.ok(Object.isFrozen(exitTable({ ok: 0 })));
+  assert.throws(() => exitTable({ ok: 0, failed: 1, refused: 1 }), /exit code 1 is both failed and refused/);
+  assert.throws(() => exitTable({ failed: 1 }), /needs a code 0/);
+  assert.throws(() => exitTable({ ok: 0, big: 256 }), /not a whole number from 0 to 255/);
+  assert.throws(() => exitTable({ ok: 0 }, { aliases: { usage: 'failed' } }), /names failed, which has no code/);
+  assert.throws(() => exitTable({ ok: 0, failed: 1 }, { aliases: { ok: 'failed' } }), /already a name/);
+});
+
+test('exit codes: the check sees a literal in every place a script hands back its exit code', () => {
+  const src = [
+    "import { exitTable } from './swf-cli.mjs';",
+    'export const EXIT = exitTable({ ok: 0, failed: 1, usage: 2, busy: 3 });',
+    'const EXIT_BUSY = EXIT.busy;',
+    'const EXIT_OTHER = 4;',
+    'function main(argv) {',
+    '  if (!argv.length) return 2;',
+    '  const inner = () => 7;',
+    '  return argv[0] === "x" ? EXIT.ok : 1;',
+    '}',
+    'process.exitCode = main([]) ?? 3;',
+    'process.exit(found ? EXIT_BUSY : 0);',
+    'process.exit(EXIT.failed);',
+  ].join('\n');
+  assert.deepEqual(exitCodeProblems('x.mjs', src), [
+    'x.mjs:4: EXIT_OTHER is not built by exitTable() or read from a table it built',
+    'x.mjs:6: main returns 2',
+    'x.mjs:8: main returns 1',
+    'x.mjs:10: process.exitCode = 3',
+    'x.mjs:11: process.exit(0)',
+  ]);
+});
+
+const SELF = 'finding-checks.test.mjs';
+const testFiles = () => readdirSync(join(ROOT, 'test')).filter((f) => f.endsWith('.test.mjs') && f !== SELF).map((f) => `test/${f}`);
+const CASE_NAME = /^\s*(?:test|it|describe)\(\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/gm;
+const caseNames = (source) => [...source.matchAll(CASE_NAME)].map((m) => m[2]);
+
+// A check that matches commands is tested on other spellings of them (command-variants.mjs). The on-demand hook's
+// matching lives wholly in swf-rule-triggers.mjs, so that module's tests stand for it.
+const MATCHER_OF = { 'swf-on-demand': 'bin/swf-rule-triggers.mjs' };
+
+test('alternate syntax: every guard on shell commands is tested on other spellings of them', async () => {
+  const { GUARDS } = await import('../hooks/pre-tool-use.mjs');
+  const shellGuards = GUARDS.filter((g) => g.tools.test('Bash') || g.tools.test('PowerShell')).map((g) => g.hook);
+  assert.ok(shellGuards.length >= 5, `found only ${shellGuards}`);
+  const sources = testFiles().map((f) => read(f));
+  const hookFile = (hook) => MATCHER_OF[hook] ?? `hooks/${readdirSync(join(ROOT, 'hooks')).find((f) => f.replace(/\.mjs$/, '').endsWith(hook))}`;
+  const untested = shellGuards.filter((hook) => {
+    const module = `../${hookFile(hook)}`;
+    return !sources.some((s) => s.includes(`'${module}'`) && s.includes("'./fixtures/command-variants.mjs'"));
+  });
+  assert.deepEqual(untested, [], 'Import test/fixtures/command-variants.mjs in its test and assert verdictMismatches(command, verdict) is [] for the cases it decides.');
+});
+
+test('alternate syntax: verdictMismatches names each spelling a check that reads only the plain form misses', async () => {
+  const { verdictMismatches, POWERSHELL_FORMS } = await import('./fixtures/command-variants.mjs');
+  const plainOnly = (c) => /^pnpm add /.test(c);
+  assert.deepEqual(
+    verdictMismatches('pnpm add zod', plainOnly).map((m) => m.form),
+    ['env setting', 'quoted env setting', 'quoted env setting after another (#288)', 'timeout wrapper', 'after cd', 'after another command', 'program with .exe', 'program by path', 'inside bash -c', 'extra spaces'],
+  );
+  assert.deepEqual(verdictMismatches('git push --force-with-lease=main origin', (c) => c.includes('--force-with-lease=')).map((m) => m.form), ['--flag=value as --flag value']);
+  assert.deepEqual(verdictMismatches('Start-Sleep -Seconds 5', (c) => c.includes('Start-Sleep -Seconds'), { forms: POWERSHELL_FORMS }).map((m) => m.form), [
+    'lower-case name and parameters',
+    'upper-case name and parameters',
+  ]);
+});
+
+// Entry points with no test yet named for empty or missing input; this list only shrinks (#358).
+const BOUNDARY_GAPS = [
+  'bin/batch-check.mjs',
+  'bin/swf-branch-prune.mjs',
+  'bin/swf-load.mjs',
+  'bin/swf-model-fit.mjs',
+  'bin/swf-pages.mjs',
+  'bin/swf-quickref.mjs',
+  'bin/swf-worktree-clean.mjs',
+  'bin/swf-worktree-remove.mjs',
+  'bin/upkeep-due.mjs',
+  'bin/upkeep-plan.mjs',
+  'bin/upkeep-probe.mjs',
+];
+
+const entryPoints = () => scripts().filter((f) => /isMain\(import\.meta\.url\)/.test(read(f)));
+
+test('boundary input: every script entry point has a test for empty or missing input', () => {
+  const tests = testFiles().map((f) => ({ source: read(f), names: caseNames(read(f)) }));
+  const tested = (script) => {
+    const name = script.split('/').at(-1);
+    return tests.some((t) => t.source.includes(name) && t.names.some((n) => /\b(empty|missing|blank|bad input|no (input|arguments?))\b/i.test(n)));
+  };
+  const gaps = entryPoints().filter((f) => !tested(f));
+  assert.deepEqual(
+    gaps.filter((f) => !BOUNDARY_GAPS.includes(f)),
+    [],
+    'Add a test named for empty or missing input (no arguments, an empty file or list, a missing file or field) and, where the script takes a list, one item.',
+  );
+  assert.deepEqual(BOUNDARY_GAPS.filter((f) => !gaps.includes(f)), [], 'These now have a boundary test: take them off BOUNDARY_GAPS.');
+});
+
+// A test that only checks a failure exited non-zero passes when it fails for the wrong reason.
+const NONZERO_ONLY = [
+  /assert\.(?:notEqual|notStrictEqual)\(\s*[\w.?]*\b(?:status|code|exitCode)\b\s*,\s*0\s*[,)]/,
+  /assert\.ok\(\s*[\w.?]*\b(?:status|exitCode)\b\s*(?:!==?\s*0|>\s*0)?\s*[,)]/,
+  /assert\.(?:notEqual|notStrictEqual)\(\s*0\s*,\s*[\w.?]*\b(?:status|code|exitCode)\b\s*[,)]/,
+];
+
+export const nonZeroOnly = (source) =>
+  source.split('\n').flatMap((line, i) => (NONZERO_ONLY.some((re) => re.test(line)) ? [`${i + 1}: ${line.trim()}`] : []));
+
+test('exit codes: no test checks only that a failing run exited non-zero', () => {
+  const problems = readdirSync(join(ROOT, 'test'))
+    .filter((f) => f.endsWith('.mjs') && f !== SELF)
+    .flatMap((f) => nonZeroOnly(read(`test/${f}`)).map((p) => `test/${f}:${p}`));
+  assert.deepEqual(problems, [], 'Assert the exact exit code (EXIT.<name> or its number) and the message that names the failure.');
+});
+
+test('exit codes: the non-zero check catches each way of writing it', () => {
+  const bad = ['assert.notEqual(r.status, 0);', 'assert.notStrictEqual(res.code, 0, "x")', 'assert.ok(r.status);', 'assert.ok(r.status !== 0)', 'assert.ok(run.exitCode > 0, "m")', 'assert.notEqual(0, r.status)'];
+  const good = ['assert.equal(r.status, 1);', 'assert.ok(r.stderr.includes("x"))', 'assert.ok(statusLine)', 'assert.equal(r.status, EXIT.usage)'];
+  assert.deepEqual(bad.map((l) => nonZeroOnly(l).length), bad.map(() => 1));
+  assert.deepEqual(good.flatMap(nonZeroOnly), []);
+});

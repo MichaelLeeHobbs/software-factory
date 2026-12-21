@@ -2,11 +2,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { isMain, localDate } from './swf-cli.mjs';
+import { exitTable, isMain, localDate } from './swf-cli.mjs';
 import { rawTwgWrite, readGaps } from './swf-card.mjs';
 import { gapsPath, hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
 import { deliveredRules, REFUSED, RULES, shellCommand, simpleCommands, slash, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
+
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 function readsRule(c) {
   const target = slash(
@@ -323,7 +325,7 @@ if (isMain(import.meta.url)) {
     opts = parseArgs(process.argv.slice(2));
   } catch (err) {
     console.error(`${err.message}\n\n${USAGE}`);
-    process.exit(2);
+    process.exit(EXIT.usage);
   }
   if (opts.help) {
     console.log(USAGE);
@@ -337,7 +339,7 @@ if (isMain(import.meta.url)) {
       console.log(renderMarkdown(result, { outFile }));
     } catch (err) {
       console.error(`Scan failed: ${err.message}`);
-      process.exitCode = 1;
+      process.exitCode = EXIT.failed;
     }
   }
 }

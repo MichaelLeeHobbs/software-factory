@@ -50,7 +50,7 @@ test('a squash-merged branch of several commits has nothing local-only, though a
   branchOf('feat', ['b.txt', 'b\n'], ['c.txt', 'c\n']);
   landOnMain('squash', 'feat');
   const ancestor = spawnSync('git', ['-C', wt, 'merge-base', '--is-ancestor', 'HEAD', 'origin/main']);
-  assert.notEqual(ancestor.status, 0);
+  assert.equal(ancestor.status, 1);
   assert.notEqual(git(wt, 'log', '--oneline', 'origin/main..HEAD'), '');
   assert.deepEqual(localOnlyCommits({ dir: wt }).commits, []);
   assert.equal(cli(wt).status, 0);

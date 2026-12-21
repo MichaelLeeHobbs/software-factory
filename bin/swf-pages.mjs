@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 
 // In the repo this is <repo>/pages; installed, ~/.claude/swf/pages (scripts/install.mjs copies it there).
@@ -107,6 +107,8 @@ export function recordPage({ name, url, dir = defaultPagesDir(), path = configPa
   return { page: name, ...entry };
 }
 
+const EXIT = exitTable({ ok: 0, failed: 1, noLink: 2 }, { aliases: { usage: 'failed' } });
+
 const USAGE = `Usage:
   swf-pages.mjs status            each page as JSON: page, title, icon, capabilities, source, hash, url, state (new|current|stale)
   swf-pages.mjs record --page <name> --url <artifact link>
@@ -121,20 +123,20 @@ function main(argv) {
   };
   if (cmd === 'status') {
     process.stdout.write(`${JSON.stringify(pageStatus(), null, 2)}\n`);
-    return 0;
+    return EXIT.ok;
   }
   if (cmd === 'record') {
     process.stdout.write(`${JSON.stringify(recordPage({ name: flag('page'), url: flag('url') }))}\n`);
-    return 0;
+    return EXIT.ok;
   }
   if (cmd === 'url' && rest[0]) {
     const rec = recorded(readConfig(), rest[0]);
-    if (!rec) return 2;
+    if (!rec) return EXIT.noLink;
     process.stdout.write(`${rec.url}\n`);
-    return 0;
+    return EXIT.ok;
   }
   process.stderr.write(`${USAGE}\n`);
-  return 1;
+  return EXIT.usage;
 }
 
 if (isMain(import.meta.url)) {
@@ -142,6 +144,6 @@ if (isMain(import.meta.url)) {
     process.exitCode = main(process.argv.slice(2));
   } catch (err) {
     process.stderr.write(`swf-pages: ${err.message}\n`);
-    process.exitCode = 1;
+    process.exitCode = EXIT.failed;
   }
 }

@@ -3,7 +3,9 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
+
+const EXIT = exitTable({ ok: 0, failing: 1, usage: 2 });
 
 const USAGE = `Usage: upkeep-prove.mjs <entry> <fixtures folder>
 
@@ -49,13 +51,13 @@ export const fixtureProblem = (r) => {
 function main(argv) {
   if (argv.length !== 2 || !/^[a-z0-9-]+$/.test(argv[0]) || !existsSync(argv[1])) {
     process.stderr.write(`${USAGE}\n`);
-    return 2;
+    return EXIT.usage;
   }
   const [entry, dir] = argv;
   const script = toolScript(entry);
   if (!existsSync(script)) {
     process.stderr.write(`no ${script}: reinstall the factory's files, or build the tool as R5 says\n`);
-    return 2;
+    return EXIT.usage;
   }
   const stems = fixtureStems(dir);
   let failed = 0;
@@ -68,7 +70,7 @@ function main(argv) {
   }
   const ok = stems.length > 0 && failed === 0;
   process.stdout.write(`${ok ? 'pass' : 'fail'} ${ok ? stems.length : failed}/${stems.length}\n`);
-  return ok ? 0 : 1;
+  return ok ? EXIT.ok : EXIT.failing;
 }
 
 if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

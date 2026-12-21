@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync } fro
 import { tmpdir } from 'node:os';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isMain, toolCommand } from './swf-cli.mjs';
+import { exitTable, isMain, toolCommand } from './swf-cli.mjs';
 import { configPath, readConfig, usageLogPath } from './swf-config.mjs';
 import { weigh } from './swf-usage-scan.mjs';
 
@@ -57,21 +57,23 @@ Config (~/.claude/swf/config.json, or the file in SWF_CONFIG):
   model.usageLog              where each call's usage is appended
                               (default model/usage.jsonl beside the config file)`;
 
-export const EXIT = {
-  ok: 0,
-  badReply: 1,
-  usage: 2,
-  internal: 3,
-  cap: 4,
-  noExecutable: 10,
-  shim: 10,
-  signedOut: 11,
-  expired: 12,
-  refused: 13,
-  notSubscription: 14,
-  limit: 15,
-  unrecognised: 16,
-};
+export const EXIT = exitTable(
+  {
+    ok: 0,
+    badReply: 1,
+    usage: 2,
+    internal: 3,
+    cap: 4,
+    noExecutable: 10,
+    signedOut: 11,
+    expired: 12,
+    refused: 13,
+    notSubscription: 14,
+    limit: 15,
+    unrecognised: 16,
+  },
+  { aliases: { shim: 'noExecutable' } },
+);
 
 const PROBE_MODEL = 'haiku';
 const DEFAULT_MODEL = 'haiku';

@@ -3,9 +3,10 @@
 // Nothing here knows Jira or Bitbucket.
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { exitTable } from './swf-cli.mjs';
 import { parseTwgOutput, runTwg, runTwgAsync, twgCommand, twgJson } from './twg-json.mjs';
 
-export const EXIT = Object.freeze({ ok: 0, refused: 1, usage: 2, twg: 4, auth: 77 });
+export const EXIT = exitTable({ ok: 0, refused: 1, usage: 2, twg: 4, auth: 77 });
 const MAX_LINE = 600;
 
 export class VerbError extends Error {
