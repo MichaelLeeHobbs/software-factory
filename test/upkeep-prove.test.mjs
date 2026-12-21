@@ -50,9 +50,15 @@ test('upkeep-prove fails a tool whose output or exit code drifted from the fixtu
 
 test('upkeep-prove refuses missing arguments, an unknown tool and a bad one', () => {
   const dir = join(fixtures, 'find-reinvention');
-  assert.equal(proveRun().status, 2);
-  assert.equal(proveRun('find-reinvention', '').status, 2);
-  assert.equal(proveRun('no-such-tool', dir).status, 2);
-  assert.equal(proveRun('find-reinvention').status, 2);
-  assert.equal(proveRun('../bin', dir).status, 2);
+  for (const [args, why] of [
+    [[], /^Usage: upkeep-prove\.mjs/],
+    [['find-reinvention'], /^Usage: upkeep-prove\.mjs/],
+    [['find-reinvention', ''], /^Usage: upkeep-prove\.mjs/],
+    [['../bin', dir], /^Usage: upkeep-prove\.mjs/],
+    [['no-such-tool', dir], /^no .*upkeep-no-such-tool\.mjs: reinstall/],
+  ]) {
+    const r = runScript(prove, args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, why);
+  }
 });

@@ -198,6 +198,7 @@ test('tool-facts: prose, a brief or a message to a session that adds or removes 
     ['Bash', 'git commit -m "say why twg cannot set it, in notes.md"', false],
     ['Bash', "cat > a.mjs <<'EOF'\nthrow new Error('cannot start');\nEOF", false],
     ['Bash', 'echo "twg sets it" >> notes.md', false],
+    ['Bash', `node -e "xs.map(f=>'README.md'); throw new Error('cannot')"`, false],
   ]) assert.equal(call(name, { command }), matches ? `${name} write to a doc` : null, command);
 });
 
@@ -531,7 +532,7 @@ test('raw twg writes count unless their session logged a gap of the same form, a
   assert.match(renderMarkdown(unreadable), /: 5, and the gap log couldn't be read/);
 });
 
-test('the CLI writes <local date>.json into --out, counts nothing in an empty projects folder, and exits 2 on a missing or bad value', () => {
+test('the CLI writes <local date>.json into --out, counts nothing in an empty projects folder, and exits 1 on a missing one, and 2 on a missing or bad value', () => {
   transcript('p/s5.jsonl', [bash('pnpm add a')]);
   const out = join(work, 'out');
   const run = runScript(SCRIPT, ['--projects', projects, '--out', out]);
@@ -544,6 +545,11 @@ test('the CLI writes <local date>.json into --out, counts nothing in an empty pr
   const empty = runScript(SCRIPT, ['--projects', none, '--out', out]);
   assert.equal(empty.status, 0, empty.stderr);
   assert.match(empty.stdout, /^# On-demand rules, last 168h: 0 transcripts/);
+  const gone = runScript(SCRIPT, ['--projects', join(work, 'gone'), '--out', join(work, 'gone-out')]);
+  assert.equal(gone.status, 1);
+  assert.match(gone.stderr, /^Scan failed: no projects folder at .*gone/);
+  assert.equal(gone.stdout, '');
+  assert.equal(existsSync(join(work, 'gone-out')), false);
   for (const [args, why] of [[['--hours', '0'], /^--hours needs a positive number/], [['--hours'], /^--hours needs a value/], [['--out'], /^--out needs a value/]]) {
     const r = runScript(SCRIPT, args);
     assert.equal(r.status, 2, args.join(' '));

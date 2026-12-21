@@ -192,9 +192,9 @@ function bareReviewBrief({ name, input }) {
 // shell command, a session's or subagent's brief, or a message to another session.
 const CANT = /\bcan['’]?t\b|\bcannot\b|\bcan no longer\b/i;
 export const PROSE = /\.(md|mdx|txt)$/i;
-// A shell write to a Markdown file (#380). A .txt target is left out: in a shell that is a log.
+// A shell or inline Node write to a Markdown file (#380). A .txt target is left out: in a shell that is a log.
 const MD_PATH = '(?:"[^"\\n]{0,300}\\.mdx?"|\'[^\'\\n]{0,300}\\.mdx?\'|[^\\s"\';|&<>()]{1,300}\\.mdx?(?![\\w.]))';
-const SHELL_PROSE = new RegExp(`>>?\\s{0,5}${MD_PATH}|\\b(?:tee|Add-Content|Set-Content|Out-File)\\b[^\\n;|]{0,200}?${MD_PATH}`, 'i');
+const SHELL_PROSE = new RegExp(`(?<!=)>>?\\s{0,5}${MD_PATH}|\\b(?:tee|Add-Content|Set-Content|Out-File)\\b[^\\n;|]{0,200}?${MD_PATH}`, 'i');
 const SCRIPT_WRITE = /\b(?:append|write)File(?:Sync)?\s{0,5}\(/;
 const writesProse = (command) => SHELL_PROSE.test(command) || (SCRIPT_WRITE.test(command) && /\.mdx?\b/i.test(command));
 const MESSAGES = /^SendMessage$|(?:^|__)ccd_session_mgmt__send_message$/;
