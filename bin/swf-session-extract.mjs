@@ -531,7 +531,7 @@ const relayedNote = (items) => {
   return numbers.length ? ` ${numbers.length} message(s) came from other sessions and can relay the human's words, so read these in briefs.md: ${numbers.join(', ')}.` : '';
 };
 
-const cliIds = (record) => [...new Set([...(record.priorCliSessionIds ?? []), record.lastAssistantCliSessionId, record.cliSessionId].filter(Boolean))];
+export const cliIds = (record) => [...new Set([...(record.priorCliSessionIds ?? []), record.lastAssistantCliSessionId, record.cliSessionId].filter(Boolean))];
 
 // A record's transcripts, oldest first, and the ids that have none on disk.
 export function sessionTranscripts(ids, projectsDir) {
