@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **The nightly watches what open cards wait on** (#356). A card set aside until something outside happens declares it in its body, `Waits on: <PR or issue link, owner/repo#n, or owner/repo release <version>>`, several joined by `;`. A new maintenance step, `waits-on`, finds those cards with the verbs in the repos sessions worked in over 30 days, and `bin/swf-waits-on.mjs` reads each condition with read-only `gh api` calls. A merged PR, a closed issue or a release at or above the version becomes an open item naming the card (`waits:` prefix); a line it can't read is an item too. It never comments on, edits or reopens a card.
+
+By hand: nothing.
+
 ## 0.87.0 (2026-12-20)
 
 - **`swf-change.mjs search-changes --merged-since` reads twg 1.5's paged answer** (#341). twg 1.5 answers a `--merged-since` query with `{ values, hasMore, partial, failures }` instead of a bare array, so every Bitbucket search failed with "twg's output has changed" and the nightly's review-findings step read no Bitbucket PRs. It now takes either shape, counts `hasMore` as a list that may be cut, and says in the verdict (and `partial`, `undated` in the JSON) when twg couldn't date some pull requests, so matching ones may be missing.
