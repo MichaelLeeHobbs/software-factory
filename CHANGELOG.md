@@ -21,8 +21,13 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
   - `facts` reads what each unit's own work came to (`bin/swf-outcome-evidence.mjs`): the pull requests it opened or merged and the cards it closed, live from the host or tracker, and whether a merge was reverted. `record` takes a proved outcome where the classifier left `unknown`.
   - A new `rescore` command, run nightly before `record`, does the same for the ledger's unknown units of the last 28 days.
   - The run never changes a Default, whether or not its row has an owner note: it reports where the evidence points instead. The cost check compares a session with sessions and a subagent with subagents.
+- **Every dispatch names a model and an effort, both from the owner's table** (#390). `swf-model-pick.mjs <job>` prints them from `model-fit.md`, with the brief style and the owner's note; `--cell` checks a run brief's Model cell, and `--after` gives a stuck worker's next step up, never past what the table itself uses. Run briefs, builders, reviewers, research helpers, the nightly steps and the manager's session starts ask it, and no skill names a model of its own.
+  - `model-fit.md` has a Limits section: `- Retired: <model>` and `- Never: <model> <effort>`. No pick or suggestion crosses one, and the nightly run keeps the section, and any other text of yours outside the table, word for word.
+  - A new on-demand rule, `dispatch`, refuses once per session an agent or session start that names no model or no effort, and says how each tool takes them.
+  - The usage scan counts calls by effort, and the Evidence column compares efforts as well as models.
+  - A fresh install's table names a model and an effort for every job, and no model beyond `opus`. An existing table keeps its Default, Brief style and Owner notes.
 
-By hand: nothing.
+By hand: if you wrote limits as prose in `model-fit.md` ("never max", "X is retired"), rewrite them in its new Limits section as `- Never: <model> <effort>` and `- Retired: <model>` lines, so every pick follows them by itself.
 
 ## 0.88.0 (2026-12-21)
 

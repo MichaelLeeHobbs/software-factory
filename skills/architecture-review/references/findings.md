@@ -1,6 +1,6 @@
 # Finding and re-checking violations
 
-Readers and re-checkers are `general-purpose` agents on the strongest model, never Explore or Plan. Each gets its own folder, `<work>/<agent name>/`, and writes its rows there. None of them edits the repo.
+Readers and re-checkers are `general-purpose` agents on the `review` job's pick, never Explore or Plan. Each gets its own folder, `<work>/<agent name>/`, and writes its rows there. None of them edits the repo.
 
 ## Reader brief
 

@@ -93,7 +93,7 @@ Then the **run brief**, in the description, never a comment. Use the run brief f
   a local path.
 - **Design:** this card's description.
 - **Slices:** one row: wave 1, the card's own key and title, the files or areas it owns, the skills to
-  follow, a model by the brief format's model rule, `Needs` none.
+  follow, a model and effort by the brief format's model rule, `Needs` none.
 - **SRS:** where the fix's repo keeps `docs/srs/` and the card sets how the product behaves, draft its
   rows under the line in **Decided, don't reopen**, citing the card, so the human accepts their wording
   with the yes to the card; `swf:run-plan` commits them first. Otherwise that line ends `SRS: none`.

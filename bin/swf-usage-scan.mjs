@@ -202,6 +202,7 @@ async function scanTranscript(file, since) {
     cwd: null,
     models: {},
     byModel: {},
+    byEffort: {},
     calls: 0,
     dollars: 0,
     unpriced: {},
@@ -261,6 +262,7 @@ async function scanTranscript(file, since) {
       outputs.call(m.model, u);
       s.calls++;
       s.models[m.model] = (s.models[m.model] ?? 0) + 1;
+      if (e.effort) s.byEffort[e.effort] = (s.byEffort[e.effort] ?? 0) + 1;
       const bm = (s.byModel[m.model] ??= { calls: 0, weighted: 0, dollars: 0 });
       bm.calls++;
       bm.weighted += weigh(u);

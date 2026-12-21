@@ -6,20 +6,16 @@ import { afterEach, beforeEach, test } from 'node:test';
 import {
   addEvidence,
   factsFromScan,
-  family,
   initReference,
   readLedger,
   main,
   mergeRecords,
-  parseReference,
   record,
-  referencePath,
-  renderReference,
   renderRescore,
   rescore,
-  seedRows,
   suggestion,
 } from '../bin/swf-model-fit.mjs';
+import { parseReference, referencePath, renderReference, seedRows } from '../bin/swf-model-pick.mjs';
 
 let home;
 beforeEach(() => {
@@ -37,13 +33,6 @@ const transcript = (byModel, extra = {}) => ({
 });
 const scan = (groups) => ({ groups });
 const unitFor = (id, family, dollars, kind = 'session') => ({ id, kind, family, model: `claude-${family}-5-5`, dollars, label: id });
-
-test('family maps model ids to price tiers, mythos to fable', () => {
-  assert.equal(family('claude-opus-5-5'), 'opus');
-  assert.equal(family('claude-mythos-5-2'), 'fable');
-  assert.equal(family('claude-sonnet-5-5[1m]'), 'sonnet');
-  assert.equal(family('<synthetic>'), null);
-});
 
 test('facts list sessions and subagents by cost, with the subagent brief and launch facts from its meta file', () => {
   const metas = { 'C:/p/s1/subagents/agent-a1.jsonl': { description: 'Prune branches', agentType: 'general-purpose', launchedWithDefaults: true, finished: false } };
@@ -75,18 +64,11 @@ test('facts list sessions and subagents by cost, with the subagent brief and lau
   assert.deepEqual(main.signals, ['models opus+fable', 'handed off']);
 });
 
-test('the seeded reference round-trips through its table, owner notes included', () => {
-  const rows = seedRows();
-  assert.deepEqual(parseReference(renderReference(rows)), rows);
-  assert.match(rows.find((r) => r.job === 'ci-cd').notes, /Fable/);
-  assert.equal(rows.find((r) => r.job === 'cleanup').default, 'sonnet (medium effort)');
-});
-
 test('init seeds the reference once and never overwrites the human edits', () => {
   assert.equal(initReference(home).created, true);
-  writeFileSync(referencePath(home), readFileSync(referencePath(home), 'utf8').replace('| triage | sweeps, triage and read-only research | sonnet |', '| triage | sweeps, triage and read-only research | haiku |'));
+  writeFileSync(referencePath(home), readFileSync(referencePath(home), 'utf8').replace('read-only research | sonnet (medium effort) |', 'read-only research | haiku |'));
   assert.equal(initReference(home).created, false);
-  assert.equal(parseReference(readFileSync(referencePath(home), 'utf8')).find((r) => r.job === 'triage').default, 'haiku');
+  assert.equal(parseReference(readFileSync(referencePath(home), 'utf8')).rows.find((r) => r.job === 'triage').default, 'haiku');
 });
 
 test('record appends outcomes, writes the evidence column and names a strong model on cheap work with its extra cost', () => {
@@ -103,7 +85,7 @@ test('record appends outcomes, writes the evidence column and names a strong mod
   assert.equal(m.kind, 'over');
   assert.equal(m.default, 'sonnet');
   assert.equal(m.cost, 7.5, 'fable list price is 4x sonnet, so sonnet would have cost a quarter');
-  const row = parseReference(readFileSync(referencePath(home), 'utf8')).find((r) => r.job === 'cleanup');
+  const row = parseReference(readFileSync(referencePath(home), 'utf8')).rows.find((r) => r.job === 'cleanup');
   assert.equal(row.evidence, 'sonnet 1 ok (12-10 to 12-10); fable 1 ok (12-10 to 12-10)');
   assert.equal(readFileSync(join(home, 'model-fit', 'outcomes.jsonl'), 'utf8').trim().split('\n').length, 2);
 });
@@ -190,7 +172,7 @@ test('the evidence moves a default down only with enough clean outcomes, and up 
   assert.equal(suggestion('sonnet', { sonnet: t(4, 2, 2), opus: t(3, 3) })?.family, 'opus');
 });
 
-const readTable = () => parseReference(readFileSync(referencePath(home), 'utf8'));
+const readTable = () => parseReference(readFileSync(referencePath(home), 'utf8')).rows;
 const row = (job) => readTable().find((r) => r.job === job);
 const writeLedger = (rows) => {
   mkdirSync(join(home, 'model-fit'), { recursive: true });
@@ -201,11 +183,53 @@ const ledgerText = () => readFileSync(join(home, 'model-fit', 'outcomes.jsonl'),
 test('the run never changes a default, with or without an owner note, and reports what the evidence points to', () => {
   const facts = ['1', '2', '3', '4', '5'].flatMap((n) => [unitFor(`c${n}`, 'haiku', 0.1), unitFor(`t${n}`, 'haiku', 0.1)]);
   const classified = facts.map((u) => ({ id: u.id, job: u.id.startsWith('c') ? 'cleanup' : 'triage', outcome: 'success' }));
-  const seeded = Object.fromEntries(seedRows().map((r) => [r.job, r]));
-  assert.ok(seeded.cleanup.notes && !seeded.triage.notes, 'one row with an owner note and one without');
+  const rows = seedRows().map((r) => (r.job === 'cleanup' ? { ...r, notes: 'mine' } : r));
+  writeFileSync(referencePath(home), renderReference(rows));
   const res = record({ home, facts, classified, date: '2026-12-10' });
-  assert.deepEqual(res.changes, ['cleanup', 'triage'].map((job) => `${job}: the evidence points to haiku (haiku 5/5 ok); the default stays ${seeded[job].default}`));
-  assert.deepEqual(readTable().map(({ evidence, ...rest }) => rest), seedRows().map(({ evidence, ...rest }) => rest));
+  assert.deepEqual(res.changes, ['cleanup', 'triage'].map((job) => `${job}: the evidence points to haiku (haiku 5/5 ok); the default stays sonnet (medium effort)`));
+  assert.deepEqual(readTable().map(({ evidence, ...rest }) => rest), rows.map(({ evidence, ...rest }) => rest));
+});
+
+test('a table an older version wrote, edited by hand, keeps every owner cell and limit, and a retired model is never suggested', async () => {
+  const old = [
+    '# Model fit',
+    '',
+    'Which model to give which job. `swf:maintenance` keeps the Evidence column. The nightly run rewrites everything outside the table.',
+    '',
+    'Models by price and strength: `haiku` < `sonnet` < `opus` < `fable`. Brief style is what worked.',
+    '',
+    'Limits (the owner, 2026-12-01): never max. No haiku for now.',
+    '- Retired: haiku',
+    '',
+    '| Job | Covers | Default | Brief style | Evidence (last 28 days) | Owner notes |',
+    '|---|---|---|---|---|---|',
+    '| cleanup | my wording | sonnet (high effort) | tight | none yet | Sonnet High. |',
+    '| my-own-job | mine | opus (xhigh effort) | open goal | none yet |  |',
+    '',
+  ].join('\r\n');
+  writeFileSync(referencePath(home), old);
+  const facts = ['1', '2', '3', '4', '5'].map((n) => unitFor(`c${n}`, 'haiku', 0.1));
+  const res = record({ home, facts, classified: facts.map((u) => ({ id: u.id, job: 'cleanup', outcome: 'success' })), date: '2026-12-10' });
+  assert.deepEqual(res.changes, [], 'five clean haiku runs, and haiku is retired');
+  const want = {
+    rows: [
+      { job: 'cleanup', covers: 'my wording', default: 'sonnet (high effort)', brief: 'tight', evidence: 'haiku 5 ok (12-10 to 12-10)', notes: 'Sonnet High.' },
+      { job: 'my-own-job', covers: 'mine', default: 'opus (xhigh effort)', brief: 'open goal', evidence: 'none yet', notes: '' },
+    ],
+    owned: 'Limits (the owner, 2026-12-01): never max. No haiku for now.\n- Retired: haiku',
+  };
+  assert.deepEqual(parseReference(readFileSync(referencePath(home), 'utf8')), want);
+  await rescore({ home, projectsDir: join(home, 'none'), gather: async () => ({ found: new Map(), lookups: 0, unread: 0 }) });
+  assert.deepEqual(parseReference(readFileSync(referencePath(home), 'utf8')), want);
+});
+
+test('the evidence compares efforts where the transcripts show one', () => {
+  const ran = (id, byEffort) => factsFromScan(scan([{ sessionId: id, title: id, main: transcript({ 'claude-opus-5-5': { calls: 3, dollars: 1 } }, { byEffort }), subagents: [] }]))[0];
+  const facts = [ran('a', { high: 1, low: 2 }), ran('b', { high: 3 }), ran('c', undefined)];
+  const classified = ['success', 'struggle', 'success'].map((outcome, i) => ({ id: 'abc'[i], job: 'feature', outcome }));
+  record({ home, facts, classified, date: '2026-12-10' });
+  assert.deepEqual(readLedger(home).map((r) => r.effort), ['low', 'high', null]);
+  assert.equal(row('feature').evidence, 'opus 1 ok (12-10 to 12-10); opus low 1 ok (12-10 to 12-10); opus high 0 ok, 1 struggled (12-10 to 12-10)');
 });
 
 test('a run for an older night, or with nothing to record, keeps the evidence the ledger holds', () => {

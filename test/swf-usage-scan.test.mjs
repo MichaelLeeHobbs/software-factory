@@ -46,8 +46,8 @@ test('weights tokens, counts a streamed reply once, and skips lines outside the 
   const usage = { input_tokens: 100, cache_creation_input_tokens: 1000, cache_read_input_tokens: 10000, output_tokens: 10 };
   transcript('work-a/s1.jsonl', [
     assistant('old', usage, { at: ago(48) }),
-    assistant('m1', usage),
-    assistant('m1', usage),
+    { ...assistant('m1', usage), effort: 'high' },
+    { ...assistant('m1', usage), effort: 'high' },
     'not json',
     { type: 'user', timestamp: ago(1), message: { content: 'hello' } },
   ]);
@@ -58,6 +58,7 @@ test('weights tokens, counts a streamed reply once, and skips lines outside the 
   assert.equal(g.weighted, 100 + 1250 + 1000 + 50);
   assert.equal(g.main.peakContext, 11100);
   assert.equal(g.main.userMsgs, 1);
+  assert.deepEqual(g.main.byEffort, { high: 1 });
   assert.equal(result.total, g.weighted);
 });
 

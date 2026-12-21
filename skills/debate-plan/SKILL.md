@@ -42,11 +42,11 @@ Write one shared brief before any agent starts. Every panel member reads it firs
 - when a screen is being replaced, the old screen's job inventory;
 - for a platform piece, its likely consumers over the next one to two years, each with its source (section 5).
 
-For a whole system, have one agent (`Explore`, or the fast model) map how it works today before the panels start. If grounding finds a real defect, it gets its own card (with the verbs, on the human's yes); fix it only if the human says so. Sensitive data shown to the wrong audience goes to the top.
+For a whole system, have one agent (`Explore`, or the `triage` job's pick) map how it works today before the panels start. If grounding finds a real defect, it gets its own card (with the verbs, on the human's yes); fix it only if the human says so. Sensitive data shown to the wrong audience goes to the top.
 
 ## 3. Panels
 
-Each brief opens with who the agent is, what their day looks like and what they fight for. [Panels](references/panels.md) has the casting guide, the brief template and the word caps. Panel members and the chair run on the configured model; fact-finding agents run as `Explore` or on the fast model.
+Each brief opens with who the agent is, what their day looks like and what they fight for. [Panels](references/panels.md) has the casting guide, the brief template and the word caps. Panel members and the chair run on the `design` job's pick, reviewers on the `review` job's; fact-finding agents run as `Explore` or on the `triage` job's.
 
 - **Builders (3 to 5):** the maintainer, a designer when there is a screen, the operator or data owner, always one skeptic who argues what not to build, and for a platform piece the product owner's future, who argues for its coming consumers.
 - **Users (2 to 3, whenever there is a screen):** real users of this product, cast with their day and stakes.
