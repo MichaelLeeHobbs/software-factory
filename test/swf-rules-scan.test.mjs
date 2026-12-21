@@ -171,7 +171,7 @@ test('dependency commands: changes count, plain installs and other verbs do not'
     assert.equal(isDependencyCommand(c), false, c);
 });
 
-test('tool-facts: prose or a brief that adds or removes a "can\'t" matches; code, and prose without one, do not (#361)', () => {
+test('tool-facts: prose, a brief or a message to a session that adds or removes a "can\'t" matches; code, and prose without one, do not (#361, #380)', () => {
   const call = (name, input) => RULES['tool-facts'].call({ name, input });
   assert.equal(call('Write', { file_path: 'C:/n/note.md', content: "twg can't set priority" }), 'Write note.md');
   assert.equal(call('Edit', { file_path: 'D:/r/docs/a.md', old_string: 'gh cannot list them', new_string: 'gh lists them' }), 'Edit a.md', 'retiring a fact');
@@ -181,6 +181,25 @@ test('tool-facts: prose or a brief that adds or removes a "can\'t" matches; code
   assert.equal(call('Write', { file_path: 'D:/r/bin/a.mjs', content: "throw new Error(\"can't start\")" }), null, 'code');
   assert.equal(call('Write', { file_path: 'C:/n/note.md', content: 'twg sets priority' }), null);
   assert.equal(call('Agent', { prompt: 'Review the diff.' }), null);
+  for (const name of ['SendMessage', 'mcp__ccd_session_mgmt__send_message']) {
+    assert.equal(call(name, { message: "Blocked: gh can't merge it" }), 'message to a session', name);
+    assert.equal(call(name, { message: 'Merged.' }), null, name);
+    assert.equal(call(name, {}), null, name);
+  }
+  assert.equal(call('mcp__chat__send_message', { message: "I can't make it" }), null, 'a chat message to a person');
+  for (const [name, command, matches] of [
+    ['Bash', "cat >> notes/ledger.md <<'EOF'\ntwg can't set it\nEOF", true],
+    ['Bash', 'cat >> "C:/my notes/ledger.md" <<EOF\ntwg cannot set it\nEOF', true],
+    ['Bash', 'echo "twg can\'t set it" | tee -a notes.md', true],
+    ['Bash', `node -e "const f='ledger.md'; require('fs').appendFileSync(f, 'twg cannot set it')"`, true],
+    ['PowerShell', 'Add-Content -Path .\\ledger.md -Value "twg cannot set it"', true],
+    ['Bash', 'grep -rn "cannot" rules/rules.md', false],
+    ['Bash', 'grep -rn "cannot" rules/rules.md > "$S/hits.txt"', false],
+    ['Bash', 'git commit -m "say why twg cannot set it, in notes.md"', false],
+    ['Bash', "cat > a.mjs <<'EOF'\nthrow new Error('cannot start');\nEOF", false],
+    ['Bash', 'echo "twg sets it" >> notes.md', false],
+    ['Bash', `node -e "xs.map(f=>'README.md'); throw new Error('cannot')"`, false],
+  ]) assert.equal(call(name, { command }), matches ? `${name} write to a doc` : null, command);
 });
 
 test('machine-load: text that starts several processes running a loop that only burns CPU matches; a near miss in any one of the three does not (#292)', () => {
@@ -513,7 +532,7 @@ test('raw twg writes count unless their session logged a gap of the same form, a
   assert.match(renderMarkdown(unreadable), /: 5, and the gap log couldn't be read/);
 });
 
-test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
+test('the CLI writes <local date>.json into --out, counts nothing in an empty projects folder, and exits 1 on a missing one, and 2 on a missing or bad value', () => {
   transcript('p/s5.jsonl', [bash('pnpm add a')]);
   const out = join(work, 'out');
   const run = runScript(SCRIPT, ['--projects', projects, '--out', out]);
@@ -521,5 +540,19 @@ test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument
   assert.match(run.stdout, /On-demand rules, last 168h/);
   assert.equal(existsSync(join(out, `${localDate()}.json`)), true);
   assert.equal(JSON.parse(readFileSync(join(out, `${localDate()}.json`), 'utf8')).rules.deps.missed, 1);
-  assert.equal(runScript(SCRIPT, ['--hours', '0']).status, 2);
+  const none = join(work, 'none');
+  mkdirSync(none);
+  const empty = runScript(SCRIPT, ['--projects', none, '--out', out]);
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.match(empty.stdout, /^# On-demand rules, last 168h: 0 transcripts/);
+  const gone = runScript(SCRIPT, ['--projects', join(work, 'gone'), '--out', join(work, 'gone-out')]);
+  assert.equal(gone.status, 1);
+  assert.match(gone.stderr, /^Scan failed: no projects folder at .*gone/);
+  assert.equal(gone.stdout, '');
+  assert.equal(existsSync(join(work, 'gone-out')), false);
+  for (const [args, why] of [[['--hours', '0'], /^--hours needs a positive number/], [['--hours'], /^--hours needs a value/], [['--out'], /^--out needs a value/]]) {
+    const r = runScript(SCRIPT, args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, why);
+  }
 });

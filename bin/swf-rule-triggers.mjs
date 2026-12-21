@@ -188,11 +188,21 @@ function bareReviewBrief({ name, input }) {
   return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
 }
 
-// Prose that writes or removes text holding a "can't" (issue #361): a doc, note, ledger or memory file, or a session's or subagent's brief.
+// Prose that writes or removes text holding a "can't" (issue #361): a doc, note, ledger or memory file, by an edit or a
+// shell command, a session's or subagent's brief, or a message to another session.
 const CANT = /\bcan['’]?t\b|\bcannot\b|\bcan no longer\b/i;
 export const PROSE = /\.(md|mdx|txt)$/i;
+// A shell or inline Node write to a Markdown file (#380). A .txt target is left out: in a shell that is a log.
+const MD_PATH = '(?:"[^"\\n]{0,300}\\.mdx?"|\'[^\'\\n]{0,300}\\.mdx?\'|[^\\s"\';|&<>()]{1,300}\\.mdx?(?![\\w.]))';
+const SHELL_PROSE = new RegExp(`(?<!=)>>?\\s{0,5}${MD_PATH}|\\b(?:tee|Add-Content|Set-Content|Out-File)\\b[^\\n;|]{0,200}?${MD_PATH}`, 'i');
+const SCRIPT_WRITE = /\b(?:append|write)File(?:Sync)?\s{0,5}\(/;
+const writesProse = (command) => SHELL_PROSE.test(command) || (SCRIPT_WRITE.test(command) && /\.mdx?\b/i.test(command));
+const MESSAGES = /^SendMessage$|(?:^|__)ccd_session_mgmt__send_message$/;
 function cantClaim(c) {
   const input = c.input ?? {};
+  const command = shellCommand(c);
+  if (command) return CANT.test(command) && writesProse(command) ? `${c.name} write to a doc` : null;
+  if (MESSAGES.test(String(c.name ?? ''))) return typeof input.message === 'string' && CANT.test(input.message) ? 'message to a session' : null;
   const edits = Array.isArray(input.edits) ? input.edits : [input];
   const texts = (key) => edits.map((e) => e?.[key]).filter((t) => typeof t === 'string');
   if (PROSE.test(editedPath(c))) return [...texts('content'), ...texts('new_string'), ...texts('old_string')].some((t) => CANT.test(t)) ? fileLabel(c) : null;

@@ -145,7 +145,7 @@ function partialAnswer(r) {
 
 function main(argv) {
   const args = [...argv];
-  if (!args.length) throw new TwgError('Usage: twg-json.mjs <twg args...> | --file <saved output>', EXIT.usage);
+  if (!args.length || (args[0] === '--file' && !args[1])) throw new TwgError('Usage: twg-json.mjs <twg args...> | --file <saved output>', EXIT.usage);
   if (args.length === 1 && existsSync(args[0]) && statSync(args[0]).isFile()) args.unshift('--file');
   const result = args[0] === '--file' ? normalize(parseTwgOutput(readFileSync(args[1], 'utf8'))) : twgJson(args);
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');

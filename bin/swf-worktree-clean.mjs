@@ -68,7 +68,7 @@ export function worktreeClean(dir, { extra = [], timeout = 60000 } = {}) {
 }
 
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env) {
-  if (argv.length !== 1 || argv[0].startsWith('--')) {
+  if (argv.length !== 1 || !argv[0] || argv[0].startsWith('--')) {
     err('usage: swf-worktree-clean.mjs <worktree>');
     return EXIT.usage;
   }

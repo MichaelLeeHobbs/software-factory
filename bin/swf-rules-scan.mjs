@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { exitTable, isMain, localDate } from './swf-cli.mjs';
@@ -391,6 +391,7 @@ if (isMain(import.meta.url)) {
     console.log(USAGE);
   } else {
     try {
+      if (!existsSync(opts.projectsDir)) throw new Error(`no projects folder at ${opts.projectsDir}`);
       const outDir = opts.outDir ?? defaultOutDir();
       const result = await scanRules(opts);
       const outFile = join(outDir, `${localDate()}.json`);

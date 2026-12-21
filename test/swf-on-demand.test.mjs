@@ -261,14 +261,14 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
   }
 });
 
-test('it runs before shell calls, file writes, and session and subagent starts, after shell calls, reads, searches and listings, and after a compaction', () => {
+test('it runs before shell calls, file writes, session and subagent starts, and messages to a session, after shell calls, reads, searches and listings, and after a compaction', () => {
   const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   const ours = (event) => hooks[event].find((h) => h.hooks.some((x) => x.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs"'));
   const matches = (event, tools) => tools.filter((t) => new RegExp(ours(event).matcher).test(t));
   const before = GUARDS.at(-1);
   assert.equal(before.hook, 'swf-on-demand', 'last, so no guard after it can drop the rule it recorded as sent');
-  assert.deepEqual(['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'TaskStop', 'mcp__x__Write', 'Agent', 'Task', 'mcp__ccd_session__start_session', 'start_session', 'restart_session', 'mcp__ccd_session__dismiss_task'].filter((t) => before.tools.test(t)), [
-    'Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'mcp__ccd_session__start_session', 'start_session',
+  assert.deepEqual(['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'TaskStop', 'mcp__x__Write', 'Agent', 'Task', 'mcp__ccd_session__start_session', 'start_session', 'restart_session', 'mcp__ccd_session__dismiss_task', 'SendMessage', 'mcp__ccd_session_mgmt__send_message'].filter((t) => before.tools.test(t)), [
+    'Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'mcp__ccd_session__start_session', 'start_session', 'SendMessage', 'mcp__ccd_session_mgmt__send_message',
   ]);
   assert.deepEqual(matches('PostToolUse', ['Bash', 'PowerShell', 'Read', 'Grep', 'Glob', 'mcp__x__list_sessions', 'Write', 'mcp__x__get_session', 'mcp__x__unlist_me']), ['Bash', 'PowerShell', 'Read', 'Grep', 'Glob', 'mcp__x__list_sessions']);
   assert.equal(ours('SessionStart').matcher, 'compact');

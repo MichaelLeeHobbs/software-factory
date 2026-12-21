@@ -87,7 +87,7 @@ test('a staged rename lists its new path once, not the old path as a separate en
   assert.deepEqual(worktreeClean(wt).changes, ['b.txt']);
 });
 
-test("a folder that isn't a repo, or doesn't exist, can't be checked: exit 1", () => {
+test("a missing or empty argument, a folder that isn't a repo, or one that doesn't exist, can't be checked: exit 1", () => {
   const plain = mkdtempSync(join(tmpdir(), 'swf-worktree-clean-plain-'));
   try {
     assert.equal(run([plain]).code, 1);
@@ -97,5 +97,9 @@ test("a folder that isn't a repo, or doesn't exist, can't be checked: exit 1", (
   const gone = run([join(dir, 'nope')]);
   assert.equal(gone.code, 1);
   assert.match(gone.err, /does not exist/);
-  assert.equal(run([]).code, 1);
+  for (const args of [[], ['']]) {
+    const r = run(args);
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^usage: swf-worktree-clean\.mjs/);
+  }
 });

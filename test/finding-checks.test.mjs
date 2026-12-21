@@ -137,33 +137,6 @@ test('alternate syntax: verdictMismatches names each spelling a check that reads
   ]);
 });
 
-// Entry points with no test yet named for empty or missing input; this list only shrinks (#358).
-const BOUNDARY_GAPS = [
-  'bin/batch-check.mjs',
-  'bin/jira-claude-session.mjs',
-  'bin/swf-branch-prune.mjs',
-  'bin/swf-capacity.mjs',
-  'bin/swf-load.mjs',
-  'bin/swf-model-fit.mjs',
-  'bin/swf-pages.mjs',
-  'bin/swf-quickref.mjs',
-  'bin/swf-readme.mjs',
-  'bin/swf-rules-scan.mjs',
-  'bin/swf-unpushed.mjs',
-  'bin/swf-worktree-clean.mjs',
-  'bin/swf-worktree-remove.mjs',
-  'bin/twg-json.mjs',
-  'bin/upkeep-append.mjs',
-  'bin/upkeep-due.mjs',
-  'bin/upkeep-find-reinvention.mjs',
-  'bin/upkeep-plan.mjs',
-  'bin/upkeep-probe.mjs',
-  'bin/upkeep-prove.mjs',
-  'bin/upkeep-spend.mjs',
-  'hooks/pre-tool-use.mjs',
-  'evals/corrections/run.mjs',
-];
-
 // A script's own tests are `test/<stem>.test.mjs` and `test/<stem>-*.test.mjs`; an eval's stem is its folder. A
 // mention in another script's test doesn't count: it rarely runs this script on empty input.
 const ownTestStem = (script) => (script.startsWith('evals/') ? script.split('/')[1] : script.split('/').at(-1).replace(/\.mjs$/, ''));
@@ -179,11 +152,10 @@ test('boundary input: every script entry point has a test for empty or missing i
   };
   const gaps = entryPoints().filter((f) => !tested(f));
   assert.deepEqual(
-    gaps.filter((f) => !BOUNDARY_GAPS.includes(f)),
+    gaps,
     [],
     'Add a test named for empty or missing input (no arguments, an empty file or list, a missing file or field) and, where the script takes a list, one item.',
   );
-  assert.deepEqual(BOUNDARY_GAPS.filter((f) => !gaps.includes(f)), [], 'These now have a boundary test: take them off BOUNDARY_GAPS.');
 });
 
 // A test that only checks a failure exited non-zero passes when it fails for the wrong reason.

@@ -214,7 +214,7 @@ test('a repo with no remote compares against its local main', () => {
   assert.deepEqual(localOnlyCommits({ dir: local }).commits, []);
 });
 
-test("a folder that isn't a repo, or has no base branch, can't be checked: exit 1", () => {
+test("a missing or empty folder argument, a folder that isn't a repo, or one with no base branch, can't be checked: exit 1", () => {
   const plain = mkdtempSync(join(dir, 'plain-'));
   const r = cli(plain);
   assert.equal(r.status, 1);
@@ -226,5 +226,9 @@ test("a folder that isn't a repo, or has no base branch, can't be checked: exit 
   const r3 = cli(wt);
   assert.equal(r3.status, 1);
   assert.match(r3.stderr, /no base branch/);
-  assert.equal(cli().status, 1);
+  for (const args of [[], ['']]) {
+    const r4 = cli(...args);
+    assert.equal(r4.status, 1);
+    assert.match(r4.stderr, /^usage: swf-unpushed\.mjs <dir>/);
+  }
 });
