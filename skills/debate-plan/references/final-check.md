@@ -46,7 +46,8 @@ R2 skeptic rebuttal -> maintainer: bulk action has no undo, a misclick clears 20
    the later one says it depends on the earlier.
 3. **Every decision has a default and its premises.** Each numbered decision has a "Default:" with a
    concrete answer, and a "Rests on:" whose every fact is marked checked (with where) or not verified.
-   "It depends" or "your call" fails.
+   "It depends" or "your call" fails, and so does a fact about who does a job or what they may do
+   marked checked against code alone, with no human or doc cited.
 4. **Every convention break is a decision.** For each slice, compare what it builds with the pattern in
    its sheet row. Any departure (a new component where the sheet names one, a route that skips the named
    auth pattern, a new table where the sheet says extend) must appear as a numbered decision. A departure

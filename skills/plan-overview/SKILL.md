@@ -59,6 +59,7 @@ That is when the read of a page you don't own doesn't say "writer", a publish is
 | Section | Holds |
 | --- | --- |
 | `summary` | What the plan is, in one paragraph. Chips: status, round, cards filed or not, slices, waves, new tables. The timestamp with its timezone, read from the clock |
+| `premises` | Up to 5 lines of what the plan takes as given about the world: the real actors (who holds each job, what they may and must never do), the product direction, and what this replaces. Each is tagged `assumed`, `from the human (<date>)`, `from docs` or `from code`, every `assumed` line first. A claim about who does a job is never tagged `from code` alone ([why](../shape-plan/SKILL.md#1-listen-then-play-it-back)) |
 | `why-now` | The reason, with real numbers |
 | `how-it-works` | The mechanism as an inline SVG (load `artifact-diagramming` to draw it): what moves between which parts, new parts drawn as the key shows. One line: the key change |
 | `assumptions` | The 3 to 5 choices the design rests on, the weakest first: the choice, what it rests on, what changes if it is wrong |
@@ -72,7 +73,7 @@ That is when the read of a page you don't own doesn't say "writer", a publish is
 | `where-it-lives` | Repo, branch, paths, epic. Before filing, say the cards aren't filed yet |
 
 - **Nothing is invented, and every number names its source:** a file, a query, a card, or the human.
-- **No section is dropped.** One with nothing to say says so in a few words ("No new tables"); one the plan hasn't reached says "Not settled yet"; on a page built from an epic, one the epic doesn't cover (often the assumptions, user stories or failure modes) says "Not recorded on the epic".
+- **No section is dropped.** One with nothing to say says so in a few words ("No new tables"); one the plan hasn't reached says "Not settled yet"; on a page built from an epic, one the epic doesn't cover (often the premises, assumptions, user stories or failure modes) says "Not recorded on the epic".
 - **Slices:** before filing, each holds its own detail, collapsed (goal, files it owns, acceptance, needs). At filing, a link to its card replaces that detail, so the page and the card can't disagree. A plan kept in pushed files links to those files from the start.
 
 ## During the build
@@ -98,6 +99,7 @@ After each publish, `read` the page (without the Artifact tool, the file you wro
 
 - every section in the table above is there, in that order, with something in it;
 - no `{{` is left, and no slice shows both its forms;
+- the premises are 5 lines or fewer, each with its tag, and no `assumed` line comes after another kind;
 - the timestamp moved, and the round too when this was one;
 - the link in the draft or the brief is the link you published, if you published one.
 

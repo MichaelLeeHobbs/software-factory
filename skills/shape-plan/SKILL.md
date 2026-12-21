@@ -25,6 +25,8 @@ Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI o
 
 ## 1. Listen, then play it back
 
+**Already planned?** Before any other groundwork, `search` the tracker for the request's nouns (the feature, screen, table or job it names, and their synonyms): the open cards and epics, and those finished recently. Read every match, an epic's brief and children included. A match means extending that plan, its epic and its overview page, not starting a second one: say which plan it is and what this request adds to it. A near match you can't place is your first question.
+
 Before proposing anything, read what exists in the code and say back, in a few lines: what you understood the human wants, in their terms; what is there today, with file paths, and where it diverges; what you'd need to know to go further.
 
 **From a formed idea:** when started with an idea from `swf:form-idea` (its slug, and the repo it is in when that is another):
@@ -36,6 +38,8 @@ Before proposing anything, read what exists in the code and say back, in a few l
 The human's vision drives the design. When they explain how they see it ("the worker handles the parsing, the app only gets JSON"), restate it as rules and check every later idea against them.
 
 **Horizon.** Before scoping, say in two lines who will use this in a year or two and where that comes from: a formed idea's `idea.md`, the card's context, the product direction (the [systems map](../form-idea/references/systems-map.md), when there is one), or what it replaces. The example or customer that started the request is the first case, not the boundary, unless the human says so. Unknown: ask, as your first question.
+
+**Premises.** Ask for them with the Horizon, before round 1's draft and before any debate-plan panel runs: the real actors (who holds each job, what they may and must never do), the product direction, and what this replaces. Tag each by where it came from: `from the human (<date>)`, `from docs`, `from code`, or `assumed`. Who does a job is a fact about people: a `checked` claim about it cites the human or a doc (a user story, a runbook), never code alone, since seeded roles and permission names show what the code allows, not who does the work. A premise the human doesn't know becomes a question on the plan, not a blocker. They are the overview page's [premises](../plan-overview/SKILL.md#what-each-section-holds).
 
 **Big ask? Push back first.** When the request is large or bold ("rewrite X", "make it 10x faster"), say how realistic it is, what it would cost and what you'd cut, before scoping. Agree the ambition level: "minimal change" (default) or "exploratory, be bold".
 
@@ -56,7 +60,7 @@ Once the plan needs more than one card, end each round that changed it by runnin
 ## 3. Bring in other skills when they earn it
 
 - **`swf:thinking`** when the option space is open (brainstorm mode) or one either/or is expensive to get wrong (steelman mode).
-- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the vision rules, the Horizon lines and the conventions sheet word for word, and the overview page's link, or say there is none yet. Bring its report back in the short-loop shape; the full report stays in the draft, with the page's link it hands back.
+- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the vision rules, the Horizon lines, the premises with their tags and the conventions sheet word for word, and the overview page's link, or say there is none yet. Bring its report back in the short-loop shape; the full report stays in the draft, with the page's link it hands back.
 - **`swf:explore`** when the goal is a number and the path to it is unknown ("cut load time 80%", "halve the test suite"): the plan becomes an explore card, and the distill cards come later. Steps 5 to 7 then take the [explore branch](#explore-card-instead).
 - **Project skills for grounding:** the UI, route, schema or worker skill tells you what is cheap and what is expensive here. Read them before sizing.
 - **`swf:triage-card`** for existing cards the idea touches: fold them in, supersede them or leave them, and say which.
