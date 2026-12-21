@@ -19,11 +19,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { configPath, expandHome, readConfig } from './swf-config.mjs';
-import { isMain, localDate } from './swf-cli.mjs';
+import { exitTable, isMain, localDate } from './swf-cli.mjs';
 
 export const TYPES = ['general', 'scoped', 'send-it', 'global'];
-export const EXIT_OPEN_ROWS = 2;
-export const EXIT_LEDGER_HELD = 3;
+export const EXIT = exitTable({ ok: 0, failed: 1, openRows: 2, ledgerHeld: 3 }, { aliases: { usage: 'failed' } });
+export const EXIT_OPEN_ROWS = EXIT.openRows;
+export const EXIT_LEDGER_HELD = EXIT.ledgerHeld;
 const CLOSED_STATE = /^(closed|handed over|handed off)\b/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FROM_RE = /\bfrom (\d{4}-\d{2}-\d{2}\/[a-z0-9-]+)/gi;
@@ -513,10 +514,10 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
     switch (command) {
       case 'home':
         print({ home });
-        return 0;
+        return EXIT.ok;
       case 'name':
         print(managerName({ type: opts.type, scope: opts.scope, date, home }));
-        return 0;
+        return EXIT.ok;
       case 'create':
         try {
           print(createLedger({ type: opts.type, scope: opts.scope, owner: opts.owner, date, home, takeOver: opts['take-over'] }));
@@ -524,29 +525,29 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
           if (!(e instanceof LedgerHeldError)) throw e;
           print({ held: e.held });
           err(e.message);
-          return EXIT_LEDGER_HELD;
+          return EXIT.ledgerHeld;
         }
-        return 0;
+        return EXIT.ok;
       case 'open':
         print(openRows({ home, date, type: opts.type, scope: opts.scope }));
-        return 0;
+        return EXIT.ok;
       case 'can-archive': {
         const result = archiveCheck({ home, owner: opts.owner, ledger: opts.ledger });
         print(result);
-        if (result.mayArchive) return 0;
+        if (result.mayArchive) return EXIT.ok;
         err(`Refused: ${result.open.length} open row(s): ${result.open.map((r) => r.card || r.session || '?').join('; ')}. Hand them to a general manager first (references/handover.md).`);
-        return EXIT_OPEN_ROWS;
+        return EXIT.openRows;
       }
       case 'close-ask':
         print(closeAsk({ home, owner: opts.owner, ask: opts.ask, how: opts.how, time: clock() }));
-        return 0;
+        return EXIT.ok;
       case 'record-session':
         print(recordSession({ home, owner: opts.owner, role: opts.role, session: opts.session, title: opts.title, time: clock() }));
-        return 0;
+        return EXIT.ok;
       case 'lookup-session': {
         const gone = (opts.gone ?? '').split(',').map((s) => s.trim()).filter(Boolean);
         print(lookupSession({ home, owner: opts.owner, role: opts.role, date, gone }));
-        return 0;
+        return EXIT.ok;
       }
       case 'due-picks': {
         const now = opts.now === undefined ? new Date() : new Date(opts.now);
@@ -554,7 +555,7 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
         const result = duePicks({ home, owner: opts.owner, config: readConfig(configPath(env)), now });
         print(result);
         if (result.warning) err(result.warning);
-        return 0;
+        return EXIT.ok;
       }
       default:
         throw new UsageError(
@@ -563,7 +564,7 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
     }
   } catch (e) {
     err(e.message);
-    return 1;
+    return e instanceof UsageError ? EXIT.usage : EXIT.failed;
   }
 }
 

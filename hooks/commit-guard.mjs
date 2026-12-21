@@ -15,7 +15,7 @@ const SHELLS = new Set(['Bash', 'PowerShell']);
 const NOT_A_COMMIT = new Set(['-h', '--help', '--dry-run']);
 const STATUS_LINES = 40;
 
-const commitCall = (command, cwd) =>
+export const commitCall = (command, cwd) =>
   commandsWithDir(command, cwd)
     .map(({ words, dir }) => gitCall(words, dir))
     .find((call) => call?.verb === 'commit' && !call.args.some((a) => NOT_A_COMMIT.has(a))) ?? null;

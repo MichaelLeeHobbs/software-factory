@@ -2,10 +2,12 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { globToRegExp, isMain } from './swf-cli.mjs';
+import { exitTable, globToRegExp, isMain } from './swf-cli.mjs';
 
 export { BITBUCKET_CI_WAIT_DEFAULT } from './swf-wait-bitbucket-logic.mjs';
 import { BITBUCKET_CI_WAIT_DEFAULT } from './swf-wait-bitbucket-logic.mjs';
+
+const EXIT = exitTable({ ok: 0, notFound: 1, usage: 2 });
 export const GITHUB_CI_WAIT_DEFAULT = 'gh pr checks <n> --watch --fail-fast';
 
 const HEADING = /^##\s+Factory profile\s*$/i;
@@ -778,37 +780,37 @@ function main(argv) {
     else if (argv[i] === '--head' && argv[i + 1]) head = argv[++i];
     else if (argv[i] === '--help' || argv[i] === '-h') {
       process.stdout.write(USAGE);
-      return 0;
+      return EXIT.ok;
     } else {
       process.stderr.write(`swf-profile: unknown argument \`${argv[i]}\`\n${USAGE}`);
-      return 2;
+      return EXIT.usage;
     }
   }
   if (branchOnly && (gate || base !== undefined || head !== undefined)) {
     process.stderr.write(`swf-profile: --base-branch goes alone\n${USAGE}`);
-    return 2;
+    return EXIT.usage;
   }
   if (fromOrigin && gate) {
     process.stderr.write(`swf-profile: --gate always reads origin; --origin goes without it\n${USAGE}`);
-    return 2;
+    return EXIT.usage;
   }
   if ((base !== undefined || head !== undefined) && !gate) {
     process.stderr.write(`swf-profile: --base and --head go with --gate\n${USAGE}`);
-    return 2;
+    return EXIT.usage;
   }
   if (repo && !existsSync(repo)) {
     process.stderr.write(`swf-profile: no such directory: ${repo}\n`);
-    return 2;
+    return EXIT.usage;
   }
   if (branchOnly) {
     const branch = baseBranch(repo, { origin: fromOrigin, fetch: fromOrigin });
     if (!branch) process.stderr.write('swf-profile: no `base branch` in the profile and origin has no default branch\n');
     else process.stdout.write(`${branch}\n`);
-    return branch ? 0 : 1;
+    return branch ? EXIT.ok : EXIT.notFound;
   }
   const result = gate ? readGate(repo, { base, head }) : fromOrigin ? readOriginProfile(repo) : readProfile(repo);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  return result.ok ? 0 : 1;
+  return result.ok ? EXIT.ok : EXIT.notFound;
 }
 
 if (isMain(import.meta.url)) {

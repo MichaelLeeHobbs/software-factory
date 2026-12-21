@@ -12,10 +12,11 @@
 import { createReadStream, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { appRecords, runningSessions } from './swf-sessions.mjs';
 
-export const EXIT_OWNED = 2;
+export const EXIT = exitTable({ ok: 0, failed: 1, owned: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT_OWNED = EXIT.owned;
 
 const RECORD_PATHS = [
   ['cwd', (r) => [r.cwd]],
@@ -176,28 +177,28 @@ export async function main(argv, out = (s) => process.stdout.write(s + '\n'), er
       opts.projectsDir = argv[++i];
       if (!opts.projectsDir) {
         err('--projects needs a value.');
-        return 1;
+        return EXIT.usage;
       }
     } else if (argv[i].startsWith('--')) {
       err(`unknown argument ${argv[i]}. ${USAGE}`);
-      return 1;
+      return EXIT.usage;
     } else paths.push(argv[i]);
   }
   if (paths.length === 0) {
     err(USAGE);
-    return 1;
+    return EXIT.usage;
   }
   try {
     const result = await worktreeOwners(paths, opts);
     out(JSON.stringify(result, null, 2));
     if (result.unknown.length > 0) {
       err(`ownership is unknown: ${result.unknown.join('; ')}.`);
-      return 1;
+      return EXIT.failed;
     }
-    return result.worktrees.some((w) => w.owners.length > 0) ? EXIT_OWNED : 0;
+    return result.worktrees.some((w) => w.owners.length > 0) ? EXIT.owned : EXIT.ok;
   } catch (e) {
     err(`could not check: ${e?.message ?? e}`);
-    return 1;
+    return EXIT.failed;
   }
 }
 

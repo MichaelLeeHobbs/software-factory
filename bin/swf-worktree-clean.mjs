@@ -10,10 +10,11 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { globToRegExp, isMain } from './swf-cli.mjs';
+import { exitTable, globToRegExp, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 
-export const EXIT_NOT_CLEAN = 2;
+export const EXIT = exitTable({ ok: 0, failed: 1, notClean: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT_NOT_CLEAN = EXIT.notClean;
 
 // A folder counts only when an ignore pattern names the folder itself. `--ignored=matching` lists a folder that
 // merely holds ignored files (tmp/ with a note beside a log) path by path instead of as one folder.
@@ -69,16 +70,16 @@ export function worktreeClean(dir, { extra = [], timeout = 60000 } = {}) {
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env) {
   if (argv.length !== 1 || argv[0].startsWith('--')) {
     err('usage: swf-worktree-clean.mjs <worktree>');
-    return 1;
+    return EXIT.usage;
   }
   try {
     const extra = readConfig(configPath(env)).maintenance?.disposableIgnored ?? [];
     const result = worktreeClean(argv[0], { extra });
     out(JSON.stringify(result, null, 2));
-    return result.clean ? 0 : EXIT_NOT_CLEAN;
+    return result.clean ? EXIT.ok : EXIT.notClean;
   } catch (e) {
     err(e instanceof CleanError ? e.message : `could not check: ${e?.message ?? e}`);
-    return 1;
+    return EXIT.failed;
   }
 }
 

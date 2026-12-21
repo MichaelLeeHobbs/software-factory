@@ -23,14 +23,16 @@
 import { lstatSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { isMain, localDate } from './swf-cli.mjs';
+import { exitTable, isMain, localDate } from './swf-cli.mjs';
 import { expandHome } from './swf-config.mjs';
 import { appRecord, appRecords } from './swf-sessions.mjs';
 import { asUserEntry, blocks, forEachEntry, isHandback, isOwnText, isTool, peerSession, readTitle, resultText, transcriptFiles, transcriptInfo, transcriptsNamed, userTexts } from './swf-transcripts.mjs';
 
 export class ExtractError extends Error {}
+class ExtractUsageError extends ExtractError {}
 
-export const EXIT_IN_REPO = 2;
+export const EXIT = exitTable({ ok: 0, failed: 1, inRepo: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT_IN_REPO = EXIT.inRepo;
 
 const USAGE = `usage:
   swf-session-extract.mjs --session <local_ or CLI session id> --out <folder> [--projects <dir>]
@@ -752,7 +754,7 @@ const asRegExp = (pattern) => {
   try {
     return new RegExp(pattern, 'im');
   } catch (err) {
-    throw new ExtractError(`--calls is not a valid regular expression: ${err.message}`);
+    throw new ExtractUsageError(`--calls is not a valid regular expression: ${err.message}`);
   }
 };
 
@@ -765,7 +767,7 @@ function parseArgs(argv) {
     const name = argv[i].replace(/^--/, '');
     if (argv[i].startsWith('--') && FLAGS.includes(name)) opts[name] = true;
     else if (argv[i].startsWith('--') && VALUED.includes(name) && argv[i + 1]) opts[name] = argv[++i];
-    else throw new ExtractError(`unknown argument or missing value: \`${argv[i]}\`\n${USAGE}`);
+    else throw new ExtractUsageError(`unknown argument or missing value: \`${argv[i]}\`\n${USAGE}`);
   }
   return opts;
 }
@@ -775,7 +777,7 @@ const notFoundLine = (notFound) => (notFound.length ? `Not found:\n${notFound.ma
 const sinceTime = (since) => {
   if (since === undefined) return undefined;
   const time = Date.parse(since);
-  if (Number.isNaN(time)) throw new ExtractError(`--since is not a time: \`${since}\`\n${USAGE}`);
+  if (Number.isNaN(time)) throw new ExtractUsageError(`--since is not a time: \`${since}\`\n${USAGE}`);
   return time;
 };
 
@@ -802,40 +804,40 @@ export async function main(argv, { out = (s) => process.stdout.write(`${s}\n`), 
     if (opts['check-out']) {
       const inside = insideGitRepo(opts['check-out']);
       out(inside ? 'inside a git repo, or it could not be decided: do not write private text there' : 'outside every git repo');
-      return inside ? EXIT_IN_REPO : 0;
+      return inside ? EXIT.inRepo : EXIT.ok;
     }
-    if (opts.human ? opts.out || opts.agent || opts.list || !opts.session : opts.since) throw new ExtractError(`--human goes with --session, and --since with --human; --human takes no --out, --agent or --list\n${USAGE}`);
+    if (opts.human ? opts.out || opts.agent || opts.list || !opts.session : opts.since) throw new ExtractUsageError(`--human goes with --session, and --since with --human; --human takes no --out, --agent or --list\n${USAGE}`);
     if (opts.list) {
       const days = Number(opts.days);
       const { skill, calls } = opts;
-      if (!(skill || calls) || !Number.isInteger(days) || days < 1) throw new ExtractError(`--list needs --skill <name> or --calls <regex>, and --days <whole number above 0>\n${USAGE}`);
+      if (!(skill || calls) || !Number.isInteger(days) || days < 1) throw new ExtractUsageError(`--list needs --skill <name> or --calls <regex>, and --days <whole number above 0>\n${USAGE}`);
       const except = [process.env.CLAUDE_CODE_SESSION_ID, ...(opts.except ?? '').split(',')].filter(Boolean);
       const { sessions, leftOut, unreadable } = await findSessions({ skill, calls: calls && asRegExp(calls), except, days, projectsDir });
       for (const s of sessions) out(`${s.id}  ${localDate(new Date(s.at))}  ${s.title}${calls ? callCount(s.calls) : ''}`);
       if (!sessions.length) out(`No session ${[skill && `loaded ${skill}`, calls && `made a call matching ${calls}`].filter(Boolean).join(' and ')} in the last ${days} days.`);
       if (leftOut) out(`Left out ${leftOut} that matched: the session running this search, or named in --except.`);
       if (unreadable) out(`${unreadable} transcript(s) could not be read.`);
-      return 0;
+      return EXIT.ok;
     }
-    if (!opts.session || !(opts.out || opts.human)) throw new ExtractError(USAGE);
-    if (!/^[\w-]+$/.test(opts.session)) throw new ExtractError(`\`${opts.session}\` is not a session id`);
+    if (!opts.session || !(opts.out || opts.human)) throw new ExtractUsageError(USAGE);
+    if (!/^[\w-]+$/.test(opts.session)) throw new ExtractUsageError(`\`${opts.session}\` is not a session id`);
     if (opts.human) {
       await printHuman(opts, projectsDir, out);
-      return 0;
+      return EXIT.ok;
     }
     const folder = expandHome(opts.out);
     if (insideGitRepo(folder)) {
       err(`swf-session-extract: ${folder} is inside a git repo, or that could not be decided. An extract holds private messages: use a folder outside every repo.`);
-      return EXIT_IN_REPO;
+      return EXIT.inRepo;
     }
     if (opts.agent) {
       const agent = agentId(opts.agent);
-      if (!/^[\w-]+$/.test(opts.agent)) throw new ExtractError(`\`${opts.agent}\` is not a subagent id`);
+      if (!/^[\w-]+$/.test(opts.agent)) throw new ExtractUsageError(`\`${opts.agent}\` is not a subagent id`);
       const { id, items, bad, written } = await extractAgent({ session: opts.session, agent, out: folder, projectsDir });
       out(`Subagent ${agent} of session ${id}. Items: ${countByKind(items)}.`);
       out(`Wrote:\n  ${written}`);
       if (bad) out(`${bad} line(s) could not be read.`);
-      return 0;
+      return EXIT.ok;
     }
     const result = await extract({ session: opts.session, out: folder, projectsDir });
     out(`Session ${result.id}: ${result.files.length} transcript(s) read.`);
@@ -845,11 +847,11 @@ export async function main(argv, { out = (s) => process.stdout.write(`${s}\n`), 
     out(notFoundLine(result.notFound));
     if (result.leftOut.length) out(`Left out: ${result.leftOut.length} plain message(s) that name no known author; their times are in chain.md.`);
     if (result.guesses) out(`Guesses: ${result.guesses} message(s) whose author or text is a guess; their times are in chain.md.`);
-    return 0;
+    return EXIT.ok;
   } catch (e) {
     if (!(e instanceof ExtractError)) throw e;
     err(`swf-session-extract: ${e.message}`);
-    return 1;
+    return e instanceof ExtractUsageError ? EXIT.usage : EXIT.failed;
   }
 }
 

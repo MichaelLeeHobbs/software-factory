@@ -15,11 +15,13 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { branchWork, gitRunner, loadCache, OutOfTime, patchIdCacheFile, saveCache, WorkError } from './swf-branch-work.mjs';
-import { globToRegExp, isMain, localDate } from './swf-cli.mjs';
+import { exitTable, globToRegExp, isMain, localDate } from './swf-cli.mjs';
 import { configPath, expandHome, maintenanceHome, readConfig } from './swf-config.mjs';
 import { repoKey } from './swf-load.mjs';
 import { profiledBase } from './swf-profile.mjs';
 import { CheckError, resolveBase } from './swf-unpushed.mjs';
+
+const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } });
 
 export const PRUNED = 'refs/swf-pruned';
 export const KEEP_PRUNED_DAYS = 30;
@@ -226,18 +228,24 @@ function parseArgs(argv) {
 }
 
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env) {
+  let opts;
   try {
-    const opts = parseArgs(argv);
+    opts = parseArgs(argv);
+  } catch (e) {
+    err(e.message);
+    return EXIT.usage;
+  }
+  try {
     const config = readConfig(configPath(env));
     const keep = [...(config.maintenance?.keepBranches ?? []), ...opts.keep];
     const mergedHeads = opts.mergedHeadsFile && existsSync(opts.mergedHeadsFile) ? lines(readFileSync(opts.mergedHeadsFile, 'utf8')).map((l) => l.trim()) : [];
     if (opts.mergedHeadsFile && !existsSync(opts.mergedHeadsFile)) throw new CheckError(`no merged-heads file at ${opts.mergedHeadsFile}.`);
     const stateDir = opts.stateDir ?? join(maintenanceHome(env), 'branches');
     out(JSON.stringify(branchPrune({ ...opts, keep, mergedHeads, stateDir }), null, 1));
-    return 0;
+    return EXIT.ok;
   } catch (e) {
     err(e instanceof CheckError || e instanceof WorkError ? e.message : `could not check: ${e?.message ?? e}`);
-    return 1;
+    return EXIT.failed;
   }
 }
 

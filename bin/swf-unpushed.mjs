@@ -11,13 +11,14 @@
 // origin's default branch.
 import { execFileSync } from 'node:child_process';
 import { branchWork, gitRunner, loadCache, NO_PROMPT, patchIdCacheFile, saveCache } from './swf-branch-work.mjs';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
 import { join } from 'node:path';
 import { repoKey } from './swf-load.mjs';
 import { profiledBase } from './swf-profile.mjs';
 
-export const EXIT_LOCAL_ONLY = 2;
+export const EXIT = exitTable({ ok: 0, failed: 1, localOnly: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT_LOCAL_ONLY = EXIT.localOnly;
 
 export class CheckError extends Error {}
 
@@ -155,15 +156,21 @@ function parseArgs(argv) {
 }
 
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n')) {
+  let opts;
   try {
-    const opts = parseArgs(argv);
+    opts = parseArgs(argv);
+  } catch (e) {
+    err(e instanceof CheckError ? e.message : `could not check: ${e?.message ?? e}`);
+    return EXIT.usage;
+  }
+  try {
     const result = opts.allBranches ? localOnlyBranches({ ...opts, cacheFile: patchIdCacheFile(join(maintenanceHome(), 'branches'), repoKey(opts.dir)) }) : localOnlyCommits(opts);
     out(JSON.stringify(result, null, 2));
     const found = opts.allBranches ? result.branches.length > 0 : result.commits.length > 0;
-    return found ? EXIT_LOCAL_ONLY : 0;
+    return found ? EXIT.localOnly : EXIT.ok;
   } catch (e) {
     err(e instanceof CheckError ? e.message : `could not check: ${e?.message ?? e}`);
-    return 1;
+    return EXIT.failed;
   }
 }
 

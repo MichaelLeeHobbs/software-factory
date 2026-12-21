@@ -15,7 +15,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isMain } from '../bin/swf-cli.mjs';
+import { exitTable, isMain } from '../bin/swf-cli.mjs';
 import { readConfig } from '../bin/swf-config.mjs';
 import { stalePages } from '../bin/swf-pages.mjs';
 import { byHandSince, readChangelog } from '../hooks/lib/update-check.mjs';
@@ -25,7 +25,8 @@ const STATE_FILE = '.install-state.json';
 // Version 1 keyed files relative to swf/; version 2 keys them relative to the claude dir.
 const STATE_VERSION = 2;
 const TASKS = 'scheduled-tasks';
-export const EXIT_NEEDS_ATTENTION = 3;
+export const EXIT = exitTable({ ok: 0, failed: 1, usage: 2, needsAttention: 3 });
+export const EXIT_NEEDS_ATTENTION = EXIT.needsAttention;
 
 const hashText = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -370,7 +371,7 @@ if (isMain(import.meta.url)) {
     opts = parseArgs(process.argv.slice(2));
   } catch (err) {
     console.error(`${err.message}\n\n${USAGE}`);
-    process.exit(2);
+    process.exit(EXIT.usage);
   }
   if (opts.help) {
     console.log(USAGE);
@@ -404,7 +405,7 @@ if (isMain(import.meta.url)) {
       }
     } catch (err) {
       console.error(`Install failed: ${err.message}`);
-      process.exitCode = 1;
+      process.exitCode = EXIT.failed;
     }
   }
 }

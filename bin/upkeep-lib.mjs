@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { exitTable } from './swf-cli.mjs';
 import { git } from './swf-profile.mjs';
 
+export const TOOL_EXIT = exitTable({ ok: 0, problems: 1, usage: 2, internal: 3 });
 export class CatalogHomeError extends Error {
   constructor(candidates) {
     super(`two clean-code catalog folders exist, so there is no single home: ${candidates.join(' and ')}. Keep one and move the other's files into it.`);
@@ -377,10 +379,10 @@ export async function runTool(parse, run, argv = process.argv.slice(2)) {
   } catch (err) {
     if (!(err instanceof ToolError)) {
       process.stderr.write(`internal error: ${err?.stack ?? err}\n`);
-      process.exitCode = 3;
+      process.exitCode = TOOL_EXIT.internal;
       return;
     }
-    out = { text: `${encode({ t: 'error', line: err.line, reason: err.reason })}\n`, exit: 2 };
+    out = { text: `${encode({ t: 'error', line: err.line, reason: err.reason })}\n`, exit: TOOL_EXIT.usage };
   }
   process.stdout.write(out.text);
   process.exitCode = out.exit;

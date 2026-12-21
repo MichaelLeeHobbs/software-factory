@@ -9,11 +9,13 @@
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { dueReason, packageOf } from './upkeep-append.mjs';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { git } from './swf-profile.mjs';
 import { recentRepos } from './swf-review-findings.mjs';
 import { norm } from './swf-worktree-owners.mjs';
 import { CatalogHomeError, DUE, catalogHome, mainCheckout, readJsonl, suiteGrowthText } from './upkeep-lib.mjs';
+
+const EXIT = exitTable({ ok: 0, usage: 1 });
 
 export const ENTRY = 'test-purge';
 const USAGE = 'usage: upkeep-due.mjs [<repo>...] [--recent]';
@@ -97,6 +99,6 @@ if (isMain(import.meta.url)) {
   } catch (err) {
     if (!(err instanceof DueError)) throw err;
     console.error(`upkeep-due: ${err.message}`);
-    process.exit(1);
+    process.exit(EXIT.usage);
   }
 }

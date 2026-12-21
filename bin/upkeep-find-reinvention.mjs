@@ -2,7 +2,7 @@
 // find-reinvention's bookkeeping tool. The spec is skills/upkeep/references/finders/find-reinvention/CONTRACT.md
 // and ALGORITHM.md; test/upkeep-tools.test.mjs runs every fixture in skills/upkeep/assets/fixtures/find-reinvention/.
 import { isMain } from './swf-cli.mjs';
-import { ToolError, basisPointText, basisPoints, byteCompare, byteSort, parseToolArgs, readToolInput, runTool, shareAllowance } from './upkeep-lib.mjs';
+import { TOOL_EXIT, ToolError, basisPointText, basisPoints, byteCompare, byteSort, parseToolArgs, readToolInput, runTool, shareAllowance } from './upkeep-lib.mjs';
 
 const ROW_LISTS = {
   kind: ['utility', 'method', 'framework-bound', 'override', 'component', 'handler'],
@@ -160,7 +160,7 @@ function slice(records, { 'max-bytes': maxBytes }) {
   const out = slices.map((s, i) => ({ t: 'slice', slice: numbered('S', i + 1), bytes: s.bytes, files: s.files, rows: s.rows }));
   const bytes = kept.reduce((sum, f) => sum + f.bytes, 0n);
   out.push({ t: 'summary', slices: slices.length, files: kept.length, rows: rows.length, bytes });
-  return { records: out, exit: 0 };
+  return { records: out, exit: TOOL_EXIT.ok };
 }
 
 function strings(records) {
@@ -173,7 +173,7 @@ function strings(records) {
   }
   const out = byteSort(counts.keys()).map((value) => ({ t: 'string', value, rows: counts.get(value) }));
   out.push({ t: 'summary', rows: records.length, strings: counts.size });
-  return { records: out, exit: 0 };
+  return { records: out, exit: TOOL_EXIT.ok };
 }
 
 const ELIGIBLE = new Set(['utility', 'method', 'framework-bound']);
@@ -229,7 +229,7 @@ function group(records, { 'max-stem': maxStem }) {
   for (const s of stopstems) out.push({ t: 'stopstem', stem: s.stem, rows: s.rows });
   for (const s of stopshapes) out.push({ t: 'stopshape', shape: s.shape, rows: s.rows });
   out.push({ t: 'summary', rows: rows.length, eligible: eligible.length, groups: survivors.length, stopstems: stopstems.length, stopshapes: stopshapes.length });
-  return { records: out, exit: 0 };
+  return { records: out, exit: TOOL_EXIT.ok };
 }
 
 function reuse(records) {
@@ -274,7 +274,7 @@ function reuse(records) {
   const removed = byteSort(olds.filter((o) => !newHashes.has(o.hash) && !changedFrom.has(o.id)).map((o) => o.id));
   for (const id of removed) out.push({ t: 'removed', id });
   out.push({ t: 'summary', old: olds.length, new: news.length, reused: counts.reuse, changed: counts.changed, added: counts.added, removed: removed.length });
-  return { records: out, exit: 0 };
+  return { records: out, exit: TOOL_EXIT.ok };
 }
 
 function accepted(records) {
@@ -376,10 +376,10 @@ function accepted(records) {
     reopened: new Set(reopened.map((r) => r.job)).size,
     unmatched: unmatched.length,
   };
-  return { records: [...closed, ...reopened, ...unmatched, ...drafts, summary], exit: 0 };
+  return { records: [...closed, ...reopened, ...unmatched, ...drafts, summary], exit: TOOL_EXIT.ok };
 }
 
-const withProblems = (problems, summary) => ({ records: [...problems, summary], exit: problems.length ? 1 : 0 });
+const withProblems = (problems, summary) => ({ records: [...problems, summary], exit: problems.length ? TOOL_EXIT.problems : TOOL_EXIT.ok });
 
 function verifyIds(records) {
   const dup = once();
@@ -553,7 +553,7 @@ function verifyCoverage(records, options) {
     adjusted_allowed: adjustedAllowed,
     pass,
   };
-  return { records: [...short, ...adjustedOut, summary], exit: pass ? 0 : 1 };
+  return { records: [...short, ...adjustedOut, summary], exit: pass ? TOOL_EXIT.ok : TOOL_EXIT.problems };
 }
 
 function tally(records) {
@@ -599,7 +599,7 @@ function tally(records) {
       { t: 'jobs', reinvented: reinvented.size - jobsClosed, closed: jobsClosed },
       { t: 'spend', total_tokens: spent, cap_tokens: cap, over_cap: cap > 0n && spent > cap, by_phase: sorted(spend) },
     ],
-    exit: 0,
+    exit: TOOL_EXIT.ok,
   };
 }
 
