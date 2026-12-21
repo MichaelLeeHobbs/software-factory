@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import {
   ancestors,
   assess,
@@ -581,37 +583,25 @@ test('starts are let through one per window, and a check begun before a start sh
   assert.equal(readdirSync(dir).length, 1, 'old records are deleted');
 });
 
-test('of several processes claiming one opening at once, at most one gets it', () => {
+test('of four threads claiming one opening at once, at most one gets it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'swf-capacity-starts-'));
-  const script = join(root, 'claim.mjs');
-  writeFileSync(
-    script,
-    `import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
-import { claimStart } from ${JSON.stringify(new URL('../bin/swf-capacity.mjs', import.meta.url).href)};
-if (isMainThread) {
+  const rounds = 20;
   const gate = new Int32Array(new SharedArrayBuffer(4));
-  let ready = 0;
-  const wins = Array(20).fill(0);
-  const workers = Array.from({ length: 4 }, () => new Worker(new URL(import.meta.url), { workerData: { gate, dir: process.argv[2] } }));
-  let answers = 0;
-  workers.forEach((w) => w.on('message', (round) => {
-    if (round === 'ready') { if (++ready === 4) { Atomics.store(gate, 0, 1); Atomics.notify(gate, 0); } return; }
-    round.forEach((won, i) => (wins[i] += won));
-    if (++answers === 4) console.log(JSON.stringify(wins));
-  }));
-} else {
-  parentPort.postMessage('ready');
-  Atomics.wait(workerData.gate, 0, 0);
-  const won = [];
-  for (let i = 0; i < 20; i++) won.push(Number(claimStart(workerData.dir + '/' + i, Date.now())));
-  parentPort.postMessage(won);
-}
-`,
-  );
-  const res = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
-  assert.equal(res.status, 0, res.stderr);
-  const wins = JSON.parse(res.stdout);
-  assert.equal(wins.length, 20);
+  const body = `
+    const { parentPort, workerData: { gate, root, rounds, url } } = require('node:worker_threads');
+    import(url).then(({ claimStart }) => {
+      parentPort.postMessage('ready');
+      Atomics.wait(gate, 0, 0);
+      parentPort.postMessage(Array.from({ length: rounds }, (_, i) => claimStart(root + '/' + i, Date.now())));
+    });`;
+  const url = new URL('../bin/swf-capacity.mjs', import.meta.url).href;
+  const workers = Array.from({ length: 4 }, () => new Worker(body, { eval: true, workerData: { gate, root, rounds, url } }));
+  await Promise.all(workers.map((w) => once(w, 'message')));
+  const answers = workers.map((w) => once(w, 'message'));
+  Atomics.store(gate, 0, 1);
+  Atomics.notify(gate, 0);
+  const won = (await Promise.all(answers)).map(([list]) => list);
+  const wins = Array.from({ length: rounds }, (_, i) => won.filter((list) => list[i]).length);
   assert.ok(wins.every((n) => n <= 1), `wins per opening: ${wins}`);
 });
 
