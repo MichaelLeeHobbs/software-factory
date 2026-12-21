@@ -2,9 +2,9 @@
 name: close-out
 description: >-
   Wind this session down: settle every item it still owes, one decision at a time, then say whether
-  it is safe to archive. Use for "/close-out", "close out this session", "settle what's left before
-  I archive", "wrap this session up". NOT for a status check (swf:where-we-stand) or another session
-  (swf:sweep-sessions).
+  it is safe to archive. Use for "/close-out", "settle what's left before I archive", "wind this
+  session down". NOT for a card's close-out after a merge (run-plan, land-pr, batch, full-send), a
+  status check (swf:where-we-stand) or another session (swf:sweep-sessions).
 metadata:
   group: "Sessions"
   summary: "Settle a session's open items one by one, then say whether it is safe to archive"
@@ -22,7 +22,7 @@ Run [swf:one-by-one's open-items.md](../one-by-one/references/open-items.md) on 
 
 ## 2. End
 
-- **Nothing left:** "Safe to archive", with the app's archive action as the button where it has one; otherwise say to archive it from the sidebar. A session can't archive itself without ending the conversation, so the human clicks.
+- **Nothing left:** "Safe to archive", and ask the human to archive it: a session can't archive itself without ending the conversation. Offer an archive button where the app's end-of-turn tool has one; otherwise they archive it from the sidebar.
 - **Something still blocks it** (an answer pending, a change unmerged, a step only the human can take): say what, as the Waiting on you entries, and ask nothing about archiving yet.
 
 With nothing to settle at step 1, say so in one line and go straight to the archive question. End with the **Where we stand** block from `swf:where-we-stand`'s [references/end-of-turn.md](../where-we-stand/references/end-of-turn.md) when the close-out changed anything.

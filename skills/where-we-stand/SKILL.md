@@ -116,7 +116,8 @@ The whole reply fits on one screen, about 15 lines, in this order:
 6. The **Where we stand** block from [references/end-of-turn.md](references/end-of-turn.md).
 7. **The walk offer**, as the closing question. Sort this run's items with `swf:one-by-one`'s
    [references/open-items.md](../one-by-one/references/open-items.md) step 3 (Waiting on you entries,
-   decisions, leftovers that need an action). Two or more open items: end with "Walk through the N open
+   decisions, leftovers that need an action; each is a Waiting on you entry, and N counts them). Two or
+   more open items: end with "Walk through the N open
    items one by one?", and on a yes run that file's walk. One: ask it as the closing question instead.
    None: ask nothing.
 

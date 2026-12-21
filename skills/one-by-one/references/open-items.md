@@ -10,11 +10,11 @@ From **every** report the session sent, not only the last one (for another sessi
 - each Heads up, Left open and Couldn't verify line, each "not done", and each promise ("I'll check after the deploy", "follow-up card");
 - what it holds or left behind: card claims, comments it posted, temporary files, worktrees and branches, background tasks and sessions it started, open changes.
 
-where-we-stand's steps 1 to 3 already gathered and checked this run's items; reuse them rather than reading twice.
+A caller that already read and checked these (where-we-stand's steps 1 to 3, sweep-sessions' steps 2 and 3) reuses that rather than reading twice.
 
 ## 2. Check each live
 
-Card read, change state, `git status`, a task's process, the file on disk. Drop an item already settled; rewrite one whose facts changed.
+Card read, change state, a task's process, the file on disk. A worktree or branch: `git -C <worktree> status --short` and `node ~/.claude/swf/bin/swf-unpushed.mjs <worktree> --fetch`, since committed work that exists only there is lost with it. Drop an item already settled; rewrite one whose facts changed.
 
 ## 3. Sort
 
@@ -23,14 +23,14 @@ Card read, change state, `git status`, a task's process, the file on disk. Drop 
 - **Yours to settle:** what the code, the docs, a best practice or `~/.claude/swf/on-demand/leftovers.md` settles (a small fix you can make now, a claim you may release): settle it, and report it done.
 - **Someone else's:** a question another session or person owns goes to them, not into the walk.
 
-N is the count of open items.
+Every open item is a **Waiting on you** entry in the report, and N is the count of those entries.
 
 ## 4. Walk
 
-`swf:one-by-one` sections 2 and 3, on the open items only. A leftover's options, where none of its own fit better:
+`swf:one-by-one` sections 2 and 3, on the open items only. A step only the human can take is answered "done" (check it live) or "snooze". A leftover's options, where none of its own fit better:
 
 - **Fix it now**, here, where the context is.
-- **File a card** for it (`file`, assigned to the human, linked to the card it came from).
+- **Put it on the follow-up card:** every leftover answered this way goes on one card as a checklist item (`leftovers.md`: one card at most, assigned to the human, linked to the card it came from).
 - **Drop it.**
 - **Keep it as a note** for the human (their todo list; ask where it lives the first time).
 
