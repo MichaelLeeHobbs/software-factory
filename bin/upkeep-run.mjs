@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSy
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { readJson } from './swf-sessions.mjs';
 import { longPath } from './swf-worktree-owners.mjs';
@@ -70,7 +70,7 @@ Exit codes: 0 ok; 1 a check failed or ids are still failing; 2 usage or bad inpu
 error; 4 the run cap is reached with work left (a rerun resumes), or init found no parser; 10 to
 16 swf-model's own needs-setup and stop codes (from init, its work folder is still complete).`;
 
-const EXIT = { ok: 0, failing: 1, usage: 2, internal: 3, cap: 4 };
+const EXIT = exitTable({ ok: 0, failing: 1, usage: 2, internal: 3, cap: 4 });
 const ENTRY = 'find-reinvention';
 export const METHODS = { describe: 'describe-1', split: 'split-1', judge: 'judge-1', run: 'run-1' };
 export const TIER_RANK = { haiku: 0, sonnet: 1, opus: 2 };
@@ -269,7 +269,7 @@ function answersOf(path) {
   return m;
 }
 
-const spender = (run, stage, opts, env) => ({ work: run.work, stage, cap: opts.cap, env, spent: 0, largest: 0, calls: 0, ran: false, stopped: null, exit: 0, line: null });
+const spender = (run, stage, opts, env) => ({ work: run.work, stage, cap: opts.cap, env, spent: 0, largest: 0, calls: 0, ran: false, stopped: null, exit: EXIT.ok, line: null });
 
 // Jobs whose ids are already in the answers file are never asked again: ids are hashes of their prompts.
 async function ask(sp, jobs, { model, expect }) {

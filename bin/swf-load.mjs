@@ -14,10 +14,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { constants, cpus, freemem, totalmem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath } from './swf-config.mjs';
 import { git, readProfile } from './swf-profile.mjs';
 import { isAlive, readJson } from './swf-sessions.mjs';
+
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 export const CLASSES = ['light', 'heavy', 'very heavy'];
 const GB = 1024 ** 3;
@@ -265,7 +267,7 @@ async function main(argv, env = process.env) {
     opts = parseArgs(argv);
   } catch (err) {
     process.stderr.write(`swf-load: ${err.message}\n${USAGE}\n`);
-    return 2;
+    return EXIT.usage;
   }
   const path = loadProfilesPath(env);
   if (opts.sub === 'show') {
@@ -274,15 +276,15 @@ async function main(argv, env = process.env) {
       store = readStore(path);
     } catch (err) {
       process.stderr.write(`swf-load: ${err.message}\n`);
-      return 1;
+      return EXIT.failed;
     }
     const load = repoLoad(opts.repo, store);
     process.stdout.write(JSON.stringify({ ...load, runs: store.repos[load.key]?.runs ?? [] }, null, 2) + '\n');
-    return 0;
+    return EXIT.ok;
   }
   if (opts.sub !== 'run' || !opts.command.length) {
     process.stderr.write(`${USAGE}\n`);
-    return 2;
+    return EXIT.usage;
   }
   const shell = pickShell(env);
   const command = commandLine(opts.command, shell);

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { isMain } from '../../bin/swf-cli.mjs';
+import { exitTable, isMain } from '../../bin/swf-cli.mjs';
 import { readJsonl } from '../../bin/upkeep-lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -19,7 +19,7 @@ export const MARGIN = 0.4;
 // One case's mean moves by up to 1.5 between fresh rewrites, far past MARGIN, so a comparison averages this many runs a side (#192).
 export const RUNS = 3;
 export const MAX_BASE_AGE_HOURS = 24;
-export const EXIT = { pass: 0, belowMark: 1, usage: 2, runFailed: 3 };
+export const EXIT = exitTable({ pass: 0, belowMark: 1, usage: 2, runFailed: 3 });
 
 export const USAGE = `Usage:
   run.mjs --out <dir> --cap <weighted tokens> [--ref <git rev> | --as-written]

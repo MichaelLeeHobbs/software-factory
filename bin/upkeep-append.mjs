@@ -5,7 +5,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { repoKey } from './swf-load.mjs';
 import { git } from './swf-profile.mjs';
 import { longPath } from './swf-worktree-owners.mjs';
@@ -13,6 +13,9 @@ import { runsLogPath } from './upkeep-plan.mjs';
 import { suiteCases } from './swf-test-delta.mjs';
 import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, mergeLines, readJsonl, readLines, runTool, scopeUnitProblem, suiteGrowth, suiteGrowthText } from './upkeep-lib.mjs';
 import { checkRecords, recordProblems } from './upkeep-records.mjs';
+
+// 2 is a refusal: a bad argument (runTool's ToolError) or a scope, decision or staged record it won't act on.
+const EXIT = exitTable({ ok: 0, problems: 1, refused: 2 });
 
 export const USAGE = `Usage: upkeep-append.mjs ledger --root <repo> [--stage <dir>]
        upkeep-append.mjs settled --root <repo> --entry <entry> [--package <repo path, default .>] [--stage <dir>]
@@ -297,7 +300,7 @@ function append(parsed, stdin) {
   const exact = after.equals(Buffer.concat([before, add]));
   const records = [{ t: 'appended', path, line: exact ? newlines(after) : null, shared }];
   if (parsed.kind === 'ledger' && exact) records.push(...logRun(parsed.root, JSON.parse(text)));
-  return { records, exit: exact ? 0 : 1 };
+  return { records, exit: exact ? EXIT.ok : EXIT.problems };
 }
 
 const count = (v) => Number.isSafeInteger(v) && v >= 0;
@@ -351,7 +354,7 @@ function write(parsed, stdin) {
     rmSync(tmp, { force: true });
   }
   const exact = readFileSync(path).equals(body);
-  return { records: [{ t: 'written', path, bytes: body.length, shared }], exit: exact ? 0 : 1 };
+  return { records: [{ t: 'written', path, bytes: body.length, shared }], exit: exact ? EXIT.ok : EXIT.problems };
 }
 
 const readObjects = (path) => readJsonl(path).filter((rec) => rec && typeof rec === 'object' && !Array.isArray(rec));
@@ -428,7 +431,7 @@ function check({ root, entry, pkg, notDue, dueOverride }) {
   }
   const rec = { t: 'scope', entry, scope: pkg, unit: Object.hasOwn(SCOPE_UNITS, entry) ? SCOPE_UNITS[entry] : null, due: gate ? gate.why : 'no due gate' };
   if (gate && !gate.due) rec.forced = true;
-  return { records: [rec], exit: 0 };
+  return { records: [rec], exit: EXIT.ok };
 }
 
 const placeOf = (parsed) => (parsed.entry === undefined ? {} : { entry: parsed.entry, package: parsed.pkg });
@@ -450,7 +453,7 @@ function stage(parsed, stdin) {
     mkdirSync(parsed.stage, { recursive: true });
   }
   appendFileSync(manifest, `${JSON.stringify(op)}\n`);
-  return { records: [{ t: 'staged', op: parsed.kind, path: manifest, line: seq }], exit: 0 };
+  return { records: [{ t: 'staged', op: parsed.kind, path: manifest, line: seq }], exit: EXIT.ok };
 }
 
 function badManifest(dir, n, why) {
@@ -534,7 +537,7 @@ function replay(parsed, input, landed) {
   if (line === undefined) return append(parsed, input);
   // The earlier try may have died between the ledger line and the run log.
   const logged = parsed.kind === 'ledger' ? logRun(parsed.root, JSON.parse(text)) : [];
-  return { records: [{ t: 'already_there', path, line, shared }, ...logged], exit: 0 };
+  return { records: [{ t: 'already_there', path, line, shared }, ...logged], exit: EXIT.ok };
 }
 
 function apply({ root, from }) {
@@ -562,7 +565,7 @@ function apply({ root, from }) {
   const ledger = home(root, { kind: 'ledger' });
   const rel = posix.dirname(repoPath(root, ledger.path, ledger.shared));
   const before = recordProblems({ lines, home: rel, readFile, files: [...staged].map(([path, text]) => ({ path, text })), canaries });
-  if (before.length) return { records: [{ t: 'records', base: null, staged: steps.length, problems: before }], exit: 2 };
+  if (before.length) return { records: [{ t: 'records', base: null, staged: steps.length, problems: before }], exit: EXIT.refused };
   const landed = new Map();
   for (const [path, texts] of appends) {
     const left = landedLines(path, texts);
@@ -598,7 +601,7 @@ function checkRecordsCommand({ root, base, canaries }) {
     process.stderr.write(`${base} is not a commit in ${root}\n`);
     throw new ToolError(0, 'no_base');
   }
-  return { records: [result], exit: result.problems.length ? 1 : 0 };
+  return { records: [result], exit: result.problems.length ? EXIT.problems : EXIT.ok };
 }
 
 const COMMANDS = { check, apply, 'check-records': checkRecordsCommand };

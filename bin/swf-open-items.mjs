@@ -16,8 +16,10 @@
 // --answers prints the answers a step must respect, with what each item said when it was answered.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { isMain, localDate } from './swf-cli.mjs';
+import { exitTable, isMain, localDate } from './swf-cli.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
+
+const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } });
 
 export class ItemsError extends Error {}
 
@@ -253,8 +255,14 @@ function parseArgs(argv) {
 
 // `input` is the items text, or a function that reads it: only the nightly form has any.
 export function main(argv, input, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env) {
+  let opts;
   try {
-    const opts = parseArgs(argv);
+    opts = parseArgs(argv);
+  } catch (e) {
+    err(e instanceof ItemsError ? e.message : `open items failed: ${e?.message ?? e}`);
+    return EXIT.usage;
+  }
+  try {
     const home = opts.home ? expandHome(opts.home) : maintenanceHome(env);
     const state = readState(home);
     const feedback = readFeedback(home);
@@ -267,21 +275,21 @@ export function main(argv, input, out = (s) => process.stdout.write(s + '\n'), e
       const prefixes = opts.answers.map(keyOf);
       const found = Object.entries(feedback).filter(([key]) => prefixes.some((p) => key.startsWith(p)));
       out(found.length ? found.map(([, a]) => describe(a)).join('\n') : 'No answers.');
-      return 0;
+      return EXIT.ok;
     }
     if (opts.answer.length) {
       const result = answer({ state, feedback }, opts.answer, opts);
       save(result);
       out(opts.answer.map((label) => describe(result.feedback[keyOf(label)])).join('\n'));
-      return 0;
+      return EXIT.ok;
     }
     const result = update(state, parseItems(typeof input === 'function' ? input() : input), opts.date, opts.carry, feedback);
     save(result);
     out(render(result));
-    return 0;
+    return EXIT.ok;
   } catch (e) {
     err(e instanceof ItemsError ? e.message : `open items failed: ${e?.message ?? e}`);
-    return 1;
+    return EXIT.failed;
   }
 }
 

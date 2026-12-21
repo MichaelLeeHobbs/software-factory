@@ -1,8 +1,9 @@
 // Pure decisions for swf-wait-bitbucket.mjs, kept free of I/O so node:test can drive them.
+import { exitTable } from './swf-cli.mjs';
 
 export const BITBUCKET_CI_WAIT_DEFAULT = 'node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --pr <n>';
 
-export const EXIT = Object.freeze({
+export const EXIT = exitTable({
   successful: 0,
   failed: 1,
   usage: 2,

@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { pollKind } from '../hooks/poll-guard.mjs';
+import { POWERSHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'poll-guard.mjs');
 const work = mkdtempSync(join(tmpdir(), 'swf-poll-guard-'));
@@ -33,12 +34,14 @@ test('Bash: a while or until loop that sleeps, or a long for loop that does, is 
     'for i in 1 2 3; do gh run view 9 && break; sleep 1m; done',
   ]) {
     assert.equal(pollKind('Bash', command), 'loop', command);
+    assert.deepEqual(verdictMismatches(command, (c) => pollKind('Bash', c)), [], command);
   }
 });
 
 test("Bash: a sleep then a read of a background task's output file is a poll", () => {
   for (const command of [`sleep 60 && tail -20 ${TASK}`, `sleep 30; cat "${TASK}"`, `for i in 1 2 3; do sleep 5; tail -5 ${TASK}; done`]) {
     assert.equal(pollKind('Bash', command), 'reread', command);
+    assert.deepEqual(verdictMismatches(command, (c) => pollKind('Bash', c)), [], command);
   }
 });
 
@@ -61,6 +64,7 @@ test('Bash near misses pass: loops without sleep, sleeps outside a while loop, d
     'npm run test -- --output=out.output',
   ]) {
     assert.equal(pollKind('Bash', command), null, command);
+    assert.deepEqual(verdictMismatches(command, (c) => pollKind('Bash', c)), [], command);
   }
 });
 
@@ -75,6 +79,7 @@ test('PowerShell: while, until and do loops that sleep, long for loops that do, 
     'foreach ($n in 1..3) { if (Test-Path x) { break }; Start-Sleep -Seconds 20 }',
   ]) {
     assert.equal(pollKind('PowerShell', command), 'loop', command);
+    assert.deepEqual(verdictMismatches(command, (c) => pollKind('PowerShell', c), { forms: POWERSHELL_FORMS }), [], command);
   }
   assert.equal(pollKind('PowerShell', `Start-Sleep 30; Get-Content "${TASK}" -Tail 20`), 'reread');
 });
@@ -95,6 +100,7 @@ test('PowerShell near misses pass', () => {
     'Get-Job | Wait-Job -Timeout 60',
   ]) {
     assert.equal(pollKind('PowerShell', command), null, command);
+    assert.deepEqual(verdictMismatches(command, (c) => pollKind('PowerShell', c), { forms: POWERSHELL_FORMS }), [], command);
   }
 });
 
