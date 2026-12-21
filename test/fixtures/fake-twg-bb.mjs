@@ -4,6 +4,7 @@
 //   prints: { '<command words>': '<text>' }   a write's answer, instead of the usual one
 //   alterComment: ['<from>', '<to>']   a posted comment is kept with each <from> replaced
 //   cap: <n>   the most rows a query answers, whatever its -n   a pull request's merged_on, else updated_on, is its merge time
+//   undated: [<n>]   a query's page marked partial with those ids in its failures, exit 3 as twg does
 // A query's --source matches part of a branch name, so a caller must check the whole name itself.
 //   before / after: [{ call: '<command words>', nth, pr, set }]   pull request fields set just before that command runs,
 //     or just after, to stand for another person's push or for a value Bitbucket changed; each nth call, or every one
@@ -74,10 +75,12 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
       .sort((a, b) => Date.parse(b.updated_on) - Date.parse(a.updated_on));
     const values = rows.slice(0, Math.min(Number(opt('-n')), bb.cap ?? Infinity)).map(({ description, participants, reviewers, ...row }) => row);
     // twg 1.5 pages a --merged-since query; `bb.bareQuery` keeps the older bare array.
-    if (!used.has('--merged-since') || bb.bareQuery) json(values);
+    if ((!used.has('--merged-since') && !bb.undated) || bb.bareQuery) json(values);
     else {
       const failures = (bb.undated ?? []).map((n) => ({ code: 'merge_date_unavailable', pullRequestId: n, message: 'Bitbucket API error: 429 ' }));
       json({ values, returned: values.length, hasMore: values.length < rows.length, ...(bb.undated && { partial: true, failures }) });
+      // Real twg exits 3 on a partial page.
+      if (bb.undated) process.exitCode = 3;
     }
   } else if (call === 'pull-requests conflicts') json(bb.conflicts?.[id] ?? []);
   else if (call === 'pull-requests diff') process.stdout.write(bb.diff ?? '');
