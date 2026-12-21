@@ -17,6 +17,8 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
   - Failure 2 → 1: `twg-json` (output that isn't JSON, or twg wouldn't start), `upkeep-plan`, `upkeep-probe`, `upkeep-spend`. 2 → 3: `batch-check`, `upkeep-render`. 2 → 4: `swf-guard`.
 
   `exitTable` refuses a table where `usage` shares a code or is any other number.
+- **`swf-capacity.mjs --wait <minutes>` waits for room as one background command** (#348). It checks again about every 30 seconds, exits 0 once there is room and 3 when the minutes (up to 720) are up, and prints the last check's JSON. Sessions waiting at once are let through one a minute, on a small record in `capacity-starts/` beside the config, so each shows up as working before the next one checks. The poll guard refuses a loop or a long `sleep` around the room check, in the background too, and names `--wait`; a manager keeps one wait running for its queue instead of a check per child; and `rules.md`'s "Waits use a tool" names it. With nothing of yours running, the check still says to report the hold and end the turn.
+- **The room check always knows its caller** (#348). On Windows, one arrow character in any process's command line made the whole process list unreadable, and the check then counted the asking session as load against itself. It now reads such a list, and also matches the caller by its session id.
 
 By hand: nothing.
 

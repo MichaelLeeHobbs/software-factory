@@ -45,6 +45,35 @@ test("Bash: a sleep then a read of a background task's output file is a poll", (
   }
 });
 
+const ROOM = 'node ~/.claude/swf/bin/swf-capacity.mjs --repo .';
+
+test('a loop or a long sleep around the room check is its own poll, with or without a sleep in the loop', () => {
+  for (const command of [
+    `for i in $(seq 1 60); do ${ROOM} > /dev/null 2>&1 && { echo "gate open after $i"; break; }; sleep 60; done`,
+    `for i in 1 2 3; do ${ROOM} && break; done`,
+    `until ${ROOM}; do sleep 300; done`,
+    `while ! ${ROOM}; do :; done`,
+    `while true; do if ${ROOM}; then break; fi; sleep 30; done`,
+    `sleep 300; ${ROOM}`,
+    `sleep 5m && ${ROOM}`,
+  ]) {
+    assert.equal(pollKind('Bash', command), 'room', command);
+    assert.deepEqual(verdictMismatches(command, (c) => pollKind('Bash', c)), [], command);
+  }
+  for (const command of [
+    `while ($true) { ${ROOM}; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 60 }`,
+    `do { ${ROOM} } until ($LASTEXITCODE -eq 0)`,
+    `foreach ($i in 1..60) { node "$HOME/.claude/swf/bin/swf-capacity.mjs"; Start-Sleep 5 }`,
+    `Start-Sleep -Seconds 300; ${ROOM}`,
+  ]) {
+    assert.equal(pollKind('PowerShell', command), 'room', command);
+  }
+  for (const command of [ROOM, `${ROOM} --wait 60`, `sleep 2; ${ROOM}`, 'for f in *.mjs; do grep -l swf-capacity.mjs "$f"; done', `echo "until ${ROOM}; do sleep 5; done"`]) {
+    assert.equal(pollKind('Bash', command), null, command);
+    assert.equal(pollKind('PowerShell', command), null, command);
+  }
+});
+
 test('Bash near misses pass: loops without sleep, sleeps outside a while loop, data that names them', () => {
   for (const command of [
     'while read -r line; do echo "$line"; done < list.txt',
@@ -130,6 +159,16 @@ test('the hook refuses a foreground poll once per command, naming the wait tools
 
 test('a background poll passes: its exit notifies the session', () => {
   assert.equal(hook('until curl -sf localhost:3000; do sleep 2; done', { background: true }), null);
+});
+
+test('a loop around the room check is refused in the background too, once, naming --wait and what to do with an older script', () => {
+  const loop = `for i in $(seq 1 60); do ${ROOM} && break; sleep 60; done`;
+  const reason = hook(loop, { background: true });
+  assert.match(reason, /swf-capacity\.mjs --repo <repo> --wait <minutes>/);
+  assert.match(reason, /exits 2 .* install script/);
+  assert.equal(hook(loop, { background: true }), null, 'the retry passes');
+  assert.ok(hook(`${loop}; true`), 'and in the foreground');
+  assert.equal(hook(`${ROOM} --wait 60`, { background: true }), null);
 });
 
 test('the hook fails open on bad input', () => {

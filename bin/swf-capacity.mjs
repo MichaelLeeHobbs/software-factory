@@ -1,21 +1,24 @@
 #!/usr/bin/env node
 // Is there room on this machine for one more session or worker?
-//   node swf-capacity.mjs [--repo <dir>] [--read-only]
+//   node swf-capacity.mjs [--repo <dir>] [--read-only] [--wait <max-minutes>]
 // Prints JSON (room, reasons, a plain summary, what it measured, the limits) and exits 0 when there is room,
 // 3 when not, 1 on bad config. With --repo it also caps sessions by the repo's load class (swf-load.mjs).
 // --read-only is for a worker that runs no install, build, typecheck or test: only free memory and the
 // machine's headless worker count can hold it.
+// --wait is for one background command: it checks again every half minute or so, exits 0 once there is room and 3 when
+// the minutes are up, and prints the last check.
 // Limits come from `capacity` in ~/.claude/swf/config.json (README, Configuration).
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { cpus, freemem, totalmem } from 'node:os';
-import { basename } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { exitTable, isMain } from './swf-cli.mjs';
-import { readConfig } from './swf-config.mjs';
+import { exitTable, isMain, replaceFile } from './swf-cli.mjs';
+import { configPath, readConfig } from './swf-config.mjs';
 import { busyPercent, cpuTimes, loadProfilesPath, readStore, repoLoad, round1, runningDir, runningSteps } from './swf-load.mjs';
 import { ledgerHome, managerOwners } from './swf-manager-ledger.mjs';
-import { runningSessions } from './swf-sessions.mjs';
+import { readJson, runningSessions } from './swf-sessions.mjs';
 
 export const EXIT = exitTable({ ok: 0, failed: 1, usage: 2, noRoom: 3 });
 export const EXIT_NO_ROOM = EXIT.noRoom;
@@ -97,8 +100,14 @@ export function parsePs(text) {
     .map(([, pid, ppid, cmd]) => ({ pid: Number(pid), ppid: Number(ppid), name: basename(cmd.split(' ')[0]), cmd }));
 }
 
-// Null when the list can't be read: the counts are then unknown, and only the session check loses
-// its exclusion of the caller.
+// Windows PowerShell writes to a pipe in the console's code page, where an arrow in someone's command line becomes a
+// raw control byte that JSON refuses.
+export function parseCim(text) {
+  const list = JSON.parse(text.replace(/[\x00-\x1f]/g, ' '));
+  return [list].flat().map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, name: p.Name ?? '', cmd: p.CommandLine ?? '' }));
+}
+
+// Null when the list can't be read: the counts are then unknown.
 export async function listProcesses(platform = process.platform) {
   if (platform === 'win32') {
     const out = await run('powershell.exe', [
@@ -109,7 +118,7 @@ export async function listProcesses(platform = process.platform) {
     ]);
     if (!out) return null;
     try {
-      return [JSON.parse(out)].flat().map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, name: p.Name ?? '', cmd: p.CommandLine ?? '' }));
+      return parseCim(out);
     } catch {
       return null;
     }
@@ -191,15 +200,18 @@ export function ownWorkers(selfPid, processes) {
   return processes.filter((p) => p.pid !== selfPid && isHeadless(p) && !above.has(p.pid) && ancestors(p.pid, processes).has(caller.pid)).length;
 }
 
+const WAIT_COMMAND = 'this check with --wait <minutes> as one background command: its exit wakes you';
+
 export function nextStep(own) {
-  if (own > 0) return `${own} of your workers ${own === 1 ? 'is' : 'are'} running: check again when one's exit wakes you.`;
-  return "Nothing of yours is running to wake you: tell the human it's held and why (the summary), and end your turn. Don't poll or sleep.";
+  if (own > 0) return `${own} of your workers ${own === 1 ? 'is' : 'are'} running. Run ${WAIT_COMMAND}. Don't recheck by hand, loop or sleep.`;
+  return `Nothing of yours is running to wake you: tell the human it's held and why (the summary), and end your turn. If your brief says to wait for room, first run ${WAIT_COMMAND}. Don't poll or sleep.`;
 }
 
 // A session file's status is `busy` while it works on a turn and `idle` while it waits.
-export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid, limits: lim, load = null, readOnly = false }) {
+export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid, limits: lim, load = null, readOnly = false, selfSessionId = null }) {
   const above = ancestors(selfPid, processes);
-  const self = sessions.find((s) => above.has(s.pid)) ?? null;
+  const self = sessions.find((s) => above.has(s.pid) || (selfSessionId && s.sessionId === selfSessionId)) ?? null;
+  const selfId = self?.sessionId ?? selfSessionId;
   const working = sessions.filter((s) => s.status === 'busy');
   const workingOthers = working.filter((s) => s !== self).length;
   const freeMemoryGB = round1(freeBytes / GB);
@@ -225,7 +237,7 @@ export function assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, pro
     });
   }
   const machineFull = checks.length > 0;
-  const loadOthers = load && !readOnly ? { ...load, working: (load.working ?? []).filter((w) => w.sessionId !== self?.sessionId) } : null;
+  const loadOthers = load && !readOnly ? { ...load, working: (load.working ?? []).filter((w) => !selfId || w.sessionId !== selfId) } : null;
   checks.push(...loadChecks(loadOthers, lim));
   const reasons = checks.map((c) => c.reason);
   const room = reasons.length === 0;
@@ -305,10 +317,11 @@ export function gatherLoad(repo, sessions, env = process.env, alive = undefined)
 export async function measure(env = process.env, { repo = null, readOnly = false } = {}) {
   const config = readConfig();
   const sessions = runningSessions(env);
+  const selfSessionId = env.CLAUDE_CODE_SESSION_ID ?? null;
   const load = () => (repo && !readOnly ? gatherLoad(repo, sessions, env) : null);
   if (env.SWF_CAPACITY_SNAPSHOT) {
     const snap = JSON.parse(readFileSync(env.SWF_CAPACITY_SNAPSHOT, 'utf8'));
-    return assess({ ...snap, sessions, limits: limits(config, snap), load: load(), readOnly });
+    return assess({ ...snap, sessions, limits: limits(config, snap), load: load(), readOnly, selfSessionId });
   }
   const cores = cpus().length;
   const totalBytes = totalmem();
@@ -319,19 +332,74 @@ export async function measure(env = process.env, { repo = null, readOnly = false
   const cpuPercent = readOnly ? null : await settleCpu(() => sampleCpu(lim.sampleSeconds), lim.maxCpuPercent, () => sampleCpu(lim.confirmSeconds));
   const vmStat = process.platform === 'darwin' ? await run('vm_stat', []) : null;
   const freeBytes = (vmStat && parseVmStat(vmStat)) || freemem();
-  return assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid: process.pid, limits: lim, load: load(), readOnly });
+  return assess({ cpuPercent, freeBytes, totalBytes, cores, sessions, processes, selfPid: process.pid, limits: lim, load: load(), readOnly, selfSessionId });
 }
 
-const USAGE = 'usage: swf-capacity.mjs [--repo <dir>] [--read-only]';
+const WAIT_INTERVAL_MS = 30_000;
+// A session let through needs this long to start working and so show up in the next session's check.
+export const START_WINDOW_MS = 60_000;
+const MAX_WAIT_MINUTES = 720;
+
+export const startsDir = (env = process.env) => join(dirname(configPath(env)), 'capacity-starts');
+
+// Lets one waiting session through per START_WINDOW_MS; false when another got there first. Each writes its record before
+// it looks for others, so two can never both win; when they both lose, the next check settles it. `checkedAt` is when
+// this session's check began: a start within a window before that may not have shown in it.
+export function claimStart(dir, checkedAt, { now = Date.now, sessionId = null } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const mine = `${randomUUID()}.json`;
+  replaceFile(join(dir, mine), JSON.stringify({ at: now(), sessionId }) + '\n');
+  let taken = false;
+  for (const name of readdirSync(dir).filter((f) => f.endsWith('.json') && f !== mine)) {
+    const at = readJson(join(dir, name))?.at;
+    if (at > checkedAt - START_WINDOW_MS) taken = true;
+    else if (at < checkedAt - 60 * START_WINDOW_MS) rmSync(join(dir, name), { force: true });
+  }
+  if (taken) rmSync(join(dir, mine), { force: true });
+  return !taken;
+}
+
+export async function waitForRoom({ minutes, check, claim, now = Date.now, pause = sleep, random = Math.random }) {
+  const deadline = now() + minutes * 60_000;
+  for (;;) {
+    const checkedAt = now();
+    let result = await check();
+    if (result.room) {
+      if (claim(checkedAt)) return result;
+      const reason = 'another waiting session was just let through';
+      result = { ...result, room: false, reasons: [reason], summary: reason };
+    }
+    // Uneven, so waits started together don't keep checking together.
+    await pause(Math.max(0, Math.min(WAIT_INTERVAL_MS * (0.8 + 0.4 * random()), deadline - now())));
+    if (now() >= deadline) {
+      return { ...result, next: `The wait of ${minutes} min ended with no room. Tell whoever gave you this work it's held and why (the summary); to go on waiting, run the same command again.` };
+    }
+  }
+}
+
+const USAGE = `usage: swf-capacity.mjs [--repo <dir>] [--read-only] [--wait <max-minutes, over 0 and up to ${MAX_WAIT_MINUTES}>]`;
 
 export function parseArgs(argv) {
-  const out = { repo: null, readOnly: false };
+  const out = { repo: null, readOnly: false, wait: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--read-only' && !out.readOnly) out.readOnly = true;
     else if (argv[i] === '--repo' && argv[i + 1] && out.repo === null) out.repo = argv[++i];
-    else return null;
+    else if (argv[i] === '--wait' && /^\d+(\.\d+)?$/.test(argv[i + 1] ?? '') && out.wait === null) {
+      out.wait = Number(argv[++i]);
+      if (out.wait <= 0 || out.wait > MAX_WAIT_MINUTES) return null;
+    } else return null;
   }
   return out;
+}
+
+// A record that can't be written lets the start through: two starts at once beat a wait that never ends.
+function claimOrWarn(checkedAt, env = process.env) {
+  try {
+    return claimStart(startsDir(env), checkedAt, { sessionId: env.CLAUDE_CODE_SESSION_ID ?? null });
+  } catch (err) {
+    process.stderr.write(`swf-capacity: couldn't record this start, so another waiting session may start with it: ${err.message}\n`);
+    return true;
+  }
 }
 
 if (isMain(import.meta.url)) {
@@ -341,7 +409,8 @@ if (isMain(import.meta.url)) {
     process.exitCode = EXIT.usage;
   } else {
     try {
-      const result = await measure(process.env, args);
+      const check = () => measure(process.env, args);
+      const result = args.wait === null ? await check() : await waitForRoom({ minutes: args.wait, check, claim: claimOrWarn });
       process.stdout.write(JSON.stringify(result, null, 2) + '\n');
       process.exitCode = result.room ? EXIT.ok : EXIT_NO_ROOM;
     } catch (err) {
