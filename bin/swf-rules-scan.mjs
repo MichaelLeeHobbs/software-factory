@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isMain, localDate } from './swf-cli.mjs';
 import { rawTwgWrite, readGaps } from './swf-card.mjs';
 import { gapsPath, hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
 import { deliveredRules, REFUSED, RULES, shellCommand, simpleCommands, slash, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
+import { isInside, norm } from './swf-worktree-owners.mjs';
 
 function readsRule(c) {
   const target = slash(
@@ -17,8 +18,19 @@ function readsRule(c) {
 }
 
 const UI_SKILL = /(^|[:/])(modern-web-guidance|create-ui|refactor-ui)$/;
-const loadsUiSkill = (c) => c.name === 'Skill' && UI_SKILL.test(String(c.input?.skill ?? '').trim());
-const repoOf = (folder) => slash(folder).replace(/\/\.claude\/worktrees\/.*$/, '').split('/').filter(Boolean).at(-1) ?? '?';
+const UI_SKILL_FILE = /(^|\/)(modern-web-guidance|create-ui|refactor-ui)\/SKILL\.md$/i;
+// Builder briefs say to read the skill's file, which loads it as surely as a Skill call.
+const loadsUiSkill = (c) =>
+  (c.name === 'Skill' && UI_SKILL.test(String(c.input?.skill ?? '').trim())) ||
+  (c.name === 'Read' && UI_SKILL_FILE.test(slash(String(c.input?.file_path ?? ''))));
+const repoFolder = (folder) => slash(folder).replace(/\/\.claude\/worktrees\/.*$/, '');
+const repoOf = (folder) => repoFolder(folder).split('/').filter(Boolean).at(-1) ?? '?';
+// Artifact and comment pages written to a scratchpad are not the repo's UI.
+function inRepo(path, cwd) {
+  const p = norm(path);
+  if (!cwd || !/^([a-z]:)?\//.test(p)) return true;
+  return isInside(p, norm(repoFolder(cwd)));
+}
 
 async function scanFile(file, since, home) {
   const info = transcriptInfo(file);
@@ -26,6 +38,7 @@ async function scanFile(file, since, home) {
   const firstRead = {};
   let index = 0;
   let uiSkillAt;
+  let uiEdit;
   let cwd = null;
   let startedAt = null;
   let sessionId = info.sessionId;
@@ -63,6 +76,7 @@ async function scanFile(file, since, home) {
       if (read && firstRead[read] === undefined) firstRead[read] = index;
       if (uiSkillAt === undefined && loadsUiSkill(c)) uiSkillAt = index;
       if (!inWindow) continue;
+      if (uiEdit === undefined && RULES.ui.call(c, home) && inRepo(c.input.file_path, cwd)) uiEdit = index;
       for (const words of simpleCommands(withoutHeredocs(shellCommand(c)))) {
         const form = rawTwgWrite(words);
         if (form) rawWrites.push(form);
@@ -83,7 +97,6 @@ async function scanFile(file, since, home) {
     const status = r === undefined ? 'missed' : r < t.index ? 'read-first' : 'read-late';
     return { rule, status, trigger: t.label, at: t.at };
   });
-  const uiEdit = firstTrigger.ui?.index;
   const ui = uiEdit === undefined ? null : { loaded: uiSkillAt !== undefined, first: uiSkillAt < uiEdit };
   return { ...info, sessionId, cwd, startedAt, badLines, results, ui, rawWrites };
 }
@@ -110,49 +123,81 @@ export function unloggedTwgWrites(transcripts, gapsFile) {
   return out;
 }
 
-const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)$`);
+const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)(?: v(\\S+))?$`);
+
+// Every local day from `from` to `to`, so a day with no refusals shows as 0 rather than going missing.
+const daysBetween = (from, to) => {
+  const days = new Set();
+  for (let t = from; t <= to; t += 6 * 3600_000) days.add(localDate(new Date(t)));
+  days.add(localDate(new Date(to)));
+  return [...days];
+};
+const zeroDays = (from, to) => Object.fromEntries(daysBetween(from, to).map((d) => [d, 0]));
 
 // null when the log can't be read: the hook never refused on this machine, or the temp folder was cleared.
-export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now() }) {
+// `logStart` is the log's first line when it falls inside the window: the days before it weren't logged, so the
+// total can only grow until the window fills. `sinceUpdate` counts the refusals logged by the installed version
+// (`install`, from pluginInstall), whenever their session started; lines from before the hook logged its version
+// count only in the totals (#351).
+export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now(), install = null }) {
   let text;
   try {
     text = readFileSync(join(dir, `${SHAPE_HOOK}.log`), 'utf8');
   } catch {
     return null;
   }
-  const out = { total: 0, byDay: {}, byCheck: {} };
+  const first = Date.parse(/^\S+/.exec(text)?.[0] ?? '');
+  const from = first > since ? first : since;
+  const out = { total: 0, byDay: zeroDays(from, now), byCheck: {}, logStart: first > since ? new Date(first).toISOString() : null, sinceUpdate: null };
+  if (install?.version) {
+    out.sinceUpdate = { at: new Date(install.at).toISOString(), version: install.version, total: 0, byDay: zeroDays(Math.max(from, install.at), now), byCheck: {} };
+  }
   for (const line of text.split(/\r?\n/)) {
     const m = REFUSAL_LINE.exec(line);
     const at = m ? Date.parse(m[1]) : NaN;
     if (!(at >= since && at <= now)) continue;
-    out.total++;
     const day = localDate(new Date(at));
-    out.byDay[day] = (out.byDay[day] ?? 0) + 1;
-    for (const check of m[2].split(',')) out.byCheck[check] = (out.byCheck[check] ?? 0) + 1;
+    const tallies = [out, ...(out.sinceUpdate && m[3] === install.version ? [out.sinceUpdate] : [])];
+    for (const tally of tallies) {
+      tally.total++;
+      tally.byDay[day] = (tally.byDay[day] ?? 0) + 1;
+      for (const check of m[2].split(',')) tally.byCheck[check] = (tally.byCheck[check] ?? 0) + 1;
+    }
   }
   return out;
 }
 
-// When the swf plugin was last updated on this machine (the newest of its installs), or null when there is no record.
-// The plugins folder sits beside the transcripts' folder.
-export function pluginUpdatedAt(projectsDir) {
+// The swf plugin's newest install on this machine, `{ at, version }`, or null when there is no record. The plugins
+// folder sits beside the transcripts' folder.
+export function pluginInstall(projectsDir) {
   try {
     const { plugins } = JSON.parse(readFileSync(join(dirname(projectsDir), 'plugins', 'installed_plugins.json'), 'utf8'));
-    const times = Object.entries(plugins)
+    const installs = Object.entries(plugins)
       .filter(([name]) => name.startsWith('swf@'))
-      .flatMap(([, installs]) => installs.map((i) => Date.parse(i.lastUpdated)))
-      .filter(Number.isFinite);
-    return times.length ? Math.max(...times) : null;
+      .flatMap(([, list]) => list.map((i) => ({ at: Date.parse(i.lastUpdated), version: typeof i.version === 'string' ? i.version : null })))
+      .filter((i) => Number.isFinite(i.at));
+    return installs.length ? installs.reduce((a, b) => (b.at > a.at ? b : a)) : null;
   } catch {
     return null;
   }
 }
-
 export async function scanRules({ projectsDir, hours = 168, now = Date.now(), files, home = homedir(), hookDir = hookStateDir(), gapsFile = gapsPath() }) {
   const since = now - hours * 3600_000;
   const skipped = [];
   const transcripts = [];
+  // A continued session copies its subagents' transcripts into its own folder unchanged; agent ids are unique, so the same
+  // name and size in one project is a copy. Scan each subagent once.
+  const subagents = new Set();
   for (const f of files ?? transcriptFiles(projectsDir, since)) {
+    const { isSubagent, project } = transcriptInfo(f);
+    if (isSubagent) {
+      let key = null;
+      try {
+        key = `${project}/${basename(f)}/${statSync(f).size}`;
+      } catch {}
+      if (key && subagents.has(key)) continue;
+      if (key) subagents.add(key);
+    }
     try {
       transcripts.push(await scanFile(f, since, home));
     } catch (e) {
@@ -163,7 +208,8 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   const sessionsByRule = Object.fromEntries(Object.keys(RULES).map((r) => [r, new Set()]));
   // A session normally keeps the hooks it started with and a subagent runs its parent's, so only sessions started after the
   // last update show what the installed version delivers (#256).
-  const updatedAt = projectsDir ? pluginUpdatedAt(projectsDir) : null;
+  const install = projectsDir ? pluginInstall(projectsDir) : null;
+  const updatedAt = install?.at ?? null;
   const starts = new Map(transcripts.filter((t) => !t.isSubagent).map((t) => [`${t.project}/${t.sessionId}`, t.startedAt]));
   const sinceUpdate = updatedAt === null ? null : { at: new Date(updatedAt).toISOString(), rules: Object.fromEntries(Object.keys(RULES).map((r) => [r, { triggered: 0, sessions: 0, 'read-first': 0 }])) };
   const currentSessions = Object.fromEntries(Object.keys(RULES).map((r) => [r, new Set()]));
@@ -210,7 +256,7 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   if (sinceUpdate) for (const [rule, set] of Object.entries(currentSessions)) sinceUpdate.rules[rule].sessions = set.size;
   misses.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   const badLines = transcripts.reduce((n, t) => n + t.badLines, 0);
-  const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now });
+  const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now, install });
   const rawTwgWrites = unloggedTwgWrites(transcripts, gapsFile);
   return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, sinceUpdate, uiSkill, endOfTurnRefusals, rawTwgWrites, misses };
 }
@@ -244,7 +290,20 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
   if (refusals) {
     const list = (counts) => Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ');
     const days = Object.fromEntries(Object.entries(refusals.byDay).sort(([a], [b]) => a.localeCompare(b)));
-    out.push('', `End-of-turn report check: ${refusals.total} ${refusals.total === 1 ? 'refusal' : 'refusals'}${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`);
+    const plural = (n) => `${n} ${n === 1 ? 'refusal' : 'refusals'}`;
+    const current = refusals.sinceUpdate;
+    out.push(
+      '',
+      [
+        `End-of-turn report check: ${plural(refusals.total)}${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`,
+        current
+          ? `Logged by the installed ${current.version} (updated ${current.at.slice(0, 16)}): ${plural(current.total)} (by day: ${list(current.byDay)}${current.total ? `; by check: ${list(current.byCheck)}` : ''}).`
+          : null,
+        refusals.logStart ? `The log starts ${refusals.logStart.slice(0, 16)}, inside the window, so the total grows until the window fills.` : null,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
   }
   const raw = result.rawTwgWrites;
   if (raw?.total) {
@@ -307,8 +366,9 @@ transcripts are checked separately; Bash and PowerShell calls both count.
 A session normally keeps the hooks it started with, so "Since the update" counts only the sessions
 started after the swf plugin's last update (installed_plugins.json, in the plugins folder
 beside the transcripts' folder).
-It also counts the transcripts that edit a UI file and how many of them load a UI skill
-(a Skill call for modern-web-guidance, create-ui or refactor-ui), overall and per repo.
+It also counts the transcripts that edit a UI file inside their repo and how many of them load a
+UI skill (a Skill call for modern-web-guidance, create-ui or refactor-ui, or a Read of its SKILL.md),
+overall and per repo. A subagent transcript copied into a continued session is scanned once.
 And it counts twg writes run by hand (not through swf-card or swf-change) in sessions that logged
 no \`swf-card gap\` of the same placeholder form (gaps.jsonl beside the swf config), giving only
 those forms, never the commands.

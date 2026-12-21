@@ -2,9 +2,11 @@
 // the scope it was given and saves what is missing for the next session start. Any failure is saved as an error and
 // never shown.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { replaceFile } from '../bin/swf-cli.mjs';
+import { log } from './lib/manager-session.mjs';
 
 const [file, key, ...scope] = process.argv.slice(2);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,9 +30,7 @@ try {
   try {
     state = JSON.parse(readFileSync(file, 'utf8'));
   } catch {}
-  if (state.key === key) {
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ ...state, result, finishedAt: new Date().toISOString() }));
-    renameSync(tmp, file);
-  }
-} catch {}
+  if (state.key === key) replaceFile(file, JSON.stringify({ ...state, result, finishedAt: new Date().toISOString() }));
+} catch (err) {
+  log('twg-check', `result not saved: ${err?.message ?? err}`);
+}
