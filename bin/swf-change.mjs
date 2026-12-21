@@ -254,7 +254,7 @@ async function searchChanges(c) {
     `has ${count(changes.length, `${state} pull request`)} that match${changes.length === 1 ? 'es' : ''}`,
     unread && `${unread} of them unreadable`,
     cut && 'the list may be cut: pass a higher --limit',
-    partial && `twg marked it partial: some merged ones may be missing${partial.length ? ` (${count(partial.length, 'merge date')} unread)` : ''}`,
+    partial && `twg marked it partial: some ${state.toLowerCase()} ones may be missing${partial.length ? ` (${count(partial.length, since ? 'merge date' : 'pull request')} unread)` : ''}`,
     out && `written to ${out}`,
   ].filter(Boolean).join('; ');
 }
@@ -263,8 +263,8 @@ async function searchChanges(c) {
 const mayBeCut = (rows, limit) => rows.length >= limit || (rows.length > 0 && rows.length % BITBUCKET_PAGE === 0);
 
 function openList(c, filters, limit) {
-  const { rows, more } = queryChanges(c, filters, limit);
-  return { rows, cut: more || mayBeCut(rows, limit) };
+  const { rows, more, partial } = queryChanges(c, filters, limit);
+  return { rows, cut: more || mayBeCut(rows, limit), partial };
 }
 
 function mergedSince(c, filters) {
