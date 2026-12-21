@@ -153,11 +153,13 @@ describe('upkeep-plan CLI', () => {
     assert.deepEqual([out.hours, out.weekly.share, out.lines], [[4, 10], [16, 38], ['Weekly limit: 16% to 38% of it for this run, 22% to 44% left after; resets 2026-12-14T09:00:00Z.']]);
   });
 
-  it('exits 2 with the usage on a bad token range', () => {
-    const r = runScript(CLI, ['--tokens', '5-2'], { env: { ...process.env, ...env() } });
-    assert.equal(r.status, 2);
-    assert.match(r.stderr, /^--tokens is <low>-<high> weighted tokens/);
-    assert.match(r.stderr, /Usage: upkeep-plan\.mjs/);
+  it('exits 2 with the usage on a missing or bad token range', () => {
+    for (const args of [[], ['--tokens', ''], ['--tokens', '5-2']]) {
+      const r = runScript(CLI, args, { env: { ...process.env, ...env() } });
+      assert.equal(r.status, 2, args.join(' '));
+      assert.match(r.stderr, /^--tokens is <low>-<high> weighted tokens/);
+      assert.match(r.stderr, /Usage: upkeep-plan\.mjs/);
+    }
   });
 });
 

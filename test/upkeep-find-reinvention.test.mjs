@@ -82,7 +82,8 @@ test('a usage error exits at once, without waiting for standard input to close',
   assert.deepEqual([status, stdout], [2, '{"t":"error","line":0,"reason":"usage"}\n']);
 });
 
-test('nothing reaches standard error on success or on an input error', () => {
+test('empty input is an empty result, and nothing reaches standard error on success or on an input error', () => {
+  assert.deepEqual(run(['slice'], []), { status: 0, lines: ['{"t":"summary","slices":0,"files":0,"rows":0,"bytes":0}'], stderr: '' });
   for (const [args, records] of [[['tally'], []], [['group'], [{ t: 'nope' }]], [['bogus'], []]]) {
     assert.equal(run(args, records).stderr, '', args.join(' '));
   }

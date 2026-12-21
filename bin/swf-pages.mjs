@@ -117,13 +117,13 @@ function main(argv) {
   const [cmd, ...rest] = argv;
   const flag = (name) => {
     const i = rest.indexOf(`--${name}`);
-    return i >= 0 ? rest[i + 1] : undefined;
+    return i >= 0 && !rest[i + 1]?.startsWith('--') ? rest[i + 1] : undefined;
   };
   if (cmd === 'status') {
     process.stdout.write(`${JSON.stringify(pageStatus(), null, 2)}\n`);
     return EXIT.ok;
   }
-  if (cmd === 'record') {
+  if (cmd === 'record' && flag('page') && flag('url')) {
     process.stdout.write(`${JSON.stringify(recordPage({ name: flag('page'), url: flag('url') }))}\n`);
     return EXIT.ok;
   }

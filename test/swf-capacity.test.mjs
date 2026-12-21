@@ -467,11 +467,11 @@ test('the CLI refuses an argument it does not know', () => {
   assert.equal(runCli({ snapshot: SNAPSHOT, args: ['--rep', 'x'] }).status, 2);
 });
 
-test('--read-only and --repo go in either order, each once', () => {
+test('--read-only and --repo go in either order, each once, and a missing or empty --repo value is refused', () => {
   assert.deepEqual(parseArgs(['--read-only', '--repo', 'a b']), { repo: 'a b', readOnly: true });
   assert.deepEqual(parseArgs(['--repo', 'a', '--read-only']), { repo: 'a', readOnly: true });
   assert.deepEqual(parseArgs([]), { repo: null, readOnly: false });
-  for (const bad of [['--repo'], ['--read-only', '--read-only'], ['--repo', 'a', '--repo', 'b'], ['--readonly']]) {
+  for (const bad of [['--repo'], ['--repo', ''], ['--repo', '', '--read-only'], ['--read-only', '--read-only'], ['--repo', 'a', '--repo', 'b'], ['--readonly']]) {
     assert.equal(parseArgs(bad), null, bad.join(' '));
   }
 });

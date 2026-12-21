@@ -105,6 +105,38 @@ test('record appends outcomes, writes the evidence column and names a strong mod
   assert.equal(readFileSync(join(home, 'model-fit', 'outcomes.jsonl'), 'utf8').trim().split('\n').length, 2);
 });
 
+test('an empty scan lists no units and an empty classified list records none; no arguments, or an empty or missing file, exits 1 saying which', () => {
+  const file = (name, text) => {
+    writeFileSync(join(home, name), text);
+    return join(home, name);
+  };
+  const run = (...args) => {
+    const said = [];
+    const say = (s) => said.push(s);
+    return { code: main(args, say, say), text: said.join('\n') };
+  };
+  const list = file('list.json', '[]');
+  const none = run('facts', '--scan', file('scan.json', '{"groups":[]}'));
+  assert.equal(none.code, 0, none.text);
+  assert.match(none.text, /^0 units /);
+  const recorded = run('record', '--facts', list, '--in', list, '--date', '2026-12-10', '--home', home);
+  assert.equal(recorded.code, 0, recorded.text);
+  assert.match(recorded.text, /^Model fit: 0 outcomes recorded/);
+  assert.equal(existsSync(join(home, 'model-fit', 'outcomes.jsonl')), false);
+  for (const [args, why] of [
+    [[], /^Usage:/],
+    [['facts'], /^facts needs --scan/],
+    [['facts', '--scan'], /^--scan needs a value/],
+    [['facts', '--scan', file('blank.json', '')], /^could not read the scan file /],
+    [['facts', '--scan', join(home, 'gone.json')], /^could not read the scan file .*ENOENT/],
+    [['record', '--date', '2026-12-10'], /^record needs --facts, --in and --date/],
+  ]) {
+    const r = run(...args);
+    assert.equal(r.code, 1, args.join(' '));
+    assert.match(r.text, why);
+  }
+});
+
 test('a dry run records nothing', () => {
   record({ home, facts: [unitFor('a', 'opus', 1)], classified: [{ id: 'a', job: 'feature', outcome: 'success' }], date: '2026-12-10', dryRun: true });
   assert.equal(existsSync(referencePath(home)), false);

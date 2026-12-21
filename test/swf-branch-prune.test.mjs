@@ -278,7 +278,7 @@ test('keep patterns are globs over the branch name', () => {
   assert.ok(globToRegExp('backup-**').test('backup-395/wip'));
 });
 
-test('the CLI prints JSON, needs a date to delete, and exits 1 on a folder that is not a repo', () => {
+test('the CLI prints JSON, and exits 1 naming a missing repo, delete date or merged-heads file, or a folder that is not a repo', () => {
   const out = [];
   const err = [];
   const config = join(dir, 'cfg.json');
@@ -288,6 +288,12 @@ test('the CLI prints JSON, needs a date to delete, and exits 1 on a folder that 
   assert.equal(JSON.parse(out[0]).base, 'origin/main');
   assert.equal(main([wt, '--delete'], () => {}, (s) => err.push(s), env), 1);
   assert.match(err.at(-1), /--delete needs --date/);
+  for (const args of [[], ['']]) {
+    assert.equal(main(args, () => {}, (s) => err.push(s), env), 1);
+    assert.match(err.at(-1), /^usage: swf-branch-prune\.mjs <repo>/);
+  }
+  assert.equal(main([wt, '--merged-heads', join(dir, 'gone')], () => {}, (s) => err.push(s), env), 1);
+  assert.match(err.at(-1), /no merged-heads file at/);
   const plain = mkdtempSync(join(dir, 'plain-'));
   assert.equal(main([plain], () => {}, (s) => err.push(s), env), 1);
   assert.match(err.at(-1), /not a git checkout/);

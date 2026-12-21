@@ -16,7 +16,7 @@ export const GUARDS = [
   { hook: 'poll-guard', tools: /^(Bash|PowerShell)$/, load: () => import('./poll-guard.mjs') },
   {
     hook: 'swf-on-demand',
-    tools: /^(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Agent|Task)$|(^|__)start_session$/,
+    tools: /^(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|SendMessage)$|(^|__)start_session$|__ccd_session_mgmt__send_message$/,
     load: () => import('./swf-on-demand.mjs'),
   },
 ];

@@ -117,6 +117,18 @@ describe('CLI', () => {
     assert.deepEqual(JSON.parse(r.stdout), { issues: [1], _nextCursor: 'n' });
   });
 
+  it('exits 2 on no arguments, a missing --file path and an empty saved file, and runs no twg', () => {
+    ctx = fakeTwgEnv({});
+    const blank = join(ctx.dir, 'blank.txt');
+    writeFileSync(blank, '');
+    for (const [args, why] of [[[], /^Usage: twg-json\.mjs/], [['--file'], /^Usage: twg-json\.mjs/], [['--file', ''], /^Usage: twg-json\.mjs/], [['--file', blank], /^twg printed text, not JSON/]]) {
+      const r = run(args, ctx.env);
+      assert.equal(r.status, 2, args.join(' '));
+      assert.match(r.stderr, why);
+    }
+    assert.equal(ctx.state().log, undefined);
+  });
+
   it('exits 2 on text output', () => {
     ctx = fakeTwgEnv({ raw: 'status: open\n' });
     const r = run(['jira', 'workitem', 'transition', '--id', 'APP-1'], ctx.env);

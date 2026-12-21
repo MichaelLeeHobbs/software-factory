@@ -145,7 +145,7 @@ export function removeWorktree(repo, wt, { builder = false, extra = [], remove =
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env, opts = {}) {
   const builder = argv[0] === '--builder';
   const paths = builder ? argv.slice(1) : argv;
-  if (paths.length !== 2 || paths.some((a) => a.startsWith('--'))) {
+  if (paths.length !== 2 || paths.some((a) => !a || a.startsWith('--'))) {
     err('usage: swf-worktree-remove.mjs [--builder] <repo> <worktree>');
     return EXIT.usage;
   }

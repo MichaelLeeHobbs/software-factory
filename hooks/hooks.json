@@ -33,7 +33,7 @@
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/asks-guard.mjs\"", "timeout": 5 }]
       },
       {
-        "matcher": "^(Read|Grep|Glob|Bash|PowerShell|Agent|Task|WebFetch|WebSearch|Write|Edit|MultiEdit|NotebookEdit)$|__(search_session_transcripts|export_transcript)$|(^|__)start_session$",
+        "matcher": "^(Read|Grep|Glob|Bash|PowerShell|Agent|Task|WebFetch|WebSearch|Write|Edit|MultiEdit|NotebookEdit|SendMessage)$|__(search_session_transcripts|export_transcript|ccd_session_mgmt__send_message)$|(^|__)start_session$",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use.mjs\"", "timeout": 20 }]
       }
     ]

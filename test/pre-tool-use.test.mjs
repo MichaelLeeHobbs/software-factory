@@ -46,8 +46,8 @@ test('a tool call starts at most one PreToolUse process, and the dispatcher gets
   const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   const commandsFor = (tool) => hooks.PreToolUse.filter((m) => matches(m.matcher, tool)).flatMap((m) => m.hooks.map((h) => h.command));
   const dispatch = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use.mjs"';
-  const guarded = ['Bash', 'PowerShell', 'Read', 'Grep', 'Glob', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'WebFetch', 'WebSearch', 'start_session', 'mcp__ccd_session__start_session', 'mcp__x__search_session_transcripts', 'mcp__x__export_transcript'];
-  const others = ['TaskStop', 'TodoWrite', 'Skill', 'restart_session', 'mcp__x__Bash', 'mcp__x__Write', 'mcp__x__Edit'];
+  const guarded = ['Bash', 'PowerShell', 'Read', 'Grep', 'Glob', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'WebFetch', 'WebSearch', 'start_session', 'mcp__ccd_session__start_session', 'SendMessage', 'mcp__ccd_session_mgmt__send_message', 'mcp__x__search_session_transcripts', 'mcp__x__export_transcript'];
+  const others = ['TaskStop', 'TodoWrite', 'Skill', 'restart_session', 'mcp__chat__send_message', 'mcp__x__Bash', 'mcp__x__Write', 'mcp__x__Edit'];
   for (const tool of guarded) assert.deepEqual(commandsFor(tool), [dispatch], tool);
   for (const tool of others) assert.deepEqual(commandsFor(tool), [], tool);
   for (const tool of ['mcp__ccd_session_mgmt__archive_session', 'ArtifactData', 'Artifact', 'mcp__x__ArtifactData']) {
@@ -101,9 +101,12 @@ test('a guard that fails is logged under its own name and the ones after it stil
   assert.match(readFileSync(join(stateDir, 'work-budget.log'), 'utf8'), /failed open/);
 });
 
-test('a payload that is not JSON lets the call through and is logged', () => {
-  const r = spawnSync(process.execPath, [DISPATCHER], { input: 'not json', encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
-  assert.equal(r.status, 0);
-  assert.equal(r.stdout, '');
-  assert.match(readFileSync(join(stateDir, 'pre-tool-use.log'), 'utf8'), /failed open/);
+test('an empty payload, or one that is not JSON, lets the call through and is logged', () => {
+  const logged = () => readFileSync(join(stateDir, 'pre-tool-use.log'), 'utf8').split('failed open').length - 1;
+  for (const [i, input] of ['', 'not json'].entries()) {
+    const r = spawnSync(process.execPath, [DISPATCHER], { input, encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, '');
+    assert.equal(logged(), i + 1);
+  }
 });
