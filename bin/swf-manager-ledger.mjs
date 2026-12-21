@@ -280,6 +280,16 @@ export function findLedgers({ home, owner }) {
   return dateFolders(home).flatMap((d) => readLedgers(join(home, d), d).filter((l) => l.header.owner === owner));
 }
 
+// The session ids that own a ledger in the newest `days` date folders. Two, since a manager reopens
+// yesterday's file after midnight.
+export function managerOwners({ home, days = 2 }) {
+  const owners = new Set();
+  for (const d of dateFolders(home).slice(-days)) {
+    for (const l of readLedgers(join(home, d), d)) if (l.header.owner) owners.add(l.header.owner);
+  }
+  return owners;
+}
+
 export function archiveCheck({ home, owner, ledger }) {
   let ledgers;
   if (ledger) {

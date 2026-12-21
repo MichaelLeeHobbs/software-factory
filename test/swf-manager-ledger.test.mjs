@@ -16,6 +16,7 @@ import {
   LedgerHeldError,
   ledgerHome,
   LISTING_FALLBACK,
+  managerOwners,
   lookupSession,
   managerName,
   openRows,
@@ -124,6 +125,14 @@ describe('names and slugs', () => {
   });
   test('the global manager is "Manager: global"', () => {
     assert.equal(managerName({ type: 'global', date: DATE, home }).title, 'Manager: global');
+  });
+  test("the managers are the owners of the newest two days' ledgers", () => {
+    createLedger({ type: 'general', owner: 'local_old', date: '2026-12-01', home });
+    createLedger({ type: 'general', owner: 'local_y', date: YESTERDAY, home });
+    createLedger({ type: 'scoped', scope: 'acme', owner: 'local_s', date: DATE, home });
+    createLedger({ type: 'global', owner: 'local_g', date: DATE, home });
+    assert.deepEqual([...managerOwners({ home })].sort(), ['local_g', 'local_s', 'local_y']);
+    assert.deepEqual([...managerOwners({ home: join(home, 'none') })], []);
   });
   test('scopes that would collide with the general or global slugs are refused', () => {
     for (const s of ['general', 'General 2', 'global', 'global 2', '!!!']) assert.throws(() => scopeSlug(s));
