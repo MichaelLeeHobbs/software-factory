@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import {
   ancestors,
   assess,
+  claimStart,
   countProcesses,
   EXIT_NO_ROOM,
   gatherLoad,
@@ -15,9 +18,12 @@ import {
   limits,
   loadChecks,
   parseArgs,
+  parseCim,
   parsePs,
   parseVmStat,
   settleCpu,
+  START_WINDOW_MS,
+  waitForRoom,
 } from '../bin/swf-capacity.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
@@ -221,11 +227,28 @@ test('with no room and none of its workers running, the check tells the caller t
 
   const waiting = assess(machine({ cpuPercent: 90, processes: [...callerTree, ...worker(100, 3)] }));
   assert.equal(waiting.ownWorkers, 1);
-  assert.match(waiting.next, /^1 of your workers is running: check again when one's exit wakes you/);
+  assert.match(waiting.next, /^1 of your workers is running\. Run this check with --wait <minutes> as one background command/);
 
   const free = assess(machine({ processes: [...callerTree, ...worker(100, 3)] }));
   assert.equal(free.room, true);
   assert.equal('next' in free, false);
+});
+
+test('a caller the process list misses is known by its session id, so it is no load against itself', () => {
+  const sessions = [{ ...busy(3), sessionId: 'me' }, busy(4)];
+  const load = { candidate: repo('x', 'heavy'), working: [at('x', 'heavy', 'me'), at('a', 'heavy')] };
+  const mine = assess(machine({ sessions, processes: null, load, selfSessionId: 'me' }));
+  assert.equal(mine.room, true);
+  assert.deepEqual([mine.sessions.workingOthers, mine.load.working.heavy], [1, 1]);
+  assert.equal(assess(machine({ sessions, processes: null, load, selfSessionId: 'other' })).room, false);
+});
+
+test('a control byte in a Windows command line does not lose the process list', () => {
+  const text = '[{"ProcessId":7,"ParentProcessId":3,"Name":"node.exe","CommandLine":"node a \x1a b"},{"ProcessId":8,"ParentProcessId":3,"Name":"x","CommandLine":null}]\r\n';
+  assert.deepEqual(parseCim(text), [
+    { pid: 7, ppid: 3, name: 'node.exe', cmd: 'node a   b' },
+    { pid: 8, ppid: 3, name: 'x', cmd: '' },
+  ]);
 });
 
 test('macOS free memory counts free, inactive, speculative and purgeable pages', () => {
@@ -463,14 +486,17 @@ test("an unreadable record of suites in progress doesn't block a start; it warns
   assert.match(load.warning, /suites in progress unreadable/);
 });
 
-test('the CLI refuses an argument it does not know', () => {
+test('the CLI refuses an argument it does not know, and a bad --wait before it waits', () => {
   assert.equal(runCli({ snapshot: SNAPSHOT, args: ['--rep', 'x'] }).status, 2);
+  const res = runCli({ snapshot: SNAPSHOT, args: ['--wait', '0'] });
+  assert.equal(res.status, 2);
+  assert.match(res.stderr, /--wait <max-minutes, over 0 and up to 720>/);
 });
 
 test('--read-only and --repo go in either order, each once, and a missing or empty --repo value is refused', () => {
-  assert.deepEqual(parseArgs(['--read-only', '--repo', 'a b']), { repo: 'a b', readOnly: true });
-  assert.deepEqual(parseArgs(['--repo', 'a', '--read-only']), { repo: 'a', readOnly: true });
-  assert.deepEqual(parseArgs([]), { repo: null, readOnly: false });
+  assert.deepEqual(parseArgs(['--read-only', '--repo', 'a b']), { repo: 'a b', readOnly: true, wait: null });
+  assert.deepEqual(parseArgs(['--repo', 'a', '--read-only']), { repo: 'a', readOnly: true, wait: null });
+  assert.deepEqual(parseArgs([]), { repo: null, readOnly: false, wait: null });
   for (const bad of [['--repo'], ['--repo', ''], ['--repo', '', '--read-only'], ['--read-only', '--read-only'], ['--repo', 'a', '--repo', 'b'], ['--readonly']]) {
     assert.equal(parseArgs(bad), null, bad.join(' '));
   }
@@ -488,4 +514,121 @@ test('the CLI with --read-only lets a reader through on a busy machine full of h
   const read = runCli({ snapshot, sessions, args: ['--read-only', '--repo', api], config });
   assert.equal(read.status, 0, read.stdout);
   assert.equal(JSON.parse(read.stdout).kind, 'read-only');
+});
+
+const MINUTE = 60_000;
+const HELD = { room: false, reasons: ['full'], summary: 'full', next: 'plain' };
+const OPEN = { room: true, reasons: [], summary: '' };
+// Time moves only while the wait sleeps, or by `checkMs` in each check.
+const fakeWait = ({ checkMs = 0, start = 1_000_000_000_000 } = {}) => {
+  const clock = { at: start, checks: 0, pauses: [] };
+  const run = (minutes, answer, claim = () => true) =>
+    waitForRoom({
+      minutes,
+      check: async () => {
+        clock.at += checkMs;
+        return answer(++clock.checks, clock.at - start);
+      },
+      claim,
+      now: () => clock.at,
+      pause: async (ms) => {
+        clock.pauses.push(ms);
+        clock.at += ms;
+      },
+      random: () => 0.5,
+    });
+  return { clock, run };
+};
+
+test('a wait checks every 30 seconds and returns the check that found room', async () => {
+  const { clock, run } = fakeWait();
+  assert.equal(await run(10, (n) => (n === 4 ? OPEN : HELD)), OPEN);
+  assert.deepEqual(clock.pauses, [30_000, 30_000, 30_000]);
+});
+
+test('a wait with no room ends at its deadline with the last reasons, however long a check takes', async () => {
+  const { clock, run } = fakeWait();
+  const out = await run(1.25, () => HELD);
+  assert.deepEqual(clock.pauses, [30_000, 30_000, 15_000]);
+  assert.equal(clock.checks, 3);
+  assert.deepEqual([out.room, out.reasons], [false, ['full']]);
+  assert.match(out.next, /^The wait of 1\.25 min ended with no room/);
+
+  const slow = fakeWait({ checkMs: 2 * MINUTE });
+  assert.equal((await slow.run(1, () => HELD)).room, false);
+  assert.equal(slow.clock.checks, 1);
+});
+
+test('a wait that finds room another session took first keeps waiting, and says so at its deadline', async () => {
+  const lost = fakeWait();
+  const out = await lost.run(1, () => OPEN, () => false);
+  assert.equal(out.room, false);
+  assert.deepEqual(out.reasons, ['another waiting session was just let through']);
+  const retried = fakeWait();
+  let claims = 0;
+  assert.equal(await retried.run(5, () => OPEN, () => ++claims === 3), OPEN);
+  assert.equal(retried.clock.checks, 3);
+});
+
+test('starts are let through one per window, and a check begun before a start showed is not trusted', () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'swf-capacity-starts-')), 'starts');
+  const t = 1_000_000_000_000;
+  const claimAt = (now, checkedAt = now) => claimStart(dir, checkedAt, { now: () => now });
+  assert.equal(claimAt(t), true);
+  assert.equal(claimAt(t), false, 'the same moment');
+  assert.equal(claimAt(t + START_WINDOW_MS - 1), false);
+  assert.equal(claimAt(t + START_WINDOW_MS + 5000, t + 10_000), false, 'a long check that began inside the window');
+  assert.equal(claimAt(t + START_WINDOW_MS), true, 'a loser leaves no record behind to block the next');
+  assert.equal(claimAt(t + 2 * 60 * MINUTE), true);
+  assert.equal(readdirSync(dir).length, 1, 'old records are deleted');
+});
+
+test('of four threads claiming one opening at once, at most one gets it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-starts-'));
+  const rounds = 20;
+  const gate = new Int32Array(new SharedArrayBuffer(4));
+  const body = `
+    const { parentPort, workerData: { gate, root, rounds, url } } = require('node:worker_threads');
+    import(url).then(({ claimStart }) => {
+      parentPort.postMessage('ready');
+      Atomics.wait(gate, 0, 0);
+      parentPort.postMessage(Array.from({ length: rounds }, (_, i) => claimStart(root + '/' + i, Date.now())));
+    });`;
+  const url = new URL('../bin/swf-capacity.mjs', import.meta.url).href;
+  const workers = Array.from({ length: 4 }, () => new Worker(body, { eval: true, workerData: { gate, root, rounds, url } }));
+  await Promise.all(workers.map((w) => once(w, 'message')));
+  const answers = workers.map((w) => once(w, 'message'));
+  Atomics.store(gate, 0, 1);
+  Atomics.notify(gate, 0);
+  const won = (await Promise.all(answers)).map(([list]) => list);
+  const wins = Array.from({ length: rounds }, (_, i) => won.filter((list) => list[i]).length);
+  assert.ok(wins.every((n) => n <= 1), `wins per opening: ${wins}`);
+});
+
+test('--wait takes minutes over 0 and up to 720, once', () => {
+  assert.deepEqual(parseArgs(['--wait', '60', '--repo', 'a']), { repo: 'a', readOnly: false, wait: 60 });
+  assert.equal(parseArgs(['--wait', '0.5']).wait, 0.5);
+  assert.equal(parseArgs(['--wait', '720']).wait, 720);
+  for (const bad of [[], [''], ['0'], ['-5'], ['721'], ['soon'], ['1e3'], ['Infinity'], ['--repo', 'a'], ['5', '--wait', '5']]) {
+    assert.equal(parseArgs(['--wait', ...bad]), null, bad.join(' '));
+  }
+});
+
+test('the CLI with --wait exits 0 on room and records the start, so a second wait is held and exits 3 at its deadline', () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-wait-'));
+  const waitOnce = (snapshot, minutes) => {
+    writeFileSync(join(root, 'snapshot.json'), JSON.stringify(snapshot));
+    return runScript(CLI, ['--wait', minutes], {
+      env: { ...process.env, SWF_CONFIG: join(root, 'config.json'), SWF_CAPACITY_SNAPSHOT: join(root, 'snapshot.json'), SWF_HOOK_SESSIONS_DIR: join(root, 'none') },
+    });
+  };
+  const full = waitOnce({ ...SNAPSHOT, freeBytes: 2 * GB }, '0.001');
+  assert.equal(full.status, EXIT_NO_ROOM, full.stderr);
+  assert.deepEqual(JSON.parse(full.stdout).reasons, ['2 GB memory free (needs 8 GB)']);
+  const first = waitOnce(SNAPSHOT, '5');
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(JSON.parse(first.stdout).room, true);
+  const second = waitOnce(SNAPSHOT, '0.001');
+  assert.equal(second.status, EXIT_NO_ROOM, second.stderr);
+  assert.deepEqual(JSON.parse(second.stdout).reasons, ['another waiting session was just let through']);
 });
