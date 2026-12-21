@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-- **The repo is MIT licensed.** A `LICENSE` file (MIT, copyright Michael Lee Hobbs) and a `license: "MIT"` field in `package.json` and the plugin manifests, so anyone the repo is shared with may reuse it.
+- **The repo is MIT licensed.** A `LICENSE` file (MIT, copyright Michael Lee Hobbs) and a `license: "MIT"` field in `package.json` and the plugin manifests, and a License line at the end of the README.
 
 By hand: nothing.
 
