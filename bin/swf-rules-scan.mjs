@@ -165,7 +165,8 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   const since = now - hours * 3600_000;
   const skipped = [];
   const transcripts = [];
-  // A continued session copies its subagents' transcripts into its own folder, byte for byte; scan each subagent once.
+  // A continued session copies its subagents' transcripts into its own folder unchanged; agent ids are unique, so the same
+  // name and size in one project is a copy. Scan each subagent once.
   const subagents = new Set();
   for (const f of files ?? transcriptFiles(projectsDir, since)) {
     const { isSubagent, project } = transcriptInfo(f);

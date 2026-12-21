@@ -374,7 +374,7 @@ test('UI skill adoption skips pages written outside the repo and counts a Read o
   assert.equal(r.rules.ui.triggered, 4, 'the on-demand ui rule still triggers on the scratchpad page');
 });
 
-test('a subagent transcript copied byte for byte into a continued session is scanned once; a same-named one that differs is not a copy', async () => {
+test('a subagent transcript copied into a continued session (same project, name and size) is scanned once; a same-named one of another size is not a copy', async () => {
   const entries = [call('Edit', { file_path: 'C:/work/acme/app/src/App.tsx' }), bash('pnpm add zod')];
   transcript('p/s1/subagents/agent-x.jsonl', entries);
   transcript('p/s2/subagents/agent-x.jsonl', entries);
