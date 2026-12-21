@@ -14,7 +14,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 - **A bad argument no longer exits with a failure's code** (#380). In 20 scripts one number meant both a usage error and "it couldn't do it". The codes callers act on keep their numbers; only the usage error or the failure moved. A usage error is now 2, or 64 where 2 is an outcome:
   - Usage 1 → 2: `swf-branch-prune`, `swf-model-fit`, `swf-open-items`, `swf-test-delta`, `swf-test-select`, `upkeep-due`.
   - Usage 1 → 64: `swf-manager-ledger`, `swf-pages`, `swf-session-extract`, `swf-unpushed`, `swf-worktree-clean`, `swf-worktree-owners`, `swf-worktree-remove`.
-  - Failure 2 → 1: `twg-json` (text output, or twg wouldn't start), `upkeep-plan`, `upkeep-probe`, `upkeep-spend`. 2 → 3: `batch-check`, `upkeep-render`. 2 → 4: `swf-guard`.
+  - Failure 2 → 1: `twg-json` (output that isn't JSON, or twg wouldn't start), `upkeep-plan`, `upkeep-probe`, `upkeep-spend`. 2 → 3: `batch-check`, `upkeep-render`. 2 → 4: `swf-guard`.
 
   `exitTable` refuses a table where `usage` shares a code or is any other number.
 

@@ -255,6 +255,13 @@ test('the CLI refuses a missing repo, missing candidates flags and an entry that
   }
 });
 
+test('the CLI exits 1, not the usage 2, when it cannot write its work folder', () => {
+  const root = repo({ 'notes.txt': 'a file, where the work folder should be' });
+  const r = runScript(CLI, ['candidates', '--root', root, '--entry', 'triage-todos', '--work', join(root, 'notes.txt')]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /notes\.txt/);
+});
+
 test('no entry applies to an empty repo folder', () => {
   const rows = probeRepo(repo({}));
   assert.ok(rows.length > 0);

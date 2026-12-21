@@ -7,7 +7,7 @@
 //   node ~/.claude/swf/bin/swf-unpushed.mjs <dir> --all-branches [--base <branch or ref>] [--fetch]
 //
 // --fetch runs `git fetch --prune origin` first. Prints JSON. Exit 0: nothing local-only. Exit 2: local-only commits, listed. Exit 1: it couldn't check
-// (not a repo, no base branch found); the message says why. The base defaults to the profile's `base branch`, else
+// (not a repo, no base branch found); the message says why. Exit 64: bad arguments. The base defaults to the profile's `base branch`, else
 // origin's default branch.
 import { execFileSync } from 'node:child_process';
 import { branchWork, gitRunner, loadCache, NO_PROMPT, patchIdCacheFile, saveCache } from './swf-branch-work.mjs';
