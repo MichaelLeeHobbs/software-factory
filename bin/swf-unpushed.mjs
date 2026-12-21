@@ -92,7 +92,8 @@ const open = ({ dir, base, fetch, timeout = 60000 }) => {
   const git = runner(dir, Date.now() + timeout);
   if (tryGit(git, 'rev-parse', '--git-dir') === null) throw new CheckError(`${dir} is not a git checkout.`);
   if (fetch && tryGit(git, 'remote', 'get-url', 'origin') !== null) tryGit(git, 'fetch', '--quiet', '--prune', 'origin');
-  const baseRef = resolveBase(git, base ?? profiledBase(dir));
+  // Fetching means a nightly-style check, where an old worktree's own profile may be missing or stale.
+  const baseRef = resolveBase(git, base ?? profiledBase(dir, { origin: fetch }));
   if (!baseRef) throw new CheckError(`no base branch found in ${dir}: pass --base <branch>.`);
   return { git, baseRef };
 };

@@ -162,7 +162,8 @@ export function branchPrune({ dir, base, fetch = false, mergedHeads = [], keep =
   if (tryRun(['rev-parse', '--git-dir']) === null) throw new CheckError(`${dir} is not a git checkout.`);
   if (fetch && tryRun(['remote', 'get-url', 'origin']) !== null) tryRun(['fetch', '--quiet', '--prune', 'origin']);
   const legacy = (...args) => run(args).trim();
-  const baseRef = resolveBase(legacy, base ?? profiledBase(dir));
+  // The checkout may be far behind origin and lack the profile that names the base, so origin's is read.
+  const baseRef = resolveBase(legacy, base ?? profiledBase(dir, { origin: true, fetch }));
   if (!baseRef) throw new CheckError(`no base branch found in ${dir}: pass --base <branch>.`);
   const commonDir = run(['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
   const refs = readRefs(run);
