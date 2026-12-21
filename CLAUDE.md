@@ -11,6 +11,7 @@ finish: closed
 base branch: next
 main deploys: none
 ci wait: none
+changed tests: npm run test:changed
 review: default
 verify: npm ci && npm test (no app to run; the tests install into a temp dir)
 seed data: none
@@ -19,7 +20,7 @@ benches: none
 
 The format is in [docs/profile.md](docs/profile.md).
 
-CI is off while the repo is private: the `test` workflow (`.github/workflows/test.yml`) is disabled, so the merge gate is a full local `npm test` on the exact head being merged. If the repo goes public, `gh workflow enable test` turns it back on; then drop the `ci wait: none` line and its assertion in `test/swf-profile.test.mjs`.
+CI is off while the repo is private: the `test` workflow (`.github/workflows/test.yml`) is disabled, so the merge gate is a local run on the exact head being merged: `npm run test:changed` (the tests `bin/swf-test-select.mjs` says the change can break) for an issue PR into `next`, and the full `npm test` for the release PR into `main`. If the repo goes public, `gh workflow enable test` turns it back on; then drop the `ci wait: none` line and its assertion in `test/swf-profile.test.mjs`.
 
 ## Rules for this repo
 

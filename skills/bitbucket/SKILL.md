@@ -81,7 +81,7 @@ The script refuses before it sends anything. What to do next:
 
 When the base branch's `ci wait` is the factory's waiter, the script checks the head's pipeline. When it is any other command, the script reads the commit statuses Bitbucket shows on the head, which other CIs (and Pipelines) report through: it merges only when there is at least one and every one is successful.
 
-With `ci wait: none` on the base branch the script skips the green check and says so; [the gate](../full-send/references/merge-gate.md#the-gate)'s full local run on that head stands in.
+With `ci wait: none` on the base branch the script skips the green check and says so; [the gate](../full-send/references/merge-gate.md#the-gate)'s local run on that head stands in.
 
 **After it sends the merge,** it checks which head merged, because Bitbucket's merge API takes no head commit: a push in the last moment can still land unchecked. Never say the merge was pinned to a commit.
 
