@@ -42,7 +42,7 @@ Report: done or not, goal met or not, what it deferred and where each deferred i
 
 ## 4. Rescue what would be lost
 
-Ask what exists only in that session:
+First settle what it still owes: run [swf:one-by-one's open-items.md](../one-by-one/references/open-items.md) on that session, from its `list_events` and transcript. Fixes go to that session by message. Then ask what else exists only in that session:
 
 - **Knowledge worth keeping** (a spec, a measurement, a design that wasn't adopted): the repo's own docs (a decision record, an `explorations/` or `docs/` note), through a session in that repo. Brief it with the source session id, the files to copy, the verdict and the next step. Files in a scratch or temp folder disappear with the session, so name them. If the source may hold secrets: "names and counts only, never values".
 - **Habits the human taught it** (a long-lived session kept "because it knows how I like it"): improve or create the repo's skill from its transcript, by PR, in a session in that repo. Archive the old one only after that PR merges.
