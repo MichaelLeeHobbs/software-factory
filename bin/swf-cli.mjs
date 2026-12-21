@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,6 +46,28 @@ export function repoRoot(start) {
     const up = dirname(dir);
     if (up === dir) return null;
     dir = up;
+  }
+}
+
+// Windows refuses a rename onto a file any process has open, even for a moment (a reader, a virus scan), and says
+// EPERM, EACCES or EBUSY (#342).
+const IN_USE = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+/** Writes `text` to `file` whole or not at all, waiting up to `waitMs` for a reader to let go; else throws. */
+export function replaceFile(file, text, { waitMs = 2000, rename = renameSync } = {}) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  const end = Date.now() + waitMs;
+  for (let pause = 5; ; pause = Math.min(pause * 2, 100)) {
+    try {
+      return rename(tmp, file);
+    } catch (err) {
+      if (!IN_USE.has(err.code) || Date.now() >= end) {
+        rmSync(tmp, { force: true });
+        throw err;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+    }
   }
 }
 

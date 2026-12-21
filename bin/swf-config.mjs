@@ -26,7 +26,7 @@ export function hookStateDir(env = process.env) {
 }
 
 // The end-of-turn report check logs to `<hookStateDir>/<SHAPE_HOOK>.log`, each refusal as
-// "<ISO time> refused <check>,<check>"; the rules scan counts those lines.
+// "<ISO time> refused <check>,<check> v<plugin version>"; the rules scan counts those lines.
 export const SHAPE_HOOK = 'end-of-turn-shape';
 export const SHAPE_REFUSED = 'refused';
 
