@@ -110,44 +110,64 @@ export function unloggedTwgWrites(transcripts, gapsFile) {
   return out;
 }
 
-const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)$`);
+const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)(?: v(\\S+))?$`);
+
+// Every local day from `from` to `to`, so a day with no refusals shows as 0 rather than going missing.
+const daysBetween = (from, to) => {
+  const days = new Set();
+  for (let t = from; t <= to; t += 6 * 3600_000) days.add(localDate(new Date(t)));
+  days.add(localDate(new Date(to)));
+  return [...days];
+};
+const zeroDays = (from, to) => Object.fromEntries(daysBetween(from, to).map((d) => [d, 0]));
 
 // null when the log can't be read: the hook never refused on this machine, or the temp folder was cleared.
-export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now() }) {
+// `logStart` is the log's first line when it falls inside the window: the days before it weren't logged, so the
+// total can only grow until the window fills. `sinceUpdate` counts the refusals logged by the installed version
+// (`install`, from pluginInstall), whenever their session started; lines from before the hook logged its version
+// count only in the totals (#351).
+export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now(), install = null }) {
   let text;
   try {
     text = readFileSync(join(dir, `${SHAPE_HOOK}.log`), 'utf8');
   } catch {
     return null;
   }
-  const out = { total: 0, byDay: {}, byCheck: {} };
+  const first = Date.parse(/^\S+/.exec(text)?.[0] ?? '');
+  const from = first > since ? first : since;
+  const out = { total: 0, byDay: zeroDays(from, now), byCheck: {}, logStart: first > since ? new Date(first).toISOString() : null, sinceUpdate: null };
+  if (install?.version) {
+    out.sinceUpdate = { at: new Date(install.at).toISOString(), version: install.version, total: 0, byDay: zeroDays(Math.max(from, install.at), now), byCheck: {} };
+  }
   for (const line of text.split(/\r?\n/)) {
     const m = REFUSAL_LINE.exec(line);
     const at = m ? Date.parse(m[1]) : NaN;
     if (!(at >= since && at <= now)) continue;
-    out.total++;
     const day = localDate(new Date(at));
-    out.byDay[day] = (out.byDay[day] ?? 0) + 1;
-    for (const check of m[2].split(',')) out.byCheck[check] = (out.byCheck[check] ?? 0) + 1;
+    const tallies = [out, ...(out.sinceUpdate && m[3] === install.version ? [out.sinceUpdate] : [])];
+    for (const tally of tallies) {
+      tally.total++;
+      tally.byDay[day] = (tally.byDay[day] ?? 0) + 1;
+      for (const check of m[2].split(',')) tally.byCheck[check] = (tally.byCheck[check] ?? 0) + 1;
+    }
   }
   return out;
 }
 
-// When the swf plugin was last updated on this machine (the newest of its installs), or null when there is no record.
-// The plugins folder sits beside the transcripts' folder.
-export function pluginUpdatedAt(projectsDir) {
+// The swf plugin's newest install on this machine, `{ at, version }`, or null when there is no record. The plugins
+// folder sits beside the transcripts' folder.
+export function pluginInstall(projectsDir) {
   try {
     const { plugins } = JSON.parse(readFileSync(join(dirname(projectsDir), 'plugins', 'installed_plugins.json'), 'utf8'));
-    const times = Object.entries(plugins)
+    const installs = Object.entries(plugins)
       .filter(([name]) => name.startsWith('swf@'))
-      .flatMap(([, installs]) => installs.map((i) => Date.parse(i.lastUpdated)))
-      .filter(Number.isFinite);
-    return times.length ? Math.max(...times) : null;
+      .flatMap(([, list]) => list.map((i) => ({ at: Date.parse(i.lastUpdated), version: typeof i.version === 'string' ? i.version : null })))
+      .filter((i) => Number.isFinite(i.at));
+    return installs.length ? installs.reduce((a, b) => (b.at > a.at ? b : a)) : null;
   } catch {
     return null;
   }
 }
-
 export async function scanRules({ projectsDir, hours = 168, now = Date.now(), files, home = homedir(), hookDir = hookStateDir(), gapsFile = gapsPath() }) {
   const since = now - hours * 3600_000;
   const skipped = [];
@@ -163,7 +183,8 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   const sessionsByRule = Object.fromEntries(Object.keys(RULES).map((r) => [r, new Set()]));
   // A session normally keeps the hooks it started with and a subagent runs its parent's, so only sessions started after the
   // last update show what the installed version delivers (#256).
-  const updatedAt = projectsDir ? pluginUpdatedAt(projectsDir) : null;
+  const install = projectsDir ? pluginInstall(projectsDir) : null;
+  const updatedAt = install?.at ?? null;
   const starts = new Map(transcripts.filter((t) => !t.isSubagent).map((t) => [`${t.project}/${t.sessionId}`, t.startedAt]));
   const sinceUpdate = updatedAt === null ? null : { at: new Date(updatedAt).toISOString(), rules: Object.fromEntries(Object.keys(RULES).map((r) => [r, { triggered: 0, sessions: 0, 'read-first': 0 }])) };
   const currentSessions = Object.fromEntries(Object.keys(RULES).map((r) => [r, new Set()]));
@@ -210,7 +231,7 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   if (sinceUpdate) for (const [rule, set] of Object.entries(currentSessions)) sinceUpdate.rules[rule].sessions = set.size;
   misses.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   const badLines = transcripts.reduce((n, t) => n + t.badLines, 0);
-  const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now });
+  const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now, install });
   const rawTwgWrites = unloggedTwgWrites(transcripts, gapsFile);
   return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, sinceUpdate, uiSkill, endOfTurnRefusals, rawTwgWrites, misses };
 }
@@ -244,7 +265,20 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
   if (refusals) {
     const list = (counts) => Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ');
     const days = Object.fromEntries(Object.entries(refusals.byDay).sort(([a], [b]) => a.localeCompare(b)));
-    out.push('', `End-of-turn report check: ${refusals.total} ${refusals.total === 1 ? 'refusal' : 'refusals'}${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`);
+    const plural = (n) => `${n} ${n === 1 ? 'refusal' : 'refusals'}`;
+    const current = refusals.sinceUpdate;
+    out.push(
+      '',
+      [
+        `End-of-turn report check: ${plural(refusals.total)}${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`,
+        current
+          ? `Logged by the installed ${current.version} (updated ${current.at.slice(0, 16)}): ${plural(current.total)} (by day: ${list(current.byDay)}${current.total ? `; by check: ${list(current.byCheck)}` : ''}).`
+          : null,
+        refusals.logStart ? `The log starts ${refusals.logStart.slice(0, 16)}, inside the window, so the total grows until the window fills.` : null,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
   }
   const raw = result.rawTwgWrites;
   if (raw?.total) {

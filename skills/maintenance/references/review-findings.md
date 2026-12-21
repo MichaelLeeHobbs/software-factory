@@ -6,7 +6,7 @@ The script is `node ~/.claude/swf/bin/swf-review-findings.mjs` (written `rf` bel
 
 ## 1. Repos
 
-`rf repos --days 30` prints the git repos that sessions on this machine worked in over the last 30 days. Read each one's profile with `node ~/.claude/swf/bin/swf-profile.mjs --repo <repo>`. A repo with a missing or broken profile is skipped; count it.
+`rf repos --days 30` prints the git repos that sessions on this machine worked in over the last 30 days. Read each one's profile as origin has it, with `node ~/.claude/swf/bin/swf-profile.mjs --origin --repo <repo>`. A repo with a missing or broken profile is skipped; count it. One read from the working tree (`from: "working tree"`) gets a line in the report with its `fallback`.
 
 ## 2. Merged changes
 

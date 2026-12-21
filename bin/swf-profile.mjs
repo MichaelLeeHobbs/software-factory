@@ -568,10 +568,12 @@ const repoRoot = (repoDir) => {
 
 // Root is the git toplevel of repoDir (repoDir itself outside git). The first of SOURCES holding a
 // `## Factory profile` heading is read; with none, `source` is the file a proposal should go into.
+const workingSource = (root, remoteUrl) => pickSource((name) => (existsSync(join(root, name)) ? readFileSync(join(root, name), 'utf8') : null), remoteUrl);
+
 export function readProfile(repoDir = process.cwd()) {
   const root = repoRoot(repoDir);
   const remoteUrl = git(root, ['config', '--get', 'remote.origin.url']);
-  const picked = pickSource((name) => (existsSync(join(root, name)) ? readFileSync(join(root, name), 'utf8') : null), remoteUrl);
+  const picked = workingSource(root, remoteUrl);
   const { found, present, ...result } = picked;
   if (found) return { root, file: join(root, result.source), ...result };
   const message = present.length
@@ -582,16 +584,17 @@ export function readProfile(repoDir = process.cwd()) {
 
 export const originDefault = (root) => (git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || null;
 
-// The profile's `base branch`, or null when the profile doesn't set one or can't be read.
-export function profiledBase(repoDir = process.cwd()) {
-  const read = readProfile(repoDir);
+// The profile's `base branch`, or null when the profile doesn't set one or can't be read. `origin` reads it
+// as readOriginProfile does, with `fetch` passed on.
+export function profiledBase(repoDir = process.cwd(), { origin = false, fetch = false } = {}) {
+  const read = origin ? readOriginProfile(repoDir, { fetch }) : readProfile(repoDir);
   return (read.ok && read.profile.baseBranch) || null;
 }
 
 // The branch work starts from and merges into: the profile's `base branch`, else origin's default branch; null
 // when neither is known.
-export function baseBranch(repoDir = process.cwd()) {
-  return profiledBase(repoDir) ?? originDefault(repoRoot(repoDir));
+export function baseBranch(repoDir = process.cwd(), opts = {}) {
+  return profiledBase(repoDir, opts) ?? originDefault(repoRoot(repoDir));
 }
 
 export const GATE_KEYS = { merge: 'merge', pace: 'pace', riskGate: 'risk gate', mainDeploys: 'main deploys', ciWait: 'ci wait', review: 'review' };
@@ -642,6 +645,57 @@ export function readProfileAt(repoDir, rev) {
     return fail(present.length ? `no \`## Factory profile\` section in ${present.join(' or ')} on ${rev}` : `no CLAUDE.md or AGENTS.md on ${rev}`, { source: result.source });
   }
   return { root, rev, commit, found, ...result };
+}
+
+// origin's default branch, asking origin itself (read-only) when the checkout has no origin/HEAD and `ask` is set.
+function remoteDefault(root, ask) {
+  const known = originDefault(root);
+  if (known) return { branch: known };
+  if (!ask) return { error: 'the checkout has no origin/HEAD' };
+  const out = git(root, ['ls-remote', '--symref', 'origin', 'HEAD'], { timeout: 60_000, env: NO_PROMPT });
+  if (out === null) return { error: "couldn't reach origin" };
+  const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(out)?.[1];
+  return branch ? { branch } : { error: 'origin has no default branch' };
+}
+
+// The profile as origin has it, for a run that reads repos whose checkouts may be far behind (the nightly):
+// origin's default branch, then the `base branch` its profile names, where profile changes land first. With
+// `fetch`, each branch is fetched into its remote-tracking ref first; the checkout's own branches and working
+// tree are never touched. `from` says where it came from: `origin` (with `branch` and `commit`), or `working
+// tree` with `fallback` saying why, when origin can't be read or holds no profile the working tree does.
+export function readOriginProfile(repoDir = process.cwd(), { fetch = true } = {}) {
+  const root = repoRoot(repoDir);
+  const remoteUrl = git(root, ['config', '--get', 'remote.origin.url']);
+  const local = (fallback) => ({ ...readProfile(root), from: 'working tree', fallback });
+  if (!remoteUrl) return local('no `origin` remote');
+  const at = (branch) => {
+    if (fetch && !fetchBranch(root, branch)) return { branch, error: `couldn't fetch \`${branch}\` from origin` };
+    const commit = git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`]);
+    if (!commit) return { branch, error: `origin has no branch \`${branch}\`` };
+    try {
+      return { branch, commit, read: profileAtRev(root, commit, remoteUrl) };
+    } catch (e) {
+      if (e instanceof Unreadable) return { branch, error: e.message };
+      throw e;
+    }
+  };
+  const { branch, error } = remoteDefault(root, fetch);
+  if (error) return local(error);
+  let got = at(branch);
+  if (got.error) return local(got.error);
+  const named = got.read.found && got.read.ok ? got.read.profile.baseBranch : null;
+  if (named && named !== branch) {
+    const atBase = at(named);
+    if (!atBase.error && atBase.read.found) got = atBase;
+  }
+  const { found, present, ...result } = got.read;
+  const where = { from: 'origin', branch: got.branch, commit: got.commit };
+  if (found) return { root, file: join(root, result.source), ...result, ...where };
+  if (workingSource(root, remoteUrl).found) return local(`origin/${got.branch} has no profile`);
+  const message = present.length
+    ? `no \`## Factory profile\` section in ${present.join(' or ')} on origin/${got.branch}`
+    : `no CLAUDE.md or AGENTS.md on origin/${got.branch}`;
+  return { root, source: result.source, file: join(root, result.source), ok: false, errors: [{ message }], proposal: proposeProfile(remoteUrl), ...where };
 }
 
 // The merge-gating keys come from the profile on origin/<base>, so a change can't loosen the gate it is
@@ -705,17 +759,19 @@ export function readGate(repoDir = process.cwd(), { base, head: headRev = 'HEAD'
   return { ...result, ok: true, from: baseRead.found ? 'base' : 'defaults', source: baseRead.found ? baseRead.source : null, gate, changed };
 }
 
-const USAGE = 'usage: swf-profile.mjs [--repo <dir>] [--gate [--base <branch>] [--head <ref>] | --base-branch]\n';
+const USAGE = 'usage: swf-profile.mjs [--repo <dir>] [--gate [--base <branch>] [--head <ref>] | [--origin] [--base-branch]]\n';
 
 function main(argv) {
   let repo;
   let gate = false;
   let branchOnly = false;
+  let fromOrigin = false;
   let base;
   let head;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--repo' && argv[i + 1]) repo = argv[++i];
     else if (argv[i] === '--gate') gate = true;
+    else if (argv[i] === '--origin') fromOrigin = true;
     else if (argv[i] === '--base-branch') branchOnly = true;
     else if (argv[i] === '--base' && argv[i + 1]) base = argv[++i];
     else if (argv[i] === '--head' && argv[i + 1]) head = argv[++i];
@@ -731,6 +787,10 @@ function main(argv) {
     process.stderr.write(`swf-profile: --base-branch goes alone\n${USAGE}`);
     return 2;
   }
+  if (fromOrigin && gate) {
+    process.stderr.write(`swf-profile: --gate always reads origin; --origin goes without it\n${USAGE}`);
+    return 2;
+  }
   if ((base !== undefined || head !== undefined) && !gate) {
     process.stderr.write(`swf-profile: --base and --head go with --gate\n${USAGE}`);
     return 2;
@@ -740,12 +800,12 @@ function main(argv) {
     return 2;
   }
   if (branchOnly) {
-    const branch = baseBranch(repo);
+    const branch = baseBranch(repo, { origin: fromOrigin, fetch: fromOrigin });
     if (!branch) process.stderr.write('swf-profile: no `base branch` in the profile and origin has no default branch\n');
     else process.stdout.write(`${branch}\n`);
     return branch ? 0 : 1;
   }
-  const result = gate ? readGate(repo, { base, head }) : readProfile(repo);
+  const result = gate ? readGate(repo, { base, head }) : fromOrigin ? readOriginProfile(repo) : readProfile(repo);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   return result.ok ? 0 : 1;
 }

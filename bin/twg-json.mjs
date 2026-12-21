@@ -119,12 +119,26 @@ export function unwrapData(value) {
 }
 
 // `unwrap: true` returns unwrapData's result instead of the Jira-shaped normalize output.
-export function twgJson(args, { env = process.env, timeout, unwrap = false } = {}) {
+// twg exits 3 on an incomplete result and still prints it, marked `partial: true`; `partial: true` here takes that
+// answer for the caller to report.
+const PARTIAL_EXIT = 3;
+
+export function twgJson(args, { env = process.env, timeout, unwrap = false, partial = false } = {}) {
   const r = runTwg(withJsonOutput(args), { env, timeout });
   if (r.error) throw new TwgError(`Could not run twg: ${r.error.message}`, 2, { code: r.error.code });
-  if (r.status !== 0) throw new TwgError(r.stdout + r.stderr, r.status ?? 1, { stdout: r.stdout, stderr: r.stderr });
-  const value = parseTwgOutput(r.stdout);
+  const value = r.status === 0 || (partial && r.status === PARTIAL_EXIT) ? partialAnswer(r) : undefined;
+  if (value === undefined) throw new TwgError(r.stdout + r.stderr, r.status ?? 1, { stdout: r.stdout, stderr: r.stderr });
   return unwrap ? unwrapData(value) : normalize(value);
+}
+
+function partialAnswer(r) {
+  if (r.status === 0) return parseTwgOutput(r.stdout);
+  try {
+    const value = parseTwgOutput(r.stdout);
+    return value?.partial === true || value?.data?.partial === true ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function main(argv) {
