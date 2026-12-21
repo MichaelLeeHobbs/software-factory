@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,6 +6,7 @@ import { after, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { pollKind } from '../hooks/poll-guard.mjs';
 import { POWERSHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'poll-guard.mjs');
 const work = mkdtempSync(join(tmpdir(), 'swf-poll-guard-'));
@@ -106,7 +106,7 @@ test('PowerShell near misses pass', () => {
 
 function hook(command, { tool = 'Bash', session = 's1', background } = {}) {
   const input = JSON.stringify({ hook_event_name: 'PreToolUse', session_id: session, tool_name: tool, tool_input: { command, run_in_background: background }, cwd: work });
-  const r = spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+  const r = runScript(HOOK, [], { input, env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout) return null;
   const out = JSON.parse(r.stdout).hookSpecificOutput;
@@ -133,7 +133,7 @@ test('a background poll passes: its exit notifies the session', () => {
 });
 
 test('the hook fails open on bad input', () => {
-  const r = spawnSync(process.execPath, [HOOK], { input: 'not json', encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+  const r = runScript(HOOK, [], { input: 'not json', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
   assert.match(readFileSync(join(stateDir, 'poll-guard.log'), 'utf8'), /failed open/);

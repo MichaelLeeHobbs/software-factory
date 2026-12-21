@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { check, switchingCall } from '../hooks/checkout-guard.mjs';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
 import { verdictMismatches } from './fixtures/command-variants.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(ROOT, 'hooks', 'checkout-guard.mjs');
@@ -43,7 +44,7 @@ beforeEach(() => {
 
 function hook(command, { cwd = main, tool = 'Bash', session = 's1' } = {}) {
   const input = JSON.stringify({ hook_event_name: 'PreToolUse', session_id: session, tool_name: tool, tool_input: { command }, cwd });
-  const r = spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+  const r = runScript(HOOK, [], { input, env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout) return null;
   const out = JSON.parse(r.stdout).hookSpecificOutput;
@@ -121,7 +122,7 @@ test('a linked worktree, a folder outside any repo and PowerShell are handled by
 });
 
 test('the hook fails open on bad input', () => {
-  const r = spawnSync(process.execPath, [HOOK], { input: 'not json', encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+  const r = runScript(HOOK, [], { input: 'not json', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
 });

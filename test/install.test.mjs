@@ -248,19 +248,13 @@ function runCli(script, args) {
   return runScript(script, args, { env });
 }
 
-test('the CLI installs the real repo files into --claude-dir', () => {
-  const run = runCli(join(REPO_ROOT, 'scripts', 'install.mjs'), ['--claude-dir', claudeDir]);
-  assert.equal(run.status, 3, run.stderr);
-  assert.match(run.stdout, /installed {2}rules\.md/);
-  assert.equal(read('rules.md'), readFileSync(join(REPO_ROOT, 'rules', 'rules.md'), 'utf8'));
-});
-
-test('the CLI still runs when reached through a symlink or junction', () => {
+test('the CLI installs the real repo files into --claude-dir, reached through a symlink or junction too', () => {
   const link = join(work, 'linked-repo');
   symlinkSync(REPO_ROOT, link, 'junction');
   const run = runCli(join(link, 'scripts', 'install.mjs'), ['--claude-dir', claudeDir]);
   assert.equal(run.status, 3, run.stderr);
   assert.match(run.stdout, /installed {2}rules\.md/);
+  assert.equal(read('rules.md'), readFileSync(join(REPO_ROOT, 'rules', 'rules.md'), 'utf8'));
 });
 
 test('the CLI exits 3 when an edited file was kept, and 2 on a bad argument', () => {
