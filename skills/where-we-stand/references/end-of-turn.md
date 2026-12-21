@@ -10,7 +10,7 @@ Use these labels, in this order. Leave out a label with nothing under it.
 
 1. **Waiting on you:** everything the human must answer or do, and the only place it is listed ("Waiting on you" below).
 2. **Done:** what was made, in the card's own terms, as links: changes, cards, comments. One or two lines. Name and link each thing; don't describe what is in it, the link holds that. Cards filed as a batch are one line linking their parent, not a list of titles.
-3. **Heads up:** only what changes what the human would do: a production effect, a manual step before or after deploy (a secret, a migration, a flag), a behaviour change users will notice that the card didn't ask for, a call that changes what the brief or the approved plan asked for: scope you added or left out, or another approach than the one agreed (one line: what you did instead, and why).
+3. **Heads up:** only what changes what the human would do: a production effect, a manual step before or after deploy (a secret, a migration, a flag), a behaviour change users will notice that the card didn't ask for, a call that changes what the brief or the approved plan asked for: scope you added or left out, or another approach than the one agreed (one line: what you did instead, and why). A line that leaves an action for the human (a delete, a reassign, a comment to remove, a step only they can take) is a **Waiting on you** entry, never a Heads up. Failing: "the card still has a stray 'claimed by' comment" as a Heads up line, which the archive lost.
 4. The **Where we stand** block (below).
 5. The closing question, when anything waits on the human, as the last line.
 
