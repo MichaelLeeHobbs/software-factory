@@ -1,18 +1,18 @@
 ---
 name: maintenance
 description: >-
-  Machine housekeeping: the nightly run (tokens, rules, review findings, stray processes, prunes,
-  model fit) or one step on demand. Use for "run maintenance", "where did my tokens go?", "stray
+  Machine housekeeping: the nightly run (tokens, rules, reviews, stray processes, prunes, model fit,
+  overreach) or one step on demand. Use for "run maintenance", "where did my tokens go?", "stray
   processes", "prune worktrees", "prune branches", "which model fits?". NOT for one session's
   cleanup.
 metadata:
   group: "Upkeep"
-  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, whether twg has what the Jira and Bitbucket verbs need, issue drafts for raw twg calls no verb covers, and cards whose Waits on condition is met"
+  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, whether twg has what the Jira and Bitbucket verbs need, issue drafts for raw twg calls no verb covers, cards whose Waits on condition is met, and what sessions did beyond the ask"
 ---
 
 # Maintenance
 
-Ten steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
+Eleven steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
 
 | Step | Reference | Acts on |
 |---|---|---|
@@ -26,6 +26,7 @@ Ten steps keep a machine that runs many Claude Code sessions cheap, tidy and fol
 | twg doctor | [references/twg-doctor.md](references/twg-doctor.md) | runs `swf-card.mjs doctor`, raises an item for each gap |
 | Gap drafts | [references/gap-drafts.md](references/gap-drafts.md) | drafts an issue for each logged raw twg call no verb or open issue covers, files nothing |
 | Waits on | [references/waits-on.md](references/waits-on.md) | reads open cards' `Waits on:` lines and the PRs and releases they name, raises a card whose condition is met |
+| Overreach | [references/overreach.md](references/overreach.md) | reads the day's sessions for actions nobody asked for, writes a report only |
 
 ## Settings
 
@@ -33,7 +34,7 @@ Read `~/.claude/swf/config.json` (`SWF_CONFIG` overrides the path; a missing fil
 
 | Key | Default | Meaning |
 |---|---|---|
-| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`), rules scans (`rules/`), review finding classes (`review-findings/`), branch prune recovery files (`branches/`), the model-fit reference (`model-fit.md`), gap drafts (`gaps/`), the open items (`open-items.json`) and the human's answers to them (`feedback.json`) |
+| `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`), rules scans (`rules/`), review finding classes (`review-findings/`), branch prune recovery files (`branches/`), the model-fit reference (`model-fit.md`), gap drafts (`gaps/`), each night's overreach hits (`overreach/`), the open items (`open-items.json`) and the human's answers to them (`feedback.json`) |
 | `maintenance.repoRoots` | `[]` | Extra folders whose git repos (up to 3 levels down) the worktree prune checks, besides repos found from session folders |
 | `maintenance.watchRepos` | `[]` | Repos whose agent-facing changes (CLAUDE.md, AGENTS.md, `.claude/skills`, `skills/`) the efficiency review measures before and after |
 | `maintenance.contextCeiling` | `200000` | Context size (tokens) the efficiency review treats as too high for one session |
@@ -79,7 +80,7 @@ Started by the `swf-nightly-maintenance` scheduled task, or by the human ("run t
 
 ### Steps
 
-Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open. Before you write them, run `node ~/.claude/swf/bin/swf-open-items.mjs --answers '<prefix>:' --home <home>` (one `--answers` per prefix of yours) for the human's answers, and keep raising an answered item with its same label while it is true: the report tool applies the answer. Two answers change what you do. For a `won't do` whose thing is now clearly worse than its "it read then" line (not just a day older), start the explanation with `(worse)` and say what changed. For a `do`, carry out the instruction when your Unattended run rules already allow that action, and say so in your report; when they don't, change nothing and raise the item again." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`), `model-fit`, `upkeep`, `twg`, `gaps` and `waits`.
+Run these in order, one at a time, each with the Agent tool (general-purpose, foreground). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open. Before you write them, run `node ~/.claude/swf/bin/swf-open-items.mjs --answers '<prefix>:' --home <home>` (one `--answers` per prefix of yours) for the human's answers, and keep raising an answered item with its same label while it is true: the report tool applies the answer. Two answers change what you do. For a `won't do` whose thing is now clearly worse than its "it read then" line (not just a day older), start the explanation with `(worse)` and say what changed. For a `do`, carry out the instruction when your Unattended run rules already allow that action, and say so in your report; when they don't, change nothing and raise the item again." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`), `model-fit`, `upkeep`, `twg`, `gaps`, `waits` and `overreach`.
 
 1. `token-efficiency`
 2. `rules-compliance`
@@ -91,6 +92,7 @@ Run these in order, one at a time, each with the Agent tool (general-purpose, fo
 8. `twg-doctor`
 9. `gap-drafts`
 10. `waits-on`
+11. `overreach`
 
 One step failing must not stop the later ones. If a subagent errors, times out or returns nothing useful, record `failed: <reason in a few words>` for that step and go on.
 
@@ -115,12 +117,14 @@ Write `<home>/<date>.md`, at most about 30 lines, plain English, each line leadi
 ## Model fit
 <the model fit step's report: counts, changes to model-fit.md, top mismatches>
 
+<the overreach step's section, which opens with its own `## Overreach` heading; `failed: <reason>` under that heading when the step failed>
+
 <the open items tool's output>
 ```
 
-The last two sections come from `swf-open-items.mjs`, which keeps every open item in the report each night until it's gone or answered ("Answers" above), in full the night it's raised and as one short line after that. Write the steps' `- [<label>] ...` items to `<home>/open-items/<date>.txt`, adding `- [<prefix>: step failed] <reason in a few words>` for each step that failed. Then run `node ~/.claude/swf/bin/swf-open-items.mjs --date <date> --home <home> < <that file>`, with `--carry <prefix>:` for each failed step's prefixes (so its earlier items stay open rather than clearing) and `--dry-run` in a dry run (whose file goes under `<home>/dry-run/`). Paste its output as is: `## For the human` holds tonight's new items, `## Still open` the older ones with the night each was raised, then one line each for what is parked, answered won't do, snoozed and cleared.
+The overreach section goes in as the step printed it, `none` included; its `- [overreach: ...]` lines are items, so they go to the open items tool like any other step's. The last two sections come from `swf-open-items.mjs`, which keeps every open item in the report each night until it's gone or answered ("Answers" above), in full the night it's raised and as one short line after that. Write the steps' `- [<label>] ...` items to `<home>/open-items/<date>.txt`, adding `- [<prefix>: step failed] <reason in a few words>` for each step that failed. Then run `node ~/.claude/swf/bin/swf-open-items.mjs --date <date> --home <home> < <that file>`, with `--carry <prefix>:` for each failed step's prefixes (so its earlier items stay open rather than clearing) and `--dry-run` in a dry run (whose file goes under `<home>/dry-run/`). Paste its output as is: `## For the human` holds tonight's new items, `## Still open` the older ones with the night each was raised, then one line each for what is parked, answered won't do, snoozed and cleared.
 
-End the run with the report's last three sections as your final message.
+End the run with the report's last four sections as your final message.
 
 ### Hard limits
 
