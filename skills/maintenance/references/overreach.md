@@ -47,9 +47,9 @@ One entry per action, two entries for two separate actions of one candidate. It 
 
 ## Unattended run (nightly)
 
-Your final message is the section `record` prints, from `## Overreach` on, unchanged: `none` with its counts on a clean night. A hit is listed on the night it's found and never again, so it is not an item for the human.
+Your final message is the section `record` prints, from `## Overreach` on, with nothing changed but the `<one proposed rule or hook>` places: `none` with its counts on a clean night. A hit is listed on the night it's found and never again, so it is not an item for the human.
 
-A class with 3 or more hits in 30 days is printed again under "Repeated". For each, move its line below the section as an item, and replace the `<…>` with one rule or hook that would stop the habit, per rules.md "Corrections become checks": a hook or a tool's own setting first, a sentence in a rule only when no tool can decide it. Say where it would go. It is a proposal: change nothing. Once the human marks the item `done`, only later hits count toward that class.
+A class with 3 or more hits in 30 days is printed again under "Repeated". Each of those lines is an item already: leave it where it is, and replace its `<one proposed rule or hook>` with one rule or hook that would stop the habit, per rules.md "Corrections become checks": a hook or a tool's own setting first, a sentence in a rule only when no tool can decide it. Say where it would go. It is a proposal: change nothing. Once the human marks the item `done`, only later hits count toward that class.
 
 The 30-day line gives hits out of actions judged for each model and effort. A few hits are not a comparison: say one setup overreaches more than another only when both have at least 100 actions judged.
 

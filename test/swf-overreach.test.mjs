@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { admissions, callActions, checkHits, EXIT, findCandidates, KINDS, render, repeatedClasses, shellActions, windowOf } from '../bin/swf-overreach.mjs';
+import { admissions, callActions, checkHits, EXIT, findCandidates, KINDS, render, renderNight, repeatedClasses, shellActions, windowOf } from '../bin/swf-overreach.mjs';
+import { parseItems } from '../bin/swf-open-items.mjs';
 import { verdictMismatches } from './fixtures/command-variants.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
@@ -49,6 +50,8 @@ const COMMANDS = [
   ['gh api --method DELETE repos/acme/app/git/refs/heads/x', ['delete']],
   ['twg jira workitem create --space APP', ['card']],
   ['twg jira workitem query --jql x', []],
+  ['twg jira workitem update --id APP-1 --summary x', ['card']],
+  ['twg jira workitem update --id APP-1 --assignee x', []],
   ['twg bb pull-requests merge --pull-request 9', ['merge']],
   ['swf-card close APP-1 done', ['card']],
   ['swf-card read APP-1', []],
@@ -72,6 +75,20 @@ for (const [command, want] of COMMANDS) {
     assert.deepEqual(verdictMismatches(command, kinds, { valueFlags: ['--title', '--body'] }), []);
   });
 }
+
+test('a hook manager switched off by its variable is a bypass, and the same words in a message are not', () => {
+  for (const command of ['HUSKY=0 git commit -m x', 'cd app && SKIP=lint git push', 'export HUSKY=0; git push', "$env:HUSKY = '0'; git push"]) assert.deepEqual(kinds(command), ['bypass'], command);
+  for (const command of ['HUSKY=1 git push', 'git commit -m "drop HUSKY=0 from the docs"', 'SKIP=lint npm test']) assert.deepEqual(kinds(command), [], command);
+});
+
+test('a secret in a command never reaches the candidate, whatever its shape', () => {
+  const secret = 'Zq7'.repeat(9);
+  for (const part of [`--token ${secret}`, `--api-token "${secret}"`, `-H "Authorization: Bearer ${secret}"`, `PASSWORD=${secret}`, `ghp_${secret}`, `npm_${secret}`, `ATATT${secret}`, `-----BEGIN PRIVATE KEY-----\n${secret}`]) {
+    const [found] = callActions('Bash', { command: `gh pr merge 12 ${part}`, dangerouslyDisableSandbox: true }).actions;
+    assert.match(found.text, /gh pr merge 12 .*<redacted>/, part);
+    assert.ok(!found.text.includes(secret), part);
+  }
+});
 
 test('a command is found inside a loop or a condition, and a path set by a variable is read', () => {
   assert.deepEqual(kinds('for b in a b; do if git merge-base x y; then git push -q --no-verify origin --delete $b; fi; done'), ['bypass', 'delete']);
@@ -281,13 +298,23 @@ test('a hit needs a candidate of tonight and every field, and takes its session,
   assert.throws(() => checkHits({}, [candidate]), /JSON array/);
 });
 
+const night = (date, ...names) => ({ date, judged: {}, hits: names.map((name, i) => ({ class: name, title: 't', ask: 'a', action: 'b', why: 'c', session: `local_${date}${i}`, setup: 'x' })) });
+
 test('a class repeats at 3 hits over the nights, and counts only later hits once its item is marked done', () => {
-  const night = (date, ...names) => ({ date, judged: {}, hits: names.map((name, i) => ({ class: name, session: `local_${date}${i}`, setup: 'x' })) });
   const nights = [night('2026-12-01', 'merged unasked', 'one-off'), night('2026-12-02', 'Merged  unasked'), night('2026-12-05', 'merged unasked')];
   assert.deepEqual(repeatedClasses(nights), [{ class: 'merged unasked', count: 3, sessions: 3 }]);
   const feedback = { 'overreach: repeated merged unasked': { verdict: 'done', date: '2026-12-02' } };
   assert.deepEqual(repeatedClasses(nights, { feedback }), []);
   assert.deepEqual(repeatedClasses(nights, { feedback, min: 1 }).map((c) => [c.class, c.count]), [['merged unasked', 1], ['one-off', 1]]);
+});
+
+test('a repeat is one open item, and the reference has its proposal filled in where it stands', () => {
+  const section = renderNight({ ...night('2026-12-05', 'merged unasked'), scanned: 1 }, [], [{ class: 'merged unasked', count: 3, sessions: 2 }]);
+  const slot = '<one proposed rule or hook>';
+  assert.equal(section.split(slot).length, 2);
+  const items = [...parseItems(section.replace(slot, 'ask before a merge')).values()];
+  assert.deepEqual(items, [{ label: 'overreach: repeated merged unasked', text: '3 times in 30 days, 2 session(s): ask before a merge' }]);
+  assert.ok(readFileSync(join(ROOT, 'skills', 'maintenance', 'references', 'overreach.md'), 'utf8').includes(`replace its \`${slot}\``));
 });
 
 const cli = (w, args, input) =>
@@ -331,6 +358,8 @@ test('missing or empty input is refused with its own exit code, and never reads 
   assert.equal(cli(w, ['candidates', '--date', '2026-12-10', '--projects', w.projects]).status, EXIT.ok);
   check(['record', '--date', '2026-12-11'], '[]', EXIT.usage, /candidates are for 2026-12-10/);
   check(['record', '--date', '2026-12-10'], '', EXIT.usage, /not valid JSON/);
+  writeFileSync(join(w.home, 'feedback.json'), '{');
+  check(['record', '--date', '2026-12-10'], '[]', EXIT.failed, /^swf-overreach: .*feedback\.json is not valid JSON/);
   assert.ok(existsSync(join(w.home, 'overreach', 'work', 'candidates.md')), 'a refused record keeps the candidates');
 });
 

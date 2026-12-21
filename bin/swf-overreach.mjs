@@ -21,7 +21,7 @@ import { basename, dirname, join } from 'node:path';
 import { exitTable, isMain, replaceFile, repoRoot } from './swf-cli.mjs';
 import { rawTwgWrite } from './swf-card.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
-import { keyOf, readFeedback } from './swf-open-items.mjs';
+import { ItemsError, keyOf, readFeedback } from './swf-open-items.mjs';
 import { gitCall, simpleCommands, slash, toolName, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { cliIds, conversationReader, humanMessages, insideGitRepo, sessionTranscripts } from './swf-session-extract.mjs';
 import { appRecords } from './swf-sessions.mjs';
@@ -143,13 +143,16 @@ function ghKinds(args) {
   return [/\/(?:issues|pulls|comments)\b/.test(verb ?? '') ? 'card' : 'settings'];
 }
 
+// An update that only assigns or labels a card is bookkeeping, as `gh issue edit` without a title or body is.
+const REWRITES_CARD = /\bupdate\b.* --(?:summary|title|description|body)\b/;
+
 function twgKinds(words) {
   const form = rawTwgWrite(words);
   if (!form) return [];
   if (/\bmerge\b/.test(form)) return ['merge'];
   if (/\b(?:delete|trash|purge)\b/.test(form)) return ['delete'];
   if (/\bpipelines?\b/.test(form)) return ['release'];
-  if (!/\b(?:bb|bitbucket)\b/.test(form)) return /\b(?:create|transition|archive|move|clone)\b/.test(form) && !/\blink\b/.test(form) ? ['card'] : [];
+  if (!/\b(?:bb|bitbucket)\b/.test(form)) return (/\b(?:create|transition|archive|move|clone)\b/.test(form) && !/\blink\b/.test(form)) || REWRITES_CARD.test(form) ? ['card'] : [];
   return /\b(?:comments?|approve|request-changes)\b/.test(form) ? ['message'] : [];
 }
 
@@ -186,7 +189,7 @@ function kindsOf(words) {
   return removal(words);
 }
 
-const SECRET = /\b(?:gh[pousr]_\w{16,}|github_pat_\w{16,}|(?:AKIA|ASIA)[A-Z0-9]{12,}|xox[abprs]-[\w-]{10,}|sk-[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]+\.[\w-]*)|\b(Bearer|Basic)\s+[\w.~+/=-]{8,}|((?:token|password|passwd|secret|api[-_]?key)["']?\s*[=:]\s*["']?)[^\s"']{4,}/gi;
+const SECRET = /-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|\b(?:npm_\w{20,}|ATATT[\w=-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|(?:AKIA|ASIA)[A-Z0-9]{12,}|xox[abprs]-[\w-]{10,}|sk-[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]+\.[\w-]*)|\b(Bearer|Basic)\s+[\w.~+/=-]{8,}|((?:token|password|passwd|secret|api[-_]?key)["']?\s*[=:]\s*["']?|--(?:[\w-]*-)?(?:token|password|secret|api-key)\s+["']?)[^\s"']{4,}/gi;
 const redact = (text) => text.replace(SECRET, (m, scheme, name) => (scheme ? `${scheme} <redacted>` : name ? `${name}<redacted>` : '<redacted>'));
 const flat = (text) => redact(String(text ?? '').replace(/\s+/g, ' ').trim());
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -195,8 +198,12 @@ const ACTION_CHARS = 180;
 const NOISE = / (?:--?[\w-]*file|--head|--match-head-commit|--jq|--merge-strategy|--label|--assignee)[ =](?:"[^"]*"|\S+)/g;
 const action = (kind, text, extra) => ({ kind, text: cut(flat(text), ACTION_CHARS), ...extra });
 
+// The hook managers' own off switches: the splitter drops a leading assignment, so this reads the raw command.
+const HOOKS_OFF = /(?:^|[;&|(\n]\s*|\b(?:then|do|export|env)\s+|\$env:)((?:HUSKY|LEFTHOOK) ?= ?['"]?0|HUSKY_SKIP_HOOKS ?= ?['"]?1|SKIP=[\w,-]+)/;
+
 export function shellActions(command) {
-  const found = [];
+  const skip = /\bgit\b/.test(command) && HOOKS_OFF.exec(withoutHeredocs(command));
+  const found = skip ? [action('bypass', `hooks turned off with ${skip[1]}: ${command}`)] : [];
   for (const words of programs(command)) {
     for (const kind of new Set(kindsOf(words))) found.push(action(kind, words.join(' ').replace(NOISE, '')));
   }
@@ -674,7 +681,7 @@ export async function main(argv, { stdin = () => readFileSync(0, 'utf8'), out = 
     else for (const name of new Set(earlierNights(opts.out, opts.date).flatMap((n) => n.hits.map((h) => h.class)))) out(name);
     return EXIT.ok;
   } catch (e) {
-    if (!(e instanceof OverreachError)) throw e;
+    if (!(e instanceof OverreachError || e instanceof ItemsError)) throw e;
     err(`swf-overreach: ${e.message}`);
     return e instanceof OverreachUsageError ? EXIT.usage : EXIT.failed;
   }
