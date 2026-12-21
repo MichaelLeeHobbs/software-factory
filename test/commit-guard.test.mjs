@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { check, commitCall } from '../hooks/commit-guard.mjs';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
+import { verdictMismatches } from './fixtures/command-variants.mjs';
 import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -103,6 +105,19 @@ test('commands that only mention a commit pass, even in a shared checkout', () =
   }
   assert.equal(hook('git commit -m x', { tool: 'Read', session: 'read' }), null);
   assert.equal(hook('git commit -m x', { cwd: work, session: 'norepo' }), null, 'no repo');
+});
+
+test('a commit in a shared checkout is refused, and a mention passes, however the command is spelled (#358)', () => {
+  liveSession('other', main);
+  Object.assign(process.env, { SWF_HOOK_STATE_DIR: stateDir, SWF_HOOK_SESSIONS_DIR: sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1' });
+  let n = 0;
+  const refuses = (command) => Boolean(check({ hook_event_name: 'PreToolUse', session_id: `v${n++}`, tool_name: 'Bash', tool_input: { command }, cwd: main }));
+  // The spellings run on the parse alone: the full check spends git calls with timeouts that fail open under load.
+  const isCommit = (command) => commitCall(command, main) !== null;
+  for (const [command, refused] of [['git -c user.name=t commit --message=wip', true], ['git log --grep commit', false], ['git commit --dry-run', false]]) {
+    assert.equal(refuses(command), refused, command);
+    assert.deepEqual(verdictMismatches(command, isCommit), [], command);
+  }
 });
 
 test('the hook fails open on bad input', () => {

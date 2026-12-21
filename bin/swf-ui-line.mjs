@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { git, SOURCES } from './swf-profile.mjs';
 import { isUiPath, slash } from './swf-rule-triggers.mjs';
 import { readJson } from './swf-sessions.mjs';
+
+const EXIT = exitTable({ ok: 0, missing: 1, usage: 2 });
 
 // rules/on-demand/ui.md quotes this word for word; test/swf-ui-line.test.mjs holds the two together.
 export const UI_LINE =
@@ -60,19 +62,19 @@ function main(argv) {
     if (argv[i] === '--repo' && argv[i + 1]) repo = argv[++i];
     else if (argv[i] === '--help' || argv[i] === '-h') {
       process.stdout.write(USAGE);
-      return 0;
+      return EXIT.ok;
     } else {
       process.stderr.write(`swf-ui-line: unknown argument \`${argv[i]}\`\n${USAGE}`);
-      return 2;
+      return EXIT.usage;
     }
   }
   if (repo && !existsSync(repo)) {
     process.stderr.write(`swf-ui-line: no such directory: ${repo}\n`);
-    return 2;
+    return EXIT.usage;
   }
   const result = uiCoverage(repo);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  return result.frontEnd && !result.covered && !result.declined ? 1 : 0;
+  return result.frontEnd && !result.covered && !result.declined ? EXIT.missing : EXIT.ok;
 }
 
 if (isMain(import.meta.url)) {

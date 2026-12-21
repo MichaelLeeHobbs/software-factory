@@ -13,7 +13,7 @@ metadata:
 
 The human names a session; you find out whether it can go, rescue anything that would be lost with it, and archive it on their yes. One session at a time, short answers between them: they're usually clearing several in a row.
 
-This needs the Claude desktop app's session tools (`list_sessions`, `get_session`, `list_events`, `search_session_transcripts`, `archive_session`, `set_pinned`; names may carry a prefix). Without them (the CLI), ask the human for the session's folder, branch and last report, do steps 3 and 4 from that, and leave the archive to them.
+This needs the Claude desktop app's session tools (`list_sessions`, `get_session`, `list_events`, `search_session_transcripts`, `send_message`, `archive_session`, `set_pinned`; names may carry a prefix). Without them (the CLI), ask the human for the session's folder, branch and last report, do steps 3 and 4 from that, and leave the archive to them.
 
 ## 1. Find it
 
@@ -42,12 +42,10 @@ Report: done or not, goal met or not, what it deferred and where each deferred i
 
 ## 4. Rescue what would be lost
 
-Ask what exists only in that session:
+First settle what it still owes: run [swf:one-by-one's open-items.md](../one-by-one/references/open-items.md) on that session, reusing steps 2 and 3. That covers its follow-up work (the follow-up card is filed through a session in the right repo running `swf:open-card`) and things to discuss. Fixes go to that session by message; without the session tools, walk the items from the report the human gave you and leave the fixes to them. Then ask what else exists only in that session:
 
 - **Knowledge worth keeping** (a spec, a measurement, a design that wasn't adopted): the repo's own docs (a decision record, an `explorations/` or `docs/` note), through a session in that repo. Brief it with the source session id, the files to copy, the verdict and the next step. Files in a scratch or temp folder disappear with the session, so name them. If the source may hold secrets: "names and counts only, never values".
 - **Habits the human taught it** (a long-lived session kept "because it knows how I like it"): improve or create the repo's skill from its transcript, by PR, in a session in that repo. Archive the old one only after that PR merges.
-- **Real follow-up work:** a card, through a session in the right repo running `swf:open-card`.
-- **Something to discuss:** a line in the human's todo list (ask where it lives the first time).
 - **Card claims it still holds:** `release` them, and hand the cards to whichever session now owns the work. Removing a finished session's marks is yours (swf:verbs "Claims"); any other tracker write follows rules.md's "Tracker writes".
 
 When a helper session reports back, verify its result yourself: the commit is on the base branch and the files are right. Scan a docs diff for credential-like strings when secrets were involved.
@@ -56,6 +54,8 @@ When a helper session reports back, verify its result yourself: the commit is on
 
 Each archive needs the human's ask in this chat, per session. "It can go" or "archive it" counts; the session's own "safe to archive" doesn't.
 
+- **Refused for live work** (a stale CI wait, dev server or worker often lingers): `send_message` it `Before you're archived: list your background tasks, stop each one that's stale or stalled, and reply "clean", or the state of any you still need.` Archive once it replies clean; the human's yes still stands. A task it still needs, or no reply, goes in your report as not archived, with why.
+- **Still refused:** quote the error's exact words in your report. Never record "archive is refused" as a standing fact.
 - **Pinned:** archiving refuses it. Unpin first with `set_pinned` (they asked for it to go, so unpinning is part of that).
 - **Refused as kept for the user while unpinned:** it's open on their screen. Ask them to close it, or archive it from the sidebar.
 - If a call is refused for a missing field, reissue it with the exact input the error quotes.

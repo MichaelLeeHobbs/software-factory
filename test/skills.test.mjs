@@ -194,6 +194,13 @@ test('the builder brief tells mechanical slices to autofix, run one codemod over
   for (const word of [/autofix first/, /one codemod/, /whole slice/, /[Hh]and-edit only what's left/]) assert.match(item, word);
 });
 
+test("the builder brief's UI step has the builder call the Skill tool before any UI code, then quote the UI line (#350)", () => {
+  const item = doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*UI work:\*\*.*$/m)?.[0] ?? '';
+  const call = item.search(/call the `Skill` tool/);
+  assert.ok(call > 0 && call < item.indexOf('the UI line'), 'the Skill call comes before the UI line');
+  for (const word of [/[Rr]eading its file instead doesn't count/, /`create-ui`/, /`modern-web-guidance`/, /in your report/]) assert.match(item, word);
+});
+
 test('the builder brief numbers its items without a gap, and every "builder-brief.md item N" reference names a real item', () => {
   const brief = doc('skills/run-plan/references/builder-brief.md');
   const numbers = [...brief.matchAll(/^(\d+)\. \*\*/gm)].map(([, n]) => Number(n));
@@ -272,8 +279,9 @@ test('batching lives in swf:batch; run-plan routes a pile of small cards there a
 });
 
 const CANT_SET = /\b(?:can['\u2019]?t|cannot|can not|unable to)\s+(?:be\s+)?set\b/i;
+const TOOL_CANT = /\b(?:twg|gh|the (?:desktop )?app|the harness|Claude Code)\s+(?:\w+\s+){0,2}?(?:can['\u2019]?t|cannot|can not|is unable to)\b/i;
 const NOT_A_TRACKER_FIELD = [/the PR's branch can't set them/];
-const TESTED_ON = /\b20\d\d-\d\d-\d\d\b/;
+const TESTED_ON = /\b20\d\d-\d\d-\d\d\b|\b\d+\.\d+\.\d+\b/;
 const QUOTED_ERROR = /\b(?:exits?\s+\d+\s+with|fails?\s+with|error(?:\s+text)?:?)\s+`[^`\n]+`/i;
 
 function unbackedCantSet(text) {
@@ -283,10 +291,10 @@ function unbackedCantSet(text) {
     else out[out.length - 1] += ` ${line.trim()}`;
     return out;
   }, []);
-  return blocks.filter((b) => CANT_SET.test(b) && !NOT_A_TRACKER_FIELD.some((re) => re.test(b)) && !TESTED_ON.test(b) && !QUOTED_ERROR.test(b));
+  return blocks.filter((b) => (CANT_SET.test(b) || TOOL_CANT.test(b)) && !NOT_A_TRACKER_FIELD.some((re) => re.test(b)) && !TESTED_ON.test(b) && !QUOTED_ERROR.test(b));
 }
 
-test('a "can\'t set" claim about a field carries the tool\'s error text or the date it was tested, so an untested limit can\'t send the human a chore (#208)', () => {
+test('a "can\'t set" claim about a field, or a "can\'t" about an outside tool, carries the tool\'s error text, version, antibody id or the date it was tested, so an untested limit can\'t send the human a chore (#208)', () => {
   const before = [
     "- **Priority:** some boards refuse it on `create`. Set it afterwards, alone, with `update --id <KEY> --priority <name>`; if `update-metadata` doesn't list `priority`, twg can't set it: ask the human to.",
     "| `set` | `update --id <KEY>` with one of `--priority <name>` (alone), `--due-date YYYY-MM-DD`, `--sprint <name>`, `--story-points <n>`, `--add-components a` / `--remove-components a` (never `--components`, which replaces the list). A field `update-metadata` doesn't list can't be set: say so | the field, with `--field <id>` |",
@@ -296,6 +304,12 @@ test('a "can\'t set" claim about a field carries the tool\'s error text or the d
   assert.equal(unbackedCantSet('Priority cannot be set there (twg 1.5.0, 2026-12-11).').length, 0);
   assert.equal(unbackedCantSet('It can\'t be set: twg exits 1 with `Field "priority" is not available`.').length, 0);
   assert.equal(unbackedCantSet('From the base profile (the PR\'s branch can\'t set them) `merge`.').length, 0);
+  assert.equal(unbackedCantSet('- twg can\'t read the auto-merge state.').length, 1, 'a tool limit with nothing behind it (#361)');
+  assert.equal(unbackedCantSet('- gh still cannot list them.').length, 1);
+  assert.equal(unbackedCantSet('- twg can\'t read the auto-merge state (twg 1.5.0).').length, 0, 'a version backs it');
+  assert.equal(unbackedCantSet('- The app can\'t start it there (antibody AB-0125).').length, 1, "an antibody id is one install's own, so it backs nothing in a shared rule");
+  assert.equal(unbackedCantSet('- A session can\'t set a cap: ask the human.').length, 1, 'a field claim still needs backing');
+  assert.equal(unbackedCantSet('- A builder can\'t ask mid-run, so its question comes back as its result.').length, 0, 'a claim about our own agents is policy, not a tool fact');
   const found = [];
   for (const p of [...markdownFiles(skills), ...markdownFiles(join(root, 'rules'))]) {
     for (const block of unbackedCantSet(readFileSync(p, 'utf8'))) found.push(`${relative(root, p)}: ${block.trim().slice(0, 120)}`);

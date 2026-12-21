@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { isCheckCommand } from '../hooks/manager-work-budget.mjs';
+import { POWERSHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
 import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const hook = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'manager-work-budget.mjs');
@@ -291,4 +293,12 @@ test('a manager load that appears later in the transcript is picked up', () => {
 test('a missing transcript lets the call through', () => {
   const env = setup();
   assert.equal(run(env, ...NEXT_READ), null);
+});
+
+test('research stays work however its command is spelled (#358)', () => {
+  for (const command of ['gh search code foo', 'git grep foo', 'git -C /repo show HEAD:x', 'twg confluence page get 1', 'cat notes.md']) {
+    assert.equal(isCheckCommand(command), false, command);
+    assert.deepEqual(verdictMismatches(command, isCheckCommand), [], command);
+    assert.deepEqual(verdictMismatches(command, isCheckCommand, { forms: POWERSHELL_FORMS }), [], command);
+  }
 });

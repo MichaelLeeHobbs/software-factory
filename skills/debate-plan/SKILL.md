@@ -37,6 +37,7 @@ Write one shared brief before any agent starts. Every panel member reads it firs
 - the request and the human's own notes, word for word;
 - scale: users, rows, traffic, and its pattern (office hours or round the clock);
 - facts checked against the code, each with its file path;
+- the premises with their tags, when the caller gave them (shape-plan's [Premises](../shape-plan/SKILL.md#1-listen-then-play-it-back));
 - the conventions sheet word for word, with the skills or docs each member must read for their part;
 - when a screen is being replaced, the old screen's job inventory;
 - for a platform piece, its likely consumers over the next one to two years, each with its source (section 5).
@@ -72,7 +73,7 @@ In this order:
 2. **The recommended design**, with mockups for any screen.
 3. **Slices in build order**, rough sizes, each naming its conventions-sheet row and the files it owns.
 4. **Won't build and deferred.** Each deferral names the trigger that brings it back.
-5. **Numbered decisions**, each with a default and the facts it rests on, each fact checked in the code or marked not verified ([shape-plan's decisions.md](../shape-plan/references/decisions.md)). Every convention break is one. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
+5. **Numbered decisions**, each with a default and the facts it rests on, each fact checked in the code or marked not verified, except who does a job or what they may do, which is checked only against the human or a doc, never code alone ([shape-plan's decisions.md](../shape-plan/references/decisions.md)). Every convention break is one. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
 
 The report gives the decisions' count and the top three in one line. Called from `swf:shape-plan`, shape-plan presents them; otherwise present them one per reply, as that file says.
 

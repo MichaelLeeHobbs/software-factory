@@ -57,12 +57,30 @@ with no caller to check. "Callers pass frozen arrays": Delete. It reports what c
 
 Keep: an agent would "modernize" this to `const` and reintroduce the bug. Without the issue, run it on
 Rhino or find the commit that recorded the bug. If neither is possible, Delete and report. If a test pins
-it and its name says why (`keeps let in loops: Rhino reuses const bindings`), Move to test and delete the
+it and its name says why (`keeps let in loops: Rhino reuses const bindings`), Move and delete the
 comment.
+
+## A cost only real load shows
+
+All Keep, once checked:
+- "The CASE runs the child-table probe only for deleted rows (Postgres does not guarantee AND
+  short-circuits)": an outside fact. Without it, an agent "simplifies" the CASE into an AND, and the
+  query probes every row. "The few deleted rows" would add a count about the repo: cut "few".
+- "Async stdout in production so log bursts don't block the event loop (awslogs driver)": an outside
+  fact. Without it, an agent makes logging synchronous for ordering.
+- "Injected so this package never imports @acme/db": a caller rule, a boundary the types can't show.
+- "Unindexed on purpose: this query serves only the critical and ok edges of a condition": an oddity
+  the design owns, since the query is defined for those transitions, not a count of its callers.
+  Without it, an agent adds the index, and every write pays for it. A trailing "over a small table kept
+  90 days" is a claim about the repo: cut that clause unless a policy outside the repo sets the 90 days.
+  "Only three callers" stays Delete: it counts what the repo does today.
+
+Not one of these: "A retry tally's starting value; not a limit". Move it into the name (`retriesSoFar`)
+when code changes are allowed, else Keep it as a caller rule.
 
 ## Behaviour a test pins
 
-`// Retries must run in order` with a test named `retries run in order`: Move to test only if the cause
+`// Retries must run in order` with a test named `retries run in order`: Move only if the cause
 is there too. Order alone is not the cause. If the cause is "the payment gateway rejects
 out-of-order idempotency keys", either the test's name or assertion message says that, or the comment
 stays as one line.

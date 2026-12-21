@@ -13,11 +13,14 @@
 // and testify's suite methods `func (s *S) TestXxx()` and their `s.Run("literal", func() {...})`, any receiver, or `s.T().Run` (#228).
 // A table-driven `t.Run(tc.name, ...)` has no literal and is not counted: Go's common loop-generated case.
 import { execFileSync } from 'node:child_process';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { profiledBase } from './swf-profile.mjs';
 import { isTestPath } from './swf-rule-triggers.mjs';
 
+const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } });
+
 export class DeltaError extends Error {}
+class DeltaUsageError extends DeltaError {}
 
 // Each declaration shape names its case in the first capture group that matched, when the line holds a name.
 const DECLARATIONS = [
@@ -203,15 +206,15 @@ export function main(argv = process.argv.slice(2)) {
   const opts = { base: undefined, scope: '.', json: false, dir: process.cwd() };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--base') {
-      if (!argv[i + 1] || argv[i + 1].startsWith('-')) throw new DeltaError('--base needs a branch or ref.');
+      if (!argv[i + 1] || argv[i + 1].startsWith('-')) throw new DeltaUsageError('--base needs a branch or ref.');
       opts.base = argv[++i];
     } else if (argv[i] === '--scope') {
-      if (!argv[i + 1] || argv[i + 1].startsWith('-')) throw new DeltaError('--scope needs a repo-relative folder, or "." for the whole repo.');
+      if (!argv[i + 1] || argv[i + 1].startsWith('-')) throw new DeltaUsageError('--scope needs a repo-relative folder, or "." for the whole repo.');
       opts.scope = argv[++i];
     }
     else if (argv[i] === '--json') opts.json = true;
     else if (!argv[i].startsWith('-')) opts.dir = argv[i];
-    else throw new DeltaError(`unknown option ${argv[i]}.`);
+    else throw new DeltaUsageError(`unknown option ${argv[i]}.`);
   }
   const d = testDelta(opts.dir, { base: opts.base, scope: opts.scope });
   return opts.json ? JSON.stringify(d, null, 2) : deltaLine(d);
@@ -223,6 +226,6 @@ if (isMain(import.meta.url)) {
   } catch (err) {
     if (!(err instanceof DeltaError)) throw err;
     console.error(`swf-test-delta: ${err.message}`);
-    process.exit(1);
+    process.exit(err instanceof DeltaUsageError ? EXIT.usage : EXIT.failed);
   }
 }

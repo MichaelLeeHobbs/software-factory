@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -280,13 +280,23 @@ function twg(name, state = {}) {
   writeJson(join(work, `${name}.json`), state);
   return { SWF_TWG: file, FAKE_TWG_STATE: join(work, `${name}.json`) };
 }
-// Waits for the detached check to save an answer; the test's timeout catches one that never does.
+const twgCheckLog = () => {
+  try {
+    return readFileSync(join(work, 'hook-logs', 'twg-check.log'), 'utf8');
+  } catch {
+    return '';
+  }
+};
+// Waits for the detached check to save an answer, failing at once with its reason if it logs that it couldn't; the
+// test's timeout catches one that never ends.
 async function checked(signal, set) {
   for (;;) {
     signal.throwIfAborted();
     try {
       if (twgCheck(set).result) return twgCheck(set);
     } catch {}
+    const log = twgCheckLog();
+    if (log) throw new Error(`the twg check saved no result: ${log}`);
     await new Promise((r) => setTimeout(r, 50));
   }
 }
@@ -359,6 +369,20 @@ test('a --help that crashes is saved as an error to try again, never told as mis
   assert.match(result.error, /jira workitem similar.*could not be checked/);
   assert.equal(result.problems, undefined);
   assert.equal(run(broken, away()), null);
+});
+
+test('a result the check cannot save, its file held open on Windows past the wait, is logged with the reason (#342)', { ...FETCH_WAIT, skip: process.platform !== 'win32' }, async (t) => {
+  stamp('1.0.0');
+  writeJson(join(work, 'config.json'), { jira: { sessionsField: null } });
+  const old = twg('old', { hideFlags: ['jira workitem update --fields-json-input'] });
+  assert.equal(run(old, away()), null);
+  const fd = openSync(join(dataDir, 'twg-check-all.json'), 'r');
+  try {
+    await assert.rejects(checked(t.signal), /the twg check saved no result: .*result not saved: EPERM/);
+  } finally {
+    closeSync(fd);
+  }
+  assert.equal(twgCheck().result, undefined);
 });
 
 test('no twg check where the factory uses no twg, or where twg is not installed', () => {

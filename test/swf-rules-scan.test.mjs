@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
+import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, matchRules, refusalHeader, RULES, simpleCommands } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
+import { SHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -170,6 +171,18 @@ test('dependency commands: changes count, plain installs and other verbs do not'
     assert.equal(isDependencyCommand(c), false, c);
 });
 
+test('tool-facts: prose or a brief that adds or removes a "can\'t" matches; code, and prose without one, do not (#361)', () => {
+  const call = (name, input) => RULES['tool-facts'].call({ name, input });
+  assert.equal(call('Write', { file_path: 'C:/n/note.md', content: "twg can't set priority" }), 'Write note.md');
+  assert.equal(call('Edit', { file_path: 'D:/r/docs/a.md', old_string: 'gh cannot list them', new_string: 'gh lists them' }), 'Edit a.md', 'retiring a fact');
+  assert.equal(call('MultiEdit', { file_path: 'D:/r/a.txt', edits: [{ old_string: 'x', new_string: 'the app can\u2019t start it' }] }), 'MultiEdit a.txt');
+  assert.equal(call('mcp__ccd_session__start_session', { prompt: "Note: archiving can't be done from here." }), 'start_session brief');
+  assert.equal(call('Agent', { prompt: 'twg cannot set it.' }), 'Agent brief');
+  assert.equal(call('Write', { file_path: 'D:/r/bin/a.mjs', content: "throw new Error(\"can't start\")" }), null, 'code');
+  assert.equal(call('Write', { file_path: 'C:/n/note.md', content: 'twg sets priority' }), null);
+  assert.equal(call('Agent', { prompt: 'Review the diff.' }), null);
+});
+
 test('machine-load: text that starts several processes running a loop that only burns CPU matches; a near miss in any one of the three does not (#292)', () => {
   const call = (name, text) => RULES['machine-load'].call({ name, input: name === 'Write' ? { file_path: 'D:/t/burn.mjs', content: text } : { command: text } });
   const forked = "for (let i = 0; i < 8; i++) fork('w.js');\n";
@@ -324,9 +337,24 @@ test('calls before the window are ignored, and a bad line is counted without los
   assert.equal(result.misses[0].trigger, 'pnpm add zod');
 });
 
+test('the command parser reads every shell spelling of a command as the command itself (#358)', () => {
+  const last = (command) => simpleCommands(command).at(-1);
+  for (const c of ['pnpm add zod', 'git -C app commit -m wip', 'gh issue close 12 --comment=done', 'sleep 30']) {
+    assert.deepEqual(verdictMismatches(c, last, { forms: SHELL_FORMS }), [], c);
+  }
+  for (const c of ['pnpm add zod', 'npm install --save-dev=true left-pad', 'pip install --index-url https://x/simple requests', 'npm ci']) {
+    assert.deepEqual(verdictMismatches(c, isDependencyCommand, { valueFlags: ['--index-url'] }), [], c);
+  }
+  const rules = (command) => matchRules({ name: 'Bash', input: { command } }, HOME).map(([rule]) => rule);
+  for (const [c, want] of [['claude plugin install swf', ['repo-config', 'search']], ['gh issue close 12 --comment done', ['search', 'leftovers']], ['git status', ['search']]]) {
+    assert.deepEqual(rules(c), want, c);
+    assert.deepEqual(verdictMismatches(c, rules, { valueFlags: ['--comment'] }), [], c);
+  }
+});
+
 test('a GitHub issue close counts without a result; a trigger label skips cd and variable setup', async () => {
   transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; T="C:/my notes"; U="a b" gh issue close 12 --comment done')]);
-  for (const c of ['A="x y" pnpm add z', 'CI=1 A="x y" pnpm add z', 'A1="x" B2=3 pnpm add z', 'sudo A="x" pnpm add z', "timeout 60 npx A='x' pnpm add z"]) assert.equal(isDependencyCommand(c), true, c);
+  for (const c of ['A1="x" B2=3 pnpm add z', 'sudo A="x" pnpm add z', "timeout 60 npx A='x' pnpm add z"]) assert.equal(isDependencyCommand(c), true, c);
   assert.equal(isDependencyCommand('A="pnpm add z" node x.mjs'), false);
   const result = await scanRules({ projectsDir: projects, home: HOME });
   assert.equal(result.rules.leftovers.missed, 1);
@@ -345,11 +373,11 @@ test('the report shows each rule with its rate and the misses, newest first', as
 test('UI skill adoption: transcripts that edit a UI file, how many load a UI skill and how many before the edit, per repo', async () => {
   const skill = (name) => call('Skill', { skill: name });
   const inWorktree = (entry) => ({ ...entry, cwd: 'C:/work/acme/app/.claude/worktrees/ui-12' });
-  transcript('p/first.jsonl', [skill('modern-web-guidance:modern-web-guidance'), call('Edit', { file_path: 'D:/app/src/App.tsx' })]);
-  transcript('p/late.jsonl', [inWorktree(call('Edit', { file_path: 'D:/app/src/a.css' })), skill('create-ui')]);
-  transcript('p/never.jsonl', [{ ...call('Write', { file_path: 'D:/site/index.html' }), cwd: 'C:/work/acme/site' }, skill('other-ui'), skill('create-ui-app')]);
-  transcript('p/never/subagents/agent-a.jsonl', [call('MultiEdit', { file_path: 'D:/app/src/b.vue' })]);
-  transcript('p/no-ui.jsonl', [skill('modern-web-guidance'), call('Edit', { file_path: 'D:/app/src/App.test.tsx' })]);
+  transcript('p/first.jsonl', [skill('modern-web-guidance:modern-web-guidance'), call('Edit', { file_path: 'C:\\work\\acme\\app\\src\\App.tsx' })]);
+  transcript('p/late.jsonl', [inWorktree(call('Edit', { file_path: 'C:/work/acme/app/.claude/worktrees/ui-12/src/a.css' })), skill('create-ui')]);
+  transcript('p/never.jsonl', [{ ...call('Write', { file_path: 'C:/work/acme/site/index.html' }), cwd: 'C:/work/acme/site' }, skill('other-ui'), skill('create-ui-app')]);
+  transcript('p/never/subagents/agent-a.jsonl', [call('MultiEdit', { file_path: 'src/b.vue' })]);
+  transcript('p/no-ui.jsonl', [skill('modern-web-guidance'), call('Edit', { file_path: 'C:/work/acme/app/src/App.test.tsx' })]);
   const r = await scanRules({ projectsDir: projects, home: HOME });
   assert.deepEqual(r.uiSkill, {
     transcripts: 4,
@@ -363,16 +391,94 @@ test('UI skill adoption: transcripts that edit a UI file, how many load a UI ski
   assert.ok(md.indexOf('- app: 2 of 3') < md.indexOf('- site: 0 of 1'));
 });
 
-test("the report counts the end-of-turn report check's refusals by day and by check, and says when it has no log", async () => {
+test('UI skill adoption skips pages written outside the repo and counts a Read of the skill file as a load', async () => {
+  const scratch = 'C:\\Users\\dev\\AppData\\Local\\Temp\\claude\\s\\1\\scratchpad\\plan\\index.html';
+  transcript('p/artifact.jsonl', [call('Write', { file_path: scratch }), call('Edit', { file_path: 'C:/work/acme/app/src/x.ts' })]);
+  transcript('p/read.jsonl', [call('Read', { file_path: 'C:\\work\\acme\\app\\.claude\\skills\\create-ui\\SKILL.md' }), call('Edit', { file_path: 'C:/work/acme/app/src/App.tsx' })]);
+  transcript('p/reads-other.jsonl', [call('Read', { file_path: 'C:/work/acme/app/.claude/skills/create-ui/references/visual-language.md' }), call('Edit', { file_path: 'C:/work/acme/app/src/B.tsx' })]);
+  transcript('p/late-repo.jsonl', [call('Write', { file_path: scratch }), call('Edit', { file_path: 'C:/work/acme/app/src/C.tsx' }), call('Skill', { skill: 'create-ui' })]);
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.deepEqual(r.uiSkill, { transcripts: 3, loaded: 2, loadedFirst: 1, subagents: { transcripts: 0, loaded: 0 }, repos: { app: { transcripts: 3, loaded: 2 } } });
+  assert.equal(r.rules.ui.triggered, 4, 'the on-demand ui rule still triggers on the scratchpad page');
+});
+
+test('a subagent transcript copied into a continued session (same project, name and size) is scanned once; a same-named one of another size is not a copy', async () => {
+  const entries = [call('Edit', { file_path: 'C:/work/acme/app/src/App.tsx' }), bash('pnpm add zod')];
+  transcript('p/s1/subagents/agent-x.jsonl', entries);
+  transcript('p/s2/subagents/agent-x.jsonl', entries);
+  transcript('p/s2/subagents/agent-y.jsonl', entries);
+  transcript('q/s3/subagents/agent-x.jsonl', entries);
+  transcript('p/s4/subagents/agent-x.jsonl', [...entries, bash('pnpm add other')]);
+  const r = await scanRules({ projectsDir: projects, home: HOME });
+  assert.equal(r.transcriptCount, 4);
+  assert.equal(r.rules.deps.triggered, 4);
+  assert.equal(r.uiSkill.subagents.transcripts, 4);
+});
+
+// Refusal times are set against a fixed noon, so a run near midnight counts the same days.
+const NOON = new Date().setHours(12, 0, 0, 0);
+const before = (hours) => new Date(NOON - hours * 3600_000).toISOString();
+const refusalLog = (lines) => {
   const hookDir = join(work, 'hooks');
   mkdirSync(hookDir, { recursive: true });
-  const at = new Date(Date.now() - 3600_000);
-  writeFileSync(join(hookDir, 'end-of-turn-shape.log'), `${at.toISOString()} refused undated,no-ask-label\n${at.toISOString()} refused no-ask-label\n`);
-  const md = renderMarkdown(await scanRules({ projectsDir: projects, home: HOME, hookDir }));
-  assert.ok(md.includes(`End-of-turn report check: 2 refusals (by day: ${localDate(at)} 2; by check: undated 1, no-ask-label 2).`), md);
-  const none = await scanRules({ projectsDir: projects, home: HOME, hookDir: join(work, 'no-hooks') });
+  writeFileSync(join(hookDir, 'end-of-turn-shape.log'), `${lines.join('\n')}\n`);
+  return hookDir;
+};
+const installed = (version) => {
+  mkdirSync(join(work, 'plugins'), { recursive: true });
+  writeFileSync(join(work, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'swf@acme-market': [{ lastUpdated: before(24), version }] } }));
+};
+
+test("the report counts the end-of-turn report check's refusals by day and by check, and says when it has no log", async () => {
+  const hookDir = refusalLog([`${before(1)} refused undated,no-ask-label`, `${before(1)} refused no-ask-label`]);
+  const md = renderMarkdown(await scanRules({ projectsDir: projects, home: HOME, hookDir, now: NOON }));
+  assert.ok(md.includes(`End-of-turn report check: 2 refusals (by day: ${localDate(new Date(NOON))} 2; by check: undated 1, no-ask-label 2).`), md);
+  assert.doesNotMatch(md, /Logged by the installed/, 'no install record, so no count for the installed version');
+  const none = await scanRules({ projectsDir: projects, home: HOME, hookDir: join(work, 'no-hooks'), now: NOON });
   assert.equal(none.endOfTurnRefusals, null);
   assert.doesNotMatch(renderMarkdown(none), /End-of-turn report check/);
+});
+
+test('a refusal log that starts inside the window is named, and a day with no refusals shows as 0', async () => {
+  const start = before(50);
+  let hookDir = refusalLog([`${start} refused undated`, `${before(1)} refused no-ask-label`]);
+  const young = await scanRules({ projectsDir: projects, home: HOME, hookDir, now: NOON });
+  assert.equal(young.endOfTurnRefusals.logStart, start);
+  const day = (hours) => localDate(new Date(NOON - hours * 3600_000));
+  assert.deepEqual(young.endOfTurnRefusals.byDay, { [day(50)]: 1, [day(26)]: 0, [day(0)]: 1 }, 'the quiet day between is counted, not dropped');
+  assert.match(renderMarkdown(young), new RegExp(`The log starts ${start.slice(0, 16)}, inside the window, so the total grows until the window fills\\.`));
+
+  hookDir = refusalLog([`${before(200)} allowed stop after the per-turn block cap: x`, `${before(2)} refused no-ask-label`]);
+  const full = await scanRules({ projectsDir: projects, home: HOME, hookDir, now: NOON });
+  assert.equal(full.endOfTurnRefusals.total, 1);
+  assert.equal(full.endOfTurnRefusals.logStart, null);
+  assert.equal(Object.keys(full.endOfTurnRefusals.byDay).length, 8, 'a full window lists all of its days');
+  assert.doesNotMatch(renderMarkdown(full), /The log starts/);
+});
+
+test("refusals logged by the installed version are counted apart, so a session still on the old version's checks doesn't count", async () => {
+  installed('0.9.0');
+  const hookDir = refusalLog([
+    `${before(200)} refused no-ask-label v0.9.0`,
+    `${before(48)} refused no-ask-label`,
+    `${before(30)} refused no-ask-label,undated v0.8.0`,
+    `${before(5)} refused you-in-left-open v0.8.0`,
+    `${before(5)} refused undated v0.9.0`,
+    `${before(1)} refused undated,deferral v0.9.0`,
+  ]);
+  const r = await scanRules({ projectsDir: projects, home: HOME, hookDir, now: NOON });
+  const refusals = r.endOfTurnRefusals;
+  assert.equal(refusals.total, 5);
+  assert.deepEqual(refusals.byCheck, { 'no-ask-label': 2, undated: 3, 'you-in-left-open': 1, deferral: 1 });
+  assert.equal(refusals.sinceUpdate.at, r.sinceUpdate.at);
+  assert.equal(refusals.sinceUpdate.version, '0.9.0');
+  assert.equal(refusals.sinceUpdate.total, 2, 'the v0.8.0 refusal after the update ran the old checks');
+  assert.deepEqual(refusals.sinceUpdate.byCheck, { undated: 2, deferral: 1 });
+  const today = localDate(new Date(NOON));
+  assert.ok(
+    renderMarkdown(r).includes(`Logged by the installed 0.9.0 (updated ${r.sinceUpdate.at.slice(0, 16)}): 2 refusals (by day: ${localDate(new Date(NOON - 24 * 3600_000))} 0, ${today} 2; by check: undated 2, deferral 1).`),
+    renderMarkdown(r),
+  );
 });
 
 test('raw twg writes count unless their session logged a gap of the same form, and only the forms are reported', async () => {

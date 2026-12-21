@@ -1,6 +1,25 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// A script's exit codes, one name per code (#358). The numbers are each script's contract with its callers, so the
+// table fixes only that 0 exists and no code means two things; an alias is a second name a caller already uses.
+export function exitTable(codes, { aliases = {} } = {}) {
+  const byCode = new Map();
+  for (const [name, code] of Object.entries(codes)) {
+    if (!Number.isInteger(code) || code < 0 || code > 255) throw new Error(`exit code ${name} is ${code}, not a whole number from 0 to 255`);
+    if (byCode.has(code)) throw new Error(`exit code ${code} is both ${byCode.get(code)} and ${name}: give each its own code, or make one an alias`);
+    byCode.set(code, name);
+  }
+  if (!byCode.has(0)) throw new Error('an exit table needs a code 0 for success');
+  const table = { ...codes };
+  for (const [alias, name] of Object.entries(aliases)) {
+    if (!(name in codes)) throw new Error(`exit alias ${alias} names ${name}, which has no code`);
+    if (alias in codes) throw new Error(`exit alias ${alias} is already a name with its own code`);
+    table[alias] = codes[name];
+  }
+  return Object.freeze(table);
+}
 
 /** Compares real paths: Node realpaths the main module but leaves argv[1] as typed (symlinks, junctions, 8.3 names). */
 export function isMain(moduleUrl) {
@@ -27,6 +46,28 @@ export function repoRoot(start) {
     const up = dirname(dir);
     if (up === dir) return null;
     dir = up;
+  }
+}
+
+// Windows refuses a rename onto a file any process has open, even for a moment (a reader, a virus scan), and says
+// EPERM, EACCES or EBUSY (#342).
+const IN_USE = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+/** Writes `text` to `file` whole or not at all, waiting up to `waitMs` for a reader to let go; else throws. */
+export function replaceFile(file, text, { waitMs = 2000, rename = renameSync } = {}) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  const end = Date.now() + waitMs;
+  for (let pause = 5; ; pause = Math.min(pause * 2, 100)) {
+    try {
+      return rename(tmp, file);
+    } catch (err) {
+      if (!IN_USE.has(err.code) || Date.now() >= end) {
+        rmSync(tmp, { force: true });
+        throw err;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+    }
   }
 }
 

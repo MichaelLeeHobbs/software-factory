@@ -7,4 +7,4 @@ When another session (a manager, find-work's hand-off) started this one, the hum
 - A brief that says the human answers nothing in this run (a send-it manager's) wins: its questions go to the parent as the brief says.
 - A parent's message opening `Human's answer:` is the reply to the open question: take it and carry on. A yes relayed that way may still be refused by the permission check, so a go-ahead the work needs belongs in the starting prompt, quoting the human's words.
 - Never ask with an interactive question tool (AskUserQuestion): the parent can't see one, so it can't point the human here.
-- A new session the human approves here (a follow-up build), start here in that turn; never relay the yes for the parent to start, since the app refuses a start in a turn the human didn't start.
+- A new session the human approves here (a follow-up build), start here in that turn; never relay the yes for the parent to start (`~/.claude/swf/on-demand/sessions.md`, Start refusals).

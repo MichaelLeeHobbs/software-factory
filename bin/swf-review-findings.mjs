@@ -15,12 +15,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
 import { keyOf } from './swf-open-items.mjs';
 import { git } from './swf-profile.mjs';
 import { transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 import { norm, transcriptCwds } from './swf-worktree-owners.mjs';
+
+const EXIT = exitTable({ ok: 0, usage: 2 });
 
 export class FindingsError extends Error {}
 
@@ -268,11 +270,11 @@ export async function main(argv, { stdin = () => readFileSync(0, 'utf8'), out = 
     } else {
       throw new FindingsError(USAGE);
     }
-    return 0;
+    return EXIT.ok;
   } catch (e) {
     if (!(e instanceof FindingsError)) throw e;
     err(`swf-review-findings: ${e.message}`);
-    return 2;
+    return EXIT.usage;
   }
 }
 

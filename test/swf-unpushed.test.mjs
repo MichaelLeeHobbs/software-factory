@@ -50,10 +50,26 @@ test('a squash-merged branch of several commits has nothing local-only, though a
   branchOf('feat', ['b.txt', 'b\n'], ['c.txt', 'c\n']);
   landOnMain('squash', 'feat');
   const ancestor = spawnSync('git', ['-C', wt, 'merge-base', '--is-ancestor', 'HEAD', 'origin/main']);
-  assert.notEqual(ancestor.status, 0);
+  assert.equal(ancestor.status, 1);
   assert.notEqual(git(wt, 'log', '--oneline', 'origin/main..HEAD'), '');
   assert.deepEqual(localOnlyCommits({ dir: wt }).commits, []);
   assert.equal(cli(wt).status, 0);
+});
+
+test("with --fetch the base comes from origin's profile, so an old worktree without one still finds its squash merge on next", () => {
+  const [tip] = branchOf('feat', ['b.txt', 'b\n']);
+  git(wt, 'switch', '--quiet', 'main');
+  commit('CLAUDE.md', '## Factory profile\n\n```\ntracker: github-issues\nhost: github\nbase branch: next\n```\n', 'profile');
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', '-c', 'next');
+  git(wt, 'merge', '--quiet', '--squash', 'feat');
+  git(wt, 'commit', '--quiet', '-m', 'feat (squashed)');
+  git(wt, 'push', '--quiet', 'origin', 'next');
+  git(wt, 'remote', 'set-head', 'origin', 'main');
+  git(wt, 'switch', '--quiet', '--detach', tip);
+  git(wt, 'branch', '--quiet', '-D', 'feat', 'next');
+  assert.equal(localOnlyCommits({ dir: wt }).commits.length, 1, "the worktree's own tree has no profile, so it checks against main");
+  assert.deepEqual(localOnlyCommits({ dir: wt, fetch: true }).commits, []);
 });
 
 test('a squash merge stays found after main moves on in other files', () => {

@@ -43,11 +43,12 @@ A skill started by "you or Claude" also runs when you ask for it in plain words;
 | `swf:land-pr` | Cards and PRs | you or Claude | Review, fix, merge and verify someone else's PR |
 | `swf:where-we-stand` | Sessions | you or Claude | Check a session's work against live state; the end-of-turn "Where we stand" block |
 | `swf:one-by-one` | Sessions | you or Claude | Walk through the session's open decisions one per message, each with options and a recommended pick |
+| `swf:close-out` | Sessions | you or Claude | Settle a session's open items one by one, then say whether it is safe to archive |
 | `swf:sweep-sessions` | Sessions | you or Claude | Is a session finished; save what's worth keeping; archive it on your yes |
 | `swf:session-postmortem` | Sessions | you or Claude | Why a session went wrong, and the skill, rule or brief fix that would have changed it (costly) |
 | `swf:upkeep` | Upkeep | you or Claude | On-demand code health: finders, censuses and gardeners (never scheduled) (costly) |
 | `swf:architecture-review` | Upkeep | you or Claude | Judge a repo's architecture, list where the code breaks its own rules, and keep the architecture doc true (costly) |
-| `swf:maintenance` | Upkeep | you or Claude | Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, whether twg has what the Jira and Bitbucket verbs need, and issue drafts for raw twg calls no verb covers |
+| `swf:maintenance` | Upkeep | you or Claude | Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, whether twg has what the Jira and Bitbucket verbs need, issue drafts for raw twg calls no verb covers, and cards whose Waits on condition is met |
 | `swf:verbs` | Adapters | you or Claude | The verb contract every skill uses for cards and PRs |
 | `swf:jira` | Adapters | you or Claude | Tracker adapter for Jira |
 | `swf:github-issues` | Adapters | you or Claude | Tracker adapter for GitHub issues |

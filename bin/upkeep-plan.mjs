@@ -4,9 +4,11 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { FIRST_RUN, readJsonl } from './upkeep-lib.mjs';
+
+const EXIT = exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } });
 
 export const USAGE = `Usage: upkeep-plan.mjs --tokens <low>-<high> [--point <tokens>]
                        [--weekly <percent used>[@<ISO reset>]] [--session <percent used>@<ISO reset>]
@@ -87,6 +89,7 @@ export function estimateLine(entry, files, est) {
 }
 
 export class PlanError extends Error {}
+class NoEstimateError extends PlanError {}
 
 const ISO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
 const positive = (v) => Number.isFinite(v) && v > 0;
@@ -223,7 +226,7 @@ function estimateCli(argv, env, now) {
   if (!/^[1-9]\d{0,6}$/.test(values.files ?? '')) throw new PlanError('--files is the in-scope file count, a whole number above 0');
   const files = Number(values.files);
   const est = estimateTokens({ entry: values.entry, files, env });
-  if (!est) throw new PlanError(`no runs of ${values.entry} in ${runsLogPath(env)} and no first-run figure for it in survey.md: estimate by hand`);
+  if (!est) throw new NoEstimateError(`no runs of ${values.entry} in ${runsLogPath(env)} and no first-run figure for it in survey.md: estimate by hand`);
   const config = readConfig(configPath(env));
   const view = planView({ tokens: est, readings: parseReadings(values, { config, now }), env, config, now });
   return { entry: values.entry, files, estimate: est, ...view, lines: [estimateLine(values.entry, files, est), ...planLines(view)] };
@@ -254,6 +257,6 @@ if (isMain(import.meta.url)) {
   } catch (e) {
     if (!(e instanceof PlanError)) throw e;
     process.stderr.write(`${e.message}\n\n${USAGE}\n`);
-    process.exitCode = 2;
+    process.exitCode = e instanceof NoEstimateError ? EXIT.failed : EXIT.usage;
   }
 }

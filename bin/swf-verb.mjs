@@ -3,9 +3,10 @@
 // Nothing here knows Jira or Bitbucket.
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { exitTable } from './swf-cli.mjs';
 import { parseTwgOutput, runTwg, runTwgAsync, twgCommand, twgJson } from './twg-json.mjs';
 
-export const EXIT = Object.freeze({ ok: 0, refused: 1, usage: 2, twg: 4, auth: 77 });
+export const EXIT = exitTable({ ok: 0, refused: 1, usage: 2, twg: 4, auth: 77 });
 const MAX_LINE = 600;
 
 export class VerbError extends Error {
@@ -68,8 +69,8 @@ function refusalIn(stdout) {
   }
 }
 
-// One verb's run. `calls` declares every twg call the script makes, as { <name>: { command, flags, optional } },
-// `optional` being flags only some twg versions have; `product` is what `twg setup` calls it; `unwrap` is twgJson's. A
+// One verb's run. `calls` declares every twg call the script makes, as { <name>: { command, flags, optional, partial } },
+// `optional` being flags only some twg versions have, `partial` a read that takes twgJson's partial answer; `product` is what `twg setup` calls it; `unwrap` is twgJson's. A
 // failure is reported under the `step` set when it happened.
 export class VerbRun {
   constructor({ calls, product, unwrap = false, env = process.env }) {
@@ -152,7 +153,7 @@ export class VerbRun {
   read(name, flags, positionals) {
     const args = this.args(name, flags, positionals);
     try {
-      return twgJson(args, { env: this.env, unwrap: this.unwrap });
+      return twgJson(args, { env: this.env, unwrap: this.unwrap, partial: this.calls[name].partial === true });
     } catch (e) {
       const output = e.message.includes(e.stdout ?? '') ? e.message : e.stdout;
       return this.twgFailed(`\`twg ${this.calls[name].command}\` failed: ${e.message || `exit ${e.status}`}`, output, { status: e.status });

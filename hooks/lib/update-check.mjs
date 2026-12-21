@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
+import { replaceFile } from '../../bin/swf-cli.mjs';
 import { readJson } from '../../bin/swf-sessions.mjs';
 
 const DAY = 864e5;
@@ -71,10 +72,7 @@ export const readState = (dataDir) => readJson(stateFile(dataDir)) ?? {};
 
 export function writeState(dataDir, next) {
   mkdirSync(dataDir, { recursive: true });
-  const file = stateFile(dataDir);
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(next));
-  renameSync(tmp, file);
+  replaceFile(stateFile(dataDir), JSON.stringify(next));
 }
 
 export const due = (state, now = Date.now()) => !state.checkedAt || now - Date.parse(state.checkedAt) >= DAY || Number.isNaN(Date.parse(state.checkedAt));

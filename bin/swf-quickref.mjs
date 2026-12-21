@@ -5,7 +5,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
+
+const EXIT = exitTable({ ok: 0, stale: 1, failed: 2 });
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -17,7 +19,7 @@ const ORDER = [
   'form-idea', 'thinking', 'shape-plan', 'debate-plan', 'plan-overview', 'explore',
   'run-plan', 'batch', 'write-tests', 'readme', 'full-send', 'full-stop',
   'find-work', 'triage-card', 'open-card', 'sweep-backlog', 'land-pr',
-  'where-we-stand', 'one-by-one', 'sweep-sessions', 'session-postmortem', 'upkeep', 'architecture-review', 'maintenance',
+  'where-we-stand', 'one-by-one', 'close-out', 'sweep-sessions', 'session-postmortem', 'upkeep', 'architecture-review', 'maintenance',
   'verbs', 'jira', 'github-issues', 'bitbucket', 'github',
 ];
 
@@ -155,7 +157,7 @@ if (isMain(import.meta.url)) {
       const stale = staleFiles();
       if (stale.length) {
         console.error(`Stale: ${stale.join(', ')}. Run node bin/swf-quickref.mjs and commit the result.`);
-        process.exit(1);
+        process.exit(EXIT.stale);
       }
       console.log('Quick Reference and help table are current.');
     } else {
@@ -167,6 +169,6 @@ if (isMain(import.meta.url)) {
     }
   } catch (err) {
     console.error(err.message);
-    process.exit(2);
+    process.exit(EXIT.failed);
   }
 }

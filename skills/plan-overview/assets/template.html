@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="claude:search" content="One-page overview of the {{planTitle}} plan: how it works, the assumptions it rests on, user stories, what changes, risks, data and security, build waves and rollout. Also called a design overview or plan summary.">
+<meta name="claude:search" content="One-page overview of the {{planTitle}} plan: the premises it rests on, how it works, the assumptions it rests on, user stories, what changes, risks, data and security, build waves and rollout. Also called a design overview or plan summary.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -100,6 +100,9 @@
   .assumptions { list-style: none; padding: 0; counter-reset: assumption; gap: 10px; }
   .assumptions li { counter-increment: assumption; max-width: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; display: grid; gap: 6px; }
   .assumptions h3::before { content: counter(assumption) ". "; color: var(--accent); }
+  .premises { list-style: none; padding: 0; }
+  .premise-source { font: 600 12px var(--mono); color: var(--muted); border: 1px solid var(--rule); border-radius: 4px; padding: 0 6px; margin-right: 6px; white-space: nowrap; }
+  .premise-assumed { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
   .facts { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 12px; }
   .facts dt { color: var(--muted); font-weight: 600; }
 
@@ -136,6 +139,16 @@
       <li>Waves: {{waveCount}}</li>
       <li>New tables: {{newTableCount}}</li>
     </ul>
+  </section>
+
+  <section id="premises" aria-labelledby="premises-h">
+    <h2 id="premises-h">Premises</h2>
+    <div class="body">
+      <ul class="premises">
+        <!-- Repeat: up to 5, every assumed one first. The tag is one of: assumed, from the human (the date they said it), from docs, from code. An assumed one's tag also gets the class premise-assumed. -->
+        <li><span class="premise-source">{{premiseSource}}</span> {{premise}}</li>
+      </ul>
+    </div>
   </section>
 
   <section id="why-now" aria-labelledby="why-now-h">

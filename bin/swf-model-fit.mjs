@@ -8,9 +8,11 @@
 //   node swf-model-fit.mjs init [--home <dir>]
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
 import { PRICES } from './swf-usage-scan.mjs';
+
+const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } });
 
 export const TIERS = ['haiku', 'sonnet', 'opus', 'fable'];
 const PRICE_OF = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2' };
@@ -62,6 +64,7 @@ const usd = (n) => `$${n.toFixed(2)}`;
 const round = (n) => Math.round(n * 100) / 100;
 
 export class FitError extends Error {}
+class FitUsageError extends FitError {}
 
 const readMetaFile = (file) => {
   try {
@@ -399,9 +402,9 @@ function parseArgs(argv) {
     const a = rest[i];
     if (a === '--dry-run') opts.dryRun = true;
     else if (flags[a]) {
-      if (rest[i + 1] === undefined) throw new FitError(`${a} needs a value.`);
+      if (rest[i + 1] === undefined) throw new FitUsageError(`${a} needs a value.`);
       opts[flags[a]] = rest[++i];
-    } else throw new FitError(`unknown argument ${a}.`);
+    } else throw new FitUsageError(`unknown argument ${a}.`);
   }
   if (opts.top !== undefined) opts.top = Number(opts.top);
   return opts;
@@ -426,30 +429,30 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
     const opts = parseArgs(argv);
     const home = opts.home ? expandHome(opts.home) : maintenanceHome(env);
     if (opts.cmd === 'facts') {
-      if (!opts.scan) throw new FitError('facts needs --scan <usage scan json>.');
+      if (!opts.scan) throw new FitUsageError('facts needs --scan <usage scan json>.');
       const units = factsFromScan(readJson(opts.scan, 'scan'));
       if (opts.out) {
         mkdirSync(dirname(opts.out), { recursive: true });
         writeFileSync(opts.out, JSON.stringify(units, null, 1));
       }
       out(renderFacts(units, opts.top ?? 60));
-      return 0;
+      return EXIT.ok;
     }
     if (opts.cmd === 'record') {
-      if (!opts.facts || !opts.in || !/^\d{4}-\d{2}-\d{2}$/.test(opts.date ?? '')) throw new FitError('record needs --facts, --in and --date YYYY-MM-DD.');
+      if (!opts.facts || !opts.in || !/^\d{4}-\d{2}-\d{2}$/.test(opts.date ?? '')) throw new FitUsageError('record needs --facts, --in and --date YYYY-MM-DD.');
       const res = record({ home, facts: readJson(opts.facts, 'facts'), classified: readJson(opts.in, 'classified'), date: opts.date, dryRun: opts.dryRun, top: opts.top ?? 3 });
       out(renderRecord(res));
-      return 0;
+      return EXIT.ok;
     }
     if (opts.cmd === 'init') {
       const { path, created } = initReference(home);
       out(created ? `Seeded ${path}.` : `${path} already exists; left as it is.`);
-      return 0;
+      return EXIT.ok;
     }
-    throw new FitError(USAGE);
+    throw new FitUsageError(USAGE);
   } catch (e) {
     err(e instanceof FitError ? e.message : `model fit failed: ${e?.message ?? e}`);
-    return 1;
+    return e instanceof FitUsageError ? EXIT.usage : EXIT.failed;
   }
 }
 
