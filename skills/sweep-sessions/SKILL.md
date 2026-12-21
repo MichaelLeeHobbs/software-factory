@@ -56,7 +56,7 @@ When a helper session reports back, verify its result yourself: the commit is on
 
 Each archive needs the human's ask in this chat, per session. "It can go" or "archive it" counts; the session's own "safe to archive" doesn't.
 
-- **Clear its background tasks first:** the app won't archive a session with live background work, and a stale CI wait, dev server or worker often lingers. `send_message` it `About to archive you: list your background tasks, stop each one that's stale or stalled, and reply "clean", or the state of any you still need.` Archive once it replies clean; a task it still needs goes in your report as not done.
+- **Refused for live work** (a stale CI wait, dev server or worker often lingers): `send_message` it `Before you're archived: list your background tasks, stop each one that's stale or stalled, and reply "clean", or the state of any you still need.` Archive once it replies clean; the human's yes still stands. A task it still needs, or no reply, goes in your report as not archived, with why.
 - **Still refused:** quote the error's exact words in your report. Never record "archive is refused" as a standing fact.
 - **Pinned:** archiving refuses it. Unpin first with `set_pinned` (they asked for it to go, so unpinning is part of that).
 - **Refused as kept for the user while unpinned:** it's open on their screen. Ask them to close it, or archive it from the sidebar.
