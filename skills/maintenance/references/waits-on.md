@@ -21,7 +21,7 @@ Remove the line once the card is rechecked, or the item comes back each night.
 
 The script is `node ~/.claude/swf/bin/swf-waits-on.mjs`. Its work file goes in `<home>/waits-on/work/` (in a dry run, `<home>/dry-run/waits-on/work/`).
 
-1. **Repos:** `node ~/.claude/swf/bin/swf-review-findings.mjs repos --days 30` prints the git repos sessions on this machine worked in over the last 30 days. Read each one's profile with `node ~/.claude/swf/bin/swf-profile.mjs --repo <repo>`; skip a repo with a missing or broken profile, and count it.
+1. **Repos:** `node ~/.claude/swf/bin/swf-review-findings.mjs repos --days 30` prints the git repos sessions on this machine worked in over the last 30 days. Read each one's profile as origin has it, with `node ~/.claude/swf/bin/swf-profile.mjs --origin --repo <repo>`; skip a repo with a missing or broken profile, and count it.
 2. **Cards:** for each repo, with the verbs (`swf:verbs`, the adapter its profile's `tracker:` names), `search` its open cards for `Waits on`, then `read` each one found. Keep the open ones whose body has the words. Write them all, from every repo, as one JSON array `[{repo, key, url, body}]` to `<work>/cards.json`, `repo` as the host names it (`acme/app`). A repo whose search fails is skipped; count it.
 3. **Check:** `node ~/.claude/swf/bin/swf-waits-on.mjs < <work>/cards.json`, then delete `<work>`. It prints:
    - `- [waits: <card> <condition>] ...` for each met condition, and `- [waits: <card> unreadable "<text>"] ...` for a line it can't read: pass each through to the night's items as printed;
