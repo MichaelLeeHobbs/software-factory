@@ -129,7 +129,7 @@ only `/swf:run-plan <KEY>` as the prompt: the card is the whole hand-off. A sess
 own request can carry a working folder; an unprompted proposal often cannot, so ask first. Without that
 ability, give the human that one line to paste into a new session. "Do it here" means run `swf:run-plan`
 in this session, in that repo. Started by a manager, still start it here on the human's yes, never relay
-it: the app refuses a start in a turn the human didn't start.
+it (`~/.claude/swf/on-demand/sessions.md`, Start refusals).
 
 **Started by another session?** Ask your questions (file it?, start the build?) as
 [parent-session.md](../run-plan/references/parent-session.md) says.

@@ -145,13 +145,13 @@ export const runningSessions = (env = process.env, { where = () => true, verify 
 };
 
 // Electron's appData folder, where the desktop app keeps its session records.
-const electronAppData = (env, platform, home) => {
+export const electronAppData = (env, platform, home) => {
   if (platform === 'win32') return env.APPDATA || join(home, 'AppData', 'Roaming');
   if (platform === 'darwin') return join(home, 'Library', 'Application Support');
   return env.XDG_CONFIG_HOME || join(home, '.config');
 };
 
-const subdirs = (dir) => {
+export const subdirs = (dir) => {
   try {
     return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(dir, d.name));
   } catch {
