@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **The nightly reads factory profiles from origin, not stale checkouts** (#352). A main checkout far behind origin lacked a profile added upstream, so the worktree prune, branch prune, review-findings and twg-doctor steps reported "no factory profile" and kept worktrees whose PRs they couldn't check. `swf-profile.mjs --origin` (and `readOriginProfile`) fetches origin's default branch, and the `base branch` its profile names, and reads the profile as committed there; it falls back to the working tree only when origin can't be read or holds no profile the working tree does, and says so in `from` and `fallback`. The branch prune takes its base the same way. Checkouts are never pulled.
+
+By hand: nothing.
+
 ## 0.87.0 (2026-12-20)
 
 - **`swf-change.mjs search-changes --merged-since` reads twg 1.5's paged answer** (#341). twg 1.5 answers a `--merged-since` query with `{ values, hasMore, partial, failures }` instead of a bare array, so every Bitbucket search failed with "twg's output has changed" and the nightly's review-findings step read no Bitbucket PRs. It now takes either shape, counts `hasMore` as a list that may be cut, and says in the verdict (and `partial`, `undated` in the JSON) when twg couldn't date some pull requests, so matching ones may be missing.
