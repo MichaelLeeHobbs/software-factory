@@ -4,7 +4,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative, resolve, sep, win32 } from 'node:path';
-import { isMain, repoRoot, toolCommand } from './swf-cli.mjs';
+import { exitTable, isMain, repoRoot, toolCommand } from './swf-cli.mjs';
+
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2, interrupted: 130 }, { aliases: { problems: 'failed' } });
 
 const USAGE = `usage:
   swf-readme.mjs check <README path>
@@ -826,7 +828,7 @@ function openBrowser([command, args], { commandMs, closeMs }) {
   const onSignal = () => {
     kill();
     removeProfile();
-    process.exit(130);
+    process.exit(EXIT.interrupted);
   };
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, onSignal);
   const close = async () => {
@@ -945,7 +947,7 @@ export async function takeShots(url, outDir, { env = process.env, commandMs = 30
 async function main([command, ...args]) {
   const usage = (why) => {
     process.stderr.write(`swf-readme: ${why}\n${USAGE}\n`);
-    return 2;
+    return EXIT.usage;
   };
   if (command === 'check') {
     if (args.length !== 1) return usage('check takes one README path');
@@ -958,7 +960,7 @@ async function main([command, ...args]) {
       process.stdout.write(`${name}:${p.line}: ${p.text}\n`);
     }
     if (!problems.length) process.stdout.write(`${path}: no problems\n`);
-    return problems.length ? 1 : 0;
+    return problems.length ? EXIT.problems : EXIT.ok;
   }
   if (command === 'shots') {
     if (args.length !== 2) return usage('shots takes a URL and an output folder');
@@ -970,10 +972,10 @@ async function main([command, ...args]) {
         if (t.foldsOpen) process.stdout.write(`${t.theme}: ${t.foldsOpen} slices with every fold open, for you and not the judge: folds-open-*.png\n`);
         for (const alt of t.broken) process.stdout.write(`${t.theme}: broken image: ${alt}\n`);
       }
-      return 0;
+      return EXIT.ok;
     } catch (e) {
       process.stderr.write(`swf-readme: ${e.message}\n`);
-      return 1;
+      return EXIT.failed;
     }
   }
   return usage(command ? `unknown command: ${command}` : 'no command');

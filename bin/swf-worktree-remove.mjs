@@ -14,12 +14,13 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isMain } from './swf-cli.mjs';
+import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { CleanError, worktreeClean } from './swf-worktree-clean.mjs';
 import { isInside, longPath, norm } from './swf-worktree-owners.mjs';
 
-export const EXIT_KEPT = 2;
+export const EXIT = exitTable({ ok: 0, failed: 1, kept: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT_KEPT = EXIT.kept;
 
 export class RemoveError extends Error {}
 
@@ -146,16 +147,16 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
   const paths = builder ? argv.slice(1) : argv;
   if (paths.length !== 2 || paths.some((a) => a.startsWith('--'))) {
     err('usage: swf-worktree-remove.mjs [--builder] <repo> <worktree>');
-    return 1;
+    return EXIT.usage;
   }
   try {
     const extra = readConfig(configPath(env)).maintenance?.disposableIgnored ?? [];
     const result = removeWorktree(paths[0], paths[1], { builder, extra, ...opts });
     out(JSON.stringify(result, null, 2));
-    return result.removed ? 0 : EXIT_KEPT;
+    return result.removed ? EXIT.ok : EXIT.kept;
   } catch (e) {
     err(e instanceof RemoveError ? e.message : `could not remove: ${e?.message ?? e}`);
-    return 1;
+    return EXIT.failed;
   }
 }
 

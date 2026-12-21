@@ -256,7 +256,7 @@ test('a branch being rebased in a worktree is refused by git branch -D and its r
   const rb = join(dir, 'rebasing');
   git(wt, 'worktree', 'add', '--quiet', rb, 'r');
   const rebase = spawnSync('git', ['-C', rb, 'rebase', 'other'], { encoding: 'utf8' });
-  assert.notEqual(rebase.status, 0, 'the rebase stops on a conflict');
+  assert.equal(rebase.status, 1, 'the rebase stops on a conflict');
   const res = prune({ del: true, date: '2026-12-10' });
   assert.ok(res.refused.includes('r'), JSON.stringify(res));
   assert.equal(git(wt, 'for-each-ref', 'refs/swf-pruned/2026-12-10/r'), '');

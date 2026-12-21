@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, refusalHeader, RULES } from '../bin/swf-rule-triggers.mjs';
+import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, matchRules, refusalHeader, RULES, simpleCommands } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
+import { SHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -324,9 +325,24 @@ test('calls before the window are ignored, and a bad line is counted without los
   assert.equal(result.misses[0].trigger, 'pnpm add zod');
 });
 
+test('the command parser reads every shell spelling of a command as the command itself (#358)', () => {
+  const last = (command) => simpleCommands(command).at(-1);
+  for (const c of ['pnpm add zod', 'git -C app commit -m wip', 'gh issue close 12 --comment=done', 'sleep 30']) {
+    assert.deepEqual(verdictMismatches(c, last, { forms: SHELL_FORMS }), [], c);
+  }
+  for (const c of ['pnpm add zod', 'npm install --save-dev=true left-pad', 'pip install --index-url https://x/simple requests', 'npm ci']) {
+    assert.deepEqual(verdictMismatches(c, isDependencyCommand, { valueFlags: ['--index-url'] }), [], c);
+  }
+  const rules = (command) => matchRules({ name: 'Bash', input: { command } }, HOME).map(([rule]) => rule);
+  for (const [c, want] of [['claude plugin install swf', ['repo-config', 'search']], ['gh issue close 12 --comment done', ['search', 'leftovers']], ['git status', ['search']]]) {
+    assert.deepEqual(rules(c), want, c);
+    assert.deepEqual(verdictMismatches(c, rules, { valueFlags: ['--comment'] }), [], c);
+  }
+});
+
 test('a GitHub issue close counts without a result; a trigger label skips cd and variable setup', async () => {
   transcript('p/gh.jsonl', [bash('cd D:/src/app && S=/tmp/x; T="C:/my notes"; U="a b" gh issue close 12 --comment done')]);
-  for (const c of ['A="x y" pnpm add z', 'CI=1 A="x y" pnpm add z', 'A1="x" B2=3 pnpm add z', 'sudo A="x" pnpm add z', "timeout 60 npx A='x' pnpm add z"]) assert.equal(isDependencyCommand(c), true, c);
+  for (const c of ['A1="x" B2=3 pnpm add z', 'sudo A="x" pnpm add z', "timeout 60 npx A='x' pnpm add z"]) assert.equal(isDependencyCommand(c), true, c);
   assert.equal(isDependencyCommand('A="pnpm add z" node x.mjs'), false);
   const result = await scanRules({ projectsDir: projects, home: HOME });
   assert.equal(result.rules.leftovers.missed, 1);

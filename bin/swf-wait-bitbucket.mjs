@@ -79,7 +79,7 @@ try {
 }
 if (options.help) {
   console.log(USAGE);
-  process.exit(0);
+  process.exit(EXIT.successful);
 }
 if (!options.repo) {
   const found = profileRepo();

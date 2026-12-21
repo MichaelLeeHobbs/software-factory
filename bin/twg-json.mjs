@@ -15,7 +15,9 @@
 // Env SWF_TWG replaces the twg executable (a .mjs/.js path runs under node), for tests.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { isMain, toolCommand } from './swf-cli.mjs';
+import { exitTable, isMain, toolCommand } from './swf-cli.mjs';
+
+const EXIT = exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } });
 
 // `details` carries what callers classify on: `code` (spawn error), `stdout`/`stderr`, `statusCode`.
 export class TwgError extends Error {
@@ -69,7 +71,7 @@ export function parseTwgOutput(text) {
   // twg's JSON starts at the beginning of a line; a bracket further in is a YAML value
   // (e.g. `components:\n  []` in `workitem get` text), not the result.
   const start = text.search(/^[{[]/m);
-  if (start < 0) throw new TwgError('twg printed text, not JSON (add `-o json` to the twg command):\n' + text.slice(0, 500), 2);
+  if (start < 0) throw new TwgError('twg printed text, not JSON (add `-o json` to the twg command):\n' + text.slice(0, 500), EXIT.failed);
   const cursor = (text.match(/^nextCursor:\s*(.*?)\s*$/m) || [])[1];
   let end = text.length;
   while (end > start) {
@@ -84,7 +86,7 @@ export function parseTwgOutput(text) {
       end -= 1;
     }
   }
-  throw new TwgError('Could not parse twg output as JSON:\n' + text.slice(0, 500), 2);
+  throw new TwgError('Could not parse twg output as JSON:\n' + text.slice(0, 500), EXIT.failed);
 }
 
 export function normalize(result) {
@@ -125,7 +127,7 @@ const PARTIAL_EXIT = 3;
 
 export function twgJson(args, { env = process.env, timeout, unwrap = false, partial = false } = {}) {
   const r = runTwg(withJsonOutput(args), { env, timeout });
-  if (r.error) throw new TwgError(`Could not run twg: ${r.error.message}`, 2, { code: r.error.code });
+  if (r.error) throw new TwgError(`Could not run twg: ${r.error.message}`, EXIT.failed, { code: r.error.code });
   const value = r.status === 0 || (partial && r.status === PARTIAL_EXIT) ? partialAnswer(r) : undefined;
   if (value === undefined) throw new TwgError(r.stdout + r.stderr, r.status ?? 1, { stdout: r.stdout, stderr: r.stderr });
   return unwrap ? unwrapData(value) : normalize(value);
@@ -143,7 +145,7 @@ function partialAnswer(r) {
 
 function main(argv) {
   const args = [...argv];
-  if (!args.length) throw new TwgError('Usage: twg-json.mjs <twg args...> | --file <saved output>', 2);
+  if (!args.length) throw new TwgError('Usage: twg-json.mjs <twg args...> | --file <saved output>', EXIT.usage);
   if (args.length === 1 && existsSync(args[0]) && statSync(args[0]).isFile()) args.unshift('--file');
   const result = args[0] === '--file' ? normalize(parseTwgOutput(readFileSync(args[1], 'utf8'))) : twgJson(args);
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');
@@ -154,6 +156,6 @@ if (isMain(import.meta.url)) {
     main(process.argv.slice(2));
   } catch (e) {
     process.stderr.write((e.message.endsWith('\n') ? e.message : e.message + '\n'));
-    process.exit(e instanceof TwgError ? e.status : 2);
+    process.exit(e instanceof TwgError ? e.status : EXIT.failed);
   }
 }
