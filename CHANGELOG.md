@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-- **The nightly reads factory profiles from origin, not stale checkouts** (#352). A main checkout far behind origin lacked a profile added upstream, so the worktree prune, branch prune, review-findings and twg-doctor steps reported "no factory profile" and kept worktrees whose PRs they couldn't check. `swf-profile.mjs --origin` (and `readOriginProfile`) fetches origin's default branch, and the `base branch` its profile names, and reads the profile as committed there; it falls back to the working tree only when origin can't be read or holds no profile the working tree does, and says so in `from` and `fallback`. The branch prune takes its base the same way. Checkouts are never pulled.
+- **The nightly reads factory profiles from origin, not stale checkouts** (#352). A main checkout far behind origin lacked a profile added upstream, so the worktree prune, branch prune, review-findings and twg-doctor steps reported "no factory profile" and kept worktrees whose PRs they couldn't check. `swf-profile.mjs --origin` (and `readOriginProfile`) fetches origin's default branch, and the `base branch` its profile names, and reads the profile as committed there; it falls back to the working tree only when origin can't be read or holds no profile the working tree does, and says so in `from` and `fallback`. The branch prune and `swf-unpushed.mjs --fetch` take their base the same way, and `swf-card.mjs doctor` picks the scripts to check from origin's profile. Checkouts are never pulled.
 
 By hand: nothing.
 

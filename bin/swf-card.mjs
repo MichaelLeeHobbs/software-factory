@@ -8,7 +8,7 @@ import { changeSession, findField, CALLS as SESSION_CALLS, START_DATE_FIELD_NAME
 import { CALLS as CHANGE_CALLS } from './swf-change.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
 import { configPath, gapsPath, readConfig } from './swf-config.mjs';
-import { readProfile, twgProducts } from './swf-profile.mjs';
+import { readOriginProfile, readProfile, twgProducts } from './swf-profile.mjs';
 import { simpleCommands, toolName } from './swf-rule-triggers.mjs';
 import { boardOf, closeEvidence, readOnlyRefusal, readSiteRules } from './swf-site-rules.mjs';
 import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, ROOT_FLAGS, runVerb, signedIn, usage, VerbError, VerbRun } from './swf-verb.mjs';
@@ -1507,7 +1507,9 @@ async function doctor(c) {
 
   // A repo is checked for the products its profile reaches; elsewhere, or with --all, every script is.
   run.step = 'profile';
-  const read = readProfile(c.repo);
+  // The nightly runs this in main checkouts that may be far behind origin.
+  const read = readOriginProfile(c.repo);
+  if (read.fallback) run.note(`the profile was read from the working tree: ${read.fallback}`);
   const products = read.ok && !c.all ? twgProducts(read.profile) : Object.keys(CHECKED);
   run.detail.products = products;
   if (!products.length) {
