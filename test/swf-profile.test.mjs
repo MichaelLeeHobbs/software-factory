@@ -69,6 +69,7 @@ describe('docs/profile.md examples', () => {
       pace: 'careful',
       riskGate: 'ask',
       ciWait: 'node tools/wait-pipeline.mjs --pr <n>',
+      changedTests: null,
       review: '.claude/skills/review/SKILL.md',
       verify: 'pnpm e2e (starts its own stack; see .claude/skills/e2e/SKILL.md)',
       seedData: 'pnpm db:seed --synthetic (generated customers, never a prod copy)',
@@ -119,6 +120,7 @@ describe('docs/profile.md examples', () => {
     assert.equal(p.tracker.kind, 'github-issues');
     assert.equal(p.ciWait, 'none', 'once `gh workflow enable test` turns CI back on, drop `ci wait: none` from CLAUDE.md and this assertion');
     assert.equal(p.baseBranch, 'next');
+    assert.equal(p.changedTests, 'npm run test:changed', 'issue PRs into next pass on the tests their change can break (#371)');
   });
 });
 
@@ -626,11 +628,12 @@ describe('readGate: the merge gate comes from the base branch', () => {
     assert.equal(r.head, null);
   });
 
-  test('`ci wait` and `review` come from the base', () => {
+  test('`ci wait`, `changed tests` and `review` come from the base, so a head can\'t add a lighter test run', () => {
     base(`${PROFILE}\nci wait: node wait.mjs <n>\nreview: .claude/review.md`);
-    commit('CLAUDE.md', doc(`${PROFILE}\nci wait: none\nreview: default`));
+    commit('CLAUDE.md', doc(`${PROFILE}\nci wait: none\nchanged tests: npm run test:changed\nreview: default`));
     const r = readGate(work, { base: 'main' });
     assert.equal(r.gate.ciWait, 'node wait.mjs <n>');
+    assert.equal(r.gate.changedTests, null);
     assert.equal(r.gate.review, '.claude/review.md');
   });
 

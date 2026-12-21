@@ -9,7 +9,8 @@
   },
   "scripts": {
     "install-files": "node scripts/install.mjs",
-    "test": "node --test --test-concurrency=3 \"test/**/*.test.mjs\""
+    "test": "node --test --test-concurrency=3 \"test/**/*.test.mjs\"",
+    "test:changed": "node bin/swf-test-select.mjs --run"
   },
   "devDependencies": {
     "typescript": "6.0.3"

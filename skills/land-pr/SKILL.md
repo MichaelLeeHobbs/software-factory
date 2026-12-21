@@ -63,7 +63,7 @@ Major rework is a wrong approach, a design or product change, or work bigger tha
 - Update with the base: rebase and `git push --force-with-lease=<branch>:<head you read>` when the repo allows force-pushes to the branch; if the host refuses it, merge the base in and push normally. Resolve conflicts from both sides' intent; one that needs a product call is a stop.
 - Run the pre-merge checks locally, autofix lint and format first (one pass per file), and regenerate snapshots or baselines the change moves, reading each regenerated diff: it must show the intended change and nothing else.
 - Before each push, `read-change`: still open, head unchanged. If the author pushed meanwhile, review their new commits (steps 2 and 3), then put your fixes on top.
-- Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them. With `ci wait: none`, the full local checks on the final head are the CI ([the gate](../full-send/references/merge-gate.md#the-gate), item 2). One you can't fix (an outside service, missing access, a failure that predates the PR) is a stop. A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
+- Wait with `ci-wait` as a background command; read failures with `ci-logs` and fix them. With `ci wait: none`, the local run of the checks on the final head is the CI ([the gate](../full-send/references/merge-gate.md#the-gate), item 2). One you can't fix (an outside service, missing access, a failure that predates the PR) is a stop. A test that fails then passes on a rerun with no change is flaky: `file` it (rules.md, flaky tests) unless an open card covers it.
 
 ## 6. Merge and deploy
 
