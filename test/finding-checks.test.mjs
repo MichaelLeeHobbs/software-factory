@@ -209,3 +209,41 @@ test('exit codes: the non-zero check catches each way of writing it', () => {
   assert.deepEqual(bad.map((l) => nonZeroOnly(l).length), bad.map(() => 1));
   assert.deepEqual(good.flatMap(nonZeroOnly), []);
 });
+
+// Renaming a file the script itself just wrote is replaceFile by hand, without its wait for a reader or its cleanup.
+export function handRolledReplaces(file, source) {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const calls = { writeFileSync: [], renameSync: [] };
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && node.arguments.length) {
+      const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : node.expression.getText();
+      if (Object.hasOwn(calls, callee)) calls[callee].push(node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  const written = new Set(calls.writeFileSync.map((n) => n.getText()));
+  return calls.renameSync.filter((n) => written.has(n.getText())).map((n) => `${file}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`);
+}
+
+// This list only shrinks. The check can't see a plain writeFileSync onto a state file: the code doesn't say which
+// files are state and which are output.
+const REPLACE_GAPS = ['bin/upkeep-append.mjs', 'scripts/install.mjs'];
+
+test('state files: a script replaces a file through replaceFile, never its own write and rename (#378)', () => {
+  const found = scripts().filter((f) => f !== 'bin/swf-cli.mjs').flatMap((f) => handRolledReplaces(f, read(f)));
+  const files = [...new Set(found.map((p) => p.split(':')[0]))];
+  assert.deepEqual(found.filter((p) => !REPLACE_GAPS.includes(p.split(':')[0])), [], 'Write it with replaceFile(file, text) from bin/swf-cli.mjs.');
+  assert.deepEqual(REPLACE_GAPS.filter((f) => !files.includes(f)), [], 'These use replaceFile now: take them off REPLACE_GAPS.');
+});
+
+test('state files: the check catches a write and rename by hand, and leaves other renames alone', () => {
+  const bad = [
+    'const tmp = `${p}.tmp`; writeFileSync(tmp, text); renameSync(tmp, p);',
+    'writeFileSync(`${p}.tmp`, text);\nrenameSync(`${p}.tmp`, p);',
+    'fs.writeFileSync(tmp, text); fs.renameSync(tmp, p);',
+  ];
+  const good = ['replaceFile(p, text);', 'renameSync(p, aside);', 'writeFileSync(out, text);', 'writeFileSync(p, text); renameSync(old, aside);'];
+  assert.deepEqual(bad.map((s) => handRolledReplaces('x.mjs', s).length), bad.map(() => 1));
+  assert.deepEqual(good.flatMap((s) => handRolledReplaces('x.mjs', s)), []);
+});

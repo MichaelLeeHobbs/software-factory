@@ -3,10 +3,10 @@
 // publishes to the person's own claude.ai account. The link and the hash of what was published are kept in
 // ~/.claude/swf/config.json under `pages.<name>`, so an update republishes to the same link.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { exitTable, isMain } from './swf-cli.mjs';
+import { exitTable, isMain, replaceFile } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 
 // In the repo this is <repo>/pages; installed, ~/.claude/swf/pages (scripts/install.mjs copies it there).
@@ -101,9 +101,7 @@ export function recordPage({ name, url, dir = defaultPagesDir(), path = configPa
     next.manager = rest;
   }
   mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-  renameSync(tmp, path);
+  replaceFile(path, `${JSON.stringify(next, null, 2)}\n`);
   return { page: name, ...entry };
 }
 
