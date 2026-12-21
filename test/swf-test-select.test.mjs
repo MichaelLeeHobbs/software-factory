@@ -151,16 +151,16 @@ test('the CLI picks the tests for what a branch changed since its base, uncommit
   assert.equal(runScript(CLI, [wt, '--base', 'no-such-ref']).stdout.trim(), 'full suite: no diff against no-such-ref');
 });
 
-test('a missing folder, a flag with no value or an unknown flag exits 1 and says why', (t) => {
+test('a missing folder exits 1, a flag with no value or an unknown flag 2, and each says why', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'swf-test-select-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  for (const [args, says] of [
-    [[join(dir, 'nowhere')], /is not in a git repo/],
+  for (const [args, says, code = 2] of [
+    [[join(dir, 'nowhere')], /is not in a git repo/, 1],
     [[dir, '--base'], /--base needs a value/],
     [[dir, '--nope'], /unknown flag --nope/],
   ]) {
     const r = runScript(CLI, args);
-    assert.equal(r.status, 1, args.join(' '));
+    assert.equal(r.status, code, args.join(' '));
     assert.match(r.stderr, says);
   }
 });

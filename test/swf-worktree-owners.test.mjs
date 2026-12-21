@@ -154,9 +154,9 @@ test('a session whose transcript is gone is judged by its record and listed, wit
   assert.deepEqual(out.noTranscript, ['local_old']);
 });
 
-test('no worktree argument is a usage error (exit 1)', () => {
+test('no worktree argument is a usage error (exit 64)', () => {
   const r = runScript(CLI);
-  assert.equal(r.status, 1);
+  assert.equal(r.status, 64);
   assert.match(r.stderr, /usage/i);
 });
 

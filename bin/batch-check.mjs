@@ -3,14 +3,15 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { exitTable, isMain } from './swf-cli.mjs';
 import { matchesGenerated, readProfileAt } from './swf-profile.mjs';
 
-const EXIT = exitTable({ ok: 0, checksFailed: 1, usage: 2 }, { aliases: { failed: 'usage' } });
+const EXIT = exitTable({ ok: 0, checksFailed: 1, usage: 2, failed: 3 });
 
 const USAGE = `Usage: batch-check.mjs --base <ref> --batch <ref> --card <KEY>=<branch>... [--regen <branch>] [--dropped-rebuilt <KEY>]... [--dropped-reverted <KEY>]... [--repo <dir>]
 
 Runs swf:batch's checks 7 to 10 (skills/batch/references/check.md). Check 10 reads the protected
 generated files from the \`generated:\` lines of the profile committed on --base, plus any the batch
 adds; a card can't drop one. Prints one line per problem and a pass or
-fail line per check. Exit 0: all pass. Exit 1: a check failed. Exit 2: bad arguments or a git error.`;
+fail line per check. Exit 0: all pass. Exit 1: a check failed. Exit 2: bad arguments. Exit 3: it couldn't
+check, such as a git error.`;
 
 export const CHECKS = [7, 8, 9, 10];
 

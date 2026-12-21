@@ -11,7 +11,7 @@
 // refs/swf-pruned/<date>/<name> for 30 days (gc would otherwise drop old commits), then deletes with `git branch -D`,
 // which refuses a branch checked out, rebasing or bisecting anywhere. A pruned branch restored at the same commit is
 // left alone. --merged-heads: a file of head shas of changes merged into the base branch, whole or 12 characters, one per line.
-// Prints JSON; exit 0 when it ran, 1 when it couldn't check the repo.
+// Prints JSON; exit 0 when it ran, 1 when it couldn't check the repo, 2 on bad arguments.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { branchWork, gitRunner, loadCache, OutOfTime, patchIdCacheFile, saveCache, WorkError } from './swf-branch-work.mjs';
@@ -21,7 +21,7 @@ import { repoKey } from './swf-load.mjs';
 import { profiledBase } from './swf-profile.mjs';
 import { CheckError, resolveBase } from './swf-unpushed.mjs';
 
-const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 export const PRUNED = 'refs/swf-pruned';
 export const KEEP_PRUNED_DAYS = 30;

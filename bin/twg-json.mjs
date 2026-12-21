@@ -9,15 +9,15 @@
 //   - paged queries print a `nextCursor: ...` line after the JSON: it becomes `_nextCursor`;
 //   - `workitem get` prints YAML unless asked for JSON: `-o json` is added, and the result is printed
 //     as per-key items ({input, ok, data} or {input, ok: false, error}).
-// Other text output (YAML, tables) is refused with exit 2 rather than guessed at. When twg fails, its
-// output goes to stderr and this exits with twg's own status (77 = AUTH_INVALID).
+// Other text output (YAML, tables) is refused with exit 1 rather than guessed at. When twg fails, its
+// output goes to stderr and this exits with twg's own status (77 = AUTH_INVALID). Exit 2 with the usage: bad arguments.
 //
 // Env SWF_TWG replaces the twg executable (a .mjs/.js path runs under node), for tests.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { exitTable, isMain, toolCommand } from './swf-cli.mjs';
 
-const EXIT = exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 // `details` carries what callers classify on: `code` (spawn error), `stdout`/`stderr`, `statusCode`.
 export class TwgError extends Error {

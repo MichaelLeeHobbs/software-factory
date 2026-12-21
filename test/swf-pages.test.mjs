@@ -94,7 +94,7 @@ test('both links of one artifact give the same key, and two artifacts never do',
   assert.equal(artifactKey('https://claude.ai/artifact/abc123'), 'abc123', 'an id in no known form is its own key');
 });
 
-test('the CLI prints a recorded link, exits 2 for a page with none, and 1 with the usage on missing arguments', () => {
+test('the CLI prints a recorded link, exits 2 for a page with none, and 64 with the usage on missing arguments', () => {
   writeFileSync(cfg, JSON.stringify({ pages: { 'quick-reference': { url: URL_A, hash: 'x' } } }));
   const run = (...args) => runScript(join(root, 'bin', 'swf-pages.mjs'), args, { env: { ...process.env, SWF_CONFIG: cfg } });
   const found = run('url', 'quick-reference');
@@ -103,7 +103,7 @@ test('the CLI prints a recorded link, exits 2 for a page with none, and 1 with t
   assert.equal(run('url', 'asks').status, 2);
   for (const args of [[], ['bogus'], ['url'], ['record'], ['record', '--page', 'asks'], ['record', '--url', URL_A], ['record', '--page', '--url', URL_A]]) {
     const r = run(...args);
-    assert.equal(r.status, 1, args.join(' '));
+    assert.equal(r.status, 64, args.join(' '));
     assert.match(r.stderr, /^Usage:/, args.join(' '));
   }
 });

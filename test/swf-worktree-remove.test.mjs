@@ -266,16 +266,16 @@ test('git is asked to force only for a builder worktree', () => {
   assert.deepEqual(forced, [false, true]);
 });
 
-test('missing or empty arguments, other usage errors and a folder that is not a repo exit 1', () => {
+test('missing or empty arguments and other usage errors exit 64, and a folder that is not a repo 1', () => {
   for (const args of [[], [repo, ''], ['', wt], ['--builder', repo, '']]) {
     const r = run(args);
-    assert.equal(r.code, 1, args.join(' '));
+    assert.equal(r.code, 64, args.join(' '));
     assert.match(r.err, /^usage: swf-worktree-remove\.mjs/);
   }
-  assert.equal(run([wt]).code, 1);
-  assert.equal(run([repo, wt, '--force']).code, 1);
-  assert.equal(run([repo, wt, '--builder']).code, 1);
-  assert.equal(run(['--builder', wt]).code, 1);
+  assert.equal(run([wt]).code, 64);
+  assert.equal(run([repo, wt, '--force']).code, 64);
+  assert.equal(run([repo, wt, '--builder']).code, 64);
+  assert.equal(run(['--builder', wt]).code, 64);
   const plain = mkdtempSync(join(tmpdir(), 'swf-worktree-remove-plain-'));
   try {
     assert.equal(run([plain, wt]).code, 1);

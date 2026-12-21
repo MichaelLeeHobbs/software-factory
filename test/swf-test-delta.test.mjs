@@ -249,9 +249,9 @@ test("with no --base, the profile's `base branch` on origin is the base, and ori
 test('the CLI exits 1 with the reason outside a repo, for an unknown base and for an unknown option', () => {
   const outside = mkdtempSync(join(tmpdir(), 'swf-test-delta-norepo-'));
   try {
-    for (const [args, reason] of [
-      [[outside], /is not a git repo/],
-      [[wt, '--base', 'nope'], /base nope not found/],
+    for (const [args, reason, code = 2] of [
+      [[outside], /is not a git repo/, 1],
+      [[wt, '--base', 'nope'], /base nope not found/, 1],
       [[wt, '--base'], /--base needs a branch or ref/],
       [[wt, '--base', '--json'], /--base needs a branch or ref/],
       [[wt, '--since'], /unknown option --since/],
@@ -260,7 +260,7 @@ test('the CLI exits 1 with the reason outside a repo, for an unknown base and fo
       [[wt, '--scope', 'pkg\\a'], /is not "\." or a repo-relative folder/],
     ]) {
       const r = runScript(CLI, args);
-      assert.equal(r.status, 1, args.join(' '));
+      assert.equal(r.status, code, args.join(' '));
       assert.match(r.stderr, reason, args.join(' '));
     }
   } finally {

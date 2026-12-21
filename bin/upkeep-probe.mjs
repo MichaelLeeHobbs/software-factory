@@ -7,7 +7,7 @@ import { exitTable, globToRegExp, isMain } from './swf-cli.mjs';
 import { readJson } from './swf-sessions.mjs';
 import { SCOPE_UNITS } from './upkeep-lib.mjs';
 
-const EXIT = exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 class ProbeUsageError extends Error {}
 

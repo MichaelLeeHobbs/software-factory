@@ -63,7 +63,7 @@ test('the CLI reads items on stdin and rejects a missing date', () => {
   assert.match(ok.stdout, /1\. \[x\] y/);
   assert.equal(JSON.parse(readFileSync(statePath(home), 'utf8')).x.since, '2026-12-08');
   const bad = runScript(SCRIPT, ['--home', home], { input: '' });
-  assert.equal(bad.status, 1);
+  assert.equal(bad.status, 2);
   assert.match(bad.stderr, /usage: swf-open-items\.mjs --date/);
 });
 
@@ -197,7 +197,7 @@ test('an option that does not fit the verdict is refused', () => {
     [['--verdict', 'done', '--carry', 'worktrees:'], /^usage:/],
   ]) {
     const result = say('--answer', 'worktrees: kept app/a', ...argv);
-    assert.equal(result.code, 1, argv.join(' '));
+    assert.equal(result.code, 2, argv.join(' '));
     assert.match(result.err, message);
   }
   assert.match(say('--date', '2026-12-09', '--reason', 'x').err, /--reason goes with --answer/);

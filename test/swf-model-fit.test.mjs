@@ -105,7 +105,7 @@ test('record appends outcomes, writes the evidence column and names a strong mod
   assert.equal(readFileSync(join(home, 'model-fit', 'outcomes.jsonl'), 'utf8').trim().split('\n').length, 2);
 });
 
-test('an empty scan lists no units and an empty classified list records none; no arguments, or an empty or missing file, exits 1 saying which', () => {
+test('an empty scan lists no units and an empty classified list records none; no arguments exits 2, and an empty or missing file 1, saying which', () => {
   const file = (name, text) => {
     writeFileSync(join(home, name), text);
     return join(home, name);
@@ -123,16 +123,16 @@ test('an empty scan lists no units and an empty classified list records none; no
   assert.equal(recorded.code, 0, recorded.text);
   assert.match(recorded.text, /^Model fit: 0 outcomes recorded/);
   assert.equal(existsSync(join(home, 'model-fit', 'outcomes.jsonl')), false);
-  for (const [args, why] of [
+  for (const [args, why, code = 2] of [
     [[], /^Usage:/],
     [['facts'], /^facts needs --scan/],
     [['facts', '--scan'], /^--scan needs a value/],
-    [['facts', '--scan', file('blank.json', '')], /^could not read the scan file /],
-    [['facts', '--scan', join(home, 'gone.json')], /^could not read the scan file .*ENOENT/],
+    [['facts', '--scan', file('blank.json', '')], /^could not read the scan file /, 1],
+    [['facts', '--scan', join(home, 'gone.json')], /^could not read the scan file .*ENOENT/, 1],
     [['record', '--date', '2026-12-10'], /^record needs --facts, --in and --date/],
   ]) {
     const r = run(...args);
-    assert.equal(r.code, 1, args.join(' '));
+    assert.equal(r.code, code, args.join(' '));
     assert.match(r.text, why);
   }
 });
@@ -210,7 +210,7 @@ test('the CLI runs facts then record end to end', () => {
   assert.equal(main(['record', '--facts', factsFile, '--in', inFile, '--date', '2026-12-10', '--home', home], (s) => out.push(s)), 0);
   assert.match(out[0], /^Model fit: 1 outcomes recorded \(1 success/);
   const errs = [];
-  assert.equal(main(['record', '--facts', factsFile], () => {}, (s) => errs.push(s)), 1);
+  assert.equal(main(['record', '--facts', factsFile], () => {}, (s) => errs.push(s)), 2);
   assert.match(errs[0], /needs --facts, --in and --date/);
 });
 

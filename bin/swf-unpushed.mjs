@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { repoKey } from './swf-load.mjs';
 import { profiledBase } from './swf-profile.mjs';
 
-export const EXIT = exitTable({ ok: 0, failed: 1, localOnly: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT = exitTable({ ok: 0, failed: 1, localOnly: 2, usage: 64 });
 export const EXIT_LOCAL_ONLY = EXIT.localOnly;
 
 export class CheckError extends Error {}

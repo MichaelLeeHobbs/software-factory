@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path';
 import { exitTable, isMain, localDate } from './swf-cli.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
 
-const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 export class ItemsError extends Error {}
 

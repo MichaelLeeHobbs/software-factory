@@ -1,6 +1,6 @@
 # Rendering an instance
 
-theme-parity and type-rhythm render the app's screens. This file says where their instance comes from, how two runs share one, and what the run must leave as it found it. find-component-reinvention's visual half builds a harness instead ([RENDER.md](finders/find-component-reinvention/RENDER.md)) but exports with the same tool. Every command is `node ~/.claude/swf/bin/upkeep-render.mjs`; each prints one JSON line per event and exits 2 with `{"t":"error","reason":...}` on bad arguments.
+theme-parity and type-rhythm render the app's screens. This file says where their instance comes from, how two runs share one, and what the run must leave as it found it. find-component-reinvention's visual half builds a harness instead ([RENDER.md](finders/find-component-reinvention/RENDER.md)) but exports with the same tool. Every command is `node ~/.claude/swf/bin/upkeep-render.mjs`; each prints one JSON line per event and exits 2 with `{"t":"error","reason":...}` on bad arguments, 3 on any other error.
 
 ## Before the first render
 

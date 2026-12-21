@@ -12,7 +12,7 @@ import { exitTable, isMain } from './swf-cli.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
 import { PRICES } from './swf-usage-scan.mjs';
 
-const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 export const TIERS = ['haiku', 'sonnet', 'opus', 'fable'];
 const PRICE_OF = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2' };

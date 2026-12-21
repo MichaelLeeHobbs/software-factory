@@ -105,7 +105,7 @@ export function recordPage({ name, url, dir = defaultPagesDir(), path = configPa
   return { page: name, ...entry };
 }
 
-const EXIT = exitTable({ ok: 0, failed: 1, noLink: 2 }, { aliases: { usage: 'failed' } });
+const EXIT = exitTable({ ok: 0, failed: 1, noLink: 2, usage: 64 });
 
 const USAGE = `Usage:
   swf-pages.mjs status            each page as JSON: page, title, icon, capabilities, source, hash, url, state (new|current|stale)

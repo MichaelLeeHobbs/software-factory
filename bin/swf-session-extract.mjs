@@ -19,7 +19,7 @@
 // input matches the regex (any case, ^ and $ at each line). It is tried on each field's value alone, and on the whole
 // input with a `field: value` line for each. The session running the search is left out.
 // Exit 0: done, or --check-out is outside every git repo. Exit 2: --out or --check-out is inside one, or can't be
-// shown not to be; nothing was written. Exit 1: anything else, such as an unknown session.
+// shown not to be; nothing was written. Exit 64: bad arguments. Exit 1: anything else, such as an unknown session.
 import { lstatSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -31,7 +31,7 @@ import { asUserEntry, blocks, forEachEntry, isHandback, isOwnText, isTool, peerS
 export class ExtractError extends Error {}
 class ExtractUsageError extends ExtractError {}
 
-export const EXIT = exitTable({ ok: 0, failed: 1, inRepo: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT = exitTable({ ok: 0, failed: 1, inRepo: 2, usage: 64 });
 export const EXIT_IN_REPO = EXIT.inRepo;
 
 const USAGE = `usage:
