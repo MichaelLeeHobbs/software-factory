@@ -398,11 +398,12 @@ test('the hook refuses a report with a deferral and no card once a turn, logs th
   assert.match(out.reason, /describes how something works leaves no step: say which in one line, and file nothing/, 'the escape for a false hit');
   assert.equal(run(dir, { lastMessage: report({ top: `**Done:** ${deferral}` }) }), null, 'one refusal a turn');
   const log = readFileSync(logFile, 'utf8');
-  assert.match(log, /refused deferral$/m, 'the refusal line the rules scan counts');
+  const { version } = JSON.parse(read('.claude-plugin', 'plugin.json'));
+  assert.ok(log.split('\n').includes(`${log.match(/^\S+ refused deferral/m)?.[0]} v${version}`), 'the refusal line the rules scan counts, with the version that refused it');
   assert.match(log, /deferral hits: ".*FEATURE_X stays unset until/);
   const both = run(dir, { lastMessage: `${deferral}\n\n${BAD}`, session: 'both' });
   assert.match(both.reason, /left until a condition/, 'a shape problem and a deferral refuse together');
-  assert.match(readFileSync(logFile, 'utf8'), /refused [\w,-]*,deferral$/m);
+  assert.match(readFileSync(logFile, 'utf8'), /refused [\w,-]*,deferral v\d+\.\d+\.\d+$/m);
 });
 
 test('the hook says nothing for a good report, a message with no block, or a turn with no message', () => {
@@ -562,7 +563,7 @@ test('the hook refuses once, outside manager sessions, a turn marked blocked tha
   assert.equal(out?.decision, 'block', 'a message with no Where we stand block is still checked');
   assert.match(out.reason, /blocked: true[\s\S]*ScheduleWakeup[\s\S]*end the turn on the ask/);
   assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-1'), ...blockedWrap(), ...wake(), SAID(msg)] }), null, 'one refusal a turn');
-  assert.match(readFileSync(join(dir, 'state', 'end-of-turn-shape.log'), 'utf8'), /refused blocked-wakeup$/m);
+  assert.match(readFileSync(join(dir, 'state', 'end-of-turn-shape.log'), 'utf8'), /refused blocked-wakeup v\d+\.\d+\.\d+$/m);
   assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-2'), ...blockedWrap(), SAID(msg)] }), null, 'blocked with no wake-up ends');
   assert.equal(run(dir, { lastMessage: msg, transcript: [TURN('u-3'), ...blockedWrap(), ...wake(), SAID(msg), TURN('u-4'), SAID('ok')] }), null, "an earlier turn's wake-up");
   const both = run(dir, { lastMessage: BAD, transcript: [TURN('u-5'), ...blockedWrap(), ...wake(), SAID(BAD)] });
