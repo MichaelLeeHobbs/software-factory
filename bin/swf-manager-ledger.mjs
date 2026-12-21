@@ -340,8 +340,9 @@ const SESSIONS_HEAD = ['| Role | Session | Title | Seen |', '| --- | --- | --- |
 const cell = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
 const roleKey = (role) => kebab(role);
 const headerRole = (h) => roleKey(h.type === 'scoped' || h.type === 'send-it' ? `${h.type} ${h.scope ?? ''}` : h.type);
+const FAMILY_ROLES = new Set(['scoped', 'send-it']);
 export const LISTING_FALLBACK =
-  'list_sessions, unarchived only, with a small limit (titles starting Manager); then record-session the id you find. Never re-read the listing in the same turn.';
+  'list_sessions, unarchived only, with a small limit (for a manager, titles starting Manager); then record-session the id you find. Never re-read the listing in the same turn.';
 
 function writeSessions(path, sessions) {
   const text = readFileSync(path, 'utf8');
@@ -389,8 +390,8 @@ export function recordSession({ home, owner, role, session, title, time }) {
 
 /**
  * The ids to `get_session` for a role, best first: the caller's own Sessions rows, then the owners of that day's
- * ledgers of that role. Only one global manager runs, and it may be yesterday's, so `global` also reads earlier
- * days, newest first; without --owner that is how a starting Global manager finds a running one. `gone` ids
+ * ledgers of that role. A global may be yesterday's, so `global` reads the newest day that has a global ledger;
+ * without --owner that is how a starting Global manager finds a running one. `gone` ids
  * (get_session said archived or missing) are dropped from the caller's table and skipped; with nothing left,
  * `next` is the one small listing.
  */
@@ -410,15 +411,13 @@ export function lookupSession({ home, owner, role, date, gone = [] }) {
   if (key === 'self') {
     add({ session: ledger.header.owner, source: 'ledger header', title: ledger.header.title ?? '' });
   } else {
-    for (const s of recorded) if (roleKey(s.role) === key) add({ session: s.session, source: 'recorded', title: s.title });
-    const days = key === 'global' ? dateFolders(home).filter((d) => d <= date).reverse() : [date];
-    for (const d of days) {
-      for (const l of readLedgers(join(home, d), d)) {
-        if (l.header.owner && l.header.owner !== owner && headerRole(l.header) === key) {
-          add({ session: l.header.owner, source: `ledger ${d}/${l.slug}`, title: l.header.title ?? '' });
-        }
-      }
-    }
+    // A bare `scoped` or `send-it` asks for every manager of that type, as the scope check needs.
+    const matches = (k) => k === key || (FAMILY_ROLES.has(key) && k.startsWith(`${key}-`));
+    for (const s of recorded) if (matches(roleKey(s.role))) add({ session: s.session, source: 'recorded', title: s.title });
+    const ofRole = (d) => readLedgers(join(home, d), d).filter((l) => l.header.owner && l.header.owner !== owner && matches(headerRole(l.header)));
+    // Only one global runs, and a running one wrote or took over the newest global ledger, so older days hold none.
+    const day = key === 'global' ? dateFolders(home).filter((d) => d <= date).reverse().find((d) => ofRole(d).length) : date;
+    for (const l of day ? ofRole(day) : []) add({ session: l.header.owner, source: `ledger ${day}/${l.slug}`, title: l.header.title ?? '' });
   }
   return {
     role,

@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-- **Managers look sessions up by id, not by the full session listing** (#345). A manager's ledger gains a **Sessions** table holding the id of every session it looks up (the other managers, by role); `swf-manager-ledger.mjs record-session` writes a row and `lookup-session` prints the ids to `get_session`, best first, from that table and the other ledgers' `owner` lines (a global's from every day). A gone id is dropped with `--gone`, and only when none is left does a manager make one small, unarchived `list_sessions` call, never re-read in the same turn. The Global manager's one-only check, the scope check, "what's running?" and handover now go through it.
+- **Managers look sessions up by id, not by the full session listing** (#345). A manager's ledger gains a **Sessions** table holding the id of every session it looks up (the other managers, by role); `swf-manager-ledger.mjs record-session` writes a row and `lookup-session` prints the ids to `get_session`, best first, from that table and the other ledgers' `owner` lines (a global's from the newest day that has one; a bare `scoped` role gives every scoped manager of the day). A gone id is dropped with `--gone`, and only when none is left does a manager make one small, unarchived `list_sessions` call, never re-read in the same turn. The Global manager's one-only check, the scope check, "what's running?" and handover now go through it.
 
 By hand: nothing.
 

@@ -507,14 +507,28 @@ describe('looked-up sessions', () => {
     assert.match(LISTING_FALLBACK, /small limit/);
   });
 
-  test('global, with no --owner, reads every day newest first, so a global still running from yesterday is found', () => {
-    writeLedger(YESTERDAY, 'global', { owner: 'local_glob_y', title: 'Manager: global', scope: 'questions', type: 'global' }, []);
-    writeLedger('2026-12-07', 'global', { owner: 'local_glob_later', title: 'Manager: global', scope: 'questions', type: 'global' }, []);
+  test('global, with no --owner, gives only the newest day\'s global owner, so a global still running from yesterday is found', () => {
+    const glob = (date, owner) => writeLedger(date, 'global', { owner, title: 'Manager: global', scope: 'questions', type: 'global' }, []);
+    glob('2026-12-03', 'local_glob_3');
+    glob('2026-12-04', 'local_glob_4');
+    glob(YESTERDAY, 'local_glob_y');
+    glob('2026-12-07', 'local_glob_later');
     const r = lookupSession({ home, role: 'global', date: DATE });
     assert.deepEqual(r.candidates.map((c) => [c.session, c.source]), [['local_glob_y', `ledger ${YESTERDAY}/global`]]);
-    writeLedger(DATE, 'global', { owner: 'local_glob_t', title: 'Manager: global', scope: 'questions', type: 'global' }, []);
-    assert.deepEqual(lookupSession({ home, role: 'global', date: DATE }).candidates.map((c) => c.session), ['local_glob_t', 'local_glob_y']);
+    glob(DATE, 'local_glob_t');
+    assert.deepEqual(lookupSession({ home, role: 'global', date: DATE }).candidates.map((c) => c.session), ['local_glob_t']);
     assert.throws(() => lookupSession({ home, role: 'self', date: DATE }), /needs --owner/);
+  });
+
+  test('a bare scoped role gives every scoped manager of the day, recorded or not, for the scope check', () => {
+    mine();
+    writeLedger(DATE, 'reports', { owner: 'local_rep', title: 'Manager: reports', scope: 'reports', type: 'scoped' }, []);
+    writeLedger(DATE, 'billing', { owner: 'local_bill', title: 'Manager: billing', scope: 'billing', type: 'scoped' }, []);
+    writeLedger(YESTERDAY, 'old', { owner: 'local_old', title: 'Manager: old', scope: 'old', type: 'scoped' }, []);
+    recordSession({ home, owner: 'local_me', role: 'scoped ops', session: 'local_ops', time: '10:00' });
+    const r = lookupSession({ home, owner: 'local_me', role: 'scoped', date: DATE });
+    assert.deepEqual(r.candidates.map((c) => c.session).sort(), ['local_bill', 'local_ops', 'local_rep']);
+    assert.equal(r.candidates[0].source, 'recorded');
   });
 
   test('refuses a bad id, the self role, and a caller with no ledger', () => {

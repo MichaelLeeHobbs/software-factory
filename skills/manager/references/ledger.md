@@ -87,9 +87,9 @@ An `[ask <id> <kind> <option ids> v<version>]` tag on a pending decision (or in 
 
 Every lookup of a session other than a row's child goes by id, and the ids live in the ledger. Children's ids are in their rows; your own is `owner`; every other session you look up (the other managers, a session the human names) gets a **Sessions** row, one per role (`global`, `general`, `scoped <scope>`, `send-it <task>`, or a short name of your own).
 
-1. `node ~/.claude/swf/bin/swf-manager-ledger.mjs lookup-session --owner <your id> --role <role>` prints the ids to try, best first: your recorded row, then the `owner` of today's ledgers of that role (a running manager has one).
+1. `node ~/.claude/swf/bin/swf-manager-ledger.mjs lookup-session --owner <your id> --role <role>` prints the ids to try, best first: your recorded row, then the `owner` of today's ledgers of that role (a running manager has one; for `global`, the newest day with a global ledger). A bare `scoped` or `send-it` role gives every manager of that type.
 2. `get_session` the first. Live: that's the session. Archived or missing: rerun with `--gone <that id>` (a comma list for several), which drops it from your table and gives the next.
-3. Its `next` says `list_sessions` only when no id is left: one call, unarchived only, a small `limit`, titles starting `Manager`. Record what it finds at once: `record-session --owner <your id> --role <role> --session <local_ id> --title "<title>"` (a new id for a role replaces the old row).
+3. Its `next` says `list_sessions` only when no id is left: one call, unarchived only, a small `limit` (for a manager, titles starting `Manager`). Record what it finds at once: `record-session --owner <your id> --role <role> --session <local_ id> --title "<title>"` (a new id for a role replaces the old row).
 4. **A lookup by a known id never re-reads the full listing in the same turn.** The one small listing at a new request's scope check (SKILL.md, Scope) is how you learn of a manager started after you; it never replaces a `get_session` on an id you hold.
 
 
