@@ -40,6 +40,9 @@ export function exitCodeProblems(file, source) {
       for (const n of exitLiterals(node.right)) report(n, `process.exitCode = ${n.getText()}`);
     }
     if (inMain && ts.isReturnStatement(node)) for (const n of exitLiterals(node.expression)) report(n, `main returns ${n.getText()}`);
+    if (ts.isPropertyAssignment(node) && node.name.getText() === 'exit') {
+      for (const n of exitLiterals(node.initializer)) report(n, `exit: ${n.getText()}`);
+    }
     if (ts.isVariableDeclaration(node) && /^EXIT/.test(node.name.getText()) && !isExitTableCall(node.initializer) && !isTableEntry(node.initializer)) {
       report(node, `${node.name.getText()} is not built by exitTable() or read from a table it built`);
     }
@@ -83,6 +86,7 @@ test('exit codes: the check sees a literal in every place a script hands back it
     'process.exitCode = main([]) ?? 3;',
     'process.exit(found ? EXIT_BUSY : 0);',
     'process.exit(EXIT.failed);',
+    'const out = () => ({ records: [], exit: pass ? EXIT.ok : 1 });',
   ].join('\n');
   assert.deepEqual(exitCodeProblems('x.mjs', src), [
     'x.mjs:4: EXIT_OTHER is not built by exitTable() or read from a table it built',
@@ -90,6 +94,7 @@ test('exit codes: the check sees a literal in every place a script hands back it
     'x.mjs:8: main returns 1',
     'x.mjs:10: process.exitCode = 3',
     'x.mjs:11: process.exit(0)',
+    'x.mjs:13: exit: 1',
   ]);
 });
 
@@ -116,13 +121,16 @@ test('alternate syntax: every guard on shell commands is tested on other spellin
 });
 
 test('alternate syntax: verdictMismatches names each spelling a check that reads only the plain form misses', async () => {
-  const { verdictMismatches, POWERSHELL_FORMS } = await import('./fixtures/command-variants.mjs');
+  const { commandVariants, verdictMismatches, POWERSHELL_FORMS } = await import('./fixtures/command-variants.mjs');
   const plainOnly = (c) => /^pnpm add /.test(c);
   assert.deepEqual(
     verdictMismatches('pnpm add zod', plainOnly).map((m) => m.form),
     ['env setting', 'quoted env setting', 'quoted env setting after another (#288)', 'timeout wrapper', 'after cd', 'after another command', 'program with .exe', 'program by path', 'inside bash -c', 'extra spaces'],
   );
-  assert.deepEqual(verdictMismatches('git push --force-with-lease=main origin', (c) => c.includes('--force-with-lease=')).map((m) => m.form), ['--flag=value as --flag value']);
+  const joined = (c) => c.includes('--comment=');
+  assert.deepEqual(verdictMismatches('gh issue close 12 --comment=done', joined, { valueFlags: ['--comment'] }).map((m) => m.form), ['--flag=value as --flag value']);
+  assert.deepEqual(verdictMismatches('git push --force-with-lease=main origin', (c) => c.includes('--force-with-lease=')), [], 'a flag no case names keeps its spelling');
+  assert.deepEqual(commandVariants('for i in 1 2; do sleep 1; done').filter((v) => /quoted/.test(v.form)), [], 'a shell keyword is never quoted');
   assert.deepEqual(verdictMismatches('Start-Sleep -Seconds 5', (c) => c.includes('Start-Sleep -Seconds'), { forms: POWERSHELL_FORMS }).map((m) => m.form), [
     'lower-case name and parameters',
     'upper-case name and parameters',
@@ -132,25 +140,42 @@ test('alternate syntax: verdictMismatches names each spelling a check that reads
 // Entry points with no test yet named for empty or missing input; this list only shrinks (#358).
 const BOUNDARY_GAPS = [
   'bin/batch-check.mjs',
+  'bin/jira-claude-session.mjs',
   'bin/swf-branch-prune.mjs',
+  'bin/swf-capacity.mjs',
   'bin/swf-load.mjs',
   'bin/swf-model-fit.mjs',
   'bin/swf-pages.mjs',
   'bin/swf-quickref.mjs',
+  'bin/swf-readme.mjs',
+  'bin/swf-rules-scan.mjs',
+  'bin/swf-unpushed.mjs',
   'bin/swf-worktree-clean.mjs',
   'bin/swf-worktree-remove.mjs',
+  'bin/twg-json.mjs',
+  'bin/upkeep-append.mjs',
   'bin/upkeep-due.mjs',
+  'bin/upkeep-find-reinvention.mjs',
   'bin/upkeep-plan.mjs',
   'bin/upkeep-probe.mjs',
+  'bin/upkeep-prove.mjs',
+  'bin/upkeep-spend.mjs',
+  'hooks/pre-tool-use.mjs',
+  'evals/corrections/run.mjs',
 ];
+
+// A script's own tests are `test/<stem>.test.mjs` and `test/<stem>-*.test.mjs`; an eval's stem is its folder. A
+// mention in another script's test doesn't count: it rarely runs this script on empty input.
+const ownTestStem = (script) => (script.startsWith('evals/') ? script.split('/')[1] : script.split('/').at(-1).replace(/\.mjs$/, ''));
 
 const entryPoints = () => scripts().filter((f) => /isMain\(import\.meta\.url\)/.test(read(f)));
 
 test('boundary input: every script entry point has a test for empty or missing input', () => {
-  const tests = testFiles().map((f) => ({ source: read(f), names: caseNames(read(f)) }));
+  const tests = testFiles().map((f) => ({ file: f.split('/').at(-1), names: caseNames(read(f)) }));
   const tested = (script) => {
-    const name = script.split('/').at(-1);
-    return tests.some((t) => t.source.includes(name) && t.names.some((n) => /\b(empty|missing|blank|bad input|no (input|arguments?))\b/i.test(n)));
+    const stem = ownTestStem(script);
+    const own = tests.filter((t) => t.file === `${stem}.test.mjs` || t.file.startsWith(`${stem}-`));
+    return own.some((t) => t.names.some((n) => /\b(empty|missing|blank|bad input|no (input|arguments?))\b/i.test(n)));
   };
   const gaps = entryPoints().filter((f) => !tested(f));
   assert.deepEqual(

@@ -269,7 +269,7 @@ function answersOf(path) {
   return m;
 }
 
-const spender = (run, stage, opts, env) => ({ work: run.work, stage, cap: opts.cap, env, spent: 0, largest: 0, calls: 0, ran: false, stopped: null, exit: 0, line: null });
+const spender = (run, stage, opts, env) => ({ work: run.work, stage, cap: opts.cap, env, spent: 0, largest: 0, calls: 0, ran: false, stopped: null, exit: EXIT.ok, line: null });
 
 // Jobs whose ids are already in the answers file are never asked again: ids are hashes of their prompts.
 async function ask(sp, jobs, { model, expect }) {

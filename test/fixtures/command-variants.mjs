@@ -21,15 +21,25 @@ export const SHELL_FORMS = {
   'extra spaces': (c) => (/["'\n]/.test(c) ? null : c.replace(/ /g, '  ')),
 };
 
-// How the same arguments can be spelled: `--flag=value` and `--flag value`, and a quoted plain word.
+// How the same arguments can be spelled: `--flag=value` and `--flag value`, and a quoted plain word. Both flag forms
+// apply only to the `valueFlags` a case names: for a flag whose value is optional (`--force-with-lease=main`) the
+// two spellings mean different commands.
+const CLOSERS = new Set(['done', 'fi', 'esac', 'then', 'do', 'else', '}', ')']);
+const quotable = (c) => {
+  const last = c.split(' ').at(-1);
+  return c.includes(' ') && /^[\w./:-]+$/.test(last) && !CLOSERS.has(last);
+};
+const splitFlag = (c, f) => c.replace(new RegExp(`(\\s${f})=(\\S+)`), '$1 $2');
+const joinFlag = (c, f) => c.replace(new RegExp(`(\\s${f}) (?!-)(\\S+)`), '$1=$2');
+const eachFlag = (change) => (c, { valueFlags = [] }) => {
+  const out = valueFlags.reduce(change, c);
+  return out === c ? null : out;
+};
 export const ARGUMENT_FORMS = {
-  '--flag value as --flag=value': (c, { valueFlags = [] }) => {
-    const out = valueFlags.reduce((s, f) => s.replace(new RegExp(`(\\s${f}) (?!-)(\\S+)`), '$1=$2'), c);
-    return out === c ? null : out;
-  },
-  '--flag=value as --flag value': (c) => (/\s--[\w-]+=\S/.test(c) ? c.replace(/(\s--[\w-]+)=(\S+)/g, '$1 $2') : null),
-  'last word double-quoted': (c) => (/^[\w./:-]+$/.test(c.split(' ').at(-1)) && c.includes(' ') ? c.replace(/ (\S+)$/, ' "$1"') : null),
-  'last word single-quoted': (c) => (/^[\w./:-]+$/.test(c.split(' ').at(-1)) && c.includes(' ') ? c.replace(/ (\S+)$/, " '$1'") : null),
+  '--flag value as --flag=value': eachFlag(joinFlag),
+  '--flag=value as --flag value': eachFlag(splitFlag),
+  'last word double-quoted': (c) => (quotable(c) ? c.replace(/ (\S+)$/, ' "$1"') : null),
+  'last word single-quoted': (c) => (quotable(c) ? c.replace(/ (\S+)$/, " '$1'") : null),
 };
 
 // PowerShell reads a cmdlet's name and parameters in any case, and Windows a program's name; a native program's
