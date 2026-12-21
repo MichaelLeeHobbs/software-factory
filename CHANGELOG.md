@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **The repo is MIT licensed.** A `LICENSE` file (MIT, copyright Michael Lee Hobbs) and a `license: "MIT"` field in `package.json` and the plugin manifests, so anyone the repo is shared with may reuse it.
+
+By hand: nothing.
+
 ## 0.88.0 (2026-12-21)
 
 - **The nightly watches what open cards wait on** (#356). A card set aside until something outside happens declares it in its body, `Waits on: <PR or issue link, owner/repo#n, or owner/repo release <version>>`, several joined by `;`. A new maintenance step, `waits-on`, finds those cards with the verbs in the repos sessions worked in over 30 days, and `bin/swf-waits-on.mjs` reads each condition with read-only `gh api` calls. A merged PR, a closed issue or a release at or above the version becomes an open item naming the card (`waits:` prefix); a line it can't read is an item too. It never comments on, edits or reopens a card.

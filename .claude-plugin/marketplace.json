@@ -6,6 +6,7 @@
     {
       "name": "swf",
       "source": "./",
+      "license": "MIT",
       "description": "Software factory skills, shared rules and adapters for Jira, GitHub issues, Bitbucket and GitHub."
     }
   ]
