@@ -113,14 +113,18 @@ export function unloggedTwgWrites(transcripts, gapsFile) {
 const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)$`);
 
 // null when the log can't be read: the hook never refused on this machine, or the temp folder was cleared.
-export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now() }) {
+// `logStart` is the log's first line when it falls inside the window: the days before it weren't logged, so the
+// total can only grow until the window fills. `sinceUpdate` counts what the installed version refused (#351).
+export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now(), updatedAt = null }) {
   let text;
   try {
     text = readFileSync(join(dir, `${SHAPE_HOOK}.log`), 'utf8');
   } catch {
     return null;
   }
-  const out = { total: 0, byDay: {}, byCheck: {} };
+  const out = { total: 0, byDay: {}, byCheck: {}, logStart: null, sinceUpdate: updatedAt === null ? null : { at: new Date(updatedAt).toISOString(), total: 0, byCheck: {} } };
+  const first = Date.parse(/^\S+/.exec(text)?.[0] ?? '');
+  if (first > since) out.logStart = new Date(first).toISOString();
   for (const line of text.split(/\r?\n/)) {
     const m = REFUSAL_LINE.exec(line);
     const at = m ? Date.parse(m[1]) : NaN;
@@ -128,7 +132,12 @@ export function shapeRefusals({ dir = hookStateDir(), since, now = Date.now() })
     out.total++;
     const day = localDate(new Date(at));
     out.byDay[day] = (out.byDay[day] ?? 0) + 1;
-    for (const check of m[2].split(',')) out.byCheck[check] = (out.byCheck[check] ?? 0) + 1;
+    const current = out.sinceUpdate && at >= updatedAt ? out.sinceUpdate : null;
+    if (current) current.total++;
+    for (const check of m[2].split(',')) {
+      out.byCheck[check] = (out.byCheck[check] ?? 0) + 1;
+      if (current) current.byCheck[check] = (current.byCheck[check] ?? 0) + 1;
+    }
   }
   return out;
 }
@@ -210,7 +219,7 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   if (sinceUpdate) for (const [rule, set] of Object.entries(currentSessions)) sinceUpdate.rules[rule].sessions = set.size;
   misses.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   const badLines = transcripts.reduce((n, t) => n + t.badLines, 0);
-  const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now });
+  const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now, updatedAt });
   const rawTwgWrites = unloggedTwgWrites(transcripts, gapsFile);
   return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, sinceUpdate, uiSkill, endOfTurnRefusals, rawTwgWrites, misses };
 }
@@ -244,7 +253,18 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
   if (refusals) {
     const list = (counts) => Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ');
     const days = Object.fromEntries(Object.entries(refusals.byDay).sort(([a], [b]) => a.localeCompare(b)));
-    out.push('', `End-of-turn report check: ${refusals.total} ${refusals.total === 1 ? 'refusal' : 'refusals'}${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`);
+    const plural = (n) => `${n} ${n === 1 ? 'refusal' : 'refusals'}`;
+    const current = refusals.sinceUpdate;
+    out.push(
+      '',
+      [
+        `End-of-turn report check: ${plural(refusals.total)}${refusals.total ? ` (by day: ${list(days)}; by check: ${list(refusals.byCheck)})` : ''}.`,
+        current ? `Since the update (${current.at.slice(0, 16)}): ${plural(current.total)}${current.total ? ` (by check: ${list(current.byCheck)})` : ''}.` : null,
+        refusals.logStart ? `The log starts ${refusals.logStart.slice(0, 16)}, inside the window, so the total grows until the window fills.` : null,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
   }
   const raw = result.rawTwgWrites;
   if (raw?.total) {

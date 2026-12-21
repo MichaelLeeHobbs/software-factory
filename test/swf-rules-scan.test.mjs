@@ -370,9 +370,46 @@ test("the report counts the end-of-turn report check's refusals by day and by ch
   writeFileSync(join(hookDir, 'end-of-turn-shape.log'), `${at.toISOString()} refused undated,no-ask-label\n${at.toISOString()} refused no-ask-label\n`);
   const md = renderMarkdown(await scanRules({ projectsDir: projects, home: HOME, hookDir }));
   assert.ok(md.includes(`End-of-turn report check: 2 refusals (by day: ${localDate(at)} 2; by check: undated 1, no-ask-label 2).`), md);
+  assert.doesNotMatch(md, /Since the update \(/, 'no install record, so no since-the-update count');
   const none = await scanRules({ projectsDir: projects, home: HOME, hookDir: join(work, 'no-hooks') });
   assert.equal(none.endOfTurnRefusals, null);
   assert.doesNotMatch(renderMarkdown(none), /End-of-turn report check/);
+});
+
+test('a refusal log that starts inside the window is named, so a total that can only grow is not read as a rise', async () => {
+  const hookDir = join(work, 'hooks');
+  mkdirSync(hookDir, { recursive: true });
+  const logFile = join(hookDir, 'end-of-turn-shape.log');
+  const start = ago(30);
+  writeFileSync(logFile, `${start} refused undated\n${ago(2)} refused no-ask-label\n`);
+  const young = await scanRules({ projectsDir: projects, home: HOME, hookDir });
+  assert.equal(young.endOfTurnRefusals.logStart, start);
+  assert.match(renderMarkdown(young), new RegExp(`The log starts ${start.slice(0, 16)}, inside the window, so the total grows until the window fills\\.`));
+
+  writeFileSync(logFile, `${ago(200)} allowed stop after the per-turn block cap: x\n${ago(2)} refused no-ask-label\n`);
+  const full = await scanRules({ projectsDir: projects, home: HOME, hookDir });
+  assert.equal(full.endOfTurnRefusals.total, 1);
+  assert.equal(full.endOfTurnRefusals.logStart, null);
+  assert.doesNotMatch(renderMarkdown(full), /The log starts/);
+});
+
+test('refusals since the plugin update are counted apart, since older sessions ran the checks of the version before it', async () => {
+  const hookDir = join(work, 'hooks');
+  mkdirSync(hookDir, { recursive: true });
+  writeFileSync(
+    join(hookDir, 'end-of-turn-shape.log'),
+    [`${ago(200)} refused no-ask-label`, `${ago(48)} refused no-ask-label`, `${ago(30)} refused no-ask-label,undated`, `${ago(5)} refused undated`, `${ago(1)} refused undated,deferral`].join('\n') + '\n',
+  );
+  mkdirSync(join(work, 'plugins'));
+  writeFileSync(join(work, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'swf@acme-market': [{ lastUpdated: ago(24) }] } }));
+  const r = await scanRules({ projectsDir: projects, home: HOME, hookDir });
+  const refusals = r.endOfTurnRefusals;
+  assert.equal(refusals.total, 4);
+  assert.deepEqual(refusals.byCheck, { 'no-ask-label': 2, undated: 3, deferral: 1 });
+  assert.equal(refusals.sinceUpdate.at, r.sinceUpdate.at);
+  assert.equal(refusals.sinceUpdate.total, 2);
+  assert.deepEqual(refusals.sinceUpdate.byCheck, { undated: 2, deferral: 1 });
+  assert.ok(renderMarkdown(r).includes(`Since the update (${r.sinceUpdate.at.slice(0, 16)}): 2 refusals (by check: undated 2, deferral 1).`));
 });
 
 test('raw twg writes count unless their session logged a gap of the same form, and only the forms are reported', async () => {
