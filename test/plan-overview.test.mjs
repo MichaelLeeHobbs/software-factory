@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const doc = (path) => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
 
-// Issue #258's Keep and Add lists, in reading order: what each section of the page must carry.
+// Issue #258's Keep and Add lists, and #359's premises, in reading order: what each section of the page must carry.
 const SECTIONS = {
   summary: [/<h1\b/, /class="lede"/, /\{\{status\}\}/, /\{\{round\}\}/, /\{\{cardsState\}\}/, /\{\{sliceCount\}\}/, /\{\{waveCount\}\}/, /\{\{newTableCount\}\}/, /<time datetime="\{\{\w+\}\}">\{\{\w+\}\}<\/time>/],
   premises: [/class="premise-source">\{\{premiseSource\}\}</, /\{\{premise\}\}/, /up to 5, every assumed one first/],
@@ -201,5 +201,7 @@ test('premises are asked with the Horizon, and who does a job is never checked a
   assert.match(rule, /cites the human or a doc .*never code alone/);
   assert.match(rule, /becomes a question on the plan, not a blocker/);
   assert.match(markdownSection(doc('skills/shape-plan/references/decisions.md'), 'Verify each premise'), /`checked` only against the human or a doc, never code alone/);
+  assert.match(doc('skills/debate-plan/SKILL.md'), /who does a job or what they may do, which is checked only against the human or a doc, never code alone/);
+  assert.match(doc('skills/debate-plan/references/final-check.md'), /who does a job or what they may do\n\s*marked checked against code alone, with no human or doc cited/);
   assert.match(markdownSection(doc('skills/plan-overview/SKILL.md'), 'Check'), /premises are 5 lines or fewer.*no `assumed` line comes after another kind/);
 });
