@@ -8,6 +8,7 @@ The finding classes that already have a check (rules.md, "Corrections become che
 | `duplicate of an existing shared helper` | 2026-12-16 | A guard rule per canonical function (`swf-guard.mjs add`, which needs no linter) and the lint entry below | Review block, "Duplicate helper"; rules.md "Reuse before you write" at build time; `find-reinvention` for copies already there |
 | `weak test assertion` | 2026-12-16 | The rules in `swf:write-tests` "What lint should catch"; `swf:upkeep` guardrails adds them to a repo | Review block, "Weak test"; `swf:write-tests` |
 | `limit hard-coded outside shared config` | 2026-12-16 | The lint entry below | Review block, "Hard-coded limit" |
+| `failure reported as success` | 2026-12-21 | The lint entry below, for its one decidable slice: a handler that turns a failure into an empty or OK result, or exits 0 | Review block, "Failure reported as success" |
 
 A repo whose shared lint config already ships a rule for a class turns that rule on instead of copying an entry. A class with no row here has no check yet; when it gets one, add its row, with the class name the nightly already stored (the trend is counted by name) and the date the check landed.
 
@@ -29,9 +30,23 @@ ESLint's own `no-restricted-syntax`, so no plugin. The options of a later config
         selector: ':matches(FunctionDeclaration, VariableDeclarator[init.type=/Function/])[id.name=/^(formatDate|errorMessage)$/]',
         message: 'This helper already exists. Import it from src/shared/, and extend it there if it falls short.',
       },
+      {
+        selector: 'CatchClause:not(:has(ThrowStatement)) > BlockStatement > ReturnStatement > :matches(ArrayExpression[elements.length=0], ObjectExpression[properties.length=0], Literal[value=true], ObjectExpression:has(> Property[key.name=/^(ok|success)$/][value.value=true]))',
+        message: 'This catch turns a failure into a result that reads as success, so the caller can\'t tell "nothing there" from "couldn\'t look". Rethrow, return a failure the caller must handle ({ ok: false, error }), or check for the one error that means empty and rethrow the rest.',
+      },
+      {
+        selector: "CallExpression[callee.property.name='catch'] > :function > :matches(ArrayExpression[elements.length=0], ObjectExpression[properties.length=0], Literal[value=true], BlockStatement[body.length=0])",
+        message: 'This .catch turns a failure into a result that reads as success. Rethrow, or return a failure the caller must handle.',
+      },
+      {
+        selector: "CatchClause:not(:has(ThrowStatement)) CallExpression[callee.object.name='process'][callee.property.name='exit']:matches([arguments.length=0], [arguments.0.value=0])",
+        message: 'A failure exits 0, so whoever runs this reads it as success. Exit non-zero, or rethrow.',
+      },
     ],
   },
 }
 ```
 
 The limit entry reads names, so a limit called `n` gets past it. So do arithmetic (`5 * 60 * 1000`), a default (`limit = 20` in a parameter list or a destructuring), a class field and an upper-case object key. The review covers those.
+
+The failure entries see only a handler's own shape. A `return null`, a `.catch` callback whose block body returns an OK result, a flag set in the catch and returned later, an empty result built elsewhere, and a verdict that says "all checked" all get past them, as does a `throw` in a function nested in the catch. They also hit deliberate cases: a cleanup `close().catch(() => {})` in a `finally`, or skipping a bad line inside `flatMap`. Disable those lines with the reason.
