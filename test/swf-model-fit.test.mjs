@@ -15,6 +15,7 @@ import {
   record,
   referencePath,
   renderReference,
+  renderRescore,
   rescore,
   seedRows,
   suggestion,
@@ -223,7 +224,8 @@ test('a run for an older night, or with nothing to record, keeps the evidence th
 test('facts carry the outcome a unit\'s own work proves, and record takes it only where the classifier left unknown', async () => {
   const units = [{ ...unitFor('s1', 'opus', 1), file: 's1.jsonl' }, { ...unitFor('s2', 'opus', 1), file: 's2.jsonl' }, { ...unitFor('s1/agent-a', 'opus', 1, 'subagent'), file: 'a.jsonl' }];
   const merged = { outcome: 'success', evidence: 'merged: acme/app#1' };
-  const facts = await addEvidence(units, { gather: async () => new Map([['s1', merged], ['s2', merged]]) });
+  const { units: facts, warning } = await addEvidence(units, { gather: async () => ({ found: new Map([['s1', merged], ['s2', merged]]), lookups: 1, unread: 0 }) });
+  assert.equal(warning, null);
   assert.deepEqual(facts.map((u) => [u.id, u.outcome, u.evidence]), [
     ['s1', 'success', 'merged: acme/app#1'],
     ['s2', 'success', 'merged: acme/app#1'],
@@ -245,10 +247,11 @@ test('rescore scores the unknown units whose work now proves an outcome, on thei
   const asked = [];
   const gather = async (units) => {
     asked.push(...units.map((u) => u.file.slice(projectsDir.length + 1).replaceAll('\\', '/')));
-    return new Map([['s1', { outcome: 'success', evidence: 'merged: acme/app#1' }], ['s2', { outcome: null, evidence: 'still open: acme/app#2' }]]);
+    return { found: new Map([['s1', { outcome: 'success', evidence: 'merged: acme/app#1' }], ['s2', { outcome: null, evidence: "couldn't be read: acme/app#2" }]]), lookups: 2, unread: 1 };
   };
   const dry = await rescore({ home, projectsDir, gather, dryRun: true });
-  assert.deepEqual([dry.units, dry.before, dry.success, dry.unknown], [5, 4, 1, 3]);
+  assert.deepEqual([dry.units, dry.before, dry.success, dry.unknown, dry.gone], [5, 4, 1, 3, 1]);
+  assert.match(renderRescore(dry), /3 still unknown, 1 of them with no transcript left\.\n1 of 2 pull request and card lookups failed/);
   assert.equal(ledgerText(), before);
   assert.equal(existsSync(referencePath(home)), false);
   assert.deepEqual(asked.sort(), ['app/s1.jsonl', 'app/s1/subagents/agent-a.jsonl', 'app/s2.jsonl']);

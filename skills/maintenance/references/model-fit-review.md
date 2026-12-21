@@ -51,7 +51,7 @@ Never edit Default, Brief style or Owner notes yourself: those are the human's.
 
 ## Unattended run (nightly)
 
-Report in at most 6 lines: the rescore's first line, the record's first two (counts, what the evidence suggests), then its mismatches, each naming who launched it so the fix lands in that skill or brief. Nothing here goes under "For the human": the report's Model fit section carries it.
+Report in at most 6 lines: the rescore's first line, the record's first two (counts, what the evidence suggests), any line saying lookups failed, then its mismatches, each naming who launched it so the fix lands in that skill or brief. Nothing here goes under "For the human": the report's Model fit section carries it.
 
 ## Interactive run
 

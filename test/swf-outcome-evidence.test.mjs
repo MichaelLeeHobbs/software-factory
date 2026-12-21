@@ -100,7 +100,7 @@ test('each pull request and card is read live from its own host or tracker, once
     transcript('card-in-review', close('APP-2')),
   ];
   // One at a time: the fakes rewrite their state file on every call.
-  const found = await gatherEvidence(units, { atOnce: 1, remoteOf: () => null, env: { ...process.env, SWF_GH: FAKE_GH, FAKE_GH_STATE: ghState, SWF_TWG: FAKE_TWG, FAKE_TWG_STATE: twgState } });
+  const { found, lookups, unread } = await gatherEvidence(units, { atOnce: 1, remoteOf: () => null, env: { ...process.env, SWF_GH: FAKE_GH, FAKE_GH_STATE: ghState, SWF_TWG: FAKE_TWG, FAKE_TWG_STATE: twgState } });
   assert.deepEqual(Object.fromEntries([...found].map(([id, e]) => [id, `${e.outcome} ${e.evidence}`])), {
     merged: 'success merged: acme/app#1',
     'merged-too': 'success merged: acme/app#1',
@@ -112,6 +112,7 @@ test('each pull request and card is read live from its own host or tracker, once
     card: 'success card done: APP-1',
     'card-in-review': 'null still open: APP-2',
   });
+  assert.deepEqual([lookups, unread], [8, 1]);
   assert.equal(JSON.parse(readFileSync(ghState, 'utf8')).log.filter((p) => p.endsWith('/pulls/1')).length, 1);
 });
 
@@ -130,12 +131,12 @@ test('a merge the base branch reverts is a failure, by its commit or by its numb
   writeFileSync(ghState, JSON.stringify({ 'repos/acme/app/pulls/11': merged(reverted), 'repos/acme/app/pulls/12': merged('d'.repeat(40)), 'repos/acme/app/pulls/1': merged('e'.repeat(40)) }));
   const units = [11, 12, 1].map((n) => transcript(`pr-${n}`, ran(`gh pr merge ${n} -R acme/app`, '', { cwd: wt })));
   const env = { ...process.env, SWF_GH: FAKE_GH, FAKE_GH_STATE: ghState };
-  const outcomes = async (repo) => Object.fromEntries([...(await gatherEvidence(units, { atOnce: 1, env, remoteOf: () => ({ kind: 'github', repo }) }))].map(([id, e]) => [id, e.outcome]));
+  const outcomes = async (repo) => Object.fromEntries([...(await gatherEvidence(units, { atOnce: 1, env, remoteOf: () => ({ kind: 'github', repo }) })).found].map(([id, e]) => [id, e.outcome]));
   assert.deepEqual(await outcomes('acme/app'), { 'pr-11': 'failure', 'pr-12': 'failure', 'pr-1': 'success' });
   assert.deepEqual(await outcomes('acme/other'), { 'pr-11': 'success', 'pr-12': 'success', 'pr-1': 'success' });
 });
 
 test('a missing transcript, an empty one and one with no write have no evidence', async () => {
   const units = [{ id: 'gone', file: join(dir, 'gone.jsonl') }, transcript('empty'), transcript('reader', ran('git status', 'clean'))];
-  assert.equal((await gatherEvidence(units)).size, 0);
+  assert.deepEqual(await gatherEvidence(units), { found: new Map(), lookups: 0, unread: 0 });
 });

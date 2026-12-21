@@ -120,15 +120,19 @@ export function factsFromScan(scan, { readMeta = readMetaFile } = {}) {
   return units.sort((a, b) => b.dollars - a.dollars || a.id.localeCompare(b.id));
 }
 
+const unreadLine = ({ lookups, unread }) => (unread ? `${unread} of ${lookups} pull request and card lookups failed: those stay unknown. If it's most of them, check that gh and twg are signed in.` : null);
+
 // Adds each unit's `outcome` (null unless its own pull requests or cards prove one) and the `evidence` read for it. A
 // subagent with none of its own shows its session's, unscored: whether the session used its work is the model's to judge.
 export async function addEvidence(units, { gather = gatherEvidence, env } = {}) {
-  const found = await gather(units.filter((u) => u.file), { env });
-  return units.map((u) => {
+  const got = await gather(units.filter((u) => u.file), { env });
+  const { found } = got;
+  const withEvidence = units.map((u) => {
     const own = found.get(u.id);
     const session = own ? null : found.get(u.id.split('/')[0]);
     return { ...u, outcome: own?.outcome ?? null, evidence: own?.evidence ?? (session?.evidence ? `its session: ${session.evidence}` : null) };
   });
+  return { units: withEvidence, warning: unreadLine(got) };
 }
 
 export function renderFacts(units, top = 60) {
@@ -416,7 +420,8 @@ export async function rescore({ home, projectsDir, dryRun = false, gather = gath
   const merged = recentUnits(all);
   const open = merged.filter((r) => r.outcome === 'unknown');
   const units = open.map((r) => ({ id: r.id, file: transcriptOf(r.id, projectsDir) })).filter((u) => u.file);
-  const found = await gather(units, { env });
+  const got = await gather(units, { env });
+  const { found } = got;
   const scored = new Map(open.flatMap((r) => (found.get(r.id)?.outcome ? [[r.id, overrun({ ...r, ...found.get(r.id) }, merged)]] : [])));
   const newest = new Map(all.map((r, i) => [r.id, i]));
   const next = all.map((r, i) => (scored.has(r.id) && newest.get(r.id) === i ? { ...r, outcome: scored.get(r.id).outcome, evidence: scored.get(r.id).evidence } : r));
@@ -425,14 +430,17 @@ export async function rescore({ home, projectsDir, dryRun = false, gather = gath
     if (scored.size) replaceFile(ledgerPath(home), asLines(next));
     replaceFile(referencePath(home), renderReference(rows));
   }
-  return { units: merged.length, before: open.length, ...countOf([...scored.values()]), unknown: open.length - scored.size, changes };
+  return { units: merged.length, before: open.length, ...countOf([...scored.values()]), unknown: open.length - scored.size, gone: open.length - units.length, warning: unreadLine(got), changes };
 }
 
 export const renderRescore = (res) =>
   [
-    `Model fit rescore: ${res.before} of ${res.units} units were unknown; ${res.before - res.unknown} now scored from their pull requests and cards (${res.success} success, ${res.struggle} struggle, ${res.failure} failure), ${res.unknown} still unknown.`,
+    `Model fit rescore: ${res.before} of ${res.units} units were unknown; ${res.before - res.unknown} now scored from their pull requests and cards (${res.success} success, ${res.struggle} struggle, ${res.failure} failure), ${res.unknown} still unknown${res.gone ? `, ${res.gone} of them with no transcript left` : ''}.`,
+    res.warning,
     changesLine(res.changes),
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 const changesLine = (changes) => (changes.length ? `For the owner: ${changes.join('; ')}.` : 'For the owner: nothing; every default still fits the evidence.');
 
 export function renderRecord(res) {
@@ -487,12 +495,13 @@ export async function main(argv, out = (s) => process.stdout.write(s + '\n'), er
     const home = opts.home ? expandHome(opts.home) : maintenanceHome(env);
     if (opts.cmd === 'facts') {
       if (!opts.scan) throw new FitUsageError('facts needs --scan <usage scan json>.');
-      const units = await addEvidence(factsFromScan(readJson(opts.scan, 'scan')), { env });
+      const { units, warning } = await addEvidence(factsFromScan(readJson(opts.scan, 'scan')), { env });
       if (opts.out) {
         mkdirSync(dirname(opts.out), { recursive: true });
         writeFileSync(opts.out, JSON.stringify(units, null, 1));
       }
       out(renderFacts(units, opts.top ?? 60));
+      if (warning) out(`\n${warning}`);
       return EXIT.ok;
     }
     if (opts.cmd === 'record') {

@@ -177,8 +177,9 @@ export function scoreRefs(refs) {
 
 const LOOKUPS_AT_ONCE = 6;
 
-// `units` as [{ id, file }], file a transcript. Resolves to a Map of id to { outcome, evidence }; a unit whose
-// transcript is gone, or shows no write, has no entry.
+// `units` as [{ id, file }], file a transcript. Resolves to { found, lookups, unread }: `found` maps an id to its
+// { outcome, evidence }, with no entry for a unit whose transcript is gone or shows no write; `unread` counts the
+// lookups that failed, so a signed-out gh or twg doesn't pass for a unit with nothing to show.
 export async function gatherEvidence(units, { env = process.env, remoteOf = remoteOfDir, atOnce = LOOKUPS_AT_ONCE } = {}) {
   const refsOf = new Map();
   for (const { id, file } of units) {
@@ -199,5 +200,6 @@ export async function gatherEvidence(units, { env = process.env, remoteOf = remo
     }
   };
   await Promise.all(Array.from({ length: atOnce }, worker));
-  return new Map([...refsOf].map(([id, refs]) => [id, scoreRefs(refs.map((r) => ({ ...r, state: states.get(keyOf(r)) })))]));
+  const found = new Map([...refsOf].map(([id, refs]) => [id, scoreRefs(refs.map((r) => ({ ...r, state: states.get(keyOf(r)) })))]));
+  return { found, lookups: states.size, unread: [...states.values()].filter((s) => s === 'unread').length };
 }
