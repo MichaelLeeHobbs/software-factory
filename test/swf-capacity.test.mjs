@@ -425,19 +425,26 @@ test("a busy session's own running step is counted once", () => {
   assert.equal(load.working.length, 1);
 });
 
-test("a working manager in a heavy repo isn't load there; a suite it runs still counts", () => {
+test("a working manager in a heavy repo isn't load there; a suite it runs still counts, and so does a builder titled like one", () => {
   const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
   const api = profiledRepo(root, 'api', ['load: heavy']);
   const config = join(root, 'swf');
-  const sessions = [
-    { ...busy(1), cwd: api, name: 'Manager: api rebuild' },
-    { ...busy(2), cwd: api, name: 'Fix the login form' },
-  ];
+  const ledgers = join(root, 'ledgers');
+  mkdirSync(join(ledgers, '2026-12-21'), { recursive: true });
+  writeFileSync(join(ledgers, '2026-12-21', 'api-rebuild.md'), '# Manager ledger 2026-12-21: api-rebuild\n\nowner: local_m\ntitle: Manager: api rebuild\n');
+  mkdirSync(config);
+  writeFileSync(join(config, 'config.json'), JSON.stringify({ manager: { ledgerHome: ledgers } }));
+  const manager = { ...busy(1), cwd: api, hostSessionId: 'local_m', name: 'Manager: api rebuild' };
+  const builder = { ...busy(2), cwd: api, hostSessionId: 'local_b', name: 'Fix the login form' };
   const env = { ...process.env, SWF_CONFIG: join(config, 'config.json') };
-  assert.deepEqual(gatherLoad(api, sessions, env).working.map((w) => w.sessionId), ['s2']);
+  assert.deepEqual(gatherLoad(api, [manager, builder], env).working.map((w) => w.sessionId), ['s2']);
 
-  const gate = runCli({ snapshot: SNAPSHOT, sessions, args: ['--repo', api], config: { capacity: { maxWorkingSessions: 10 } } });
+  const gateConfig = { capacity: { maxWorkingSessions: 10 }, manager: { ledgerHome: ledgers } };
+  const gate = runCli({ snapshot: SNAPSHOT, sessions: [manager, builder], args: ['--repo', api], config: gateConfig });
   assert.equal(gate.status, 0, gate.stdout);
+  const lookalike = { ...busy(3), cwd: api, hostSessionId: 'local_l', name: 'Manager: fix handover numbering' };
+  assert.equal(runCli({ snapshot: SNAPSHOT, sessions: [manager, builder, lookalike], args: ['--repo', api], config: gateConfig }).status, EXIT_NO_ROOM);
+  const sessions = [manager, builder];
 
   mkdirSync(join(config, 'load-running'), { recursive: true });
   writeFileSync(join(config, 'load-running', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 's1', key: 'k/api', name: 'api', class: 'heavy' }));

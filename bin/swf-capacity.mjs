@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { exitTable, isMain } from './swf-cli.mjs';
 import { readConfig } from './swf-config.mjs';
 import { busyPercent, cpuTimes, loadProfilesPath, readStore, repoLoad, round1, runningDir, runningSteps } from './swf-load.mjs';
-import { isManagerTitle } from './swf-manager-ledger.mjs';
+import { ledgerHome, managerOwners } from './swf-manager-ledger.mjs';
 import { runningSessions } from './swf-sessions.mjs';
 
 export const EXIT = exitTable({ ok: 0, failed: 1, usage: 2, noRoom: 3 });
@@ -264,7 +264,8 @@ function loadSummary({ candidate: c, working, warning }) {
 
 // Each working session's repo is looked up only when the candidate has a cap to check, since each lookup runs git.
 // A session running a measured step counts even while idle: a suite run in the background leaves it waiting.
-// A working manager counts only through its running steps: it builds nothing, so its folder is no load (#379).
+// A working manager (a session owning a recent manager ledger) counts only through its running steps: it builds
+// nothing, so its folder is no load (#379). Its title isn't enough: a builder may be titled "Manager: …".
 // A load lookup that fails never blocks a start: the class caps are skipped or that repo counts as light, with a warning.
 export function gatherLoad(repo, sessions, env = process.env, alive = undefined) {
   const warnings = [];
@@ -281,9 +282,10 @@ export function gatherLoad(repo, sessions, env = process.env, alive = undefined)
   const candidate = attempt(`couldn't read ${repo}'s load, it counts as light`, () => repoLoad(repo, store), lightAt(repo));
   const done = (working) => ({ candidate, working, ...(warnings.length && { warning: warnings.join('; ') }) });
   if (candidate.class === 'light' && !candidate.maxParallel) return done([]);
+  const managers = attempt('manager ledgers unreadable, managers count as load', () => managerOwners({ home: ledgerHome(env) }), new Set());
   const byCwd = new Map();
   const working = sessions
-    .filter((s) => s.status === 'busy' && s.cwd && !isManagerTitle(s.name))
+    .filter((s) => s.status === 'busy' && s.cwd && !managers.has(s.hostSessionId))
     .map((s) => {
       if (!byCwd.has(s.cwd)) byCwd.set(s.cwd, attempt(`couldn't read ${s.cwd}'s load, it counts as light`, () => repoLoad(s.cwd, store), lightAt(s.cwd)));
       const { key, name, class: loadClass } = byCwd.get(s.cwd);
