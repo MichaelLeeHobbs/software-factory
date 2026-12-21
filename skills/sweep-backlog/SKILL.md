@@ -70,7 +70,7 @@ Size: S -> triage (your guess, one reason)
 
 ### Starting a session
 
-With the Claude desktop app's `start_session`: `initiation: "user_asked"`, `context: "fresh"`, `cwd` the card's repo, `use_worktree: true`, a short `name` (the key in lower case). Without session tools (the CLI), hand the human the prompt and the folder to paste into a new session. Go straight on to the next card; don't wait.
+With the Claude desktop app's `start_session`: `initiation: "user_asked"`, `context: "fresh"`, `cwd` the card's repo, `use_worktree: true`, a short `name` (the key in lower case), `model` and `effort` from the `triage` job's pick for triage or the `design` job's pick for shape-plan (`~/.claude/swf/on-demand/dispatch.md`). Without session tools (the CLI), hand the human the prompt and the folder to paste into a new session. Go straight on to the next card; don't wait.
 
 The prompt (drop lines that don't apply):
 

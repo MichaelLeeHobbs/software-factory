@@ -158,7 +158,7 @@ test("review: a change reviewer's brief without the repeated-finding checks is r
   ].entries()) assert.equal(run('Agent', { ...input, ...PICKED }, { session_id: `rv${i}` }), null, JSON.stringify(input));
 });
 
-test('dispatch: the first agent or session start with no model or no effort is refused once; one that names both, or takes neither, passes (#390)', () => {
+test('dispatch: the first agent, session or claude -p start with no model or no effort is refused once; one that names both, or takes neither, passes (#390)', () => {
   const START = 'mcp__ccd_session__start_session';
   const names = (reason) => [...reason.matchAll(REFUSED)].map((m) => m[1]);
   const build = { description: 'Build slice 3', prompt: 'Build it.' };
@@ -170,8 +170,11 @@ test('dispatch: the first agent or session start with no model or no effort is r
     ['Agent', { ...build, model: 'opus' }],
     ['Task', { ...build, effort: 'high', subagent_type: 'general-purpose' }],
     [START, { title: 'x', context: 'fresh', model: 'claude-opus-5-5' }],
+    ['Bash', { command: "cd /work && FOO='a b' claude -p --model opus < brief.md > out.json" }],
+    ['PowerShell', { command: 'claude.exe --print "x" --effort=high' }],
   ].entries()) assert.ok(names(refused(tool, input, { session_id: `da${i}` })).includes('dispatch'), JSON.stringify(input));
   for (const [i, input] of [{ ...build, ...PICKED }, { ...build, subagent_type: 'fork' }, { ...build, subagent_type: 'Explore' }].entries()) assert.equal(run('Agent', input, { session_id: `db${i}` }), null, JSON.stringify(input));
+  for (const [i, command] of ['claude -p --model opus --effort high < brief.md', 'claude --version', 'grep -n "claude -p" notes.txt'].entries()) assert.equal(bash(command, { session_id: `dd${i}` }), null, command);
   for (const [i, input] of [{ title: 'x', initiation: 'offer' }, { proposal_id: 'task_1' }, { title: 'x', context: 'fork' }, { title: 'x', target: 'cloud' }].entries()) assert.deepEqual(names(refused(START, input, { session_id: `dc${i}` })), ['sessions'], JSON.stringify(input));
 });
 

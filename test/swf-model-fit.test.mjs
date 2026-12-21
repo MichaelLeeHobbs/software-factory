@@ -229,7 +229,7 @@ test('the evidence compares efforts where the transcripts show one', () => {
   const classified = ['success', 'struggle', 'success'].map((outcome, i) => ({ id: 'abc'[i], job: 'feature', outcome }));
   record({ home, facts, classified, date: '2026-12-10' });
   assert.deepEqual(readLedger(home).map((r) => r.effort), ['low', 'high', null]);
-  assert.equal(row('feature').evidence, 'opus 1 ok (12-10 to 12-10); opus low 1 ok (12-10 to 12-10); opus high 0 ok, 1 struggled (12-10 to 12-10)');
+  assert.equal(row('feature').evidence, 'opus (effort unknown) 1 ok (12-10 to 12-10); opus low 1 ok (12-10 to 12-10); opus high 0 ok, 1 struggled (12-10 to 12-10)');
 });
 
 test('a run for an older night, or with nothing to record, keeps the evidence the ledger holds', () => {

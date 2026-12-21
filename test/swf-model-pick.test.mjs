@@ -52,9 +52,9 @@ test('changing a row or a limit in model-fit.md changes the next pick', () => {
   write([row('feature', 'opus (max effort)')]);
   assert.equal(run('feature').said, 'opus (max effort) for feature');
   write([row('feature', 'opus (max effort)')], '- Never: opus max');
-  assert.equal(run('feature').said, 'opus (xhigh effort) for feature\nChanged: the limits rule out opus at max, so xhigh');
+  assert.equal(run('feature').said, 'opus (xhigh effort) for feature\nNote: the limits rule out opus at max, so xhigh');
   write([row('feature', 'opus (max effort)')], '- Retired: opus\n- Never: max\nNo builds after 6pm.');
-  assert.equal(run('feature').said, "sonnet (xhigh effort) for feature\nChanged: the limits rule out opus, so sonnet\nChanged: the limits rule out sonnet at max, so xhigh\nOwner's limit, for you to follow: No builds after 6pm.");
+  assert.equal(run('feature').said, "sonnet (xhigh effort) for feature\nNote: the limits rule out opus, so sonnet\nNote: the limits rule out sonnet at max, so xhigh\nOwner's limit, for you to follow: No builds after 6pm.");
 });
 
 for (const [line, want] of [
@@ -86,6 +86,7 @@ test('a row naming a model alone still gets an effort, a missing row the seed, a
   const t = table([row('feature', 'sonnet'), row('review', 'ask me')]);
   assert.equal(chose(pick('feature', t)), 'sonnet high');
   assert.equal(chose(pick('design', t)), 'opus high');
+  assert.deepEqual(pick('design', t).notes, ["model-fit.md has no design row, so this starts from swf's own default"]);
   assert.throws(() => pick('review', t), /review row's Default, "ask me", names no model/);
   assert.throws(() => pick('linting', t), /no row for the job "linting"/);
 });

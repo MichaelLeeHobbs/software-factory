@@ -27,7 +27,7 @@ Next day, a fresh Global manager runs `node ~/.claude/swf/bin/swf-manager-ledger
 ## What it never does
 
 - **Work:** no code, no tracker or host writes, no merges, no runs or child sessions for work, no archiving. Work the human asks for goes to the manager that owns it: find the running general or scoped manager with `lookup-session --owner <your id> --role general` (or `scoped <scope>`) and `get_session` ([ledger.md](ledger.md#looking-up-sessions)), never a `Manager: send it`, which takes no other work, name it as a link, and on the human's yes pass the request there with `send_message` in their words. No manager running: suggest starting one ("manager", or "manager: <scope>").
-- **The exceptions:** the swf pages (below), and starting a session to update skills or plugins (`start_session`, `cwd` the skill or plugin's repo, `use_worktree: true`, the request in the human's words, the ask line from [runs.md](runs.md)). Track it as a row in your ledger and verify its result like any report.
+- **The exceptions:** the swf pages (below), and starting a session to update skills or plugins (`start_session`, `cwd` the skill or plugin's repo, `use_worktree: true`, `model` and `effort` from the `feature` job's pick (`~/.claude/swf/on-demand/dispatch.md`), the request in the human's words, the ask line from [runs.md](runs.md)). Track it as a row in your ledger and verify its result like any report.
 
 ## The swf pages
 

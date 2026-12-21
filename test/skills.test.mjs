@@ -177,6 +177,9 @@ function doc(path) {
   return readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
 }
 
+// A line that spells out a `start_session` call: it must say where the model and the effort come from.
+const bareStarts = (text) => text.split('\n').filter((l) => /initiation: "(?:user_asked|own_initiative)"/.test(l) && /start_session|context: "fresh"/.test(l) && !/never call|refuses `start_session` with/.test(l) && !(/`model`/.test(l) && /`effort`/.test(l)));
+
 // What would make a dispatch skip the owner's table: a model named without its effort, or one asked for by strength.
 // Upkeep's entries may say "a cheaper model": its rule R4 turns that into a job's pick. The reinvention finder's tool
 // keeps its stored answers by model, so its pages name them.
@@ -198,6 +201,8 @@ test("no skill, rule or scheduled task names a model without an effort, or one t
   const files = ['skills', 'rules', 'scheduled-tasks'].flatMap((d) => markdownFiles(join(root, d)));
   assert.ok(files.length > 100, 'the three folders were found');
   assert.deepEqual(files.flatMap((f) => unpicked(relative(root, f).split(sep).join('/'), readFileSync(f, 'utf8'))), []);
+  assert.equal(bareStarts('Start it: `start_session` with `initiation: "user_asked"`, `context: "fresh"`.').length, 1);
+  assert.deepEqual(files.flatMap((f) => bareStarts(readFileSync(f, 'utf8')).map((l) => `${relative(root, f)}: ${l.slice(0, 80)}`)), []);
   const jobs = files.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/swf-model-pick\.mjs ([a-z][\w-]*)|`([a-z][\w-]*)` (?:job's )?pick\b/g)].map((m) => m[1] ?? m[2]));
   assert.deepEqual([...new Set(jobs)].filter((j) => !(j in JOBS)), [], 'every job a skill asks for is in the table');
   assert.match(doc('skills/upkeep/SKILL.md'), /a cheaper model[\s\S]{0,120}swf-model-pick\.mjs triage[\s\S]{0,120}most capable model[\s\S]{0,120}swf-model-pick\.mjs review/);

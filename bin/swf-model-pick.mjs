@@ -161,7 +161,8 @@ const defaultOf = (row) => ({ model: family(row.default), effort: effortIn(row.d
 
 // The pick for a job: its row's Default, or `cell`, a run brief's Model cell, where that names a model.
 export function pick(job, { rows, owned }, { cell: wanted } = {}) {
-  const row = rows.find((r) => r.job === job) ?? (job in JOBS ? seedRow(job) : null);
+  const listed = rows.find((r) => r.job === job);
+  const row = listed ?? (job in JOBS ? seedRow(job) : null);
   if (!row) throw new FitError(`no row for the job "${job}". The jobs are ${[...new Set([...rows.map((r) => r.job), ...Object.keys(JOBS)])].join(', ')}.`);
   const own = defaultOf(row);
   const asked = family(wanted) ? { model: family(wanted), effort: effortIn(wanted) ?? own.effort } : own;
@@ -169,6 +170,7 @@ export function pick(job, { rows, owned }, { cell: wanted } = {}) {
   const limits = parseLimits(owned);
   const got = withinLimits(asked, limits);
   if (!got) throw new FitError('the Limits section rules out every model. Ask the owner.');
+  if (!listed) got.notes.unshift(`model-fit.md has no ${job} row, so this starts from swf's own default`);
   return { ...got, job, brief: row.brief, owner: row.notes, unread: limits.unread };
 }
 
@@ -192,7 +194,7 @@ export function render(p) {
     `${say(p)}${p.job ? ` for ${p.job}` : ''}`,
     p.brief && `Brief style: ${p.brief}`,
     p.owner && `Owner's note, which wins over the pick: ${p.owner}`,
-    ...(p.notes ?? []).map((n) => `Changed: ${n}`),
+    ...(p.notes ?? []).map((n) => `Note: ${n}`),
     ...p.unread.map((l) => `Owner's limit, for you to follow: ${l}`),
   ]
     .filter(Boolean)

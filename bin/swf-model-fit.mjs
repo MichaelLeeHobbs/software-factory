@@ -194,6 +194,8 @@ const short = (d) => d.slice(5);
 
 export function evidenceText(t) {
   if (!t || Object.keys(t).length === 0) return 'none yet';
+  // Beside counts at a known effort, a bare model name would read as the model's total.
+  const label = (k) => (Object.keys(t).some((other) => other.startsWith(`${k} `)) ? `${k} (effort unknown)` : k);
   return TIERS.flatMap((f) => [f, ...EFFORTS.map((e) => `${f} ${e}`)])
     .filter((k) => t[k])
     .map((f) => {
@@ -201,7 +203,7 @@ export function evidenceText(t) {
       const parts = [`${x.success} ok`];
       if (x.struggle) parts.push(`${x.struggle} struggled`);
       if (x.failure) parts.push(`${x.failure} failed`);
-      return `${f} ${parts.join(', ')} (${short(x.from)} to ${short(x.to)})`;
+      return `${label(f)} ${parts.join(', ')} (${short(x.from)} to ${short(x.to)})`;
     })
     .join('; ');
 }

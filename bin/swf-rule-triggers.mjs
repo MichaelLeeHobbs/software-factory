@@ -191,13 +191,19 @@ function bareReviewBrief({ name, input }) {
 }
 
 // An agent or session start that leaves out its model or its effort, so it would run at whatever its parent does (#390).
-// A fork, a cloud session and an offer take neither, and any other agent type can name its own.
+// A fork, a cloud session and an offer take neither, and any other agent type can name its own. Returns what started it.
 const PLAIN_AGENTS = new Set([undefined, 'general-purpose', 'claude']);
-function bareDispatch({ name, input }) {
-  const i = input ?? {};
-  if (i.model && i.effort) return false;
-  if (name === 'Agent' || name === 'Task') return PLAIN_AGENTS.has(i.subagent_type);
-  return isSessionStart(name) && !i.proposal_id && i.initiation !== 'offer' && i.context !== 'fork' && i.target !== 'cloud';
+function bareDispatch(c) {
+  const i = c.input ?? {};
+  const headless = simpleCommands(withoutHeredocs(shellCommand(c))).some(([tool, ...args]) => {
+    const has = (...flags) => args.some((a) => flags.some((f) => a === f || a.startsWith(`${f}=`)));
+    return tool === 'claude' && has('-p', '--print') && !(has('--model') && has('--effort'));
+  });
+  if (headless) return 'claude -p';
+  if (i.model && i.effort) return null;
+  if (c.name === 'Agent' || c.name === 'Task') return PLAIN_AGENTS.has(i.subagent_type) ? c.name : null;
+  const takesBoth = !i.proposal_id && i.initiation !== 'offer' && i.context !== 'fork' && i.target !== 'cloud';
+  return isSessionStart(c.name) && takesBoth ? 'start_session' : null;
 }
 
 // Prose that writes or removes text holding a "can't" (issue #361): a doc, note, ledger or memory file, by an edit or a
@@ -336,7 +342,13 @@ export const RULES = {
     },
   },
   sessions: { call: (c) => (isSessionStart(c.name) ? 'start_session' : null), refuse: true },
-  dispatch: { call: (c) => (bareDispatch(c) ? `${isSessionStart(c.name) ? 'start_session' : c.name} with no model or effort` : null), refuse: true },
+  dispatch: {
+    call: (c) => {
+      const started = bareDispatch(c);
+      return started && `${started} with no model or effort`;
+    },
+    refuse: true,
+  },
   'tool-facts': { call: cantClaim },
   review: { call: (c) => (bareReviewBrief(c) ? `${c.name} review` : null), refuse: true },
   'machine-load': {
