@@ -61,14 +61,18 @@ test('exit codes: a script names every exit code from its exitTable(), so a call
   );
 });
 
-test('exit codes: exitTable refuses a code with two names, a table with no 0 and a dangling alias; an alias shares its code', async () => {
+test('exit codes: exitTable refuses a code with two names, a table with no 0, a dangling alias, and a usage error that shares a code or is not 2 or 64; an alias shares its code', async () => {
   const { exitTable } = await import('../bin/swf-cli.mjs');
-  assert.deepEqual(exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } }), { ok: 0, failed: 1, usage: 1 });
+  assert.deepEqual(exitTable({ ok: 0, failed: 1 }, { aliases: { problems: 'failed' } }), { ok: 0, failed: 1, problems: 1 });
   assert.ok(Object.isFrozen(exitTable({ ok: 0 })));
   assert.throws(() => exitTable({ ok: 0, failed: 1, refused: 1 }), /exit code 1 is both failed and refused/);
   assert.throws(() => exitTable({ failed: 1 }), /needs a code 0/);
   assert.throws(() => exitTable({ ok: 0, big: 256 }), /not a whole number from 0 to 255/);
-  assert.throws(() => exitTable({ ok: 0 }, { aliases: { usage: 'failed' } }), /names failed, which has no code/);
+  assert.throws(() => exitTable({ ok: 0 }, { aliases: { problems: 'failed' } }), /names failed, which has no code/);
+  assert.throws(() => exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } }), /alias usage shares the code of failed/);
+  assert.throws(() => exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } }), /alias failed shares the code of usage/);
+  assert.throws(() => exitTable({ ok: 0, usage: 1 }), /usage is 1: make it 2, or 64/);
+  assert.equal(exitTable({ ok: 0, failed: 1, kept: 2, usage: 64 }).usage, 64);
   assert.throws(() => exitTable({ ok: 0, failed: 1 }, { aliases: { ok: 'failed' } }), /already a name/);
 });
 

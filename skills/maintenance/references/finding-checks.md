@@ -10,7 +10,7 @@ The finding classes that already have a check (rules.md, "Corrections become che
 | `limit hard-coded outside shared config` | 2026-12-16 | The lint entry below | Review block, "Hard-coded limit" |
 | `check evaded by alternate syntax or spelling` | 2026-12-21 | In the factory repo, `test/finding-checks.test.mjs`: every guard on shell commands runs its cases through `test/fixtures/command-variants.mjs` (env settings, wrappers, program paths, `--flag=value`, quoting, PowerShell case). Another repo copies the helper for its own matchers | None |
 | `unhandled empty or boundary input` | 2026-12-21 | In the factory repo, `test/finding-checks.test.mjs`: every script entry point's own test file has a case named for empty or missing input, against a gap list that only shrinks | None |
-| `error reported under the wrong category` | 2026-12-21 | In the factory repo, `test/finding-checks.test.mjs`: every script's exit codes come from `exitTable()` in `bin/swf-cli.mjs` (one name per code), no exit code is a bare number, and no test asserts only a non-zero exit | None |
+| `error reported under the wrong category` | 2026-12-21 | In the factory repo, `test/finding-checks.test.mjs`: every script's exit codes come from `exitTable()` in `bin/swf-cli.mjs` (one name per code; `usage` is 2 or 64, never shared), no exit code is a bare number, and no test asserts only a non-zero exit | None |
 | `instructions contradict each other` | 2026-12-21 | None: no rule file states a value a tool could compare | Review block, "Contradicting instructions" |
 | `failure reported as success` | 2026-12-21 | The lint entry below, for its one decidable slice: a handler that turns a failure into an empty or OK result, or exits 0 | Review block, "Failure reported as success" |
 

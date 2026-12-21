@@ -8,7 +8,7 @@ import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 import { FIRST_RUN, readJsonl } from './upkeep-lib.mjs';
 
-const EXIT = exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 export const USAGE = `Usage: upkeep-plan.mjs --tokens <low>-<high> [--point <tokens>]
                        [--weekly <percent used>[@<ISO reset>]] [--session <percent used>@<ISO reset>]

@@ -13,7 +13,7 @@ import { longPath } from './swf-worktree-owners.mjs';
 import { removeTree } from './swf-worktree-remove.mjs';
 import { catalogHome } from './upkeep-lib.mjs';
 
-const EXIT = exitTable({ ok: 0, changed: 1, usage: 2 }, { aliases: { busy: 'changed', failed: 'usage' } });
+const EXIT = exitTable({ ok: 0, changed: 1, usage: 2, failed: 3 }, { aliases: { busy: 'changed' } });
 
 const USAGE = `usage:
   upkeep-render.mjs export --root <repo> --commit <rev> --to <dir> [--modules]

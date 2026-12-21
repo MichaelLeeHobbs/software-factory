@@ -91,7 +91,7 @@ test('a worktree counts as its main checkout, and a folder that is gone or no re
 test('the CLI names its usage on no arguments or an unknown one', () => {
   for (const args of [[], ['--all']]) {
     const r = runScript(join(bin, 'upkeep-due.mjs'), args);
-    assert.equal(r.status, 1, args.join(' '));
+    assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, /usage: upkeep-due\.mjs \[<repo>\.\.\.\] \[--recent\]/);
   }
 });

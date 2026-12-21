@@ -6,6 +6,7 @@
 // The changes are everything since the branch left its base (the profile's `base branch` on origin, else origin's
 // default), uncommitted and untracked files included. `--run` runs the pick with `node --test`; without it the
 // script prints one test file a line, or `full suite: <reason>`. Exit 1: the run failed, or the folder isn't a repo.
+// Exit 2: bad arguments.
 //
 // A test covers a file when, from the test file, through what it imports and the scripts it names, some file's text
 // names it: its basename (`'swf-card.mjs'`, `'SKILL.md'`), or its top-level folder as a quoted path part (`'skills'`,
@@ -19,7 +20,7 @@ import { git, profiledBase, originDefault } from './swf-profile.mjs';
 
 export const TEST_GLOB = 'test/**/*.test.mjs';
 
-export const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed', notRepo: 'failed' } });
+export const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 }, { aliases: { notRepo: 'failed' } });
 
 // What every test runs on, and this script and what it imports, whose mistakes would hide in a pick it made.
 export const FULL_SUITE_PATHS = ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc', 'test/fixtures/**', 'test/*.mjs', 'bin/swf-test-select.mjs', 'bin/swf-cli.mjs', 'bin/swf-profile.mjs'];

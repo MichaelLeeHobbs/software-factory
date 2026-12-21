@@ -7,7 +7,7 @@
 // The base defaults to the profile's `base branch`, else origin's default branch; the whole repo is counted from any folder in it,
 // or only the test files under `--scope` (a repo-relative folder with `/` separators; upkeep's test-purge due check, #145). Cases are
 // counted by their declaration line, so the count is an estimate for suites that generate cases in a loop,
-// and a test-named fixture counts as a test file. Exit 1: it couldn't count (not a repo, no base).
+// and a test-named fixture counts as a test file. Exit 1: it couldn't count (not a repo, no base). Exit 2: bad arguments.
 //
 // Go counts `func TestXxx` and each `t.Run("literal", ...)` inside it, as `go test -v` reports both (issue #217),
 // and testify's suite methods `func (s *S) TestXxx()` and their `s.Run("literal", func() {...})`, any receiver, or `s.T().Run` (#228).
@@ -17,7 +17,7 @@ import { exitTable, isMain } from './swf-cli.mjs';
 import { profiledBase } from './swf-profile.mjs';
 import { isTestPath } from './swf-rule-triggers.mjs';
 
-const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 export class DeltaError extends Error {}
 class DeltaUsageError extends DeltaError {}
@@ -75,7 +75,7 @@ const inScope = (scope) => (path) => scope === '.' || path === scope || path.sta
 function checkScope(scope) {
   if (scope === '.') return scope;
   if (!scope || /\\|^\/|\/$|^[A-Za-z]:/.test(scope) || scope.split('/').some((s) => s === '' || s === '.' || s === '..')) {
-    throw new DeltaError(`scope ${scope} is not "." or a repo-relative folder with / separators.`);
+    throw new DeltaUsageError(`scope ${scope} is not "." or a repo-relative folder with / separators.`);
   }
   return scope;
 }

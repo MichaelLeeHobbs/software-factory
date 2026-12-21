@@ -10,7 +10,7 @@ Run `node ~/.claude/swf/bin/upkeep-due.mjs --recent`. It checks the repos sessio
 - `skipped <repo>: <reason>` for a repo whose ledger home can't be settled (two `clean-code/` folders), whose ledger names a test-purge scope that is no repo folder, or that failed to check: one line in your report, no item (a repo can print both this line and items for its other scopes);
 - a last line, `checked <n> repos, <n> test-purge scopes, <n> due`: your report's headline.
 
-The item stays open, as one short line after its first night, until a purge in that scope moves the baseline; a scope due only because its last purge failed or ran dirty is left to the scorecard. Exit 1 is a bad argument: report the step as failed with its message.
+The item stays open, as one short line after its first night, until a purge in that scope moves the baseline; a scope due only because its last purge failed or ran dirty is left to the scorecard. Any exit but 0 is a bad argument or a crash: report the step as failed with its message.
 
 ## Interactive run (the human is here)
 

@@ -7,15 +7,15 @@
 //
 // --app: the desktop app is in use, so finding none of its session records means they moved, not that there are none.
 // Prints JSON. Exit 0: no worktree has an owner. Exit 2: at least one has. Exit 1: it couldn't tell (`unknown` says
-// why), which must keep every worktree. Owners are not exhaustive: transcripts are read only for worktrees no record
-// already claims.
+// why), which must keep every worktree, as must exit 64, bad arguments. Owners are not exhaustive: transcripts are
+// read only for worktrees no record already claims.
 import { createReadStream, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { exitTable, isMain } from './swf-cli.mjs';
 import { appRecords, runningSessions } from './swf-sessions.mjs';
 
-export const EXIT = exitTable({ ok: 0, failed: 1, owned: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT = exitTable({ ok: 0, failed: 1, owned: 2, usage: 64 });
 export const EXIT_OWNED = EXIT.owned;
 
 const RECORD_PATHS = [

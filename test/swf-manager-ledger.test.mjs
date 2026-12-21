@@ -455,7 +455,7 @@ describe('due-picks', () => {
     const bad = cli('due-picks', '--owner', 'local_a', '--now', '2026-12-06T12:00:00Z');
     assert.equal(bad.status, 0, bad.stderr);
     assert.match(bad.stderr, /manager\.pickStandsAfter/);
-    assert.equal(cli('due-picks', '--owner', 'local_a', '--now', 'later').status, 1);
+    assert.equal(cli('due-picks', '--owner', 'local_a', '--now', 'later').status, 64);
   });
 });
 
@@ -557,7 +557,7 @@ describe('looked-up sessions', () => {
     const gone = cli('lookup-session', '--owner', 'local_me', '--role', 'global', '--gone', 'local_x, local_glob1', '--date', DATE);
     assert.equal(gone.status, 0, gone.stderr);
     assert.equal(JSON.parse(gone.stdout).next, LISTING_FALLBACK);
-    assert.equal(cli('record-session', '--owner', 'local_me', '--role', 'global', '--session', 'nope').status, 1);
+    assert.equal(cli('record-session', '--owner', 'local_me', '--role', 'global', '--session', 'nope').status, 64);
   });
 });
 
@@ -586,9 +586,10 @@ describe('CLI', () => {
     assert.deepEqual([out.title, out.path], ['Manager: send it APP-123', join(home, DATE, 'send-it-app-123.md')]);
     assert.deepEqual(parseLedger(readFileSync(out.path, 'utf8')).header, { owner: 'local_s', title: 'Manager: send it APP-123', scope: 'APP-123', type: 'send-it' });
   });
-  test('bad input exits 1 with a message', () => {
+  test('bad input exits 64 with a message, and an owner with no ledger 1', () => {
+    assert.equal(cli('record-session', '--owner', 'local_none', '--role', 'global', '--session', 'local_x').status, 1);
     const r = cli('name', '--type', 'boss');
-    assert.equal(r.status, 1);
+    assert.equal(r.status, 64);
     assert.match(r.stderr, /--type must be one of/);
   });
 });

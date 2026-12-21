@@ -6,6 +6,7 @@
 //   node swf-worktree-clean.mjs <worktree>
 //
 // Prints JSON. Exit 0: clean. Exit 2: not clean, with what is there. Exit 1: it couldn't tell; the message says why.
+// Exit 64: bad arguments.
 // Extra disposable patterns come from `maintenance.disposableIgnored` in the swf config.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { join, posix } from 'node:path';
 import { exitTable, globToRegExp, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
 
-export const EXIT = exitTable({ ok: 0, failed: 1, notClean: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT = exitTable({ ok: 0, failed: 1, notClean: 2, usage: 64 });
 export const EXIT_NOT_CLEAN = EXIT.notClean;
 
 // A folder counts only when an ignore pattern names the folder itself. `--ignored=matching` lists a folder that

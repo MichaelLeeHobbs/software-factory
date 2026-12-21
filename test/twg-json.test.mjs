@@ -32,7 +32,7 @@ describe('parseTwgOutput', () => {
   });
 
   it('refuses YAML text instead of guessing, even with a bracket inside a value', () => {
-    assert.throws(() => parseTwgOutput('key: APP-1\ncomponents:\n  []\n'), (e) => e instanceof TwgError && e.status === 2);
+    assert.throws(() => parseTwgOutput('key: APP-1\ncomponents:\n  []\n'), (e) => e instanceof TwgError && e.status === 1);
   });
 });
 
@@ -117,22 +117,22 @@ describe('CLI', () => {
     assert.deepEqual(JSON.parse(r.stdout), { issues: [1], _nextCursor: 'n' });
   });
 
-  it('exits 2 on no arguments, a missing --file path and an empty saved file, and runs no twg', () => {
+  it('exits 2 on no arguments or a missing --file path, 1 on an empty saved file, and runs no twg', () => {
     ctx = fakeTwgEnv({});
     const blank = join(ctx.dir, 'blank.txt');
     writeFileSync(blank, '');
-    for (const [args, why] of [[[], /^Usage: twg-json\.mjs/], [['--file'], /^Usage: twg-json\.mjs/], [['--file', ''], /^Usage: twg-json\.mjs/], [['--file', blank], /^twg printed text, not JSON/]]) {
+    for (const [args, why, code = 2] of [[[], /^Usage: twg-json\.mjs/], [['--file'], /^Usage: twg-json\.mjs/], [['--file', ''], /^Usage: twg-json\.mjs/], [['--file', blank], /^twg printed text, not JSON/, 1]]) {
       const r = run(args, ctx.env);
-      assert.equal(r.status, 2, args.join(' '));
+      assert.equal(r.status, code, args.join(' '));
       assert.match(r.stderr, why);
     }
     assert.equal(ctx.state().log, undefined);
   });
 
-  it('exits 2 on text output', () => {
+  it('exits 1 on text output', () => {
     ctx = fakeTwgEnv({ raw: 'status: open\n' });
     const r = run(['jira', 'workitem', 'transition', '--id', 'APP-1'], ctx.env);
-    assert.equal(r.status, 2);
+    assert.equal(r.status, 1);
     assert.match(r.stderr, /add `-o json`/);
   });
 });
