@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,6 +6,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
 import { BIG_OUTPUT_CHARS, DELIVERED, REFUSED, REVIEW_CHECKS } from '../bin/swf-rule-triggers.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(ROOT, 'hooks', 'swf-on-demand.mjs');
@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => rmSync(stateDir, { recursive: true, force: true }));
 
 function hookOutput(input) {
-  const r = spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+  const r = runScript(HOOK, [], { input, env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout) return null;
   const out = JSON.parse(r.stdout).hookSpecificOutput;
@@ -120,7 +120,7 @@ test('sessions: the first start_session is refused once with the rule as the rea
 test('sessions: with nowhere to save that it refused, the hook lets start_session through with the rule as context rather than refuse every retry', () => {
   const notADir = join(stateDir, 'file');
   writeFileSync(notADir, 'x');
-  const r = spawnSync(process.execPath, [HOOK], { input: preInput('mcp__ccd_session__start_session', { title: 'x' }), encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: notADir } });
+  const r = runScript(HOOK, [], { input: preInput('mcp__ccd_session__start_session', { title: 'x' }), env: { ...process.env, SWF_HOOK_STATE_DIR: notADir } });
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout).hookSpecificOutput;
   assert.equal(out.permissionDecision, undefined);
@@ -172,7 +172,7 @@ test('one call matching two rules gets both; a test file gets the tests rule, no
   assert.equal(run('Read', { file_path: 'D:/src/app/page.tsx' }), null);
   assert.equal(run('Bash', { command: ['pnpm', 'add'] }), null);
   assert.equal(run('Write', { file_path: 42 }), null);
-  const r = spawnSync(process.execPath, [HOOK], { input: 'not json', encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+  const r = runScript(HOOK, [], { input: 'not json', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.deepEqual([r.status, r.stdout], [0, '']);
 });
 
