@@ -8,7 +8,10 @@
 // blocked on the human and left a wake-up pending, outside manager sessions.
 // Any error or missing data lets the turn end: this hook runs in every session.
 import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { humanStarted, lastAssistantText, loadsManager, log, mayBeManager, parseLines, readTail, takeBlock, turnKey, turnStart } from './lib/manager-session.mjs';
+import { pluginVersion } from './lib/update-check.mjs';
 import { SHAPE_HOOK as HOOK, SHAPE_REFUSED } from '../bin/swf-config.mjs';
 import { appAsks, deferralProblems, shapeProblems, wakeupsOnBlockedAsk } from './lib/report-shape.mjs';
 
@@ -83,7 +86,9 @@ try {
   if (result?.reason) {
     if (takeBlock(HOOK, input.session_id ?? 'unknown', result.turn, {}, BLOCKS_PER_TURN)) {
       process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
-      log(HOOK, `${SHAPE_REFUSED} ${result.checks.join(',')}`);
+      // A session keeps the version it started with after an update, so the scan tells versions apart by this (#351).
+      const version = pluginVersion(join(dirname(fileURLToPath(import.meta.url)), '..'));
+      log(HOOK, `${SHAPE_REFUSED} ${result.checks.join(',')}${version ? ` v${version}` : ''}`);
     } else {
       log(HOOK, `allowed stop after the per-turn block cap: ${result.reason.replace(/\n/g, ' | ')}`);
     }

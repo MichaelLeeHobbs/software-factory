@@ -15,10 +15,13 @@ import {
   EXIT_OPEN_ROWS,
   LedgerHeldError,
   ledgerHome,
+  LISTING_FALLBACK,
+  lookupSession,
   managerName,
   openRows,
   parseLedger,
   pickStandsAfter,
+  recordSession,
   scopeSlug,
 } from '../bin/swf-manager-ledger.mjs';
 import { runScript } from './fixtures/run-script.mjs';
@@ -444,6 +447,108 @@ describe('due-picks', () => {
     assert.equal(bad.status, 0, bad.stderr);
     assert.match(bad.stderr, /manager\.pickStandsAfter/);
     assert.equal(cli('due-picks', '--owner', 'local_a', '--now', 'later').status, 1);
+  });
+});
+
+describe('looked-up sessions', () => {
+  const mine = () => writeLedger(DATE, 'general', { owner: 'local_me', title: `Manager ${DATE}`, scope: 'everything', type: 'general' }, [row('APP-1 a', 'running')]);
+
+  test('a recorded id round-trips through the Sessions table and leaves the Runs table and other sections alone', () => {
+    const path = mine();
+    recordSession({ home, owner: 'local_me', role: 'global', session: 'local_glob1', title: 'Manager: global', time: '10:05' });
+    recordSession({ home, owner: 'local_me', role: 'scoped reports', session: '[Manager: reports](#local_rep1)', title: 'Manager: reports | ops', time: '10:06' });
+    const text = readFileSync(path, 'utf8');
+    assert.ok(!/(?<!\r)\n/.test(text), 'kept CRLF');
+    const parsed = parseLedger(text);
+    assert.deepEqual(parsed.sessions, [
+      { role: 'global', session: 'local_glob1', title: 'Manager: global', seen: '10:05' },
+      { role: 'scoped reports', session: 'local_rep1', title: 'Manager: reports | ops', seen: '10:06' },
+    ]);
+    assert.deepEqual(parsed.rows.map((r) => r.card), ['APP-1 a']);
+    assert.match(text, /## Decisions pending/);
+    assert.ok(text.indexOf('## Sessions') < text.indexOf('## Decisions pending'), 'Sessions sits right after Runs');
+  });
+
+  test('a new id for a role replaces the old row instead of adding a second', () => {
+    mine();
+    recordSession({ home, owner: 'local_me', role: 'Global', session: 'local_old', time: '09:00' });
+    recordSession({ home, owner: 'local_me', role: 'global', session: 'local_new', time: '11:00' });
+    const { sessions } = parseLedger(readFileSync(join(home, DATE, 'general.md'), 'utf8'));
+    assert.deepEqual(sessions.map((s) => s.session), ['local_new']);
+  });
+
+  test('lookup gives the recorded id first, then other ledgers\' owners of that role, never the caller', () => {
+    mine();
+    writeLedger(DATE, 'global', { owner: 'local_glob2', title: 'Manager: global', scope: 'questions', type: 'global' }, []);
+    writeLedger(DATE, 'reports', { owner: 'local_rep2', title: 'Manager: reports', scope: 'reports', type: 'scoped' }, []);
+    recordSession({ home, owner: 'local_me', role: 'global', session: 'local_glob1', time: '10:00' });
+    const global = lookupSession({ home, owner: 'local_me', role: 'global', date: DATE });
+    assert.deepEqual(global.candidates.map((c) => [c.session, c.source]), [
+      ['local_glob1', 'recorded'],
+      ['local_glob2', `ledger ${DATE}/global`],
+    ]);
+    assert.equal(global.next, 'get_session local_glob1');
+    assert.deepEqual(lookupSession({ home, owner: 'local_me', role: 'scoped reports', date: DATE }).candidates.map((c) => c.session), ['local_rep2']);
+    assert.deepEqual(lookupSession({ home, owner: 'local_me', role: 'general', date: DATE }).candidates, []);
+    assert.deepEqual(lookupSession({ home, owner: 'local_me', role: 'self', date: DATE }).candidates.map((c) => c.session), ['local_me']);
+  });
+
+  test('a gone id is dropped from the table and skipped; with none left, the next step is the one small listing', () => {
+    const path = mine();
+    writeLedger(DATE, 'global', { owner: 'local_glob2', title: 'Manager: global', scope: 'questions', type: 'global' }, []);
+    recordSession({ home, owner: 'local_me', role: 'global', session: 'local_glob1', time: '10:00' });
+    const stale = lookupSession({ home, owner: 'local_me', role: 'global', date: DATE, gone: ['local_glob1'] });
+    assert.deepEqual(stale.forgot, ['local_glob1']);
+    assert.equal(stale.next, 'get_session local_glob2');
+    assert.deepEqual(parseLedger(readFileSync(path, 'utf8')).sessions, []);
+    const archived = lookupSession({ home, owner: 'local_me', role: 'global', date: DATE, gone: ['local_glob2'] });
+    assert.deepEqual(archived.candidates, []);
+    assert.equal(archived.next, LISTING_FALLBACK);
+    assert.match(LISTING_FALLBACK, /small limit/);
+  });
+
+  test('global, with no --owner, gives only the newest day\'s global owner, so a global still running from yesterday is found', () => {
+    const glob = (date, owner) => writeLedger(date, 'global', { owner, title: 'Manager: global', scope: 'questions', type: 'global' }, []);
+    glob('2026-12-03', 'local_glob_3');
+    glob('2026-12-04', 'local_glob_4');
+    glob(YESTERDAY, 'local_glob_y');
+    glob('2026-12-07', 'local_glob_later');
+    const r = lookupSession({ home, role: 'global', date: DATE });
+    assert.deepEqual(r.candidates.map((c) => [c.session, c.source]), [['local_glob_y', `ledger ${YESTERDAY}/global`]]);
+    glob(DATE, 'local_glob_t');
+    assert.deepEqual(lookupSession({ home, role: 'global', date: DATE }).candidates.map((c) => c.session), ['local_glob_t']);
+    assert.throws(() => lookupSession({ home, role: 'self', date: DATE }), /needs --owner/);
+  });
+
+  test('a bare scoped role gives every scoped manager of the day, recorded or not, for the scope check', () => {
+    mine();
+    writeLedger(DATE, 'reports', { owner: 'local_rep', title: 'Manager: reports', scope: 'reports', type: 'scoped' }, []);
+    writeLedger(DATE, 'billing', { owner: 'local_bill', title: 'Manager: billing', scope: 'billing', type: 'scoped' }, []);
+    writeLedger(YESTERDAY, 'old', { owner: 'local_old', title: 'Manager: old', scope: 'old', type: 'scoped' }, []);
+    recordSession({ home, owner: 'local_me', role: 'scoped ops', session: 'local_ops', time: '10:00' });
+    const r = lookupSession({ home, owner: 'local_me', role: 'scoped', date: DATE });
+    assert.deepEqual(r.candidates.map((c) => c.session).sort(), ['local_bill', 'local_ops', 'local_rep']);
+    assert.equal(r.candidates[0].source, 'recorded');
+  });
+
+  test('refuses a bad id, the self role, and a caller with no ledger', () => {
+    mine();
+    assert.throws(() => recordSession({ home, owner: 'local_me', role: 'global', session: 'Manager: global', time: '10:00' }), /local_… id/);
+    assert.throws(() => recordSession({ home, owner: 'local_me', role: 'self', session: 'local_x', time: '10:00' }), /header's owner/);
+    assert.throws(() => lookupSession({ home, owner: 'local_nobody', role: 'global', date: DATE }), /No ledger is owned/);
+  });
+
+  test('the CLI records, looks up and takes a comma list of gone ids', () => {
+    mine();
+    const rec = cli('record-session', '--owner', 'local_me', '--role', 'global', '--session', 'local_glob1', '--title', 'Manager: global');
+    assert.equal(rec.status, 0, rec.stderr);
+    assert.match(JSON.parse(rec.stdout).seen, /^\d{2}:\d{2}$/);
+    const found = cli('lookup-session', '--owner', 'local_me', '--role', 'global', '--date', DATE);
+    assert.equal(JSON.parse(found.stdout).next, 'get_session local_glob1');
+    const gone = cli('lookup-session', '--owner', 'local_me', '--role', 'global', '--gone', 'local_x, local_glob1', '--date', DATE);
+    assert.equal(gone.status, 0, gone.stderr);
+    assert.equal(JSON.parse(gone.stdout).next, LISTING_FALLBACK);
+    assert.equal(cli('record-session', '--owner', 'local_me', '--role', 'global', '--session', 'nope').status, 1);
   });
 });
 
