@@ -10,7 +10,9 @@
 // Exit 1: bad input. Exit 3: there were conditions and gh couldn't read any of them.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { isMain, toolCommand } from './swf-cli.mjs';
+import { exitTable, isMain, toolCommand } from './swf-cli.mjs';
+
+const EXIT = exitTable({ ok: 0, badInput: 1, noneRead: 3 });
 
 export class WaitsError extends Error {
   constructor(message, { notFound = false } = {}) {
@@ -211,10 +213,10 @@ if (isMain(import.meta.url)) {
     }
     const r = check(cards);
     console.log(r.text);
-    if (r.allUnchecked) process.exit(3);
+    if (r.allUnchecked) process.exit(EXIT.noneRead);
   } catch (err) {
     if (!(err instanceof WaitsError)) throw err;
     console.error(`swf-waits-on: ${err.message}`);
-    process.exit(1);
+    process.exit(EXIT.badInput);
   }
 }
