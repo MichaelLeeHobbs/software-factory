@@ -4,8 +4,9 @@
 // into base, has every commit's patch id on base, or merges into base without changing base's tree.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { replaceFile } from './swf-cli.mjs';
 
 export class WorkError extends Error {}
 export class OutOfTime extends WorkError {}
@@ -231,7 +232,5 @@ export function loadCache(file) {
 export function saveCache(file, cache) {
   if (!file) return;
   mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(Object.fromEntries(cache)));
-  renameSync(tmp, file);
+  replaceFile(file, JSON.stringify(Object.fromEntries(cache)));
 }
