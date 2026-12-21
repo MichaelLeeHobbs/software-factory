@@ -194,6 +194,13 @@ test('the builder brief tells mechanical slices to autofix, run one codemod over
   for (const word of [/autofix first/, /one codemod/, /whole slice/, /[Hh]and-edit only what's left/]) assert.match(item, word);
 });
 
+test("the builder brief's UI step has the builder call the Skill tool before any UI code, then quote the UI line (#350)", () => {
+  const item = doc('skills/run-plan/references/builder-brief.md').match(/^\d+\. \*\*UI work:\*\*.*$/m)?.[0] ?? '';
+  const call = item.search(/call the `Skill` tool/);
+  assert.ok(call > 0 && call < item.indexOf('the UI line'), 'the Skill call comes before the UI line');
+  for (const word of [/[Rr]eading its file instead doesn't count/, /`create-ui`/, /`modern-web-guidance`/, /in your report/]) assert.match(item, word);
+});
+
 test('the builder brief numbers its items without a gap, and every "builder-brief.md item N" reference names a real item', () => {
   const brief = doc('skills/run-plan/references/builder-brief.md');
   const numbers = [...brief.matchAll(/^(\d+)\. \*\*/gm)].map(([, n]) => Number(n));
