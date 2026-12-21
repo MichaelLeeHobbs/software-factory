@@ -25,6 +25,7 @@ const KEYS = {
   pace: 'pace',
   'risk gate': 'riskGate',
   'ci wait': 'ciWait',
+  'changed tests': 'changedTests',
   review: 'review',
   verify: 'verify',
   'seed data': 'seedData',
@@ -372,7 +373,7 @@ export function parseBlock(text, { firstLine = 1, remoteUrl = null } = {}) {
     defaulted.push('review');
   }
 
-  for (const key of ['verify', 'seed data', 'benches']) {
+  for (const key of ['verify', 'seed data', 'benches', 'changed tests']) {
     if (values[key]) profile[KEYS[key]] = values[key].value;
     else if (!seen.has(key)) profile[KEYS[key]] = null;
   }
@@ -599,11 +600,11 @@ export function baseBranch(repoDir = process.cwd(), opts = {}) {
   return profiledBase(repoDir, opts) ?? originDefault(repoRoot(repoDir));
 }
 
-export const GATE_KEYS = { merge: 'merge', pace: 'pace', riskGate: 'risk gate', mainDeploys: 'main deploys', ciWait: 'ci wait', review: 'review' };
+export const GATE_KEYS = { merge: 'merge', pace: 'pace', riskGate: 'risk gate', mainDeploys: 'main deploys', ciWait: 'ci wait', changedTests: 'changed tests', review: 'review' };
 // Least to most strict; a change's own profile may move these toward strict, never away.
 const STRICTNESS = { merge: ['open', 'gated'], pace: ['fast', 'careful'], riskGate: ['note', 'ask'], mainDeploys: ['none', 'staging', 'prod'] };
-const DEFAULT_GATE = { merge: 'open', pace: 'careful', riskGate: 'ask', mainDeploys: 'none' };
-const CLOSED_GATE = { merge: 'gated', pace: 'careful', riskGate: 'ask', mainDeploys: 'prod' };
+const DEFAULT_GATE = { merge: 'open', pace: 'careful', riskGate: 'ask', mainDeploys: 'none', changedTests: null };
+const CLOSED_GATE = { merge: 'gated', pace: 'careful', riskGate: 'ask', mainDeploys: 'prod', changedTests: null };
 
 const gateOf = (profile) => Object.fromEntries(Object.keys(GATE_KEYS).map((k) => [k, profile[k] ?? null]));
 const stricter = (key, a, b) => (STRICTNESS[key].indexOf(b) > STRICTNESS[key].indexOf(a) ? b : a);

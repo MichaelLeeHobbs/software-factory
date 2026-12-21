@@ -80,7 +80,7 @@ Read each card's diff, merge it into the batch with `--no-ff`, and send wrong wo
 As [branches.md](references/branches.md#one-review-one-test-run-one-pr) says: the base profile's `review:` step once over the batch diff, every fix made by the owning card's builder on its branch; one test run on the batch through `node ~/.claude/swf/bin/swf-load.mjs run -- "<command>"`, redirected to a file with the exit status recorded; the profile's `verify:` step per card on `seed data:`; one PR whose title lists every card key, with per-card evidence.
 
 - A card whose change can't be seen until it's in production ("not observable in prod yet") is reported as **not verified**, with what will show it, never as verified.
-- With `ci wait: none`, the full local run on the final head is the CI.
+- With `ci wait: none`, the local run on the final head is the CI ([the gate](../full-send/references/merge-gate.md#the-gate), item 2).
 
 ## 6. Merge and close out
 

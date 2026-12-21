@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **Issue PRs into `next` run only the tests their change can break; the release into `main` runs them all** (#371). A new profile key, `changed tests: <command>`, names the run: with `ci wait: none`, a change into a `base branch` that isn't origin's default branch passes the merge gate on it, and a change into the default branch still passes on the full checks. Like the other gate keys it's read from the base branch. `bin/swf-test-select.mjs` picks the test files from the files a branch changed against its base: a test covers what it imports, directly or through other files, the scripts its code names, and the paths its strings spell (a folder it walks covers everything under it). `package.json`, the lockfile, `test/fixtures/**`, the selector and the two modules it imports, and any code file no test reaches run the full suite; a changed test also runs the tests that read the suite's sources. This repo sets `changed tests: npm run test:changed`.
+
+By hand: nothing.
+
 ## 0.88.0 (2026-12-21)
 
 - **The nightly watches what open cards wait on** (#356). A card set aside until something outside happens declares it in its body, `Waits on: <PR or issue link, owner/repo#n, or owner/repo release <version>>`, several joined by `;`. A new maintenance step, `waits-on`, finds those cards with the verbs in the repos sessions worked in over 30 days, and `bin/swf-waits-on.mjs` reads each condition with read-only `gh api` calls. A merged PR, a closed issue or a release at or above the version becomes an open item naming the card (`waits:` prefix); a line it can't read is an item too. It never comments on, edits or reopens a card.
