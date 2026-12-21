@@ -42,12 +42,10 @@ Report: done or not, goal met or not, what it deferred and where each deferred i
 
 ## 4. Rescue what would be lost
 
-Ask what exists only in that session:
+First settle what it still owes: run [swf:one-by-one's open-items.md](../one-by-one/references/open-items.md) on that session, reusing steps 2 and 3. That covers its follow-up work (the follow-up card is filed through a session in the right repo running `swf:open-card`) and things to discuss. Fixes go to that session by message; without the session tools, walk the items from the report the human gave you and leave the fixes to them. Then ask what else exists only in that session:
 
 - **Knowledge worth keeping** (a spec, a measurement, a design that wasn't adopted): the repo's own docs (a decision record, an `explorations/` or `docs/` note), through a session in that repo. Brief it with the source session id, the files to copy, the verdict and the next step. Files in a scratch or temp folder disappear with the session, so name them. If the source may hold secrets: "names and counts only, never values".
 - **Habits the human taught it** (a long-lived session kept "because it knows how I like it"): improve or create the repo's skill from its transcript, by PR, in a session in that repo. Archive the old one only after that PR merges.
-- **Real follow-up work:** a card, through a session in the right repo running `swf:open-card`.
-- **Something to discuss:** a line in the human's todo list (ask where it lives the first time).
 - **Card claims it still holds:** `release` them, and hand the cards to whichever session now owns the work. Removing a finished session's marks is yours (swf:verbs "Claims"); any other tracker write follows rules.md's "Tracker writes".
 
 When a helper session reports back, verify its result yourself: the commit is on the base branch and the files are right. Scan a docs diff for credential-like strings when secrets were involved.
