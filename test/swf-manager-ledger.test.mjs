@@ -14,6 +14,7 @@ import {
   EXIT_LEDGER_HELD,
   EXIT_OPEN_ROWS,
   LedgerHeldError,
+  isManagerTitle,
   ledgerHome,
   LISTING_FALLBACK,
   lookupSession,
@@ -124,6 +125,20 @@ describe('names and slugs', () => {
   });
   test('the global manager is "Manager: global"', () => {
     assert.equal(managerName({ type: 'global', date: DATE, home }).title, 'Manager: global');
+  });
+  test('every title managerName gives reads as a manager title; other session titles do not', () => {
+    createLedger({ type: 'general', owner: 'local_a', date: DATE, home });
+    const titles = [
+      managerName({ type: 'general', date: YESTERDAY, home }).title,
+      managerName({ type: 'general', date: DATE, home }).title,
+      managerName({ type: 'scoped', scope: 'acme rebuild', date: DATE, home }).title,
+      managerName({ type: 'send-it', scope: 'Forms MVP', date: DATE, home }).title,
+      managerName({ type: 'global', date: DATE, home }).title,
+    ];
+    for (const t of titles) assert.equal(isManagerTitle(t), true, t);
+    for (const t of ['Managers of the build', 'Manager', 'Manager:', 'Fix the Manager: page', `Manager ${DATE} notes`, null, undefined]) {
+      assert.equal(isManagerTitle(t), false, String(t));
+    }
   });
   test('scopes that would collide with the general or global slugs are refused', () => {
     for (const s of ['general', 'General 2', 'global', 'global 2', '!!!']) assert.throws(() => scopeSlug(s));

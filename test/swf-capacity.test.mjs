@@ -425,6 +425,26 @@ test("a busy session's own running step is counted once", () => {
   assert.equal(load.working.length, 1);
 });
 
+test("a working manager in a heavy repo isn't load there; a suite it runs still counts", () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
+  const api = profiledRepo(root, 'api', ['load: heavy']);
+  const config = join(root, 'swf');
+  const sessions = [
+    { ...busy(1), cwd: api, name: 'Manager: api rebuild' },
+    { ...busy(2), cwd: api, name: 'Fix the login form' },
+  ];
+  const env = { ...process.env, SWF_CONFIG: join(config, 'config.json') };
+  assert.deepEqual(gatherLoad(api, sessions, env).working.map((w) => w.sessionId), ['s2']);
+
+  const gate = runCli({ snapshot: SNAPSHOT, sessions, args: ['--repo', api], config: { capacity: { maxWorkingSessions: 10 } } });
+  assert.equal(gate.status, 0, gate.stdout);
+
+  mkdirSync(join(config, 'load-running'), { recursive: true });
+  writeFileSync(join(config, 'load-running', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 's1', key: 'k/api', name: 'api', class: 'heavy' }));
+  const load = gatherLoad(api, sessions, env);
+  assert.deepEqual(loadChecks(load, LIMITS).map((c) => c.reason), ['api is heavy and 2 heavy or very heavy sessions are working (limit 2): api']);
+});
+
 test("an unreadable record of suites in progress doesn't block a start; it warns", () => {
   const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
   const api = profiledRepo(root, 'api', ['load: heavy']);

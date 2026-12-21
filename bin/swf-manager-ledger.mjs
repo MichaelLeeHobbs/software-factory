@@ -97,6 +97,10 @@ export function managerName({ type, scope, date, home }) {
   };
 }
 
+// Matches every title managerName gives, so a session record's `name` says whether it is a manager.
+const MANAGER_TITLE = /^Manager(?:: \S| \d{4}-\d{2}-\d{2}(?: \(\d+\))?$)/;
+export const isManagerTitle = (title) => typeof title === 'string' && MANAGER_TITLE.test(title);
+
 export function ledgerText({ title, slug, scope, type, owner, date }) {
   return [
     `# Manager ledger ${date}: ${slug}`,
