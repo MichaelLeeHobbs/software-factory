@@ -63,8 +63,16 @@ test('a folder a test walks covers every file under it, however deep', () => {
   assert.deepEqual(pick('skills/y/SKILL.md').tests, ['test/docs.test.mjs'], 'an added file is under the folder too');
 });
 
-test('a changed test file runs itself', () => {
+test('a changed test file runs itself, and any test that reads the suite\'s sources', () => {
   assert.deepEqual(pick('test/a.test.mjs', 'docs/other.md'), { tests: ['test/a.test.mjs'], unread: ['docs/other.md'] });
+  const repo = {
+    'lib/x.mjs': 'export const x = 1;\n',
+    'test/x.test.mjs': "import { x } from '../lib/x.mjs';\n",
+    'test/lint.test.mjs': `${ROOT_LINE}\nfor (const f of readdirSync(join(ROOT, 'test'))) check(f);\n`,
+  };
+  const cov = coverage(Object.keys(repo), (p) => repo[p] ?? null);
+  assert.deepEqual(selectTests(['test/x.test.mjs'], cov).tests, ['test/lint.test.mjs', 'test/x.test.mjs']);
+  assert.deepEqual(selectTests(['lib/x.mjs'], cov).tests, ['test/x.test.mjs'], 'reading a test is not running what it imports');
 });
 
 test('the full suite runs for what every test stands on, for code no test reaches, and for the selector itself', () => {
@@ -73,7 +81,7 @@ test('the full suite runs for what every test stands on, for code no test reache
   assert.deepEqual(pick('test/fixtures/helper.mjs'), { full: 'test/fixtures/helper.mjs is what every test runs on' });
   assert.deepEqual(pick('bin/orphan.mjs'), { full: 'no test names bin/orphan.mjs' });
   assert.deepEqual(pick('hooks/hooks.json'), { full: 'no test names hooks/hooks.json' });
-  assert.deepEqual(pick('bin/swf-test-select.mjs'), { full: 'bin/swf-test-select.mjs is what every test runs on' });
+  for (const self of ['bin/swf-test-select.mjs', 'bin/swf-cli.mjs', 'bin/swf-profile.mjs']) assert.deepEqual(pick(self), { full: `${self} is what every test runs on` });
 });
 
 test('a deleted module still selects the tests that import it', () => {
@@ -135,7 +143,10 @@ test('the CLI picks the tests for what a branch changed since its base, uncommit
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), 'test/a.test.mjs\ntest/docs.test.mjs');
 
+  git(wt, 'rm', '--quiet', 'test/b.test.mjs');
+  assert.equal(runScript(CLI, [wt, '--base', 'origin/main']).stdout.trim(), 'test/a.test.mjs\ntest/docs.test.mjs', 'a deleted test is not handed to node --test');
+
   writeFileSync(join(wt, 'package.json'), '{}\n');
   assert.equal(runScript(CLI, [wt, '--base', 'origin/main']).stdout.trim(), 'full suite: package.json is what every test runs on');
-  assert.equal(runScript(CLI, [wt, '--base', 'no-such-ref']).stdout.trim(), 'full suite: no merge base with no-such-ref');
+  assert.equal(runScript(CLI, [wt, '--base', 'no-such-ref']).stdout.trim(), 'full suite: no diff against no-such-ref');
 });

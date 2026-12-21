@@ -9,18 +9,18 @@
 //
 // A test covers a file when, from the test file, through what it imports and the scripts it names, some file's text
 // names it: its basename (`'swf-card.mjs'`, `'SKILL.md'`), or its top-level folder as a quoted path part (`'skills'`,
-// `'rules/`), which is how the suite reads folders it walks. Text is matched raw, comments included, so a guess errs
-// towards running more. A change the pick can't place, or one to what every test runs on, runs the full suite.
+// `'rules/`), which is how the suite reads folders it walks. Code is matched with its comments stripped; other text
+// raw. A change the pick can't place, or one to what every test runs on, runs the full suite.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { globToRegExp, isMain } from './swf-cli.mjs';
 import { git, profiledBase, originDefault } from './swf-profile.mjs';
 
 export const TEST_GLOB = 'test/**/*.test.mjs';
 
-// What every test runs on, and this script, whose own mistakes would hide in a pick it made.
-export const FULL_SUITE_PATHS = ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc', 'test/fixtures/**', 'test/*.mjs', 'bin/swf-test-select.mjs'];
+// What every test runs on, and this script and what it imports, whose mistakes would hide in a pick it made.
+export const FULL_SUITE_PATHS = ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc', 'test/fixtures/**', 'test/*.mjs', 'bin/swf-test-select.mjs', 'bin/swf-cli.mjs', 'bin/swf-profile.mjs'];
 
 // Files no test can execute: when no test reads one, its change needs no test.
 const TEXT = /\.(md|txt|svg|png|jpe?g|gif|webp)$/i;
@@ -161,7 +161,6 @@ export function coverage(files, read, { tests = TEST_GLOB } = {}) {
     if (!byBase.has(base)) byBase.set(base, []);
     byBase.get(base).push(f);
     if (f.includes('/')) tops.add(f.slice(0, f.indexOf('/')));
-    if (testRe.test(f)) continue;
     for (let dir = posix.dirname(f); dir !== '.'; dir = posix.dirname(dir)) {
       if (!byDir.has(dir)) byDir.set(dir, []);
       byDir.get(dir).push(f);
@@ -175,10 +174,8 @@ export function coverage(files, read, { tests = TEST_GLOB } = {}) {
     const text = SOURCE.test(file) ? stripComments(raw) : raw;
     const named = new Set();
     const walk = new Set();
-    const add = (p) => {
-      if (isTest(p)) return;
-      (SOURCE.test(p) ? walk : named).add(p);
-    };
+    // Another test is read, not run: a test that reads the suite's sources covers them, never what they import.
+    const add = (p) => (SOURCE.test(p) && !isTest(p) ? walk : named).add(p);
     // A folder's files are read, not run: what runs one of them names it by basename.
     const inFolder = (dir) => {
       for (const p of byDir.get(dir) ?? []) named.add(p);
@@ -196,7 +193,7 @@ export function coverage(files, read, { tests = TEST_GLOB } = {}) {
     cache.set(file, result);
     return result;
   };
-  // Each test's map is covered file → the file that named it, so `--why` can show the chain.
+  // Each test's map is covered file → the file that named it, so `why` can show the chain.
   const covered = new Map();
   for (const test of testFiles) {
     const queue = [test];
@@ -261,8 +258,10 @@ function resolveBase(root, base) {
 // rename. Against the tip, not the merge base, so a branch behind its base also runs what the base changed since.
 export function changedFiles(root, base) {
   if (!git(root, ['merge-base', base, 'HEAD'])) return null;
+  const diff = git(root, ['-c', 'core.quotepath=off', 'diff', '--name-status', '-M', base]);
+  if (diff === null) return null;
   const out = new Set();
-  for (const line of lines(git(root, ['-c', 'core.quotepath=off', 'diff', '--name-status', '-M', base]))) for (const p of line.split('\t').slice(1)) out.add(p);
+  for (const line of lines(diff)) for (const p of line.split('\t').slice(1)) out.add(p);
   for (const p of lines(git(root, ['-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard']))) out.add(p);
   return [...out].sort();
 }
@@ -271,7 +270,7 @@ export function pick(root, { base, tests = TEST_GLOB } = {}) {
   const ref = resolveBase(root, base);
   if (!ref) return { full: 'no base branch to compare with' };
   const changed = changedFiles(root, ref);
-  if (!changed) return { full: `no merge base with ${ref}` };
+  if (!changed) return { full: `no diff against ${ref}` };
   const files = [...new Set([...lines(git(root, ['-c', 'core.quotepath=off', 'ls-files', '--cached', '--others', '--exclude-standard'])), ...changed])];
   const read = (p) => {
     try {
@@ -280,7 +279,10 @@ export function pick(root, { base, tests = TEST_GLOB } = {}) {
       return null;
     }
   };
-  return { base: ref, changed, ...selectTests(changed, coverage(files, read, { tests })) };
+  const result = selectTests(changed, coverage(files, read, { tests }));
+  // A deleted or renamed-away test is picked so what covers it runs, but node --test can't run its old path.
+  if (result.tests) result.tests = result.tests.filter((t) => existsSync(join(root, t)));
+  return { base: ref, changed, ...result };
 }
 
 function parseArgs(argv) {
