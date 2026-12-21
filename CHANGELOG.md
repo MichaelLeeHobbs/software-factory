@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-- **The pre-PR review checks for failures reported as success** (#355). This was the nightly's latest repeated finding: code that hits a failure and then reports an exit 0, an OK verdict, an empty list or nothing, so "nothing there" reads the same as "couldn't look". The repeated-findings block in `rules/on-demand/review.md` gains a fifth line that has the reviewer follow each failure path to what it shows. `finding-checks.md` gains the class's row, so the nightly tracks whether the count falls, plus three `no-restricted-syntax` entries for the part lint can decide: a `catch` or `.catch` that returns `[]`, `{}`, `true` or `{ ok: true }` or is empty, and exit 0 from a catch.
+- **The pre-PR review checks for failures reported as success** (#355). This was the nightly's latest repeated finding: code that hits a failure and then reports an exit 0, an OK verdict, an empty list or nothing, so "nothing there" reads the same as "couldn't look". The repeated-findings block in `rules/on-demand/review.md` gains a fifth line that has the reviewer follow each failure path to what it shows. `finding-checks.md` gains the class's row, so the nightly tracks whether the count falls, plus three `no-restricted-syntax` entries for the part lint can decide: a `catch` or `.catch` that returns `[]`, `{}`, `true` or `{ ok: true }`, an empty `.catch`, and exit 0 from a catch. They run in the shared and config folders too.
 
 By hand: nothing.
 
