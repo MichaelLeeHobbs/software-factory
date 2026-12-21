@@ -1,6 +1,6 @@
 # Manager ledger
 
-Every manager owns one file, `<ledger home>/<YYYY-MM-DD>/<slug>.md` (ledger home and slug: SKILL.md). It is the manager's whole memory: tomorrow's manager knows only what's written in the ledgers plus `list_sessions`, and an auto-compaction loses nothing that's in the file. Write it as you go, once per turn that changes something, not at the end of the day.
+Every manager owns one file, `<ledger home>/<YYYY-MM-DD>/<slug>.md` (ledger home and slug: SKILL.md). It is the manager's whole memory: tomorrow's manager knows only what's written in the ledgers plus `get_session` on the ids they hold, and an auto-compaction loses nothing that's in the file. Write it as you go, once per turn that changes something, not at the end of the day.
 
 **Read every ledger, write only your own.** Another manager's rows change only when that manager writes them, or when you carry them into your own file under the rules in [handover.md](handover.md).
 
@@ -26,6 +26,13 @@ type: general
 | - postmortem: flaky-login-test | - | | | human | doc | blocked | | 11:12 | decision 3; about [flaky-login-test](#local_…); corrected 2026-12-05T21:40:03.551Z, 2026-12-06T16:48:09Z in local_0a1b2c…, 2026-12-06T17:02:41.118Z |
 | APP-1002 Vendor feed format | app | [app-1002](#local_…) | | outside | doc | waiting outside | | 11:20 | vendor support ticket; answer expected 2026-12-09 |
 | APP-1010 Add export button | app | [app-1010](#local_…) | | claude | pr | queued | | 11:30 | queue 1 |
+
+## Sessions
+
+| Role | Session | Title | Seen |
+| --- | --- | --- | --- |
+| global | local_7d2e… | Manager: global | 09:12 |
+| scoped reports | local_93ab… | Manager: reports | 10:02 |
 
 ## Queue
 
@@ -72,9 +79,19 @@ told 11:30
 - (empty until handover; see handover.md)
 ```
 
-`swf-manager-ledger.mjs create` writes the title line, the header and the empty Runs table; add the other sections as you need them. Its `open` and `can-archive` commands read the Runs table by its header row, so keep the `State` column and the table under `## Runs`. The header's four `key: value` lines are what other managers read to tell whose file it is: `owner` is your own session id (from `list_sessions` or `get_session`), `type` is `general`, `scoped`, `send-it` or `global`. Leave out empty sections.
+`swf-manager-ledger.mjs create` writes the title line, the header and the empty Runs table; add the other sections as you need them. Its `open` and `can-archive` commands read the Runs table by its header row, so keep the `State` column and the table under `## Runs`. The header's four `key: value` lines are what other managers read to tell whose file it is: `owner` is your own session id, the one you passed to `create`, so your id is never looked up again; `type` is `general`, `scoped`, `send-it` or `global`. Leave out empty sections.
 
-An `[ask <id> <kind> <option ids> v<version>]` tag on a pending decision (or in a who `human` row's Notes, after the reason) ties it to its asks-page document ([asks-page.md](asks-page.md)); it moves with the line when the row is carried, and it is what the page's answers are checked against. A pending decision you may take yourself once `manager.pickStandsAfter` passes ([runs.md](runs.md#picks-that-stand)) ends its tag with `reversible <UTC time asked>`: `[ask a7f3c1 choice a,b v1 reversible 2026-12-06T10:00:00Z]`. Card titles are the tracker's titles, unparaphrased. Session links use the real `local_…` id from `start_session` or `list_sessions`. Record the worktree path from `get_session` when you first see it; the archive checks need it. A row carried from another ledger ends its Notes with `from <date>/<slug>`; a run another session started and you adopted (runs.md section 4) has Notes `started elsewhere by <sender's title>`, and is otherwise your own child's row.
+An `[ask <id> <kind> <option ids> v<version>]` tag on a pending decision (or in a who `human` row's Notes, after the reason) ties it to its asks-page document ([asks-page.md](asks-page.md)); it moves with the line when the row is carried, and it is what the page's answers are checked against. A pending decision you may take yourself once `manager.pickStandsAfter` passes ([runs.md](runs.md#picks-that-stand)) ends its tag with `reversible <UTC time asked>`: `[ask a7f3c1 choice a,b v1 reversible 2026-12-06T10:00:00Z]`. Card titles are the tracker's titles, unparaphrased. Session links use the real `local_…` id from `start_session`, or from a lookup ([below](#looking-up-sessions)). Record the worktree path from `get_session` when you first see it; the archive checks need it. A row carried from another ledger ends its Notes with `from <date>/<slug>`; a run another session started and you adopted (runs.md section 4) has Notes `started elsewhere by <sender's title>`, and is otherwise your own child's row.
+
+## Looking up sessions
+
+Every lookup of a session other than a row's child goes by id, and the ids live in the ledger. Children's ids are in their rows; your own is `owner`; every other session you look up (the other managers, a session the human names) gets a **Sessions** row, one per role (`global`, `general`, `scoped <scope>`, `send-it <task>`, or a short name of your own).
+
+1. `node ~/.claude/swf/bin/swf-manager-ledger.mjs lookup-session --owner <your id> --role <role>` prints the ids to try, best first: your recorded row, then the `owner` of today's ledgers of that role (a running manager has one).
+2. `get_session` the first. Live: that's the session. Archived or missing: rerun with `--gone <that id>` (a comma list for several), which drops it from your table and gives the next.
+3. Its `next` says `list_sessions` only when no id is left: one call, unarchived only, a small `limit`, titles starting `Manager`. Record what it finds at once: `record-session --owner <your id> --role <role> --session <local_ id> --title "<title>"` (a new id for a role replaces the old row).
+4. **A lookup by a known id never re-reads the full listing in the same turn.** The one small listing at a new request's scope check (SKILL.md, Scope) is how you learn of a manager started after you; it never replaces a `get_session` on an id you hold.
+
 
 ## Who and Produces
 

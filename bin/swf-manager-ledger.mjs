@@ -8,6 +8,8 @@
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs can-archive (--owner <session id> | --ledger <path>)
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs close-ask --owner <session id> --ask <q-…> --how "answered via <where>" | "superseded by <card or PR>"
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs due-picks --owner <session id> [--now <ISO time>]
+//   node ~/.claude/swf/bin/swf-manager-ledger.mjs record-session --owner <session id> --role <role> --session <id> [--title <t>]
+//   node ~/.claude/swf/bin/swf-manager-ledger.mjs lookup-session --owner <session id> --role <role> [--gone <id>[,<id>…]] [--date D]
 //
 // Prints JSON. Exit 1: bad input or a ledger that can't be written. Exit 2 (can-archive): open rows remain.
 // Exit 3 (create --type global): another owner holds today's global ledger; prints { held: [{ path, slug, owner }] }.
@@ -186,6 +188,7 @@ const splitRow = (line) =>
 export function parseLedger(text) {
   const header = {};
   const rows = [];
+  const sessions = [];
   let section = null;
   let columns = null;
   for (const line of text.split(/\r?\n/)) {
@@ -200,7 +203,7 @@ export function parseLedger(text) {
       if (kv) header[kv[1]] = kv[2].trim();
       continue;
     }
-    if (section !== 'runs' || !line.trim().startsWith('|')) continue;
+    if ((section !== 'runs' && section !== 'sessions') || !line.trim().startsWith('|')) continue;
     const cells = splitRow(line);
     if (!columns) {
       columns = cells.map((c) => c.toLowerCase());
@@ -208,11 +211,22 @@ export function parseLedger(text) {
     }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
     const row = Object.fromEntries(columns.map((c, i) => [c, cells[i] ?? '']));
+    if (section === 'sessions') {
+      const id = sessionId(row.session);
+      if (row.role && id) sessions.push({ role: row.role, session: id, title: row.title ?? '', seen: row.seen ?? '' });
+      continue;
+    }
     if ('state' in row) row.state = row.state.replace(/[*`]/g, '').trim();
     rows.push(row);
   }
-  return { header, rows };
+  return { header, rows, sessions };
 }
+
+// A cell may hold the bare id or a `[title](#local_…)` link.
+const sessionId = (cell) => {
+  const text = String(cell ?? '').replace(/`/g, '').trim();
+  return /#(local_[\w-]+)\)/.exec(text)?.[1] ?? /^(local_[\w-]+|[0-9a-f]{8}-[0-9a-f-]{27})$/i.exec(text)?.[1] ?? null;
+};
 
 export const isOpen = (row) => !CLOSED_STATE.test((row.state ?? '').trim());
 
@@ -322,6 +336,98 @@ export function closeAsk({ home, owner, ask, how, time }) {
   return { path: ledger.path, ask, line };
 }
 
+const SESSIONS_HEAD = ['| Role | Session | Title | Seen |', '| --- | --- | --- | --- |'];
+const cell = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+const roleKey = (role) => kebab(role);
+const headerRole = (h) => roleKey(h.type === 'scoped' || h.type === 'send-it' ? `${h.type} ${h.scope ?? ''}` : h.type);
+export const LISTING_FALLBACK =
+  'list_sessions, unarchived only, with a small limit (titles starting Manager); then record-session the id you find. Never re-read the listing in the same turn.';
+
+function writeSessions(path, sessions) {
+  const text = readFileSync(path, 'utf8');
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.trimEnd().split(/\r?\n/);
+  const table = [...SESSIONS_HEAD, ...sessions.map((s) => `| ${cell(s.role)} | ${s.session} | ${cell(s.title)} | ${cell(s.seen)} |`)];
+  const nextHeading = (from) => {
+    const i = lines.findIndex((l, j) => j > from && /^##\s/.test(l));
+    return i === -1 ? lines.length : i;
+  };
+  const at = lines.findIndex((l) => /^##\s+sessions\s*$/i.test(l));
+  if (at !== -1) {
+    lines.splice(at, nextHeading(at) - at, '## Sessions', '', ...table, '');
+  } else {
+    const runs = lines.findIndex((l) => /^##\s+runs\s*$/i.test(l));
+    const end = runs === -1 ? lines.length : nextHeading(runs);
+    const block = ['## Sessions', '', ...table, ''];
+    if (end === lines.length) lines.push('', ...block);
+    else lines.splice(end, 0, ...block);
+  }
+  while (!lines.at(-1)?.trim()) lines.pop();
+  writeFileSync(path, lines.join(eol) + eol);
+}
+
+function ownLedger(home, owner) {
+  if (!owner) throw new UsageError('--owner <session id> is required.');
+  const ledger = findLedgers({ home, owner }).at(-1);
+  if (!ledger) throw new UsageError(`No ledger is owned by ${owner}.`);
+  return ledger;
+}
+
+/** Record a session id this manager looked up, one row per role; a new id for a role replaces the old one. */
+export function recordSession({ home, owner, role, session, title, time }) {
+  const ledger = ownLedger(home, owner);
+  const key = roleKey(role);
+  if (!key) throw new UsageError('--role names whose id this is: global, general, scoped <scope>, send-it <task>, or another short name.');
+  if (key === 'self') throw new UsageError("Your own id is the ledger header's owner line; lookup-session --role self reads it.");
+  const id = sessionId(session);
+  if (!id) throw new UsageError(`--session must be a local_… id or a session uuid, got "${session}".`);
+  const entry = { role: String(role).trim(), session: id, title: title ?? '', seen: time };
+  const sessions = ledger.sessions.filter((s) => roleKey(s.role) !== key);
+  writeSessions(ledger.path, [...sessions, entry]);
+  return { path: ledger.path, ...entry };
+}
+
+/**
+ * The ids to `get_session` for a role, best first: the caller's own Sessions rows, then the owners of that day's
+ * ledgers of that role. Only one global manager runs, and it may be yesterday's, so `global` also reads earlier
+ * days, newest first; without --owner that is how a starting Global manager finds a running one. `gone` ids
+ * (get_session said archived or missing) are dropped from the caller's table and skipped; with nothing left,
+ * `next` is the one small listing.
+ */
+export function lookupSession({ home, owner, role, date, gone = [] }) {
+  const key = roleKey(role);
+  if (!key) throw new UsageError('--role is required.');
+  const ledger = owner ? ownLedger(home, owner) : null;
+  if (!ledger && key === 'self') throw new UsageError('--role self needs --owner.');
+  const dead = new Set(gone);
+  const recorded = ledger?.sessions ?? [];
+  const forgot = recorded.filter((s) => dead.has(s.session));
+  if (forgot.length) writeSessions(ledger.path, recorded.filter((s) => !dead.has(s.session)));
+  const candidates = [];
+  const add = (c) => {
+    if (c.session && !dead.has(c.session) && !candidates.some((x) => x.session === c.session)) candidates.push(c);
+  };
+  if (key === 'self') {
+    add({ session: ledger.header.owner, source: 'ledger header', title: ledger.header.title ?? '' });
+  } else {
+    for (const s of recorded) if (roleKey(s.role) === key) add({ session: s.session, source: 'recorded', title: s.title });
+    const days = key === 'global' ? dateFolders(home).filter((d) => d <= date).reverse() : [date];
+    for (const d of days) {
+      for (const l of readLedgers(join(home, d), d)) {
+        if (l.header.owner && l.header.owner !== owner && headerRole(l.header) === key) {
+          add({ session: l.header.owner, source: `ledger ${d}/${l.slug}`, title: l.header.title ?? '' });
+        }
+      }
+    }
+  }
+  return {
+    role,
+    candidates,
+    forgot: forgot.map((s) => s.session),
+    next: candidates.length ? `get_session ${candidates[0].session}` : LISTING_FALLBACK,
+  };
+}
+
 const DURATION = /^(\d+)(m|h|d)$/;
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 
@@ -383,6 +489,11 @@ export function duePicks({ home, owner, config, now }) {
   return result;
 }
 
+function clock() {
+  const now = new Date();
+  return [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const opts = {};
@@ -427,10 +538,15 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
         err(`Refused: ${result.open.length} open row(s): ${result.open.map((r) => r.card || r.session || '?').join('; ')}. Hand them to a general manager first (references/handover.md).`);
         return EXIT_OPEN_ROWS;
       }
-      case 'close-ask': {
-        const now = new Date();
-        const time = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
-        print(closeAsk({ home, owner: opts.owner, ask: opts.ask, how: opts.how, time }));
+      case 'close-ask':
+        print(closeAsk({ home, owner: opts.owner, ask: opts.ask, how: opts.how, time: clock() }));
+        return 0;
+      case 'record-session':
+        print(recordSession({ home, owner: opts.owner, role: opts.role, session: opts.session, title: opts.title, time: clock() }));
+        return 0;
+      case 'lookup-session': {
+        const gone = (opts.gone ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+        print(lookupSession({ home, owner: opts.owner, role: opts.role, date, gone }));
         return 0;
       }
       case 'due-picks': {
@@ -442,7 +558,9 @@ export function main(argv, env = process.env, out = (s) => process.stdout.write(
         return 0;
       }
       default:
-        throw new UsageError('Usage: swf-manager-ledger.mjs home | name | create | open | can-archive | close-ask | due-picks (see the file header).');
+        throw new UsageError(
+          'Usage: swf-manager-ledger.mjs home | name | create | open | can-archive | close-ask | due-picks | record-session | lookup-session (see the file header).',
+        );
     }
   } catch (e) {
     err(e.message);
