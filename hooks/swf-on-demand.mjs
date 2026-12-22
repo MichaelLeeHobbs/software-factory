@@ -3,6 +3,9 @@
 // shows the harness dropped the delivery (#203). PreToolUse delivers, a
 // `refuse` rule as the reason for refusing that call once (#180);
 // PostToolUse delivers a rule that waits on the call's result (a Jira transition to a finish status, a big output).
+// UserPromptSubmit gives a headless `claude -p` reviewer the review checks its brief lacks (#413). It runs in the
+// reviewer's own session, where the whole brief can be read however the command passed it, and not on the command that
+// starts it: auto mode can deny a call whose input a hook changed.
 // Any error lets the call through with nothing added: this hook runs on every shell call, file read, search and write, listing, and session or subagent start.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -26,6 +29,26 @@ const ruleBody = (rule) =>
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+// The block for a reviewer's brief, without the rest of the rule, which tells the one who writes the brief to put it there.
+const reviewChecks = () => {
+  const block = ruleBody('review').split('\n').filter((line) => line.startsWith('>')).map((line) => line.replace(/^> ?/, '')).join('\n');
+  return `These checks are part of your brief. They add to what you look for. Where the brief or the repo's own review step says otherwise (what to review, what you may do, the form of your answer), that wins.\n\n${block}`;
+};
+
+// Claude Code documents neither variable. The first is 0 in a `claude -p` run and 1 in a session someone can answer;
+// the second is inherited, so a run a desktop session starts reads as the desktop app.
+const isHeadlessRun = (env) => env.CLAUDE_CODE_SESSION_ATTENDED === '0' || env.CLAUDE_CODE_ENTRYPOINT === 'sdk-cli';
+
+// Only a run's first prompt is its brief: a resumed run is sent answers, and findings to fix.
+function checkPrompt(input, env) {
+  if (!isHeadlessRun(env)) return null;
+  const { state, save } = hookState(HOOK, `${input.session_id ?? 'none'}-main`);
+  if (state.briefed) return null;
+  const [hit] = rulesToDeliver({ name: input.hook_event_name, input: { prompt: input.prompt } });
+  save({ ...state, briefed: true, sent: [...(state.sent ?? []), ...(hit ? [hit[0]] : [])] });
+  return hit ? { hookEventName: input.hook_event_name, additionalContext: `${deliveryHeader(...hit)}\n\n${reviewChecks()}` } : null;
+}
 
 // The harness swaps a shell output it saved to a file (persistedOutputPath) for a preview of about this length. A saved
 // Grep or MCP result carries no such mark, so it measures at its full size.
@@ -94,7 +117,7 @@ function settle(state, input) {
   for (const rule of again) resent[rule] = (resent[rule] ?? 0) + 1;
   if (lost.size) log(HOOK, `not delivered: ${[...lost].join(', ')}; will send again: ${again.join(', ') || 'none, at the cap'}`);
   const current = (state.pending ?? []).filter((p) => p.id === input.tool_use_id);
-  return { sent: (state.sent ?? []).filter((rule) => !again.includes(rule)), pending: [...current, ...open], resent };
+  return { ...state, sent: (state.sent ?? []).filter((rule) => !again.includes(rule)), pending: [...current, ...open], resent };
 }
 
 export function check(input) {
@@ -102,7 +125,11 @@ export function check(input) {
   const key = `${input.session_id ?? 'none'}-${input.agent_id ?? 'main'}`;
   const call = { name: input.tool_name, input: input.tool_input };
   // Compaction can summarise a delivered rule away, so the session gets each rule again.
-  if (event === 'SessionStart') hookState(HOOK, key).save({ sent: [] });
+  if (event === 'SessionStart') {
+    const { state, save } = hookState(HOOK, key);
+    save({ sent: [], briefed: state.briefed });
+  }
+  if (event === 'UserPromptSubmit') return checkPrompt(input, process.env);
   if (event !== 'PreToolUse' && event !== 'PostToolUse') return null;
   const { state: before, save } = hookState(HOOK, key);
   const state = settle(before, input);
@@ -111,7 +138,7 @@ export function check(input) {
   const fresh = hits.filter(([rule]) => !sent.has(rule));
   const track = typeof input.tool_use_id === 'string' && transcriptOf(input) !== null;
   const added = track ? fresh.map(([rule]) => ({ rule, id: input.tool_use_id, at: Date.now() })) : [];
-  const next = { sent: [...sent, ...fresh.map(([rule]) => rule)], pending: [...(state.pending ?? []), ...added], resent: state.resent ?? {} };
+  const next = { ...state, sent: [...sent, ...fresh.map(([rule]) => rule)], pending: [...(state.pending ?? []), ...added], resent: state.resent ?? {} };
   const saved = fresh.length || state !== before ? save(next) : true;
   if (!fresh.length) return null;
   // Refusing without a saved state would refuse every retry, so then the rule only arrives as context.

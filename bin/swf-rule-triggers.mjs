@@ -341,12 +341,27 @@ const FIXES_A_REVIEW = /^\W*(?:re-?)?(?:fix|build|apply|address|implement|plan|w
 // "diff" anywhere, or "review one commit"; a bare "commit" would match every brief that says "do not commit".
 const REVIEWS_A_CHANGE = /\bdiff\b|\breview(?:ing)? (?:\w+ )?commits?\b/i;
 
-// A subagent started to review a change whose brief lacks the checks (issue #257).
+// A headless brief has no description, so its opening says what the job is: a reviewer is named or a review asked for
+// before any other job is, and what follows isn't a review that already happened ("review findings", "the review of x found").
+const OPENING = 300;
+const OPENS_A_REVIEW = /^([\s\S]*?)\breview(?:er|ing)?\b([\s\S]{0,80})/i;
+const OTHER_JOB = /\b(?:re-?)?(?:fix(?:es|ing)?|build(?:er|ing)?|appl(?:y|ying)|address(?:ing)?|implement(?:er|ing)?|writ(?:e|er|ing)|judge|scor(?:e|ing))\b/i;
+const PAST_REVIEW = /^\W*(?:findings?|comments?|fix(?:es)?|notes|results?|feedback)\b|\bfound\b/i;
+function opensAReview(prompt) {
+  const [, before, rest] = OPENS_A_REVIEW.exec(prompt.trimStart().slice(0, OPENING)) ?? [];
+  return before !== undefined && !OTHER_JOB.test(before) && !PAST_REVIEW.test(rest);
+}
+
+// What starts a review of a change with a brief that lacks the checks: an agent call (issue #257), or the prompt a
+// headless `claude -p` run was given, which its own UserPromptSubmit hook passes here (issue #413). Else null.
 function bareReviewBrief({ name, input }) {
-  if (name !== 'Agent' && name !== 'Task') return false;
+  const isPrompt = name === 'UserPromptSubmit';
+  if (!isPrompt && name !== 'Agent' && name !== 'Task') return null;
   const description = String(input?.description ?? '');
   const prompt = String(input?.prompt ?? '');
-  return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
+  const isReview = isPrompt ? opensAReview(prompt) : /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description);
+  if (!isReview || !REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) || prompt.includes(REVIEW_CHECKS)) return null;
+  return isPrompt ? 'claude -p review' : `${name} review`;
 }
 
 // An agent or session start that leaves out its model or its effort, so it would run at whatever its parent does (#390).
@@ -509,7 +524,7 @@ export const RULES = {
     refuse: true,
   },
   'tool-facts': { call: cantClaim },
-  review: { call: (c) => (bareReviewBrief(c) ? `${c.name} review` : null), refuse: true },
+  review: { call: bareReviewBrief, refuse: true },
   'machine-load': {
     call: (c) => {
       const text = c.name === 'Write' ? c.input?.content : shellCommand(c);
