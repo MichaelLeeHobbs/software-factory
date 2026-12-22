@@ -388,8 +388,8 @@ export function contextCeiling(projectsDir, config = {}) {
   let settings;
   try {
     settings = JSON.parse(readFileSync(join(dirname(projectsDir), 'settings.json'), 'utf8'));
-  } catch {
-    return DEFAULT_CEILING;
+  } catch (e) {
+    return e.code === 'ENOENT' ? DEFAULT_CEILING : { ...DEFAULT_CEILING, source: "the default, since the Claude Code settings couldn't be read" };
   }
   const windows = [settings, ...Object.values(settings?.modelSettings ?? {})].map((s) => s?.autoCompactWindow).filter(isTokens);
   return windows.length ? { tokens: Math.max(...windows), source: 'autoCompactWindow in the Claude Code settings' } : DEFAULT_CEILING;

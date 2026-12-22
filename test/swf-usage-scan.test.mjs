@@ -605,7 +605,7 @@ test('the ceiling is the config key, else the largest auto-compact window set, e
   assert.equal(ceiling(), 300_000);
   assert.equal(ceiling({ maintenance: { contextCeiling: 220_000 } }), 220_000);
   settings('{ not json');
-  assert.equal(ceiling(), 200_000);
+  assert.deepEqual(contextCeiling(projects), { tokens: 200_000, source: "the default, since the Claude Code settings couldn't be read" });
   assert.throws(() => ceiling({ maintenance: { contextCeiling: '300k' } }), /contextCeiling must be a positive number of tokens, not "300k"/);
 });
 
