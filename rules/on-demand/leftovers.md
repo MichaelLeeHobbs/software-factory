@@ -13,7 +13,7 @@ List what the card asked for that isn't done (go through its description and eve
 
 A card request that survives also decides the PR: it closes the card only once the rest is on that follow-up card; otherwise it says `Part of` and the card stays open (`swf:verbs`, "Closing a card"). If the PR you just opened says otherwise, fix its body now.
 
-What survives goes on that card: assign it to the human, name the closing card and PR in its description, and link the two (say so if the link fails). Nothing left: say that. Every leftover ends fixed or on that card. A comment on a closing card, "for the next change" or "noted in the PR" is not an owner; nobody reads those again. Parked ideas are the one exception, since they aren't work that has to happen.
+What else survives goes on that follow-up card: assign it to the human, name the closing card and PR in its description, and link the two (say so if the link fails). Nothing left: say that. Every leftover ends fixed, on that card, or, for a card request, on its own card left open with a comment saying what is left. A comment on a closing card, "for the next change" or "noted in the PR" is not an owner; nobody reads those again. Parked ideas are the one exception, since they aren't work that has to happen.
 
 ## A step that waits on a condition
 

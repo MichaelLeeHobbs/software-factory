@@ -63,7 +63,7 @@ Only for: the brief's **Stop and ask** items, an irreversible action (a data del
 
 ## 7. Close out
 
-- Move each card only once its PR is merged and, where `main deploys` is `prod` or `staging`, [the deploy check](../full-send/references/merge-gate.md#deploy-check)'s evidence `comment` is on it; then `close <key> done` (with `finish: review` that lands it in Review, which is finished), read it back, and `release` it. Until then it stays in progress, keeps its claim, and the report says what it waits on (an open PR, a merge yes, a deploy).
+- Move each card only once its PR is merged and, where `main deploys` is `prod` or `staging`, [the deploy check](../full-send/references/merge-gate.md#deploy-check)'s evidence `comment` is on it; then, as [Closing a card](../verbs/SKILL.md#closing-a-card) allows, `close <key> done` (with `finish: review` that lands it in Review, which is finished), read it back, and `release` it. Until then it stays in progress, keeps its claim, and the report says what it waits on (an open PR, a merge yes, a deploy).
 - Close the epic only after every child is finished. A child the human agreed to drop is noted in the brief.
 - Leftovers follow `~/.claude/swf/on-demand/leftovers.md`: do it now if you can, otherwise `file` at most one follow-up with a checklist, `assign` it to the human, name the closing card and PR, and `link` it.
 - Update the [overview page](../plan-overview/SKILL.md#during-the-build) a last time, when the brief names one.
