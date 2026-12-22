@@ -1,7 +1,6 @@
 // The daily update check's network half, started detached by session-start.mjs so a slow network never
 // holds up a session: asks GitHub for main's plugin.json and saves the version for the next session start.
-// The repo is private, so an anonymous download fails; this calls `gh api` with the person's own login,
-// the one tool the README's Install step already has them sign in with (decision on issue #47).
+// It calls `gh api` with the person's own login, as the README's Upgrading section says (decision on issue #47).
 // Not logged in, no gh, offline: the error is saved, nothing is shown, and it tries again tomorrow.
 import { spawnSync } from 'node:child_process';
 import { toolCommand } from '../bin/swf-cli.mjs';

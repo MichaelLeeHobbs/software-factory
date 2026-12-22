@@ -4,6 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
+- **The install steps are written for a public repo.** The README drops the invite step and the token note, so Install is five steps instead of six, and says the daily check for a new release needs a `gh` login. `CLAUDE.md` and a comment in `hooks/update-fetch.mjs` no longer call the repo private or invite-only, and the Windows Defender doc loses two machine-specific notes.
 - **You can test whether a rule earns its place** (#421). [evals/README.md](evals/README.md) has the method: run the same cases with a section of the always-loaded rules and without it, drop a text only when it loses facts the human needs, and let the human pick from blind pairs under a rule fixed beforehand. `evals/section-use.mjs` lists the sections by size and by how many recent sessions did the work each covers. `evals/section-arms.mjs` runs the arms. `evals/blind-pairs.mjs` builds the page, which never holds an arm's name or the key, and scores the picks. The end-of-turn eval takes `--section <file>`, so a wording is scored without editing `rules.md`. All of it is repo-only: nothing new is installed.
 - **Closing messages change for everyone who has the plugin: what waits on you now comes last** (#420). Every session's end-of-turn message now reads **Done**, **New cards**, **Where we stand**, then **Waiting on you**, so the asks are where you finish reading. What you'll notice:
   - The block opens with **Safe to archive:** Yes or No, and what stops it.

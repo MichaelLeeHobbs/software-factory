@@ -24,7 +24,7 @@ CI is off while the repo is private: the `test` workflow (`.github/workflows/tes
 
 ## Rules for this repo
 
-- **Invite-only and portable.** Friends and coworkers are invited to this repo, so nothing employer-specific goes in: no company or product names, boards, people, cloud accounts, hostnames or internal repo notes. Examples use placeholders (`acme/app`, `APP`). Employer layers live in their own private plugins on top of this one.
+- **Public and portable.** Anyone can read this repo and install from it, so nothing employer-specific goes in: no company or product names, boards, people, cloud accounts, hostnames or internal repo notes. Examples use placeholders (`acme/app`, `APP`). Employer layers live in their own private plugins on top of this one.
 - **Follow [rules/rules.md](rules/rules.md)** (and [rules/windows.md](rules/windows.md) on Windows), the same files the install script places in `~/.claude/swf/`.
 - **Always-loaded files stay slim.** `rules/rules.md` and `rules/windows.md` load in every session and every subagent, so each line costs on every turn:
   - Write rules the agent must follow, in the fewest words that keep the meaning. A reason stays only when it changes what the agent does in a case the rule doesn't name; no evidence, anecdotes, stats or persuasion.

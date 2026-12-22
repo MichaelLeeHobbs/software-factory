@@ -8,9 +8,7 @@ It packages three things:
 - **Shared rules** ([rules/rules.md](rules/rules.md), plus [rules/windows.md](rules/windows.md) on Windows), loaded in every session and subagent through your global `CLAUDE.md`: reuse before you write, comments that defend rather than describe, corrections that become checks, one fresh-context review before each PR, and the end-of-turn block. Rules needed only at certain moments (leftovers, dependencies, UI, tests, repo config, briefing a review, big outputs, tool facts) live in [rules/on-demand/](rules/on-demand/), and a hook adds each to the session's context when a tool call reaches its moment.
 - **Adapters** for where the work lives. Trackers: Jira and GitHub issues. Hosts: Bitbucket and GitHub. Skills call adapter verbs (create a card, open a PR, wait for CI); a short profile in each repo's `CLAUDE.md` picks the adapters and says how to verify a change, where safe seed data comes from and which benchmarks exist. See [docs/profile.md](docs/profile.md).
 
-The repo is private and shared by invite.
-
-**New here?** [Install it](#install-by-invite), then type `/swf:start` in Claude Code. It checks your setup and walks you through the sessions to start, the flow and the merge words, one short step at a time. `/swf:help` lists every skill.
+**New here?** [Install it](#install), then type `/swf:start` in Claude Code. It checks your setup and walks you through the sessions to start, the flow and the merge words, one short step at a time. `/swf:help` lists every skill.
 
 ## The flow
 
@@ -78,12 +76,11 @@ Type `/swf:help` in Claude Code for every skill, grouped, with one line on what 
 
 `swf:full-send` is modelled on [tstack](https://github.com/t3dotgg/tstack) (MIT).
 
-## Install (by invite)
+## Install
 
-You need Claude Code, Node 22 or later, git, and access to this repo.
+You need Claude Code, Node 22 or later, and git. The repo is public, so installing needs no GitHub login.
 
-1. **Accept the invite.** You'll get a GitHub collaborator invite to `MichaelLeeHobbs/software-factory`. Accept it, and make sure git can reach private GitHub repos on your machine (for example `gh auth login`, then `gh auth setup-git`).
-2. **Add the marketplace and the plugin.** In Claude Code:
+1. **Add the marketplace and the plugin.** In Claude Code:
 
    ```
    /plugin marketplace add MichaelLeeHobbs/software-factory
@@ -91,7 +88,7 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    ```
 
    To update later, see [Upgrading](#upgrading).
-3. **Install the shared files.** Run the install script from the marketplace copy Claude Code just cloned. macOS, Linux or Git Bash:
+2. **Install the shared files.** Run the install script from the marketplace copy Claude Code just cloned. macOS, Linux or Git Bash:
 
    ```sh
    node ~/.claude/plugins/marketplaces/software-factory/scripts/install.mjs
@@ -103,8 +100,8 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    node "$HOME\.claude\plugins\marketplaces\software-factory\scripts\install.mjs"
    ```
 
-   It copies `rules.md` (and `windows.md` on Windows), the on-demand rules into `~/.claude/swf/` (`on-demand/` for the latter) and the helper scripts into `~/.claude/swf/bin/`, copies the swf pages into `~/.claude/swf/pages/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. It writes nowhere else: other plugins' folders, `~/.claude/bin` included, belong to those plugins, and no factory step creates, edits or removes anything in them. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each task that is on by default, and Claude, running it in the desktop app, creates those with the scheduled-tasks tool and reruns the script, which then keeps the prompts current. Optional tasks are created only when you opt in. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. It's idempotent: rerun it after every update ([Upgrading](#upgrading)). The script exits 3 when something needs you: the rules not yet imported (step 4), an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
-4. **Import the rules** in your global `~/.claude/CLAUDE.md`. This is required: sessions and subagents get the factory rules only through it, and the install script exits 3 (IMPORT) until it's there.
+   It copies `rules.md` (and `windows.md` on Windows), the on-demand rules into `~/.claude/swf/` (`on-demand/` for the latter) and the helper scripts into `~/.claude/swf/bin/`, copies the swf pages into `~/.claude/swf/pages/`, sets up the Global manager's folder (`~/.claude/swf/global/`), and keeps the factory's scheduled-task prompts up to date. It writes nowhere else: other plugins' folders, `~/.claude/bin` included, belong to those plugins, and no factory step creates, edits or removes anything in them. A scheduled task needs registering once in the Claude desktop app: the script prints a REGISTER line for each task that is on by default, and Claude, running it in the desktop app, creates those with the scheduled-tasks tool and reruns the script, which then keeps the prompts current. Optional tasks are created only when you opt in. The nightly maintenance task is on by default; token efficiency is optional; stray-process cleanup is optional and Windows only. It's idempotent: rerun it after every update ([Upgrading](#upgrading)). The script exits 3 when something needs you: the rules not yet imported (step 3), an enabled task still to register, or an installed file you edited (it keeps your copy, writes the new version beside it as `<file>.new` and says so); `--force` replaces it after saving yours as `<file>.bak-<time>`.
+3. **Import the rules** in your global `~/.claude/CLAUDE.md`. This is required: sessions and subagents get the factory rules only through it, and the install script exits 3 (IMPORT) until it's there.
 
    ```
    @~/.claude/swf/rules.md
@@ -112,14 +109,14 @@ You need Claude Code, Node 22 or later, git, and access to this repo.
    ```
 
    (Leave out the second line if you're not on Windows.)
-5. **Add a profile to each repo** you want the factory to work in: a `## Factory profile` block in its `CLAUDE.md` naming the tracker and host. The format and examples are in [docs/profile.md](docs/profile.md). A factory skill that finds no profile stops and offers to add it.
-6. **Take the tour:** start a new session and type `/swf:start`. It rechecks steps 2 to 5 and shows you how to run your day with the factory.
+4. **Add a profile to each repo** you want the factory to work in: a `## Factory profile` block in its `CLAUDE.md` naming the tracker and host. The format and examples are in [docs/profile.md](docs/profile.md). A factory skill that finds no profile stops and offers to add it.
+5. **Take the tour:** start a new session and type `/swf:start`. It rechecks steps 1 to 4 and shows you how to run your day with the factory.
 
 ### Upgrading
 
 swf tells you at session start when to do this: the CLI shows it on screen, and Claude passes it on at the end of its first reply, since the desktop app doesn't show hook messages (a session another session started puts it in its report). `claude -p` and SDK runs stay quiet.
 
-- **A newer release is out:** once a day, in the background, swf asks GitHub for `main`'s version with your own `gh` login (Install step 1), and also looks at the marketplace copy. It says so in up to 3 new sessions a day and never installs anything. Without a `gh` login it learns of a release only once the marketplace copy has it. Turn it off in [Configuration](#configuration) (`updateCheck`).
+- **A newer release is out:** once a day, in the background, swf asks GitHub for `main`'s version through the GitHub CLI with your own login (`gh auth login`), and also looks at the marketplace copy. It says so in up to 3 new sessions a day and never installs anything. Without a `gh` login it learns of a release only once the marketplace copy has it. Turn it off in [Configuration](#configuration) (`updateCheck`).
 - **The shared files lag the plugin:** after a plugin update, every new session prints the exact install command for step 2, with the `By hand:` steps from [CHANGELOG.md](CHANGELOG.md) since your last install, until you run it.
 
 On every machine that has swf, whenever a new version lands on `main`:
@@ -130,13 +127,13 @@ On every machine that has swf, whenever a new version lands on `main`:
    claude plugin marketplace update software-factory
    claude plugin update swf@software-factory
    ```
-2. **Rerun the install script** from Install step 3, or the command the session-start notice prints (the same script, from the installed plugin's own folder, so the files always match the plugin you run). A plugin update doesn't refresh `~/.claude/swf/`, so skipping this leaves new skills calling helper scripts that aren't there. Read every IMPORT, REGISTER, KEPT and BLOCKED line it prints: IMPORT means the rules import is missing (Install step 4), REGISTER a scheduled task to create in the desktop app, KEPT a file you edited, left alone with the new version beside it as `<file>.new`, and BLOCKED something that isn't a file in the way of one. An `orphaned` line is a file the factory no longer ships, left in place for you to delete. A `BY HAND` line is a step a release in between needs from you, from its `By hand:` line in [CHANGELOG.md](CHANGELOG.md). A `REPUBLISH` line names each swf page you published whose copy is now older than the install: say "publish my swf pages" in any session (the Global manager also does it at its next start).
+2. **Rerun the install script** from Install step 2, or the command the session-start notice prints (the same script, from the installed plugin's own folder, so the files always match the plugin you run). A plugin update doesn't refresh `~/.claude/swf/`, so skipping this leaves new skills calling helper scripts that aren't there. Read every IMPORT, REGISTER, KEPT and BLOCKED line it prints: IMPORT means the rules import is missing (Install step 3), REGISTER a scheduled task to create in the desktop app, KEPT a file you edited, left alone with the new version beside it as `<file>.new`, and BLOCKED something that isn't a file in the way of one. An `orphaned` line is a file the factory no longer ships, left in place for you to delete. A `BY HAND` line is a step a release in between needs from you, from its `By hand:` line in [CHANGELOG.md](CHANGELOG.md). A `REPUBLISH` line names each swf page you published whose copy is now older than the install: say "publish my swf pages" in any session (the Global manager also does it at its next start).
 3. **Start new sessions,** even after `/reload-plugins`: the factory rules load only when a session starts, and a running session keeps the version it started with.
 4. **Check it (optional):** `/swf:start setup` in a new session compares the plugin and every shared file with the marketplace copy.
 
 #### Updates without asking (optional)
 
-Claude Code doesn't auto-update plugins from a marketplace outside Anthropic's own unless you turn it on: `/plugin` → Marketplaces → `software-factory` → Enable auto-update. We recommend leaving it off: swf's hooks run on tool calls, and with auto-update a new release runs before you've read what changed. It also covers step 1 only, so when Claude Code says `Plugin updated: swf`, still do steps 2 and 3. Background updates of this private repo need a GitHub token in `GITHUB_TOKEN` or `GH_TOKEN`.
+Claude Code doesn't auto-update plugins from a marketplace outside Anthropic's own unless you turn it on: `/plugin` → Marketplaces → `software-factory` → Enable auto-update. We recommend leaving it off: swf's hooks run on tool calls, and with auto-update a new release runs before you've read what changed. It also covers step 1 only, so when Claude Code says `Plugin updated: swf`, still do steps 2 and 3.
 
 ### Unattended runs in auto mode
 
