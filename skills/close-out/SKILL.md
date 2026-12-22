@@ -11,13 +11,13 @@ metadata:
 
 # Close out a session
 
-The human is about to archive this session. Anything it still owes that lives only in its reports (a Heads up that was really an action, a promise, a comment left behind) is lost with it. Settle each one first.
+The human is about to archive this session. Anything it still owes that lives only in its reports (a line in Done that was really an action, a promise, a comment left behind) is lost with it. Settle each one first.
 
 Card and change steps run with the verbs (see `swf:verbs`).
 
 ## 1. Settle the open items
 
-Run [swf:one-by-one's open-items.md](../one-by-one/references/open-items.md) on this session: gather from all its reports and what it holds, check each live, sort, and walk the open items. Settle what is yours to settle without asking. Fix what the human approves here.
+Run [swf:one-by-one's open-items.md](../one-by-one/references/open-items.md) on this session: gather from all its reports (a report that gives only a count of decisions links the list: read it) and what it holds, check each live, sort, and walk the open items. Settle what is yours to settle without asking. Fix what the human approves here.
 
 ## 2. End
 

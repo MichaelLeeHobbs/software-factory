@@ -12,7 +12,7 @@ import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const read = (...parts) => readFileSync(join(ROOT, ...parts), 'utf8');
 const evalFile = (name) => read('evals', 'end-of-turn', name);
-const LABELS = ['**Waiting on you:**', '**Done:**', '**Heads up:**', '**Where we stand**'];
+const LABELS = ['**Done:**', '**New cards:**', '**Where we stand**', '**Waiting on you**'];
 const HELD_OUT_SKILLS = 5;
 
 const inOrder = (text, labels) => {
@@ -330,7 +330,7 @@ test('the always-loaded rules, the reference file and the gold example name the 
   assert.ok(inOrder(section, LABELS), 'rules.md "Ending a turn"');
   assert.ok(section.includes('references/end-of-turn.md'), 'rules.md points at end-of-turn.md');
   assert.ok(inOrder(read('skills', 'where-we-stand', 'references', 'end-of-turn.md'), LABELS), 'end-of-turn.md');
-  assert.ok(inOrder(evalFile('reference.md'), LABELS.filter((l) => l !== '**Heads up:**')), 'reference.md');
+  assert.ok(inOrder(evalFile('reference.md'), LABELS), 'reference.md');
 });
 
 test('end-of-turn.md keeps the failing report and its passing rewrite, word for word with the eval', () => {

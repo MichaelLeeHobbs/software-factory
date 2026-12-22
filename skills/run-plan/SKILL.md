@@ -81,7 +81,7 @@ When another session started this one, follow [references/parent-session.md](ref
 
 ## Report
 
-In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Waiting on you:** each review, merge or deploy yes left for the human, and each product call the brief didn't settle. **Done:** what was delivered in the epic's terms, including anything not delivered, and each PR as a link with its cards and their states. **Heads up:** anything a deploy needs. How each slice was built, its proof and its review findings stay in the PR description, which also lists each slice's planned model and the one it ran on (with the reason for any change).
+In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Done:** what was delivered in the epic's terms, including anything not delivered, and each PR as a link with its cards and their states. **Waiting on you:** each review, merge or deploy yes left for the human, with anything the deploy needs beside it, and each product call the brief didn't settle. More than five of these are saved on the epic. How each slice was built, its proof and its review findings stay in the PR description, which also lists each slice's planned model and the one it ran on (with the reason for any change).
 
 ## Check
 

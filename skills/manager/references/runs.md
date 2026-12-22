@@ -140,7 +140,7 @@ On "what came back?", "digest", "anything need me?", "check-in", right after an 
 
 ### Say each ask once
 
-Every ask (a who `human` row, an open child question, a decision) is said **once**, in full (a child's question: its pointer line), in the turn it first reaches you, with a link to its row: `<page link>#<askId>`, or your ledger without the page. From then on the row carries it: later turns don't repeat it, and the list is one line, `**N open asks:** [asks page](<page link>)` (or `[your ledger](<its absolute path>)`). This replaces `end-of-turn.md`'s one line a turn for an ask already put to the human: the page or the ledger is where nothing gets lost.
+Every ask (a who `human` row, an open child question, a decision) is said **once**, in full (a child's question: its pointer line), in the turn it first reaches you, with a link to its row: `<page link>#<askId>`, or your ledger without the page. From then on the row carries it: later turns don't repeat it, and the list is one line, `**N open asks:** [asks page](<page link>)` (or `[your ledger](<its absolute path>)`). This replaces `end-of-turn.md`'s rule that every open ask is in every message: the page or the ledger is where nothing gets lost.
 
 **Answers in this chat** use `end-of-turn.md`'s words (do, done, won't do, snooze, ack; "The human's answers" there). Two of them change what you carry, in the ledger too ([ledger.md](ledger.md#put-off-and-acked)):
 

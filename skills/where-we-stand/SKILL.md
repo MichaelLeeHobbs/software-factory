@@ -68,7 +68,7 @@ Use primary sources, never memory. Use the project's own tools where it has them
 
 ## 3. Find what only the human can do
 
-Read the change descriptions, diffs, card comments and this session's own heads-up lines for manual
+Read the change descriptions, diffs, card comments and this session's own earlier messages for manual
 steps, and check each one where you can:
 
 - **Secrets and environment variables:** a new key in config schemas, example env files, infrastructure
@@ -106,20 +106,16 @@ The whole reply fits on one screen, about 15 lines, in this order:
 
 1. **One verdict line.** "All done and deployed; safe to archive." or "Not done: change 651 is merged but
    not deployed, and one thing needs you." When the human's claim was wrong, say so plainly here.
-2. **Waiting on you:** one entry each: the yes you need, or a step only the human can do (step 3) with exactly
-   where or how (a command that runs pasted as is in the human's shell, a settings path, a link), ending with the date it
-   was first asked. Leave
-   the heading out if there is nothing.
-3. **Done:** one or two lines, in the card's terms.
-4. **Couldn't verify:** one line each, with why. Leave it out if there is nothing.
-5. **Tidied:** one line listing the cards moved and sessions wound down.
+2. **Done:** one or two lines, in the card's terms.
+3. **Couldn't verify:** one line each, with why. Leave it out if there is nothing.
+4. **Tidied:** one line listing the cards moved and sessions wound down.
+5. **New cards:** each card this session created since its last message, as a link.
 6. The **Where we stand** block from [references/end-of-turn.md](references/end-of-turn.md).
-7. **The walk offer**, as the closing question. Sort this run's items with `swf:one-by-one`'s
-   [references/open-items.md](../one-by-one/references/open-items.md) step 3 (Waiting on you entries,
-   decisions, leftovers that need an action; each is a Waiting on you entry, and N counts them). Two or
-   more open items: end with "Walk through the N open
-   items one by one?", and on a yes run that file's walk. One: ask it as the closing question instead.
-   None: ask nothing.
+7. **Waiting on you**, in that file's form for how many there are. Sort this run's items with `swf:one-by-one`'s
+   [references/open-items.md](../one-by-one/references/open-items.md) step 3: the yes you need, a decision, a
+   leftover that needs an action, or a step only the human can do (step 3) with exactly where or how (a command
+   that runs pasted as is in the human's shell, a settings path, a link). On a yes to "One by one, or not
+   now?", or when they start a one-by-one, run that file's walk. Leave the section out if there is nothing.
 
 Leave out how you checked things, unless the human asks. A human winding the session down to archive it
 wants `swf:close-out`, which settles the same items before the archive question.

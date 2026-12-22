@@ -130,7 +130,8 @@ fetches the target from `origin` and reads the profile there. Its `gate` holds `
 `riskGate`, `mainDeploys`, `ciWait` and `review`; every rule below, `ci-wait` and
 [the merge gate](../full-send/references/merge-gate.md#the-gate) use those values, never Step 0's. The
 change's own profile can only make `merge`, `pace`, `risk gate` and `main deploys` stricter. Each entry
-in `changed` is a gating line the change edits: list it under **Heads up**; it takes effect once merged.
+in `changed` is a gating line the change edits: say so beside the change in the report; it takes effect once
+merged.
 Exit 1: the base couldn't be read (no `origin`, no such branch, the change's own branch, a broken profile
 there), so `gate` falls closed: `merge: gated`, `risk gate: ask` and `main deploys: prod`, whatever the
 change says. Ask for a yes for that change, giving `errors` as the reason; `prod` there means "may
