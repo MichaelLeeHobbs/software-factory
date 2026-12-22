@@ -34,6 +34,8 @@ test('Bash: a while or until loop that sleeps, or a long for loop that does, is 
     'for i in 1 2 3; do gh run view 9 && break; sleep 1m; done',
     'while true; do CI=1 sleep 5; done',
     "while bash -c 'sleep 5'; do gh run view 99; done",
+    'for i in $(seq 1 40); do case "$s" in *RUNNING*) sleep 15;; *) break;; esac; done',
+    'while (gh pr checks 12); do (sleep 5); done',
   ]) {
     assert.equal(pollKind('Bash', command), 'loop', command);
     assert.deepEqual(verdictMismatches(command, (c) => pollKind('Bash', c)), [], command);
@@ -87,6 +89,8 @@ test('Bash near misses pass: loops without sleep, sleeps outside a while loop, d
     `tail -20 ${TASK}`,
     `cat ${TASK}; sleep 1`,
     'sleep 1 && cat build.log',
+    '(while true; do ls; done); sleep 1',
+    'case $x in a) sleep 1;; esac',
     'echo "while true; do sleep 1; done"',
     "while true; do bash -c 'echo hi'; done; sleep 1",
     'git commit -m "until the wait tool lands, no while loops that sleep"',

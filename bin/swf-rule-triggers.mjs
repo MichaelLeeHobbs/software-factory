@@ -18,23 +18,177 @@ export const slash = (p) => p.replace(/\\/g, '/');
 export const isTestPath = (p) => Boolean(p) && TEST_PATHS.some((re) => re.test(slash(p)));
 export const isUiPath = (p) => Boolean(p) && UI_EXT.test(p) && !isTestPath(p);
 
-// Words of each simple command. Quotes are honoured, so an operator inside a quoted string doesn't split it,
-// and redirects (`2>&1`, `> out.txt`) are dropped so they never read as arguments.
-function commandSegments(command) {
-  const segments = [[]];
-  const tokens = command.match(/"(?:[^"\\]|\\.)*"?|'[^']*'?|&&|\|\||[;|\n]|(?:[^\s"';|&]|&(?!&))+/g) ?? [];
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    if (['&&', '||', ';', '|', '\n'].includes(tok)) segments.push([]);
-    else if (/^[\d*&]?[<>]+$/.test(tok)) {
-      if (!['&&', '||', ';', '|', '\n'].includes(tokens[i + 1])) i++;
-    }
-    else if (!/^[^"']*[<>]/.test(tok)) segments.at(-1).push(tok);
+const unquote = (w) => w.replace(/^(["'])([\s\S]*)\1?$/, '$2').replace(/^["']|["']$/g, '');
+
+const SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', 'time', '!']);
+const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
+const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card', 'swf-change.mjs': 'swf-change' };
+export const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
+
+// `A="x y"` is two tokens, `A=` and the value, which must not read as a word of the command.
+const isQuotedValue = (tokens, i) => i > 0 && /^[A-Za-z_]\w*=$/.test(tokens[i - 1]) && /^["']/.test(tokens[i]);
+
+// A segment's tokens as unquoted words, past the shell keywords, env settings and wrappers before its program.
+function pastPrefix(tokens) {
+  let words = tokens.flatMap((w, i) => (isQuotedValue(tokens, i) ? [] : [unquote(w)]));
+  const keywords = [];
+  for (;;) {
+    if (SHELL_KEYWORDS.has(words[0])) {
+      const [keyword] = words;
+      keywords.push(keyword);
+      words = words.slice(1);
+      if (keyword === 'time') while (words[0]?.startsWith('-')) words = words.slice(1);
+    } else if (/^[A-Za-z_]\w*=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
+    else if (words[0] === 'timeout') {
+      words = words.slice(1);
+      while (words[0]?.startsWith('-')) words = words.slice(1);
+      if (/^\d/.test(words[0] ?? '')) words = words.slice(1);
+    } else if (toolName(words[0] ?? '') === 'node' && CLI_SCRIPTS[toolName(words[1] ?? '')]) words = [CLI_SCRIPTS[toolName(words[1])], ...words.slice(2)];
+    else return { keywords, words };
   }
-  return segments;
 }
 
-const unquote = (w) => w.replace(/^(["'])([\s\S]*)\1?$/, '$2').replace(/^["']|["']$/g, '');
+const TOKEN = /"(?:[^"\\]|\\.)*"?|'[^']*'?|&&|\|\||;;&?|;&(?!&)|[;|\n(){}]|(?:\\[(){}]|[^\s"';|&(){}]|&(?!&))+/g;
+const OPERATOR = /^(?:&&|\|\||;;?&?|\||\n)$/;
+const FUNCTION_NAME = /^[\w.:-]+$/;
+// PowerShell: what takes a block after its parentheses, what takes one directly, and a cmdlet given a script block.
+const TAKES_PARENS = /^(?:if|elseif|for|foreach|while|until|switch|function)(?=\(|$)/i;
+const TAKES_BLOCK = /^(?:try|catch|finally|function|filter|trap|begin|process|end|%|\?)$/i;
+const CMDLET = /^[A-Za-z]+-[A-Za-z]+$/;
+
+// The tokens of each simple command, and the subshells, function bodies and case arms around it (`scopes`: a `cd`
+// inside one ends with it). Quotes are honoured, so an operator inside a quoted string doesn't split it, and
+// redirects (`2>&1`, `> out.txt`) are dropped so they never read as arguments. A parenthesis or brace splits only where
+// the shell would run what it holds; in `$(...)`, `((i++))`, `stash@{0}` or `{a,b}` it stays part of the word.
+function commandSegments(command) {
+  const segments = [{ tokens: [], scopes: [] }];
+  const open = [];
+  let tokens = segments[0].tokens;
+  let word = '';
+  let end = 0;
+  let isTarget = false; // the next token is a redirect's target
+  let blockNext = false; // a brace here opens a block
+  let definesFunction = false;
+
+  const split = () => {
+    tokens = [];
+    isTarget = false;
+    segments.push({ tokens, scopes: open.flatMap((o) => (o.scope ? [o.scope] : [])) });
+  };
+  const add = (tok) => {
+    if (isTarget) isTarget = false;
+    else if (/^[\d*&]?[<>]+$/.test(tok)) isTarget = true;
+    else if (!/^[^"']*[<>]/.test(tok)) tokens.push(tok);
+  };
+  const lastOpen = (type) => open.findLastIndex((o) => o.type === type);
+  const flush = () => {
+    if (!word) return;
+    const tok = word;
+    word = '';
+    add(tok);
+    if (tok === 'esac' && tokens.length === 1 && lastOpen('case') >= 0) {
+      open.length = lastOpen('case');
+      segments.pop();
+      split();
+    } else if (tok === 'in' && tokens.includes('case')) {
+      const { words } = pastPrefix(tokens);
+      if (words[0] !== 'case' || words.length < 3) return;
+      open.push({ type: 'case', pattern: { depth: 0, begun: false, comment: false } });
+      split();
+    }
+  };
+  const readPattern = (tok, adjacent) => {
+    const arm = open.at(-1);
+    const { pattern } = arm;
+    if (tok === '\n') pattern.comment = false;
+    else if (pattern.comment) return;
+    else if (tok.startsWith('#') && !adjacent) pattern.comment = true;
+    else if (tok === 'esac' && !pattern.begun) {
+      open.pop();
+      split();
+    } else if (tok === ')' && !pattern.depth) {
+      arm.pattern = null;
+      arm.scope = {};
+      split();
+    } else {
+      if (tok === ')') pattern.depth--;
+      else if (tok === '(' && pattern.begun) pattern.depth++;
+      pattern.begun = true;
+    }
+  };
+  const words = () => pastPrefix(word ? [...tokens, word] : tokens).words;
+  const atStart = () => (!word || SHELL_KEYWORDS.has(word)) && !isTarget && !words().length;
+  const openGroup = (type, more) => {
+    flush();
+    open.push({ type, group: true, ...more });
+    split();
+  };
+  const keep = (tok) => {
+    word += tok;
+    if (tok === '(' || tok === '{') open.push({ type: tok });
+  };
+  const opensBlock = (at, expected) => {
+    const rest = command.slice(at, at + 200);
+    if (/^\{[^\s{}]*(?:,|\.\.)[^\s{}]*\}/.test(rest)) return false;
+    if (expected) return true;
+    if (atStart()) return word !== '' || tokens.length > 0 || /^\{\s/.test(rest);
+    if (!word && open.at(-1)?.arms) return true;
+    const [head, ...args] = words();
+    if (word && args.length) return false;
+    return TAKES_BLOCK.test(head) || (CMDLET.test(head) && !/^\{\s*\}/.test(rest));
+  };
+
+  for (const { 0: tok, index } of command.matchAll(TOKEN)) {
+    const adjacent = index === end;
+    end = index + tok.length;
+    if (!adjacent || OPERATOR.test(tok) || /^["']/.test(tok)) flush();
+    if (open.at(-1)?.pattern) {
+      readPattern(tok, adjacent);
+      continue;
+    }
+    const expected = blockNext;
+    blockNext = false;
+    if (OPERATOR.test(tok)) {
+      if (tok.length > 1 && tok[0] === ';' && lastOpen('case') >= 0) {
+        open.length = lastOpen('case') + 1;
+        open[open.length - 1] = { type: 'case', pattern: { depth: 0, begun: false, comment: false } };
+      }
+      split();
+    } else if (/^["']/.test(tok)) add(tok);
+    else if (tok === '(') {
+      const named = words();
+      if (/^\(\s*\)/.test(command.slice(index, index + 20)) && FUNCTION_NAME.test(named.at(-1) ?? '') && (named.length === 1 || (named.length === 2 && named[0] === 'function'))) {
+        word = '';
+        tokens.length = 0;
+        definesFunction = true;
+      } else if (atStart() && command[end] !== '(') openGroup('(', { scope: {} });
+      else {
+        if (atStart()) flush();
+        keep(tok);
+      }
+    } else if (tok === ')' && definesFunction) blockNext = true;
+    else if (tok === '{' && opensBlock(index, expected)) {
+      const head = (tokens[0] ?? word).toLowerCase();
+      openGroup('{', { arms: head.startsWith('switch'), ...(definesFunction || head === 'function' ? { scope: {} } : {}) });
+      definesFunction = false;
+    } else if (tok === ')' || tok === '}') {
+      const at = lastOpen(tok === ')' ? '(' : '{');
+      if (at >= 0 && open[at].group) {
+        flush();
+        open.length = at;
+        split();
+        blockNext = tok === ')';
+      } else {
+        keep(tok);
+        if (at >= 0) open.length = at;
+        blockNext = tok === ')' && TAKES_PARENS.test(tokens[0] ?? word);
+      }
+    } else keep(tok);
+    if (tok !== '(' && tok !== ')' && tok !== '\n') definesFunction = false;
+  }
+  flush();
+  return segments;
+}
 
 const DEP_ADD = new Set(['add', 'remove', 'rm', 'uninstall', 'un', 'update', 'up', 'upgrade']);
 const DEP_INSTALL = new Set(['install', 'i']);
@@ -70,41 +224,17 @@ function changesDependencies([tool, ...args]) {
   return tool === 'go' && verb === 'get';
 }
 
-const SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', 'time', '!', '{']);
-const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
-const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card', 'swf-change.mjs': 'swf-change' };
-export const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
-
-// `A="x y"` is two tokens, `A=` and the value, which must not read as a word of the command.
-const isQuotedValue = (tokens, i) => i > 0 && /^[A-Za-z_]\w*=$/.test(tokens[i - 1]) && /^["']/.test(tokens[i]);
-
 // Each simple command as unquoted words, the program's bare name first, past env settings and wrappers
 // (`timeout 60 pnpm add`, `node .../pnpm.cjs add`, `& pnpm add`) and into `bash -c "..."`. The shell keywords
 // before it (`then`, `do`, `!`) are kept apart; a keyword with no command after it has empty `words`.
 export function keywordCommands(command) {
   const out = [];
-  for (const segment of commandSegments(command)) {
-    let words = segment.flatMap((w, i) => (isQuotedValue(segment, i) ? [] : [unquote(w)]));
-    const keywords = [];
-    for (;;) {
-      if (SHELL_KEYWORDS.has(words[0])) {
-        const [keyword] = words;
-        keywords.push(keyword);
-        words = words.slice(1);
-        if (keyword === 'time') while (words[0]?.startsWith('-')) words = words.slice(1);
-        // PowerShell closes a block with no separator: `& { npm install }`.
-        if (keyword === '{' && words.at(-1) === '}') words = words.slice(0, -1);
-      } else if (/^[A-Za-z_]\w*=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
-      else if (words[0] === 'timeout') {
-        words = words.slice(1);
-        while (words[0]?.startsWith('-')) words = words.slice(1);
-        if (/^\d/.test(words[0] ?? '')) words = words.slice(1);
-      } else if (toolName(words[0] ?? '') === 'node' && CLI_SCRIPTS[toolName(words[1] ?? '')]) words = [CLI_SCRIPTS[toolName(words[1])], ...words.slice(2)];
-      else break;
-    }
+  for (const { tokens, scopes } of commandSegments(command)) {
+    let { keywords, words } = pastPrefix(tokens);
     if (words.length) words = [toolName(words[0]), ...words.slice(1)];
-    if (['bash', 'sh', 'zsh'].includes(words[0]) && words[1] === '-c' && words[2]) out.push({ keywords, words: [] }, ...keywordCommands(words[2]));
-    else out.push({ keywords, words });
+    if (['bash', 'sh', 'zsh'].includes(words[0]) && words[1] === '-c' && words[2]) {
+      out.push({ keywords, words: [], scopes }, ...keywordCommands(words[2]).map((c) => ({ ...c, scopes: [...scopes, ...c.scopes] })));
+    } else out.push({ keywords, words, scopes });
   }
   return out.filter((c) => c.keywords.length || c.words.length);
 }
@@ -126,12 +256,17 @@ const cdTarget = ([, ...args]) => {
   return named >= 0 ? args[named + 1] : args.find((a) => !a.startsWith('-'));
 };
 
-// Each simple command with the directory it runs in, following `cd`/`Set-Location` from `cwd`.
+// Each simple command with the directory it runs in, following `cd`/`Set-Location` from `cwd`. One inside a subshell, a
+// function body or a case arm doesn't move what comes after it.
 export function commandsWithDir(command, cwd) {
-  let dir = cwd;
-  return simpleCommands(withoutHeredocs(command)).map((words) => {
-    if (CD.has(words[0]) && cdTarget(words)) dir = within(dir, cdTarget(words));
-    return { words, dir };
+  let dirs = [{ dir: cwd }];
+  return keywordCommands(withoutHeredocs(command)).flatMap(({ words, scopes }) => {
+    dirs = dirs.filter(({ scope }) => !scope || scopes.includes(scope));
+    for (const scope of scopes.slice(dirs.length - 1)) dirs.push({ scope, dir: dirs.at(-1).dir });
+    if (!words.length) return [];
+    const here = dirs.at(-1);
+    if (CD.has(words[0]) && cdTarget(words)) here.dir = within(here.dir, cdTarget(words));
+    return [{ words, dir: here.dir }];
   });
 }
 

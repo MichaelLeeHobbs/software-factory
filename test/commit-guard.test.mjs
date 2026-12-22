@@ -7,7 +7,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { check, commitCall } from '../hooks/commit-guard.mjs';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
-import { verdictMismatches } from './fixtures/command-variants.mjs';
+import { POWERSHELL_BLOCK_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
@@ -118,6 +118,7 @@ test('a commit in a shared checkout is refused, and a mention passes, however th
   for (const [command, refused] of [['git -c user.name=t commit --message=wip', true], ['git log --grep commit', false], ['git commit --dry-run', false]]) {
     assert.equal(refuses(command), refused, command);
     assert.deepEqual(verdictMismatches(command, isCommit), [], command);
+    assert.deepEqual(verdictMismatches(command, isCommit, { forms: POWERSHELL_BLOCK_FORMS }), [], command);
   }
   for (const [command, commits] of [
     ['for d in a b; do git -C $d commit -m x; done', true],

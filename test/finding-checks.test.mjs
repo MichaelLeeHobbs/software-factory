@@ -129,7 +129,7 @@ test('alternate syntax: verdictMismatches names each spelling a check that reads
   const plainOnly = (c) => /^pnpm add /.test(c);
   assert.deepEqual(
     verdictMismatches('pnpm add zod', plainOnly).map((m) => m.form),
-    ['env setting', 'quoted env setting', 'quoted env setting after another (#288)', 'timeout wrapper', 'after cd', 'after another command', 'program with .exe', 'program by path', 'inside bash -c', 'after a condition (#398)', 'as a condition (#398)', 'in a brace group (#398)', 'negated (#398)', 'timed (#398)', 'extra spaces'],
+    ['env setting', 'quoted env setting', 'quoted env setting after another (#288)', 'timeout wrapper', 'after cd', 'after another command', 'program with .exe', 'program by path', 'inside bash -c', 'after a condition (#398)', 'as a condition (#398)', 'in a brace group (#398)', 'negated (#398)', 'timed (#398)', 'in a subshell (#406)', 'in a subshell after cd (#406)', 'in a case arm (#406)', 'in a later case arm (#406)', 'in a function body (#406)', 'in a function keyword body (#406)', 'extra spaces'],
   );
   const joined = (c) => c.includes('--comment=');
   assert.deepEqual(verdictMismatches('gh issue close 12 --comment=done', joined, { valueFlags: ['--comment'] }).map((m) => m.form), ['--flag=value as --flag value']);

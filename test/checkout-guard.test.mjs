@@ -7,7 +7,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { check, switchingCall } from '../hooks/checkout-guard.mjs';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
-import { verdictMismatches } from './fixtures/command-variants.mjs';
+import { POWERSHELL_BLOCK_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -109,11 +109,14 @@ test('a branch switch is refused, and a file restore passes, however the command
     assert.equal(refuses(cwd)(command), refused, command);
     // The spellings run on the parse alone: the full check spends git calls with timeouts that fail open under load.
     assert.deepEqual(verdictMismatches(command, (c) => switchingCall(c, cwd) !== null), [], command);
+    assert.deepEqual(verdictMismatches(command, (c) => switchingCall(c, cwd) !== null, { forms: POWERSHELL_BLOCK_FORMS }), [], command);
   }
   for (const [command, switches] of [
     ['for b in main; do git switch $b; done', true],
     ['if cd app; then git switch main; fi', true],
     ['echo "if true; then git switch main; fi"', false],
+    ['git commit -m "case main) (git switch main)"', false],
+    ['echo $(git switch main)', false],
     ['if true; then echo "do git switch main"; fi', false],
     ["git commit -F - <<'EOF'\nthen git switch main\nEOF", false],
   ]) assert.equal(switchingCall(command, work) !== null, switches, command);
