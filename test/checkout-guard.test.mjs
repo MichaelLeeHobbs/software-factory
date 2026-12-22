@@ -110,6 +110,13 @@ test('a branch switch is refused, and a file restore passes, however the command
     // The spellings run on the parse alone: the full check spends git calls with timeouts that fail open under load.
     assert.deepEqual(verdictMismatches(command, (c) => switchingCall(c, cwd) !== null), [], command);
   }
+  for (const [command, switches] of [
+    ['for b in main; do git switch $b; done', true],
+    ['if cd app; then git switch main; fi', true],
+    ['echo "if true; then git switch main; fi"', false],
+    ['if true; then echo "do git switch main"; fi', false],
+    ["git commit -F - <<'EOF'\nthen git switch main\nEOF", false],
+  ]) assert.equal(switchingCall(command, work) !== null, switches, command);
 });
 
 test('a linked worktree, a folder outside any repo and PowerShell are handled by where the call runs', () => {

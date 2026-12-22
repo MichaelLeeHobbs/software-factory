@@ -18,6 +18,12 @@ export const SHELL_FORMS = {
   'program with .exe': onProgram((c) => c.replace(/^(\S+)/, '$1.exe')),
   'program by path': onProgram((c) => c.replace(/^(\S+)/, '/usr/bin/$1')),
   'inside bash -c': (c) => (c.includes("'") ? null : `bash -c '${c}'`),
+  // A newline ends the command, so a heredoc's closing word still stands alone.
+  'after a condition (#398)': (c) => `if true; then ${c}\nfi`,
+  'as a condition (#398)': (c) => `if ${c}\nthen true; fi`,
+  'in a brace group (#398)': (c) => `{ ${c}\n}`,
+  'negated (#398)': (c) => `! ${c}`,
+  'timed (#398)': onProgram((c) => `time -p ${c}`),
   'extra spaces': (c) => (/["'\n]/.test(c) ? null : c.replace(/ /g, '  ')),
 };
 

@@ -119,6 +119,11 @@ test('a commit in a shared checkout is refused, and a mention passes, however th
     assert.equal(refuses(command), refused, command);
     assert.deepEqual(verdictMismatches(command, isCommit), [], command);
   }
+  for (const [command, commits] of [
+    ['for d in a b; do git -C $d commit -m x; done', true],
+    ['echo "if true; then git commit -m x; fi"', false],
+    ["cat <<'EOF'\nthen git commit -m x\nEOF", false],
+  ]) assert.equal(isCommit(command), commits, command);
 });
 
 test('the hook fails open on bad input', () => {

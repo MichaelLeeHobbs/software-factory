@@ -79,7 +79,7 @@ function resultSize(content) {
   return 0;
 }
 
-const SILENT = new Set(['cd', 'echo', 'export', 'set', 'sleep', 'mkdir']);
+const SILENT = new Set(['cd', 'echo', 'export', 'set', 'sleep', 'mkdir', 'true', 'test', '[', '[[']);
 const SEARCHES = new Set(['grep', 'rg', 'egrep', 'Select-String', 'findstr']);
 const gitVerb = (words) => gitCall(words, '')?.verb;
 
