@@ -78,12 +78,15 @@ test('a declaration line names its case in each stack; other lines are not cases
 
 test('a case ends where its body does in each stack, and what follows it is outside', () => {
   const HELPER = 'helper line';
+  const LOOP = 'for (const x of xs) {';
   for (const [stack, lines, names] of [
     ['a JavaScript one-liner', ["test('a (b', () => check(/[(]/));", HELPER], ['a (b']],
     ['options before the callback', ["test('a', {", '  timeout: 5,', '}, () => {', '  check();', '});', HELPER], ['a']],
     ['a template literal with a closer at column 0', ["test('a', () => {", '  const s = `{', '}', '});`;', '  check(s);', '});', HELPER], ['a']],
     ['a backtick in a regular expression', ["test('a', () => {", '  check(/`/);', '});', HELPER], ['a']],
-    ['a case in a loop', ['for (const x of xs) {', "  test('a', () =>", '    check(x));', '}', HELPER], ['a']],
+    ['a case in a loop', [LOOP, "  test('a', () =>", '    check(x));', '} // loop', HELPER], ['a']],
+    ['an arrow body with no braces', ["test('a', () =>", '  check(x));', HELPER, 'const more = {', '};', HELPER], ['a']],
+    ['Kotlin', ['    @Test', '    fun parses() = check()', HELPER], ['parses']],
     ['Python', ['def test_a(', '    x,', '):', '    s = """', 'text', '"""', '    assert x', '', HELPER], ['test_a']],
     ['Ruby', ["it 'adds' do", '  check', 'end', HELPER], ['adds']],
     ['Go with a subtest', ['func TestA(t *testing.T) {', '\tt.Run("inner", func(t *testing.T) {', '\t\tcheck(t)', '\t})', '}', HELPER], ['TestA', 'inner']],
@@ -92,8 +95,7 @@ test('a case ends where its body does in each stack, and what follows it is outs
   ]) {
     const { cases, outside } = casesIn(lines.join('\n'));
     assert.deepEqual(cases.map((c) => c.name), names, stack);
-    const loop = lines[0].startsWith('for ') ? [1, lines.length - 1] : [];
-    assert.deepEqual([...outside], [...loop, lines.length], stack);
+    assert.deepEqual([...outside].map((n) => lines[n - 1]), lines.filter((line, i) => i >= lines.indexOf(HELPER) || line === LOOP || line === '} // loop'), stack);
   }
 });
 
@@ -138,6 +140,12 @@ for (const [change, after, cases, outside] of [
     assert.deepEqual([d.cases, d.outside], [cases, outside]);
     assert.ok(deltaLine(d).includes(`${cases.edited} edited (net ${cases.added > cases.removed ? '+1' : '0'}); lines outside cases +${outside.added} -${outside.removed};`), deltaLine(d));
   });
+
+test('a change inside a subtest edits the subtest, not the case around it (#395)', () => {
+  const go = (body) => `func TestA(t *testing.T) {\n\tt.Run("inner", func(t *testing.T) {\n\t\t${body}\n\t})\n}\n`;
+  const d = deltaOf(go('check(t, 1)'), go('check(t)'), 'a_test.go');
+  assert.deepEqual([d.cases, d.outside], [{ added: 0, removed: 0, edited: 1 }, { added: 0, removed: 0 }]);
+});
 
 test('an annotated case is known by its method: adding one edits none, changing one edits it (#395)', () => {
   const java = (...methods) => ['class ParserTest {', ...methods.map(([name, body]) => `    @Test\n    void ${name}() {\n        ${body}\n    }\n`), '}', ''].join('\n');

@@ -16,7 +16,7 @@
 // Edited: a case at both ends whose own lines differ, or that moved to another file (issue #395). A nested case's lines are
 // its own, not its parent's. A renamed case is one added and one removed. "Lines outside cases" are the changed, non-blank
 // lines of a test file present at both ends that no counted case holds: helpers, fixtures, setup, and generated cases.
-// Where a case ends is read from indentation, so in code no formatter would write, a case's last lines can land there.
+// Where a case ends is read from its brackets and indentation, not a parser, so unformatted code can shift a line or two.
 import { execFileSync } from 'node:child_process';
 import { exitTable, isMain } from './swf-cli.mjs';
 import { profiledBase } from './swf-profile.mjs';
@@ -115,9 +115,14 @@ function suiteAt(git, top, rev, scope = '.') {
   return { files: blobs.length, cases };
 }
 
+const QUOTED = /(["'])(?:\\.|(?!\1)[^\\])*\1/y;
+const REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\//y;
+const BEFORE_REGEX = /(?:^|[(,=:[!&|?{;>]|\breturn)$/;
+
 // A line's code without its strings, regular expressions and comments, and the multi-line quote still open at its end.
 function codeOf(line, open, quotes) {
   let code = '';
+  let tail = '';
   for (let i = 0; i < line.length; i++) {
     if (open) {
       if (line[i] === '\\') i++;
@@ -134,10 +139,13 @@ function codeOf(line, open, quotes) {
     } else if (line[i] === '\\') i++;
     else if (line.startsWith('//', i)) break;
     else {
-      const regex = /(?:^|[(,=:[!&|?{;>]|\breturn)\s*$/.test(code) ? /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\// : null;
-      const quoted = /^(["'])(?:\\.|(?!\1)[^\\])*\1/.exec(line.slice(i)) ?? regex?.exec(line.slice(i));
-      if (quoted) i += quoted[0].length - 1;
-      else code += line[i];
+      const literal = line[i] === '/' ? BEFORE_REGEX.test(tail) && REGEX : QUOTED;
+      if (literal) literal.lastIndex = i;
+      if (literal && literal.test(line)) i = literal.lastIndex - 1;
+      else {
+        code += line[i];
+        if (line[i].trim()) tail = (tail + line[i]).slice(-7);
+      }
     }
   }
   return { code: code.trimEnd(), open };
@@ -157,6 +165,7 @@ function caseEnd(lines, start) {
   let name = null;
   let open = null;
   let inHeader = python || unnamed;
+  let closedByWord = python;
   let balance = 0;
   let last = start;
   for (let i = start; i < lines.length; i++) {
@@ -169,14 +178,13 @@ function caseEnd(lines, start) {
       if (/^\s*(?:[)\]}]|end\b)/.test(code) && !/(?:[([{,]|=>)$/.test(code)) return { end: indentOf(line) < indent ? last : i, name };
     }
     if (line.trim()) last = i;
+    balance += depth(code);
+    if (i === start && /\bdo\b(?:\s*\|.*\|)?$/.test(code)) closedByWord = true;
     if (inHeader) {
-      balance += depth(code);
       if (unnamed) name ??= /(\w+)\s*(?:<[^>]*>)?\s*\(/.exec(code)?.[1] ?? null;
-      if (python ? balance <= 0 && /:\s*(?:#.*)?$|:\s*\S/.test(code) : /[{;]/.test(code)) {
-        inHeader = false;
-        if (unnamed && balance <= 0) return { end: i, name };
-      }
-    } else if (i === start && !open && depth(code) <= 0 && !/\bdo\b(?:\s*\|.*\|)?$/.test(code)) return { end: i, name };
+      if (python ? balance <= 0 && /:\s*(?:#.*)?$|:\s*\S/.test(code) : /[{;]|=(?!>)\s*\S/.test(code)) inHeader = false;
+    }
+    if (!inHeader && !closedByWord && !open && balance <= 0) return { end: i, name };
   }
   return { end: last, name };
 }
@@ -297,14 +305,17 @@ export function testDelta(dir = process.cwd(), { base, scope = '.' } = {}) {
   const options = ['--no-color', '--no-ext-diff', '-M', from, 'HEAD', ...paths];
   const all = changedFiles(git('diff', '--raw', '--no-abbrev', '-z', ...options));
   const touched = all.filter(({ path }) => isTestPath(path) && inScope(scope)(path));
-  const sections = changedLines(git('diff', '--full-index', '--unified=0', ...options));
+  const sections = changedLines(git('diff', '--no-textconv', '--full-index', '--unified=0', ...options));
   const sides = all.map(({ status, oldPath, path, oldId, newId }) => ({
     before: status !== 'A' && isTestPath(oldPath) ? oldId : null,
     after: status !== 'D' && isTestPath(path) ? newId : null,
     changed: sections.get(`${oldId} ${newId}`) ?? { removed: [], added: [] },
   }));
   const texts = new Map(blobTexts(top, [...new Set(sides.flatMap(({ before, after }) => [before, after]).filter(Boolean))]));
-  const textOf = (id) => (id === null ? null : texts.get(id));
+  const textOf = (id) => {
+    if (id !== null && !texts.has(id)) throw new DeltaError(`git has no content for blob ${id}.`);
+    return id === null ? null : texts.get(id);
+  };
   const compared = compareFiles(sides.map(({ before, after, changed }) => ({ before: textOf(before), after: textOf(after), changed })));
   return {
     base: ref,
