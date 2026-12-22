@@ -158,6 +158,77 @@ test("review: a change reviewer's brief without the repeated-finding checks is r
   ].entries()) assert.equal(run('Agent', { ...input, ...PICKED }, { session_id: `rv${i}` }), null, JSON.stringify(input));
 });
 
+const HEADLESS = { CLAUDE_CODE_SESSION_ATTENDED: '0', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' };
+const DESKTOP = { CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' };
+// What a session is given beside a prompt it was sent, or null.
+function prompted(prompt, session_id, env = HEADLESS) {
+  const r = runScript(HOOK, [], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id, prompt }), env: { ...process.env, ...env, SWF_HOOK_STATE_DIR: stateDir } });
+  assert.equal(r.status, 0, r.stderr);
+  if (!r.stdout) return null;
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(Object.keys(out), ['hookSpecificOutput'], 'nothing that would block the prompt');
+  assert.deepEqual(Object.keys(out.hookSpecificOutput), ['hookEventName', 'additionalContext']);
+  assert.equal(out.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+  return out.hookSpecificOutput.additionalContext;
+}
+
+test('review: a claude -p run whose brief is a review of a change gets the same checks an agent reviewer does, beside its prompt (#413)', () => {
+  const reviews = [
+    "Review one branch's diff adversarially, once. Read-only.",
+    '# Review: tidy-imports (read-only)\n\nReview this branch with fresh eyes.\n\n- **Diff:** `git diff origin/main...HEAD`\n- "Quotes", `ticks` and $VARS stay as they are.\n',
+    'You are the one fresh-context, adversarial reviewer for branch `app-12-x` (you are in its worktree). Read the diff. Say how to fix what you find.',
+    'Adversarial pre-merge review of our own config. Diff: diff.txt.',
+    'Do a review of one commit: `git diff HEAD~1`. Fixes are listed after the findings.',
+    'You are reviewing a diff. Answer with one JSON object and nothing else.',
+    'Review the diff on this branch. For each problem found, say what breaks.',
+    'You are a code reviewer. Report every bug found in `git diff main..HEAD`.',
+    'Do not fix anything. Review the diff of this branch.',
+    'The builder finished slice 3 in this worktree. Review its diff adversarially, once.',
+  ];
+  const source = readFileSync(join(ROOT, 'rules', 'on-demand', 'review.md'), 'utf8').split(/\r?\n/);
+  const checks = source.filter((l) => l.startsWith('> ')).map((l) => l.slice(2));
+  assert.equal(checks.filter((l) => l.startsWith('- **')).length, 6);
+  for (const [i, prompt] of reviews.entries()) {
+    const given = prompted(prompt, `hr${i}`);
+    assert.deepEqual(rulesIn(given), ['review'], prompt);
+    for (const line of checks) assert.ok(given.includes(`\n${line}`), `${prompt} lost: ${line}`);
+    assert.doesNotMatch(given, /Put this block in the reviewer's brief/, 'the text for whoever writes the brief stays out');
+    assert.match(given, /the form of your answer\), that wins/);
+  }
+  assert.match(refused('Agent', { description: 'Review the diff', prompt: reviews[0], ...PICKED }, { session_id: 'hr0' }), /Put this block in the reviewer's brief/, 'a reviewer it starts itself still needs them in its brief');
+  assert.deepEqual(rulesIn(prompted(reviews[0], 'cli', { CLAUDE_CODE_SESSION_ATTENDED: undefined, CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' })), ['review'], 'started from a terminal');
+});
+
+test('review: a claude -p run that is not a bare review of a change, and a session someone can answer, get nothing beside the prompt (#413)', () => {
+  const review = "Review one branch's diff adversarially, once.";
+  for (const [i, prompt] of [
+    `${review}\n\n**${REVIEW_CHECKS}**`,
+    'You are the builder for one slice. The coordinator reviews your commits and reads the diff.',
+    'You are fixing review findings on one branch. Read the diff first.',
+    '# Round 2 writer: apply the round 1 review findings\n\nThe diff is in diff.txt.',
+    'Review findings for your branch: fix each, then show the diff.',
+    'The independent review of `1a2b3c4` found one must-fix. Read the diff.',
+    'You are the judge of a nightly check. Class each review finding on the diff. Answer with JSON only.',
+    `Build slice 3 of the plan. ${'It has many parts. '.repeat(20)} A later review reads the diff.`,
+    'Review the build plan in plan.md. Do not commit.',
+    'Add a --json flag to the list command. The branch gets a review before the PR. End with the diff stat.',
+    'Refactor the date helpers. A reviewer will read your diff, so keep it small.',
+    'You own slice 2 of APP-12. When you are done, a fresh reviewer reads your diff after you.',
+    'Correct what the review reported, then rerun the tests and show the diff.',
+    'Build slice 3. Review the existing helpers first, then end with the diff stat.',
+    '/usage',
+    '',
+    undefined,
+  ].entries()) assert.equal(prompted(prompt, `hn${i}`), null, String(prompt));
+  assert.equal(prompted(review, 'desk', DESKTOP), null);
+  assert.equal(prompted('Build slice 3.', 'later'), null);
+  assert.equal(prompted(review, 'later'), null, 'only the first prompt is the brief');
+  assert.deepEqual(rulesIn(prompted(review, 'compacted')), ['review']);
+  assert.equal(hook(JSON.stringify({ hook_event_name: 'SessionStart', source: 'compact', session_id: 'compacted' })), null);
+  bash('npm i zod', { session_id: 'compacted' });
+  assert.equal(prompted(review, 'compacted'), null, 'a compaction or a later tool call does not make the next prompt a brief');
+});
+
 test('dispatch: the first agent, session or claude -p start with no model or no effort is refused once; one that names both, or takes neither, passes (#390)', () => {
   const START = 'mcp__ccd_session__start_session';
   const names = (reason) => [...reason.matchAll(REFUSED)].map((m) => m[1]);
@@ -285,7 +356,7 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
   }
 });
 
-test('it runs before shell calls, file writes, session and subagent starts, and messages to a session, after shell calls, reads, searches and listings, and after a compaction', () => {
+test('it runs before shell calls, file writes, session and subagent starts, and messages to a session, after shell calls, reads, searches and listings, on a prompt, and after a compaction', () => {
   const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   const ours = (event) => hooks[event].find((h) => h.hooks.some((x) => x.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/swf-on-demand.mjs"'));
   const matches = (event, tools) => tools.filter((t) => new RegExp(ours(event).matcher).test(t));
@@ -296,4 +367,5 @@ test('it runs before shell calls, file writes, session and subagent starts, and 
   ]);
   assert.deepEqual(matches('PostToolUse', ['Bash', 'PowerShell', 'Read', 'Grep', 'Glob', 'mcp__x__list_sessions', 'Write', 'mcp__x__get_session', 'mcp__x__unlist_me']), ['Bash', 'PowerShell', 'Read', 'Grep', 'Glob', 'mcp__x__list_sessions']);
   assert.equal(ours('SessionStart').matcher, 'compact');
+  assert.ok(ours('UserPromptSubmit'), 'on every prompt: the event takes no matcher');
 });

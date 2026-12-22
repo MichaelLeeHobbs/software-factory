@@ -1,6 +1,6 @@
 # Checks for repeated findings
 
-The finding classes that already have a check (rules.md, "Corrections become checks"). Lint owns the part a tool can decide; the pre-PR review owns the rest, through the block in `~/.claude/swf/on-demand/review.md`, which the on-demand rules hook hands an agent whose reviewer's brief lacks it.
+The finding classes that already have a check (rules.md, "Corrections become checks"). Lint owns the part a tool can decide; the pre-PR review owns the rest, through the block in `~/.claude/swf/on-demand/review.md`, which the on-demand rules hook hands an agent whose reviewer's brief lacks it, and a `claude -p` reviewer directly.
 
 | Class | Was named | Since | Acts on | Lint, where the repo has a linter | Judgment |
 |---|---|---|---|---|---|
