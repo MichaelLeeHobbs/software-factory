@@ -202,7 +202,7 @@ export function floorSources(shape, blobs, tokens) {
     .sort((a, b) => b.tokens - a.tokens || a.source.localeCompare(b.source));
 }
 
-// `copied` holds the ids of the calls another transcript counts; `claims` maps each call counted here to isCarried.
+// `copied` holds the ids of the calls another transcript counts; `claims` maps each call counted here to its isCarried and weight.
 async function scanTranscript(file, since, copied = new Set()) {
   const claims = new Map();
   const s = {
@@ -272,7 +272,7 @@ async function scanTranscript(file, since, copied = new Set()) {
     if (isNew) outputs.call(m.model, m.usage, isCopy);
     if (isNew && !isCopy) {
       const u = m.usage;
-      claims.set(m.id, isCarried(e, s));
+      claims.set(m.id, { carried: isCarried(e, s), weight: weigh(u) });
       s.calls++;
       s.models[m.model] = (s.models[m.model] ?? 0) + 1;
       if (e.effort) s.byEffort[e.effort] = (s.byEffort[e.effort] ?? 0) + 1;
@@ -337,9 +337,10 @@ async function scanTranscript(file, since, copied = new Set()) {
   return { s, claims };
 }
 
-// Age settles two transcripts that both claim a call as their own: a fork's file is made after its parent's.
+// A fork's copy can have its usage zeroed, so the heavier copy goes first. Age settles two transcripts that both claim a
+// call as their own: a fork's file is made after its parent's.
 const claimOrder = (a, b) =>
-  a.carried - b.carried || a.isSubagent - b.isSubagent || a.born - b.born || (a.file < b.file ? -1 : 1);
+  a.carried - b.carried || b.weight - a.weight || a.isSubagent - b.isSubagent || a.born - b.born || (a.file < b.file ? -1 : 1);
 
 // Scans each transcript, counting a call that several of them hold in one only: the one that made it, or when that one
 // is gone, one of the copies. Which one never depends on the order of `files`.
@@ -360,10 +361,10 @@ async function scanTranscripts(files, since) {
   const winners = new Map();
   const copies = new Map();
   for (const [file, { s, claims, born }] of scans) {
-    for (const [id, carried] of claims) {
-      const claim = { file, carried, isSubagent: s.isSubagent, born };
-      const held = winners.get(id);
-      const [winner, loser] = !held || claimOrder(claim, held) < 0 ? [claim, held] : [held, claim];
+    for (const [id, held] of claims) {
+      const claim = { ...held, file, isSubagent: s.isSubagent, born };
+      const best = winners.get(id);
+      const [winner, loser] = !best || claimOrder(claim, best) < 0 ? [claim, best] : [best, claim];
       winners.set(id, winner);
       if (loser) copies.set(loser.file, (copies.get(loser.file) ?? new Set()).add(id));
     }

@@ -391,6 +391,16 @@ test("two forks of a parent whose transcript is gone keep one copy of its calls 
   assert.equal(result.total, 300_000);
 });
 
+test("with the parent's transcript gone, a copy whose usage was zeroed gives way to one that kept it", async () => {
+  const zeroed = { input_tokens: 0, output_tokens: 0 };
+  transcript('work-a/f1.jsonl', [assistant('p1', zeroed, { session: 'parent' }), assistant('a1', K100, { session: 'f1' })]);
+  await new Promise((done) => setTimeout(done, 50));
+  transcript('work-a/f2.jsonl', [assistant('p1', K100, { session: 'parent' }), assistant('b1', K100, { session: 'f2' })]);
+  const result = await scanBothWays('work-a/f1.jsonl', 'work-a/f2.jsonl');
+  assert.deepEqual(counted(result), { f1: 1, f2: 2 });
+  assert.equal(result.total, 300_000);
+});
+
 test("a parent's calls from before the window stay out of its fork too", async () => {
   transcript('work-a/fork.jsonl', [assistant('p1', K100, { session: 'parent', at: ago(30) }), assistant('f1', K100, { session: 'fork' })]);
   const result = await scanUsage({ projectsDir: projects, hours: 24 });
