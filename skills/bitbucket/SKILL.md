@@ -1,9 +1,8 @@
 ---
 name: bitbucket
 description: >-
-  The Bitbucket host adapter: carries out the factory's host verbs (PRs, CI waits, merges) through swf-change.mjs and the shared waiter. Use
-  when a skill does a PR or CI step "with the verbs" and the profile says `host: bitbucket`. NOT for
-  Jira (swf:jira) or a GitHub repo (swf:github).
+  Bitbucket PR and CI adapter, for a step "with the verbs" when the profile says `host: bitbucket`.
+  NOT for Jira.
 metadata:
   group: "Adapters"
   summary: "Host adapter for Bitbucket"
