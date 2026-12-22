@@ -37,9 +37,9 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 | `ready` | `CARD ready <KEY>` |
 | `start` | `CARD start <KEY>`: In Progress, and today as an empty Start date. Never on a card that is only triaged |
 | `review` | `CARD review <KEY> --reason "<what waits there>"` |
-| `close` | `CARD close <KEY> done --reason "<why>"`, or `not-planned`, or `duplicate-of <B>`; `done` goes to the `finish:` status, the others to "Done". The verdict names the cards now unblocked |
+| `close` | `done` only as `swf:verbs` "Closing a card" allows: every request done, or the rest on an open card. `CARD close <KEY> done --reason "<why>"`, or `not-planned`, or `duplicate-of <B>`; `done` goes to the `finish:` status, the others to "Done". The verdict names the cards now unblocked |
 | `reopen` | `CARD reopen <KEY> --reason "<why>"` |
-| `tie` | The key in the branch name and PR title; then `CARD tie <KEY> --change <pr-url> [--title "<title>"]`. The merge won't move the card: `close` it |
+| `tie` | The key in the branch name and PR title; then `CARD tie <KEY> --change <pr-url> [--title "<title>"]`. The merge won't move the card: `close` it, or leave it open when part of it isn't done |
 
 `in-progress` is the In Progress status, not a label. `triaged` and `plan-ready` are plain Jira labels (they need no creating).
 

@@ -71,8 +71,8 @@ test('repo-config: a plugin install, a .gitignore edit or an append to it', () =
   assert.deepEqual(rulesIn(bash('echo tmp/ >> .gitignore', { session_id: 'a' })), ['repo-config']);
 });
 
-test('leftovers: a card read gets nothing, a close, merge or filing does, a Jira transition only once it reports a finish status', () => {
-  for (const c of ['twg jira workitem view --id APP-1', 'gh issue view 12', 'gh pr view 12', 'git commit -m "then gh issue close 3"', 'gh issue list --search "gh pr merge"', ...['ready', 'start', 'reopen', 'edit', 'comment', 'search', 'read', 'set', 'label', 'unlabel', 'assign', 'claim', 'release', 'link', 'nest', 'tie'].map((v) => `node ~/.claude/swf/bin/swf-card.mjs ${v} APP-1`), 'node ~/.claude/swf/bin/swf-change.mjs read-change 12', 'twg bb pull-requests get 12']) {
+test('leftovers: a card or PR read gets nothing, a close, merge, filing or opened PR does, a Jira transition only once it reports a finish status', () => {
+  for (const c of ['twg jira workitem view --id APP-1', 'gh issue view 12', 'gh pr view 12', 'git commit -m "then gh issue close 3"', 'gh issue list --search "gh pr merge"', ...['ready', 'start', 'reopen', 'edit', 'comment', 'search', 'read', 'set', 'label', 'unlabel', 'assign', 'claim', 'release', 'link', 'nest', 'tie'].map((v) => `node ~/.claude/swf/bin/swf-card.mjs ${v} APP-1`), ...['read-change 12', 'search-changes --state open', 'update-change 12 --title x', 'comment-change 12 --body-file b.md'].map((v) => `node ~/.claude/swf/bin/swf-change.mjs ${v}`), 'gh pr list --search "gh pr create"', 'gh pr diff 12', 'gh pr checks 12', 'twg bb pull-requests get 12', 'twg bb pull-requests query --state OPEN', 'twg bb pull-requests comment create --pull-request 12 --text x']) {
     assert.equal(bash(c), null, c);
   }
   const transition = 'twg jira workitem transition --id APP-1 --transition-id 31';
@@ -80,7 +80,7 @@ test('leftovers: a card read gets nothing, a close, merge or filing does, a Jira
   assert.equal(after(transition, { stdout: 'Transitioned APP-1 → In Progress (transition-id: 21).', stderr: '' }), null);
   assert.deepEqual(rulesIn(after(transition, { stdout: 'Transitioned APP-1 → Done (transition-id: 31).', stderr: '' })), ['leftovers']);
   assert.equal(after('gh pr merge 3', { stdout: 'merged' }, { session_id: 'p' }), null);
-  for (const [i, c] of ['gh pr merge 12 --merge', 'gh issue close 3', 'gh issue create --title x --body-file b.md', 'twg jira workitem create --space APP', 'node "C:/x/swf/bin/swf-card.mjs" close APP-1 done --reason x', 'node ~/.claude/swf/bin/swf-card.mjs review APP-1 --reason x', 'node ~/.claude/swf/bin/swf-card.mjs file --title x --body-file b.md', 'node ~/.claude/swf/bin/swf-change.mjs merge-change 12 --head abc', 'twg bb pull-requests merge --pull-request 12 --wait'].entries()) {
+  for (const [i, c] of ['gh pr create --base next --title x --body-file b.md', 'gh pr new --fill', 'if true; then gh pr create --fill; fi', 'node ~/.claude/swf/bin/swf-change.mjs open-change --title x --source b --body-file b.md', 'twg bb pull-requests create --title x --source b', 'twg bitbucket prs create --title x --source b', 'gh pr merge 12 --merge', 'gh issue close 3', 'gh issue create --title x --body-file b.md', 'twg jira workitem create --space APP', 'node "C:/x/swf/bin/swf-card.mjs" close APP-1 done --reason x', 'node ~/.claude/swf/bin/swf-card.mjs review APP-1 --reason x', 'node ~/.claude/swf/bin/swf-card.mjs file --title x --body-file b.md', 'node ~/.claude/swf/bin/swf-change.mjs merge-change 12 --head abc', 'twg bb pull-requests merge --pull-request 12 --wait'].entries()) {
     assert.deepEqual(rulesIn(bash(c, { session_id: `l${i}` })), ['leftovers'], c);
   }
 });
