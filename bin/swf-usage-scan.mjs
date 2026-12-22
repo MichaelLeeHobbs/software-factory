@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
-import { maintenanceHome } from './swf-config.mjs';
+import { configPath, maintenanceHome, readConfig } from './swf-config.mjs';
 import { BIG_OUTPUT_CHARS, gitCall, simpleCommands, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, isCarried, newCall, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
@@ -373,7 +373,29 @@ async function scanTranscripts(files, since) {
   return { scanned: [...scans.values()].map(({ s }) => s), skipped };
 }
 
-export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), files }) {
+const DEFAULT_CEILING = { tokens: 200_000, source: 'the default' };
+const isTokens = (n) => Number.isFinite(n) && n > 0;
+
+// The context size a session shouldn't pass, and where it came from: the swf config, else the auto-compact window in the
+// Claude Code settings beside the projects folder. `/autocompact` saves that window per model, so the largest one set
+// counts: no session is flagged before the point it was set to compact at.
+export function contextCeiling(projectsDir, config = {}) {
+  const tokens = config.maintenance?.contextCeiling;
+  if (tokens !== undefined) {
+    if (!isTokens(tokens)) throw new Error(`maintenance.contextCeiling must be a positive number of tokens, not ${JSON.stringify(tokens)}`);
+    return { tokens, source: 'maintenance.contextCeiling' };
+  }
+  let settings;
+  try {
+    settings = JSON.parse(readFileSync(join(dirname(projectsDir), 'settings.json'), 'utf8'));
+  } catch {
+    return DEFAULT_CEILING;
+  }
+  const windows = [settings, ...Object.values(settings?.modelSettings ?? {})].map((s) => s?.autoCompactWindow).filter(isTokens);
+  return windows.length ? { tokens: Math.max(...windows), source: 'autoCompactWindow in the Claude Code settings' } : DEFAULT_CEILING;
+}
+
+export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), files, ceiling = DEFAULT_CEILING }) {
   const since = now - hours * 3600_000;
   const { scanned, skipped } = await scanTranscripts(files ?? transcriptFiles(projectsDir, since), since);
   const badLines = scanned.reduce((n, s) => n + s.badLines, 0);
@@ -428,7 +450,12 @@ export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), fil
   const dollars = roundDollars(groups.reduce((n, g) => n + g.dollars, 0));
   const startupFloor = summariseFloors(groups);
   const bigOutputs = sumOutputs(transcripts);
-  return { generated: new Date(now).toISOString(), hours, dollars, total, unpriced, transcriptCount: transcripts.length, skipped, badLines, models, startupFloor, bigOutputs, groups };
+  const over = groups
+    .filter((g) => g.main?.peakContext > ceiling.tokens)
+    .map((g) => ({ key: g.key, title: g.title ?? g.sessionId, peakContext: g.main.peakContext }))
+    .sort((a, b) => b.peakContext - a.peakContext);
+  const overCeiling = { ...ceiling, count: over.length, sessions: over };
+  return { generated: new Date(now).toISOString(), hours, dollars, total, unpriced, transcriptCount: transcripts.length, skipped, badLines, models, startupFloor, bigOutputs, overCeiling, groups };
 }
 
 function sumOutputs(transcripts) {
@@ -557,6 +584,14 @@ function renderFloor(floor) {
   return lines;
 }
 
+const OVER_NAMED = 5;
+
+function renderCeiling({ tokens, source, count, sessions }) {
+  const named = sessions.slice(0, OVER_NAMED).map((s) => `${s.title} (${k(s.peakContext)})`);
+  if (count > OVER_NAMED) named.push(`${count - OVER_NAMED} more in the JSON`);
+  return `Over the context ceiling of ${k(tokens)} (${source}): ${count} ${count === 1 ? 'session' : 'sessions'}${count ? `: ${named.join(', ')}` : ''}.`;
+}
+
 const OUTPUT_ROWS = 8;
 
 function renderOutputs({ atLeastChars, dollars, patterns }, total) {
@@ -610,6 +645,7 @@ export function renderMarkdown(result, { top = 20, outFile } = {}) {
       `Model mix: ${mix.map(([m, v]) => `${m} ${v.calls} calls, ${usd(v.dollars)} (${usd(v.subagentDollars)} in subagents)`).join('; ')}`,
     );
   }
+  out.push('', renderCeiling(result.overCeiling));
   out.push('', ...renderFloor(result.startupFloor));
   out.push('', ...renderOutputs(result.bigOutputs, dollars));
   out.push('', `## Waste signals (sessions in the table)`);
@@ -668,6 +704,9 @@ write x1.25, cache read x0.1, output x5, any model) as "total" and "weighted".
 Also reports the startup floor: the first call's context of each session started in
 the window, its median, the median session's tokens by source, and the change against
 the scans saved in --out over the previous 7 days.
+It counts the sessions whose peak context passed the ceiling ("overCeiling" in the
+JSON): maintenance.contextCeiling in the swf config, else the largest autoCompactWindow
+in the settings.json beside --projects, else ${k(DEFAULT_CEILING.tokens)}. Subagents aren't counted.
 And it estimates what big outputs (${BIG_OUTPUT_CHARS} characters or more) cost by call
 pattern: whole-file reads, shell cat, wide Greps and so on ("bigOutputs" in the JSON).
   --projects  transcript folder (default ~/.claude/projects)
@@ -688,7 +727,8 @@ if (isMain(import.meta.url)) {
   } else {
     try {
       const outDir = opts.outDir ?? defaultOutDir();
-      const result = await scanUsage(opts);
+      const ceiling = contextCeiling(opts.projectsDir, readConfig(configPath()));
+      const result = await scanUsage({ ...opts, ceiling });
       result.startupFloor.trend = floorTrend(result.startupFloor, previousScans(outDir, localDate()));
       const outFile = join(outDir, `${localDate()}.json`);
       saveScan(outFile, result);

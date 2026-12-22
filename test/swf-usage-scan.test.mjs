@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { callPattern, defaultOutDir, FLOOR_JUMP, floorTrend, PRICES, previousScans, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
+import { callPattern, contextCeiling, defaultOutDir, FLOOR_JUMP, floorTrend, PRICES, previousScans, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-usage-scan.mjs');
@@ -573,8 +573,51 @@ test('with no earlier breakdown by source, the trend names no source as grown', 
   const trend = floorTrend(now, [floorOf(90_000)]);
   assert.equal(trend.flagged, true);
   assert.equal(trend.grew, null);
-  const md = renderMarkdown({ hours: 24, dollars: 0, total: 0, unpriced: {}, groups: [], transcriptCount: 0, models: {}, startupFloor: { ...now, sessions: 1, byDay: [], trend }, bigOutputs: { atLeastChars: 10_000, dollars: 0, patterns: [] } });
+  const md = renderMarkdown({ hours: 24, dollars: 0, total: 0, unpriced: {}, groups: [], transcriptCount: 0, models: {}, startupFloor: { ...now, sessions: 1, byDay: [], trend }, bigOutputs: { atLeastChars: 10_000, dollars: 0, patterns: [] }, overCeiling: { tokens: 200_000, source: 'the default', count: 0, sessions: [] } });
   assert.match(md, /\*\*Floor up:\*\* \+7\.0k against the previous 1 days' median \(90k\)\. No earlier breakdown by source to compare\./);
+});
+
+const peakAt = (session, tokens) => transcript(`work-a/${session}.jsonl`, [assistant(`peak-${session}`, { cache_read_input_tokens: tokens }, { session })]);
+
+test('only main sessions that peak above the ceiling are counted, the highest first', async () => {
+  peakAt('at', 300_000);
+  peakAt('over', 300_001);
+  peakAt('far-over', 410_000);
+  transcript('work-a/at/subagents/agent-1.jsonl', [assistant('a1', { cache_read_input_tokens: 500_000 }, { session: 'at' })]);
+
+  const result = await scanUsage({ projectsDir: projects, ceiling: { tokens: 300_000, source: 'maintenance.contextCeiling' } });
+  assert.deepEqual([result.overCeiling.count, result.overCeiling.sessions.map((s) => s.title)], [2, ['far-over', 'over']]);
+  assert.match(renderMarkdown(result), /^Over the context ceiling of 300k \(maintenance\.contextCeiling\): 2 sessions: far-over \(410k\), over \(300k\)\.$/m);
+});
+
+test('the report names the 5 highest sessions over the ceiling and counts the rest', async () => {
+  for (let i = 1; i <= 7; i++) peakAt(`s${i}`, 200_000 + i * 10_000);
+  assert.match(renderMarkdown(await scanUsage({ projectsDir: projects })), /\(the default\): 7 sessions: s7 \(270k\), .*s3 \(230k\), 2 more in the JSON\.$/m);
+});
+
+test('the ceiling is the config key, else the largest auto-compact window set, else 200k', () => {
+  const settings = (value) => writeFileSync(join(work, 'settings.json'), typeof value === 'string' ? value : JSON.stringify(value));
+  const ceiling = (config) => contextCeiling(projects, config).tokens;
+  assert.equal(ceiling(), 200_000);
+  settings({ autoCompactWindow: 250_000 });
+  assert.equal(ceiling(), 250_000);
+  settings({ autoCompactWindow: 250_000, modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 300_000 }, 'claude-haiku-5-5': { effortLevel: 'low' } } });
+  assert.equal(ceiling(), 300_000);
+  assert.equal(ceiling({ maintenance: { contextCeiling: 220_000 } }), 220_000);
+  settings('{ not json');
+  assert.equal(ceiling(), 200_000);
+  assert.throws(() => ceiling({ maintenance: { contextCeiling: '300k' } }), /contextCeiling must be a positive number of tokens, not "300k"/);
+});
+
+test('the CLI takes the ceiling from the config', () => {
+  peakAt('s1', 267_000);
+  const config = join(work, 'config.json');
+  const line = (contextCeiling) => {
+    writeFileSync(config, JSON.stringify({ maintenance: { contextCeiling } }));
+    return runScript(SCRIPT, ['--projects', projects, '--out', join(work, 'out')], { env: { ...process.env, SWF_CONFIG: config } }).stdout;
+  };
+  assert.match(line(300_000), /ceiling of 300k \(maintenance\.contextCeiling\): 0 sessions\./);
+  assert.match(line(250_000), /ceiling of 250k \(maintenance\.contextCeiling\): 1 session: s1 \(267k\)\./);
 });
 
 test('previous scans are the dated files from the 7 days before today, unreadable ones left out', () => {

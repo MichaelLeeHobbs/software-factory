@@ -37,7 +37,7 @@ Read `~/.claude/swf/config.json` (`SWF_CONFIG` overrides the path; a missing fil
 | `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`), rules scans (`rules/`), review finding classes (`review-findings/`), branch prune recovery files (`branches/`), the model-fit reference (`model-fit.md`), gap drafts (`gaps/`), each night's overreach hits (`overreach/`), the open items (`open-items.json`) and the human's answers to them (`feedback.json`) |
 | `maintenance.repoRoots` | `[]` | Extra folders whose git repos (up to 3 levels down) the worktree prune checks, besides repos found from session folders |
 | `maintenance.watchRepos` | `[]` | Repos whose agent-facing changes (CLAUDE.md, AGENTS.md, `.claude/skills`, `skills/`) the efficiency review measures before and after |
-| `maintenance.contextCeiling` | `200000` | Context size (tokens) the efficiency review treats as too high for one session |
+| `maintenance.contextCeiling` | the largest `autoCompactWindow` in `~/.claude/settings.json`, else `200000` | Context size (tokens) above which the usage scan counts a session as too high |
 | `maintenance.strayNames` | `[]` | Extra executable names (no `.exe`) the stray scan treats as dev processes |
 | `maintenance.disposableIgnored` | `[]` | Extra git-ignore patterns (`tmp/`, `*.bak`) whose files the worktree prune may delete with a worktree, besides generated output |
 | `maintenance.keepBranches` | `[]` | Branch name patterns (`release/*`, `backup/**`) the branch prune never deletes |
