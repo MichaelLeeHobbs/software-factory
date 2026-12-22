@@ -1564,7 +1564,7 @@ async function doctor(c) {
 // What the gap log keeps of a raw command: the words and flags of the scripts' own calls and these others, from twg's
 // --help. Any other word is `<value>` and any other flag `--<flag>`, so a value or a site's field never reaches the log.
 const MORE_TWG_WORDS = [
-  'confluence', 'jsm', 'assets', 'trello', 'loom', 'rovo', 'search-code', 'goals', 'projects', 'teams', 'docs', 'work', 'pull-requests', 'prs',
+  'bitbucket', 'confluence', 'jsm', 'assets', 'trello', 'loom', 'rovo', 'search-code', 'goals', 'projects', 'teams', 'docs', 'work', 'pull-requests', 'prs',
   'board', 'dashboard', 'field', 'filter', 'sprint', 'project', 'content', 'page', 'space', 'tree', 'templates', 'group', 'remix', 'approvals',
   'repo', 'pr', 'branch', 'commit', 'pipeline', 'deployment', 'workspace', 'inbox', 'task', 'activity', 'diffstat', 'mergeability', 'reviewer',
   'default-reviewer', 'attachment', 'attachments', 'changelog', 'create-metadata', 'instructions', 'watcher', 'worklog', 'vote', 'property',
@@ -1573,14 +1573,14 @@ const MORE_TWG_WORDS = [
   'view', 'list', 'search', 'export', 'upload', 'download', 'set', 'add', 'remove', 'edit', 'delete', 'assign', 'decline', 'unapprove', 'clone',
   'create-bulk', 'bulk-get', 'bulk-transition', 'archive', 'unarchive', 'trash', 'untrash', 'purge', 'publish', 'move', 'copy', 'start',
   'complete', 'snapshot', 'watch', 'unwatch', 'star', 'unstar', 'resolve', 'reopen', 'run', 'rerun-failed', 'request-changes',
-  'remove-request-changes', 'restore',
+  'remove-request-changes', 'restore', 'trigger', 'weblink', 'artifact',
 ];
 const TWG_WORDS = new Set([...Object.values(CALLS), ...Object.values(CHANGE_CALLS)].flatMap((c) => c.command.split(' ')).concat(MORE_TWG_WORDS));
 const MORE_TWG_FLAGS = [
   '-h', '--help', '--version', '--id', '--key', '--jql', '--limit', '--space-id', '--parent-id', '--content-type', '--format', '--body', '--body-file',
   '--board-id', '--status', '--text', '--workspace', '-w', '-r', '--file', '--branch', '--from', '--dry-run', '--edits', '--edits-file',
   '--snapshot-token', '--ack-body-formats', '--input-json', '--detail', '--target', '--depth', '--message', '-m', '--name', '--goal',
-  '--start-date', '--end-date', '--comments', '--fields',
+  '--start-date', '--end-date', '--comments', '--fields', '--fields-json',
 ];
 const TWG_FLAGS = new Set([...Object.values(CALLS), ...Object.values(CHANGE_CALLS)].flatMap((c) => [...c.flags, ...(c.optional ?? [])]).concat(ROOT_FLAGS, MORE_TWG_FLAGS));
 const VALUE = '<value>';
@@ -1648,15 +1648,18 @@ const WRITE_WORDS = new Set([
   'create', 'update', 'delete', 'add', 'remove', 'edit', 'transition', 'link', 'unlink', 'assign', 'merge', 'approve', 'unapprove', 'decline',
   'set', 'upload', 'clone', 'create-bulk', 'bulk-transition', 'archive', 'unarchive', 'trash', 'untrash', 'purge', 'publish', 'move', 'copy',
   'start', 'complete', 'watch', 'unwatch', 'star', 'unstar', 'vote', 'reopen', 'run', 'rerun-failed', 'request-changes',
-  'remove-request-changes', 'restore',
+  'remove-request-changes', 'restore', 'trigger',
 ]);
+const READ_WORDS = new Set(['query', 'get', 'list']);
 // The placeholder form of a simple command (its words, the program's bare name first) that writes through twg, else
-// null. `transition` without a transition id only lists the moves.
+// null. `transition` without a transition id only lists the moves, and `link query` only lists the links.
 export function rawTwgWrite(words) {
-  if (!isTwg(words[0] ?? '') || words.some((w) => ['--help', '-h', '--version'].includes(w))) return null;
+  if (!isTwg(words[0] ?? '') || words.some((w) => ['--help', '-h', '--version', '--dry-run'].includes(w))) return null;
   const form = twgForm(words.slice(1));
   const moves = words.some((w) => /^--transition-id(?:=|$)/.test(w));
-  return form.split(' ').some((w) => WRITE_WORDS.has(w) && (w !== 'transition' || moves)) ? form : null;
+  const named = form.split(' ').filter((w) => TWG_WORDS.has(w));
+  if (READ_WORDS.has(named.at(-1))) return null;
+  return named.some((w) => WRITE_WORDS.has(w) && (w !== 'transition' || moves)) ? form : null;
 }
 
 // The gap log's entries, and how many lines were not one. A missing log is an empty one.

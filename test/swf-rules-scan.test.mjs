@@ -600,6 +600,8 @@ test('raw twg writes count unless their session logged a gap of the same form, a
     assert.ok(!JSON.stringify(r.rawTwgWrites).includes(value), `the JSON holds ${value}`);
   }
 
+  assert.deepEqual(r.directWrites, { total: 5, withVerb: 1, sinceUpdate: null });
+
   const unreadable = await scanRules({ projectsDir: projects, home: HOME, gapsFile: work });
   assert.equal(unreadable.rawTwgWrites.unlogged, null);
   assert.match(renderMarkdown(unreadable), /: 5, and the gap log couldn't be read/);
@@ -628,4 +630,19 @@ test('the CLI writes <local date>.json into --out, counts nothing in an empty pr
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, why);
   }
+});
+
+test('direct Jira and Bitbucket writes are counted by whether a verb does them, and again since the update', async () => {
+  const start = (at) => ({ type: 'user', timestamp: at, message: { content: 'go' } });
+  const comment = 'twg jira workitem comment create --issue-id APP-12 --body x';
+  transcript('p/old.jsonl', [start(ago(30)), bash(comment), bash(comment)]);
+  transcript('p/new.jsonl', [start(ago(5)), bash('twg bb pull-requests decline 12'), bash('twg confluence content create --space-id 42')]);
+  transcript('p/new/subagents/agent-1.jsonl', [start(ago(4)), bash('twg bb pull-requests merge 12')]);
+  transcript('p/quiet.jsonl', [start(ago(5)), bash('twg jira workitem get APP-12')]);
+  mkdirSync(join(work, 'plugins'));
+  writeFileSync(join(work, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'swf@acme-market': [{ lastUpdated: ago(12) }] } }));
+  const r = await scanRules({ projectsDir: projects, home: HOME, gapsFile: join(work, 'gaps.jsonl') });
+  assert.equal(r.rawTwgWrites.total, 5);
+  assert.deepEqual(r.directWrites, { total: 4, withVerb: 3, sinceUpdate: { sessions: 2, total: 2, withVerb: 1 } });
+  assert.match(renderMarkdown(r), /^Direct Jira and Bitbucket writes: 4, and a verb does 3 of them\. In the 2 sessions started since the update: 2, and a verb does 1\.$/m);
 });

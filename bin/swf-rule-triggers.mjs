@@ -21,7 +21,7 @@ export const isUiPath = (p) => Boolean(p) && UI_EXT.test(p) && !isTestPath(p);
 const unquote = (w) => w.replace(/^(["'])([\s\S]*)\1?$/, '$2').replace(/^["']|["']$/g, '');
 
 const SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', 'time', '!']);
-const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
+const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec', 'env']);
 const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card', 'swf-change.mjs': 'swf-change' };
 export const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
 

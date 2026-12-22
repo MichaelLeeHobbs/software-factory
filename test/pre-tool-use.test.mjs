@@ -9,6 +9,7 @@ import { check as checkoutGuard } from '../hooks/checkout-guard.mjs';
 import { check as commitGuard } from '../hooks/commit-guard.mjs';
 import { check as workBudget } from '../hooks/manager-work-budget.mjs';
 import { check as pollGuard } from '../hooks/poll-guard.mjs';
+import { check as directWriteGuard } from '../hooks/direct-write-guard.mjs';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
 import { check as writeGuard } from '../hooks/swf-guard.mjs';
 import { check as onDemand } from '../hooks/swf-on-demand.mjs';
@@ -66,6 +67,7 @@ test('each entry loads its own guard, in order, and the harness leaves them time
     ['checkout-guard', checkoutGuard],
     ['commit-guard', commitGuard],
     ['poll-guard', pollGuard],
+    ['direct-write-guard', directWriteGuard],
     ['swf-on-demand', onDemand],
   ]);
   const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
@@ -90,6 +92,26 @@ test('the first refusal wins, and the guards after it keep theirs for the retry'
   assert.equal(last.permissionDecision, undefined);
   assert.match(last.additionalContext, /npm install left-pad/);
   assert.equal(call(command), null);
+});
+
+test('a warning is joined to what the later guards add, and stops none of them (#410)', () => {
+  const notRepo = join(work, 'plain');
+  mkdirSync(notRepo, { recursive: true });
+  const answer = call('twg bb pull-requests create --title x --source b', { extra: { cwd: notRepo } });
+  assert.equal(answer.permissionDecision, undefined);
+  assert.match(answer.additionalContext, /^swf direct-write warning/);
+  assert.match(answer.additionalContext, /^swf on-demand rule `leftovers`/m);
+});
+
+test('a refusal after a warning still refuses, and carries the warning it would otherwise lose (#410)', () => {
+  const notRepo = join(work, 'plain');
+  mkdirSync(notRepo, { recursive: true });
+  const command = 'claude -p "go" ; twg jira workitem comment create --issue-id APP-12 --body x';
+  const answer = call(command, { extra: { cwd: notRepo } });
+  assert.equal(answer.permissionDecision, 'deny');
+  assert.match(answer.permissionDecisionReason, /^swf on-demand rule `dispatch`/);
+  assert.match(answer.permissionDecisionReason, /^swf direct-write warning/m);
+  assert.equal(answer.additionalContext, undefined);
 });
 
 test('a guard that fails is logged under its own name and the ones after it still run', () => {
