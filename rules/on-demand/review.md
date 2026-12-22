@@ -2,7 +2,7 @@
 
 Read before starting a subagent that reviews a diff or a commit.
 
-These findings keep coming back in review after review. Put this block in the reviewer's brief, word for word, beside what rules.md says to give it. A repo's own `review:` step wins: add only the checks it lacks. A `claude -p` reviewer whose prompt is the brief gets the block by itself; one told to read its brief from a file doesn't, so put it in that file.
+These findings keep coming back in review after review. Put this block in the reviewer's brief, word for word, beside what rules.md says to give it. A repo's own `review:` step wins: add only the checks it lacks. A `claude -p` run whose prompt opens as a review and names a diff gets the block by itself. When the prompt only says which file to read, put the block in that file.
 
 > **Repeated findings, check each:**
 >
