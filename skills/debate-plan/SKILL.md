@@ -23,6 +23,8 @@ A vague card becomes a design, slices and a short list of decisions, argued by p
 
 Run the [conventions pass](references/conventions-pass.md) for every repo the design touches. It ends with a conventions sheet and, where a convention is unwritten, one question to the human with your assumed default. Ask it before any panel starts: a panel built on a wrong assumption redoes the whole debate. If the project has an orchestration skill or guide, follow it for briefing and running agents.
 
+Read the vision of each of those repos ([swf:vision's reading.md](../vision/references/reading.md)), unless shape-plan handed it to you.
+
 ## 1. Pick the depth
 
 - **Standard** (default): builders, users, builders, guardians, builders.
@@ -37,6 +39,7 @@ Write one shared brief before any agent starts. Every panel member reads it firs
 - first, under **Request**, the request and the human's own notes, word for word (a card's description and comments, when the request is a card): what the design's size is judged against, never the rest of the brief;
 - scale: users, rows, traffic, and its pattern (office hours or round the clock);
 - facts checked against the code, each with its file path;
+- the vision, word for word with its header comment, under its own heading **Vision**, never under **Request**;
 - the premises with their tags, when the caller gave them (shape-plan's [Premises](../shape-plan/SKILL.md#1-listen-then-play-it-back));
 - the conventions sheet word for word, with the skills or docs each member must read for their part;
 - when a screen is being replaced, the old screen's job inventory;
@@ -73,7 +76,7 @@ In this order:
 2. **The recommended design**, with mockups for any screen.
 3. **Slices in build order**, rough sizes, each naming its conventions-sheet row and the files it owns.
 4. **Won't build and deferred.** Each deferral names the trigger that brings it back.
-5. **Numbered decisions**, each with a default and the facts it rests on, each fact checked in the code or marked not verified, except who does a job or what they may do, which is checked only against the human or a doc, never code alone ([shape-plan's decisions.md](../shape-plan/references/decisions.md)). Every convention break is one. When members named smaller plans that would meet the request and the design took none, the smallest is decision 1, with what it leaves out. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
+5. **Decisions.** First what the vision settled, one `Settled by the vision:` line each ([the form](../vision/references/reading.md#settle-what-it-directly-answers)), outside the numbering and the count. Then the **numbered decisions**, each with a default and the facts it rests on, each fact checked in the code or marked not verified, except who does a job or what they may do, which is checked only against the human or a doc, never code alone ([shape-plan's decisions.md](../shape-plan/references/decisions.md)). Every convention break is one. When members named smaller plans that would meet the request and the design took none, the smallest is decision 1, with what it leaves out. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
 
 The report gives the decisions' count and the top three in one line. Called from `swf:shape-plan`, shape-plan presents them; otherwise present them one per reply, as that file says.
 

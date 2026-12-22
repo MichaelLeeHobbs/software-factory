@@ -32,6 +32,8 @@ them.
 - **Run the conventions pass** (`references/conventions-pass.md` in `swf:debate-plan`) for the areas the
   card touches: for each, the pattern a fix must follow and one real file that follows it. Step 4 checks
   every proposed fix against it, and researchers get a copy.
+- **Read the repo's vision** ([swf:vision's reading.md](../vision/references/reading.md)): it settles the
+  questions it directly answers, and a card can go against it.
 - **Card conventions:** labels, link types, what a comment looks like, how cards are closed.
 - **Where decisions are recorded:** a decision log, ADRs, planning docs, and whether the repo keeps a
   Software Requirements Specification (`docs/srs/`).
