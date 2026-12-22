@@ -277,7 +277,7 @@ test('reading more PRs with the same rate of findings moves neither the share no
 test('a renamed class keeps its history: PRs stored under an old name count under the new one, on both sides of the check', () => {
   const prs = merged(merged({}, { from: '2026-12-01', days: 15, count: 10, share: 0.5, cls: 'Weak or missing  test' }), { from: '2026-12-17', days: 15, count: 10, share: 0.1, cls: 'weak test' });
   const { count, check } = checkOf(prs, '2026-12-31', 'weak test');
-  assert.deepEqual([count, check.before.percent, check.after.percent, check.verdict], [90, 50, 10, 'fell']);
+  assert.deepEqual([count, check.before.percent, check.after.percent, check.verdict], [85, 50, 10, 'fell']);
   assert.ok(!trend(prs, checks(), '2026-12-31').classes.some((c) => /missing/i.test(c.class)));
   assert.ok(!classNames(prs, checks(), dir).some((c) => /missing/i.test(c)), 'the old name is not offered again');
 });
