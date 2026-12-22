@@ -182,6 +182,8 @@ describe('placeholderForm and rawTwgWrite', () => {
     assert.equal(rawTwgWrite(words('twg jira workitem transition --id PROJ-12 --transition-id=5')), 'twg jira workitem transition --id <value> --transition-id <value>');
     assert.equal(rawTwgWrite(words('twg jira workitem create --help')), null);
     assert.equal(rawTwgWrite(words('twg jira workitem link query --id APP-12')), null);
+    assert.equal(rawTwgWrite(words('twg resolve the login card')), null);
+    assert.equal(rawTwgWrite(words('twg bb pull-requests comment resolve --id 5')), 'twg bb pull-requests comment resolve --id <value>');
     assert.equal(rawTwgWrite(words('twg jira workitem bulk-transition --dry-run')), null);
     assert.equal(rawTwgWrite(words('twg bb pipeline trigger --branch main')), 'twg bb pipeline trigger --branch <value>');
   });

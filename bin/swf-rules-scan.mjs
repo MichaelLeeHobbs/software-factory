@@ -339,7 +339,7 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
     out.push('', `Raw twg writes, outside the verb scripts: ${head}${forms ? ` (${forms})` : ''}.`);
   }
   const direct = result.directWrites;
-  if (direct?.total) {
+  if (direct) {
     const current = direct.sinceUpdate;
     out.push('', `Direct Jira and Bitbucket writes: ${direct.total}, and a verb does ${direct.withVerb} of them.${current ? ` In the ${current.sessions} sessions started since the update: ${current.total}, and a verb does ${current.withVerb}.` : ''}`);
   }

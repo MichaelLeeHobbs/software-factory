@@ -55,6 +55,12 @@ test('each write names the verb that does the same job', () => {
     ['twg jira workitem update --id APP-12 --add-labels a', ['label', 'unlabel']],
     ['twg jira workitem update --id APP-12 --assignee me --due-date 2026-01-02', ['assign', 'set']],
     ['twg jira workitem update --id APP-12 --parent APP-1', ['nest']],
+    ['twg jira workitem update --id APP-12 --status "In Progress"', ['close', 'review', 'start', 'ready', 'reopen']],
+    ['twg jira workitem update --id APP-12 --comment hi', ['comment']],
+    ['twg jira workitem update --id APP-12 --labels a,b', ['label', 'unlabel']],
+    ['twg jira workitem update --id APP-12 --components web', ['set']],
+    ['twg bb --repo acme/app pull-requests merge 12', ['merge-change']],
+    ['twg bb -r=acme/app -w acme pull-requests merge 12', ['merge-change']],
     ['twg jira workitem update --id APP-12 --fields-json {}', ['set', 'start', 'claim', 'release']],
     ['twg jira workitem link workitem --id APP-12 --target-id APP-13', ['link']],
     ['twg jira workitem link artifact --type pr --id APP-12 --target https://example.com/1', ['tie']],
@@ -76,6 +82,13 @@ test('another spelling of the same write gets the same verb', () => {
     assert.deepEqual(verdictMismatches(command, verbs, options), [], command);
   }
   assert.deepEqual(verbs('& "C:/Program Files/twg/twg.exe" bb pull-requests approve 12'), ['approve-change']);
+});
+
+test("a verb's usage comes whole, with the options its later lines hold", () => {
+  assert.deepEqual(usageOf('swf-card.mjs', 'file'), ['file --title <text> --body-file <file> [--assignee me|<person>] [--labels <a,b>] [--parent <KEY>] [--priority <name>] [--type <name>]']);
+  assert.deepEqual(usageOf('swf-change.mjs', 'update-change'), ['update-change <n> [--title <text>] [--body-file <file>] [--dest <branch>] [--add-reviewer <nick>]... [--draft | --ready]']);
+  assert.deepEqual(usageOf('swf-card.mjs', 'set'), ['set <KEY> <field> <value>']);
+  assert.equal(usageOf('swf-card.mjs', 'close').length, 2);
 });
 
 test('every verb it names exists, makes that call itself and has a usage line', () => {
@@ -109,7 +122,7 @@ test('the warning gives the command to run, and the gap command for what the ver
 });
 
 test('a write no verb does gets only the gap command', () => {
-  for (const command of ['twg jira workitem attachment upload --id APP-12 --file x.png', 'twg bb pipeline rerun-failed 12', 'twg bb pull-requests decline 12']) {
+  for (const command of ['twg jira workitem attachment upload --id APP-12 --file x.png', 'twg bb pipeline rerun-failed 12', 'twg bb pull-requests decline 12', 'twg bb pull-requests comment resolve --comment 5', 'twg jira workitem update --id APP-12 --team x']) {
     const text = warn(command);
     assert.match(text, /No verb is known for this form of `twg /, command);
     assert.match(text, /swf-card\.mjs gap "<what you needed>" --used/);

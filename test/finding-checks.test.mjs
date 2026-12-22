@@ -109,8 +109,7 @@ const caseNames = (source) => [...source.matchAll(CASE_NAME)].map((m) => m[2]);
 
 // A check that matches commands is tested on other spellings of them (command-variants.mjs). The on-demand hook's
 // matching lives wholly in swf-rule-triggers.mjs, so that module's tests stand for it.
-const MATCHER_OF = {
-  'direct-write-guard': 'bin/swf-direct-write.mjs', 'swf-on-demand': 'bin/swf-rule-triggers.mjs' };
+const MATCHER_OF = { 'direct-write-guard': 'bin/swf-direct-write.mjs', 'swf-on-demand': 'bin/swf-rule-triggers.mjs' };
 
 test('alternate syntax: every guard on shell commands is tested on other spellings of them', async () => {
   const { GUARDS } = await import('../hooks/pre-tool-use.mjs');

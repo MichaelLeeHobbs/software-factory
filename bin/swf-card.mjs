@@ -1580,10 +1580,13 @@ const MORE_TWG_FLAGS = [
   '-h', '--help', '--version', '--id', '--key', '--jql', '--limit', '--space-id', '--parent-id', '--content-type', '--format', '--body', '--body-file',
   '--board-id', '--status', '--text', '--workspace', '-w', '-r', '--file', '--branch', '--from', '--dry-run', '--edits', '--edits-file',
   '--snapshot-token', '--ack-body-formats', '--input-json', '--detail', '--target', '--depth', '--message', '-m', '--name', '--goal',
-  '--start-date', '--end-date', '--comments', '--fields', '--fields-json',
+  '--start-date', '--end-date', '--comments', '--fields', '--fields-json', '--comment', '--components', '--resolution', '--team', '--transition-comment',
 ];
 const TWG_FLAGS = new Set([...Object.values(CALLS), ...Object.values(CHANGE_CALLS)].flatMap((c) => [...c.flags, ...(c.optional ?? [])]).concat(ROOT_FLAGS, MORE_TWG_FLAGS));
 const VALUE = '<value>';
+// `twg bb` takes these before its subcommand too.
+const GROUP_FLAGS = ['--repo', '-r', '--workspace', '-w'];
+const groupFlag = (word) => GROUP_FLAGS.find((f) => word === f || word?.startsWith(`${f}=`));
 const isTwg = (word) => toolName(word).toLowerCase() === 'twg';
 
 // A twg call's placeholder form from its words after `twg`.
@@ -1600,7 +1603,15 @@ function twgForm(args) {
       i++;
     }
   }
-  while (i < args.length && TWG_WORDS.has(args[i])) form.push(args[i++]);
+  while (i < args.length) {
+    const name = groupFlag(args[i]);
+    const next = i + (args[i] === name ? 2 : 1);
+    if (TWG_WORDS.has(args[i])) form.push(args[i++]);
+    else if (name && (TWG_WORDS.has(args[next]) || groupFlag(args[next]))) {
+      form.push(name, VALUE);
+      i = next;
+    } else break;
+  }
   for (; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--') {
@@ -1648,18 +1659,19 @@ const WRITE_WORDS = new Set([
   'create', 'update', 'delete', 'add', 'remove', 'edit', 'transition', 'link', 'unlink', 'assign', 'merge', 'approve', 'unapprove', 'decline',
   'set', 'upload', 'clone', 'create-bulk', 'bulk-transition', 'archive', 'unarchive', 'trash', 'untrash', 'purge', 'publish', 'move', 'copy',
   'start', 'complete', 'watch', 'unwatch', 'star', 'unstar', 'vote', 'reopen', 'run', 'rerun-failed', 'request-changes',
-  'remove-request-changes', 'restore', 'trigger',
+  'remove-request-changes', 'restore', 'trigger', 'resolve',
 ]);
 const READ_WORDS = new Set(['query', 'get', 'list']);
 // The placeholder form of a simple command (its words, the program's bare name first) that writes through twg, else
-// null. `transition` without a transition id only lists the moves, and `link query` only lists the links.
+// null. `transition` without a transition id only lists the moves, `link query` only lists the links, and `twg
+// resolve`, unlike a Bitbucket thread's, looks names up.
 export function rawTwgWrite(words) {
   if (!isTwg(words[0] ?? '') || words.some((w) => ['--help', '-h', '--version', '--dry-run'].includes(w))) return null;
   const form = twgForm(words.slice(1));
   const moves = words.some((w) => /^--transition-id(?:=|$)/.test(w));
   const named = form.split(' ').filter((w) => TWG_WORDS.has(w));
   if (READ_WORDS.has(named.at(-1))) return null;
-  return named.some((w) => WRITE_WORDS.has(w) && (w !== 'transition' || moves)) ? form : null;
+  return named.some((w) => WRITE_WORDS.has(w) && (w !== 'transition' || moves) && (w !== 'resolve' || named.length > 1)) ? form : null;
 }
 
 // The gap log's entries, and how many lines were not one. A missing log is an empty one.
