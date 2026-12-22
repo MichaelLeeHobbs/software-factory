@@ -281,7 +281,7 @@ describe('search-changes', () => {
     assert.equal(r.json.partial, undefined);
   });
   it('--merged-since reads a merged one that has no draft flag', () => {
-    host({ bb: { prs: { 1: change({ id: 1, state: 'MERGED', draft: undefined }) } } });
+    host({ bb: { prs: { 1: change({ id: 1, state: 'MERGED', draft: undefined }) }, noDescriptions: true } });
     const out = join(ctx.dir, 'changes.json');
     holds(run('search-changes', '--merged-since', '2026-03-01', '--out', out), /has 1 MERGED pull request that matches; written/);
     assert.equal(JSON.parse(readFileSync(out, 'utf8'))[0].description, 'Why it is needed.');
