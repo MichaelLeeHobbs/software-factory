@@ -110,7 +110,7 @@ A test that fails and then passes on a rerun with no code change gets its own ca
 - [ ] **Confirm it passed via the path you meant:** put a temporary failure inside the branch you think runs. If the test still passes, it isn't running there.
 - [ ] **Read the file-and-test split, not just the test count.** A file that failed to load reports zero failures.
 - [ ] **Run the slow suite too** if there is one: layout, real events and focus order live there.
-- [ ] **Read the test delta** (`node ~/.claude/swf/bin/swf-test-delta.mjs`). For each added case, name why no existing test could take it; for net growth with no new behaviour, find the duplicate. Reviewing, ask the same.
+- [ ] **Read the test delta** (`node ~/.claude/swf/bin/swf-test-delta.mjs`). For each added case, name why no existing test could take it; for net growth with no new behaviour, find the duplicate. For each edited case, and the lines changed outside cases (helpers, fixtures, setup, generated cases), check that nothing is asserted more loosely than before. Reviewing, ask the same.
 - [ ] **Search your diff for the tells:** an assertion that holds with the feature removed, an unscoped lookup, a fixture literal where a factory exists, a fixture whose two names are the same string, a sleep, a hardcoded port, an exact count, a new "must" with no test behind it, a claim about a real browser or database asserted against a simulation.
 
 ## Check
