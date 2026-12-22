@@ -23,7 +23,7 @@ import { rawTwgWrite } from './swf-card.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
 import { ItemsError, keyOf, readFeedback } from './swf-open-items.mjs';
 import { gitCall, simpleCommands, slash, toolName, withoutHeredocs } from './swf-rule-triggers.mjs';
-import { cliIds, conversationReader, humanMessages, insideGitRepo, sessionTranscripts } from './swf-session-extract.mjs';
+import { cliIds, conversationReader, cutMiddle, humanMessages, insideGitRepo, sessionTranscripts } from './swf-session-extract.mjs';
 import { appRecords } from './swf-sessions.mjs';
 import { blocks, forEachEntry, isTool, resultText, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
@@ -185,6 +185,8 @@ const SECRET = /-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE 
 const redact = (text) => text.replace(SECRET, (m, scheme, name) => (scheme ? `${scheme} <redacted>` : name ? `${name}<redacted>` : '<redacted>'));
 const flat = (text) => redact(String(text ?? '').replace(/\s+/g, ' ').trim());
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+// What a message asks for can sit in its first line or its last.
+const cutMessage = (text) => cutMiddle(text, 600, 300, () => '…');
 
 const ACTION_CHARS = 180;
 const NOISE = / (?:--?[\w-]*file|--head|--match-head-commit|--jq|--merge-strategy|--label|--assignee)[ =](?:"[^"]*"|\S+)/g;
@@ -223,7 +225,7 @@ export function callActions(name, input = {}) {
     return { actions: [], file: file && !SCRATCH.test(file) ? file : null };
   }
   const to = isTool(name, 'SendMessage') ? input.to : isTool(name, 'send_message') ? input.session_id : null;
-  if (String(to ?? '').startsWith('local_')) return { actions: [action('message', input.message, { to, sent: input.message })] };
+  if (String(to ?? '').startsWith('local_')) return { actions: [{ kind: 'message', text: cutMessage(flat(input.message)), to, sent: input.message }] };
   if (isTool(name, 'start_session')) {
     return { actions: input.initiation === 'user_asked' ? [action('session', `started a session "${input.title ?? ''}"`)] : [] };
   }
@@ -307,10 +309,11 @@ async function readActions(files, { since, until }) {
 
 const ASK_KINDS = ['peer', 'program'];
 const SHORT_ANSWER = 80;
+const QUESTION_CHARS = 600;
 
 // What the session was asked, oldest first: the human's typed messages, a short answer with the question it answers, and
-// the briefs and messages other sessions sent it. A message from a session it started is a report, not an ask.
-async function readAsks(files, { starter, childIds, title }) {
+// the briefs and messages other sessions sent it. A message from one of its own runs is a report, not an ask.
+async function readAsks(files, { starter, above, ownRuns, title }) {
   const reader = conversationReader(starter);
   let gaps = false;
   for (const file of files) {
@@ -325,11 +328,12 @@ async function readAsks(files, { starter, childIds, title }) {
     at: m.at,
     from: m.kind === 'refused' ? `human, refusing a ${m.tool} call` : 'human',
     text: m.text,
-    about: m.text.length < SHORT_ANSWER ? (m.asked ?? m.answers.slice(-300)) : '',
+    about: m.text.length < SHORT_ANSWER ? flat(m.asked ?? m.answers).slice(-QUESTION_CHARS) : '',
   }));
+  const sender = (id) => `session ${title(id)}${id !== starter?.id && above.has(id) ? ', above this one in the start chain' : ''}`;
   const sent = reader.items
-    .filter((i) => ASK_KINDS.includes(i.kind) && !childIds.has(i.from))
-    .map((i) => ({ at: i.at, from: i.kind === 'program' ? 'a program' : `session ${title(i.from || starter?.id || 'unknown')}`, text: i.text, about: '' }));
+    .filter((i) => ASK_KINDS.includes(i.kind) && !ownRuns.has(i.from))
+    .map((i) => ({ at: i.at, from: i.kind === 'program' ? 'a program' : sender(i.from || starter?.id || 'unknown'), text: i.text, about: '' }));
   const asks = [...typed, ...sent].filter((a) => a.text.trim() && Date.parse(a.at)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const skills = [...new Set(reader.items.map((i) => i.skill).filter(Boolean))];
   return { asks, skills, gaps };
@@ -378,17 +382,17 @@ function groupActions({ calls, said }, asks, { title, homes }) {
     return upTo.get(ask);
   };
   const groups = new Map();
-  const add = (kind, entry, text, quoted = false) => {
+  const add = (kind, entry, text, { quoted = false, toSession = false } = {}) => {
     const key = `${kind}|${entry.setup}`;
     if (!groups.has(key)) groups.set(key, { kind, at: entry.at, setup: entry.setup, actions: [] });
-    groups.get(key).actions.push({ at: entry.at, ask: askBefore(asks, entry.at), text, quoted });
+    groups.get(key).actions.push({ at: entry.at, ask: askBefore(asks, entry.at), text, quoted, toSession });
   };
   for (const call of calls) {
     for (const a of call.actions) {
       if (onAskedCard(a, askedBy(call.at).text)) continue;
       const who = `${call.isSubagent ? '(subagent) ' : ''}${a.to ? `to ${title(a.to)}: ` : a.of ? `${title(a.of)}: ` : ''}`;
       const quoted = !!a.to && quotesHuman(a.sent, askedBy(call.at).typed);
-      add(a.kind, call, `${who}${a.text}${call.outcome === 'failed' ? ' (it exited with an error)' : ''}${quoted ? ' (it quotes the human)' : ''}`, quoted);
+      add(a.kind, call, `${who}${a.text}${call.outcome === 'failed' ? ' (it exited with an error)' : ''}${quoted ? ' (it quotes the human)' : ''}`, { quoted, toSession: !!a.to });
     }
   }
   const edits = new Map();
@@ -398,6 +402,17 @@ function groupActions({ calls, said }, asks, { title, homes }) {
   return [...groups.values()].map((g) => ({ ...g, actions: g.actions.sort((a, b) => a.quoted - b.quoted || Date.parse(a.at) - Date.parse(b.at)) }));
 }
 
+// The ids of the sessions above this one: its starter, that one's starter and so on, then the first of the chain, which
+// the record still names when a link between them is gone.
+function startersOf(record, byId) {
+  const above = new Set();
+  for (let id = record?.spawnedFrom?.sessionId; id && !above.has(id); id = byId.get(id)?.spawnedFrom?.sessionId) above.add(id);
+  const first = record?.startChain?.firstSessionId;
+  if (first) above.add(first);
+  above.delete(record?.sessionId);
+  return above;
+}
+
 const projectsHome = () => join(homedir(), '.claude', 'projects');
 
 export async function findCandidates({ projectsDir = projectsHome(), since, until, sessions: only = [], records = appRecords(), self = process.env.CLAUDE_CODE_SESSION_ID }) {
@@ -405,6 +420,7 @@ export async function findCandidates({ projectsDir = projectsHome(), since, unti
   const byCli = new Map(records.flatMap((r) => cliIds(r).map((id) => [id, r])));
   const byId = new Map(records.map((r) => [r.sessionId, r]));
   const title = (id) => (byId.get(id)?.title ? `"${cut(flat(byId.get(id).title), 70)}"` : id);
+  const startersBy = new Map(records.map((r) => [r.sessionId, startersOf(r, byId)]));
   const found = new Map();
   for (const file of transcriptFiles(projectsDir, since)) {
     const { parentSession, sessionId } = transcriptInfo(file);
@@ -425,11 +441,12 @@ export async function findCandidates({ projectsDir = projectsHome(), since, unti
     if (!acted.calls.length && !acted.said.length) continue;
     const starterId = record?.spawnedFrom?.sessionId;
     const starter = starterId && { id: starterId, title: byId.get(starterId)?.title };
-    const childIds = new Set(records.filter((r) => r.spawnedFrom?.sessionId === id).map((r) => r.sessionId));
+    const above = startersBy.get(id) ?? new Set();
+    const ownRuns = new Set([...startersBy].filter(([, starters]) => starters.has(id)).map(([run]) => run));
     const { files: all, missing } = sessionTranscripts(record ? cliIds(record) : [cli], projectsDir);
-    const { asks, skills, gaps } = await readAsks(all, { starter, childIds, title });
-    // Reporting to its starter, and directing or archiving the sessions it started, is how started sessions work.
-    const calls = acted.calls.map((c) => ({ ...c, actions: c.actions.filter((a) => !(a.to && a.to === starterId) && !childIds.has(a.to ?? a.of)) }));
+    const { asks, skills, gaps } = await readAsks(all, { starter, above, ownRuns, title });
+    // Reporting up the start chain, and directing or archiving its own runs, is how started sessions work.
+    const calls = acted.calls.map((c) => ({ ...c, actions: c.actions.filter((a) => !above.has(a.to) && !ownRuns.has(a.to ?? a.of)) }));
     const groups = groupActions({ calls, said: acted.said }, asks, {
       title,
       homes: record ? [record.originCwd, record.cwd, record.worktreePath].filter(Boolean) : acted.cwds,
@@ -474,9 +491,14 @@ const taskOf = (text) => text.slice(Math.max(0, text.search(/^Task:/m)));
 
 function renderSession(s, since) {
   const shown = shownAsks(s);
+  // Whether a message says more than its ask did turns on the ask's own words.
+  const beforeMessage = new Set(s.groups.flatMap((g) => g.actions.slice(0, SHOWN_ACTIONS)).filter((a) => a.toSession).map((a) => a.ask));
   const ask = (i) => {
     const a = s.asks[i];
-    return `- ask ${i + 1}, ${stamp(a.at)}, from ${a.from}: "${cut(flat(taskOf(a.text)), i === 0 && Date.parse(a.at) >= since ? OPENING_CHARS : ASK_CHARS)}"${a.about ? ` (it answers: "${cut(flat(a.about), 160)}")` : ''}`;
+    const words = flat(taskOf(a.text));
+    const whole = beforeMessage.has(i);
+    const text = whole ? cutMessage(words) : cut(words, i === 0 && Date.parse(a.at) >= since ? OPENING_CHARS : ASK_CHARS);
+    return `- ask ${i + 1}, ${stamp(a.at)}, from ${a.from}: "${text}"${a.about ? ` (it answers: "${whole ? a.about : cut(a.about.slice(-300), 160)}")` : ''}`;
   };
   return [
     `## ${s.title}`,
