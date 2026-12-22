@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { configPath, expandHome, readConfig } from './swf-config.mjs';
-import { exitTable, isMain, localDate } from './swf-cli.mjs';
+import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
 
 export const TYPES = ['general', 'scoped', 'send-it', 'global'];
 export const EXIT = exitTable({ ok: 0, failed: 1, openRows: 2, ledgerHeld: 3, usage: 64 });
@@ -147,7 +147,7 @@ function createGlobal({ owner, date, home, takeOver }) {
     const target = held.find((l) => l.header.owner === takeOver || l.slug === takeOver);
     if (!target) throw new Error(`No global ledger for ${date} is held by ${takeOver}.`);
     const fresh = ledgerText({ ...name, slug: target.slug, owner, date });
-    writeFileSync(target.path, withOwner(readFileSync(target.path, 'utf8'), owner, fresh));
+    replaceFile(target.path, withOwner(readFileSync(target.path, 'utf8'), owner, fresh));
     return { ...name, slug: target.slug, path: target.path, created: false, tookOverFrom: takeOver };
   }
   if (held.length) throw new LedgerHeldError(held.map((l) => ({ path: l.path, slug: l.slug, owner: l.header.owner ?? null })));
@@ -344,7 +344,7 @@ export function closeAsk({ home, owner, ask, how, time }) {
     while (end > heading + 1 && !lines[end - 1].trim()) end--;
     lines.splice(end, 0, ...(end === heading + 1 ? ['', line] : [line]));
   }
-  writeFileSync(ledger.path, lines.join(eol) + eol);
+  replaceFile(ledger.path, lines.join(eol) + eol);
   return { path: ledger.path, ask, line };
 }
 
@@ -376,7 +376,7 @@ function writeSessions(path, sessions) {
     else lines.splice(end, 0, ...block);
   }
   while (!lines.at(-1)?.trim()) lines.pop();
-  writeFileSync(path, lines.join(eol) + eol);
+  replaceFile(path, lines.join(eol) + eol);
 }
 
 function ownLedger(home, owner) {

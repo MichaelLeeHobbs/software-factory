@@ -60,7 +60,12 @@ const IN_USE = new Set(['EPERM', 'EACCES', 'EBUSY']);
 /** Writes `text` to `file` whole or not at all, waiting up to `waitMs` for a reader to let go; else throws. */
 export function replaceFile(file, text, { waitMs = 2000, rename = renameSync } = {}) {
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
+  try {
+    writeFileSync(tmp, text);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
   const end = Date.now() + waitMs;
   for (let pause = 5; ; pause = Math.min(pause * 2, 100)) {
     try {

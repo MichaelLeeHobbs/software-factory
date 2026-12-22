@@ -2,13 +2,18 @@ import assert from 'node:assert/strict';
 import fs, { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { discover } from '../bin/jira-claude-session.mjs';
 import { saveCache } from '../bin/swf-branch-work.mjs';
 import { replaceFile } from '../bin/swf-cli.mjs';
 import { registerStep, writeStore } from '../bin/swf-load.mjs';
+import { closeAsk, createLedger, ledgerText, recordSession } from '../bin/swf-manager-ledger.mjs';
+import { feedbackPath, main as openItems, statePath } from '../bin/swf-open-items.mjs';
 import { recordPage } from '../bin/swf-pages.mjs';
+import { run as upkeepAppend } from '../bin/upkeep-append.mjs';
+import { saveTwgCheck } from '../hooks/lib/twg-check.mjs';
+import { install } from '../scripts/install.mjs';
 import { fakeTwgEnv } from './fixtures/twg-env.mjs';
 
 let dir;
@@ -67,8 +72,91 @@ test('on Windows, a reader holding the file open is refused with a code replaceF
   assert.equal(readFileSync(file, 'utf8'), 'new');
 });
 
-// Each writer's state file, its old content, a write to it, and what the new content must hold.
+test('replaceFile leaves the old file and no temp file when the text itself cannot be written', (t) => {
+  const full = t.mock.method(fs, 'writeFileSync', (path) => {
+    closeSync(openSync(path, 'w'));
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => replaceFile(file, 'new'), { code: 'ENOSPC' });
+  } finally {
+    full.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(readFileSync(file, 'utf8'), 'old');
+  assert.deepEqual(readdirSync(dir), ['state.json']);
+});
+
+const ledger = { date: '2026-01-02', owner: 'local_old' };
+const ledgerWriter = (type, write) => () => {
+  const home = join(dir, 'ledgers');
+  return {
+    path: join(home, ledger.date, `${type}.md`),
+    old: ledgerText({ ...ledger, type, slug: type, scope: 'all', title: 'Manager' }),
+    write: () => write(home),
+    holds: /new-1/,
+  };
+};
+
+// Each writer's state file, a write to it, and what the new content must hold; `old` where the writer reads its old
+// content, `refused` where a failed write is told some other way than by throwing,
+// `files` where one write replaces more than one.
 const STATE_WRITERS = {
+  'swf-manager-ledger take-over': ledgerWriter('global', (home) => createLedger({ type: 'global', owner: 'new-1', date: ledger.date, home, takeOver: ledger.owner })),
+  'swf-manager-ledger closeAsk': ledgerWriter('general', (home) => closeAsk({ home, owner: ledger.owner, ask: 'q-0123abcd', how: 'answered via new-1', time: '10:00' })),
+  'swf-manager-ledger recordSession': ledgerWriter('general', (home) =>
+    recordSession({ home, owner: ledger.owner, role: 'global', session: 'local_00000000-0000-4000-8000-000000000000', title: 'new-1', time: '10:00' }),
+  ),
+  'swf-open-items main': () => {
+    const home = join(dir, 'maintenance');
+    mkdirSync(home);
+    writeFileSync(feedbackPath(home), '{}');
+    const errors = [];
+    return {
+      path: statePath(home),
+      old: '{}',
+      write: () => openItems(['--home', home, '--date', ledger.date], '- [new-1] text', () => {}, (line) => errors.push(line)),
+      refused: (write) => {
+        assert.equal(write(), 1);
+        assert.match(errors.join(), /EIO/);
+      },
+      holds: /new-1/,
+      files: 2,
+    };
+  },
+  'twg-check saveTwgCheck': () => ({ path: join(dir, 'state', 'twg-check-all.json'), write: (path) => saveTwgCheck(path, { key: 'new-1' }), holds: /new-1/ }),
+  'manager-session hookState': async () => {
+    // The module reads its state folder once, at import; the query gives this case its own copy.
+    const before = process.env.SWF_HOOK_STATE_DIR;
+    process.env.SWF_HOOK_STATE_DIR = join(dir, 'state');
+    try {
+      const { hookState } = await import('../hooks/lib/manager-session.mjs?state-writers');
+      return {
+        path: join(dir, 'state', 'guard-s1.json'),
+        write: () => hookState('guard', 's1').save({ turn: 'new-1' }),
+        refused: (write) => assert.equal(write(), false),
+        holds: /new-1/,
+      };
+    } finally {
+      if (before === undefined) delete process.env.SWF_HOOK_STATE_DIR;
+      else process.env.SWF_HOOK_STATE_DIR = before;
+    }
+  },
+  'upkeep-append write': () => ({
+    path: join(dir, '.clean-code', 'report.md'),
+    write: () => assert.equal(upkeepAppend({ kind: 'write', root: dir, file: 'report.md' }, Buffer.from('new-1 \u00e9\n')).exit, 0),
+    holds: /^new-1 \u00e9\n$/,
+  }),
+  'install writeState': () => {
+    const sourceDir = join(dir, 'src');
+    mkdirSync(join(sourceDir, 'rules'), { recursive: true });
+    writeFileSync(join(sourceDir, 'rules', 'rules.md'), 'rules');
+    const claudeDir = join(dir, 'claude');
+    const write = () => install({ sourceDir, claudeDir, platform: 'linux' });
+    write();
+    return { path: join(claudeDir, 'swf', '.install-state.json'), old: '{"version":2,"files":{}}', write, holds: /swf\/rules\.md/ };
+  },
   'swf-pages recordPage': () => {
     const pages = join(dir, 'pages');
     mkdirSync(join(pages, 'asks'), { recursive: true });
@@ -102,20 +190,20 @@ function refuseRenames(t, code, times) {
 }
 
 for (const [name, setUp] of Object.entries(STATE_WRITERS)) {
-  test(`${name} leaves its old state file whole when the write fails, and waits out a reader (#378)`, (t) => {
-    const { path, write, holds } = setUp(t);
-    const old = '{"old":true}';
+  test(`${name} leaves its old state file whole when the write fails, and waits out a reader (#378)`, async (t) => {
+    const { path, write, holds, old = '{"old":true}', files = 1, refused = (attempt) => assert.throws(attempt, { code: 'EIO' }) } = await setUp(t);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, old);
+    const listing = readdirSync(dirname(path));
 
     let restore = refuseRenames(t, 'EIO', Infinity);
     try {
-      assert.throws(() => write(path), { code: 'EIO' });
+      refused(() => write(path));
     } finally {
       restore();
     }
     assert.equal(readFileSync(path, 'utf8'), old);
-    assert.deepEqual(readdirSync(dirname(path)), [basename(path)]);
+    assert.deepEqual(readdirSync(dirname(path)), listing);
 
     restore = refuseRenames(t, 'EPERM', 2);
     let calls;
@@ -124,8 +212,8 @@ for (const [name, setUp] of Object.entries(STATE_WRITERS)) {
     } finally {
       calls = restore();
     }
-    assert.equal(calls, 3);
+    assert.equal(calls, 2 + files);
     assert.match(readFileSync(path, 'utf8'), holds);
-    assert.deepEqual(readdirSync(dirname(path)), [basename(path)]);
+    assert.deepEqual(readdirSync(dirname(path)), listing);
   });
 }

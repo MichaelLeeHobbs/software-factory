@@ -5,12 +5,12 @@
 // --plugin-dir load, a subagent, and `claude -p` or SDK runs. Any error says nothing: this runs at every
 // session start and must never trap one.
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readConfig } from '../bin/swf-config.mjs';
-import { log } from './lib/manager-session.mjs';
-import { checkDue, twgCheckFile, twgFile, twgKey, twgNotice as tellTwg, twgScope } from './lib/twg-check.mjs';
+import { HOOK_WAIT_MS, log } from './lib/manager-session.mjs';
+import { checkDue, saveTwgCheck, twgCheckFile, twgFile, twgKey, twgNotice as tellTwg, twgScope } from './lib/twg-check.mjs';
 import {
   checkEnabled,
   compareVersions,
@@ -105,7 +105,7 @@ function twgNotice(dataDir, config, cwd, version) {
   const notice = state.key === key ? tellTwg(state) : null;
   if (start || notice) {
     mkdirSync(dataDir, { recursive: true });
-    writeFileSync(path, JSON.stringify(state));
+    saveTwgCheck(path, state, { waitMs: HOOK_WAIT_MS });
   }
   if (start) {
     spawn(process.execPath, [join(here, 'twg-check.mjs'), path, key, ...scope.args], { detached: true, stdio: 'ignore', windowsHide: true })

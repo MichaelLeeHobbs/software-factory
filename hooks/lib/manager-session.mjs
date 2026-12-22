@@ -1,5 +1,6 @@
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
+import { replaceFile } from '../../bin/swf-cli.mjs';
 import { hookStateDir } from '../../bin/swf-config.mjs';
 import { findLedgers, isOpen, ledgerHome } from '../../bin/swf-manager-ledger.mjs';
 import { appRecord, findAppDirs, runningSessions } from '../../bin/swf-sessions.mjs';
@@ -10,6 +11,9 @@ export { appRecord, blocks, findAppDirs, hasOwnText, isTool, peerSession, result
 const stateDir = hookStateDir();
 
 const MAX_BLOCKS_PER_TURN = 3;
+
+// The shortest hook timeout in hooks.json is 5 s, and one hook can save more than once.
+export const HOOK_WAIT_MS = 500;
 
 export const log = (hook, msg) => {
   try {
@@ -49,7 +53,7 @@ export const hookState = (hook, sessionId) => {
     save(next) {
       try {
         mkdirSync(stateDir, { recursive: true });
-        writeFileSync(file, JSON.stringify(next));
+        replaceFile(file, JSON.stringify(next), { waitMs: HOOK_WAIT_MS });
         return true;
       } catch {
         return false;
