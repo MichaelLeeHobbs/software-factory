@@ -1,8 +1,8 @@
 # Repeated review findings
 
-rules.md's "Corrections become checks" turns a review finding that repeats into a check. The pre-PR review lists each must-change finding in one line under the PR's Review heading, so merged PR bodies are the record. This step reads the last 30 days of them and counts each kind of finding that came up in 3 or more PRs: one with no check yet is raised, one with a check is followed to see that it falls. It reads; it writes nothing to the tracker or the code host.
+rules.md's "Corrections become checks" turns a review finding that repeats into a check. The pre-PR review lists each must-change finding in one line under the PR's Review heading, so merged PR bodies are the record. This step classes each merged PR's findings once, the first night it sees it, and reports each kind of finding as a share: the PRs with it, out of the PRs whose findings could be read, over the last 30 days by merge date. A kind with no check yet is raised when it is in 3 or more PRs and at least 5% of them; one with a check is compared before and after it. It reads; it writes nothing to the tracker or the code host.
 
-The script is `node ~/.claude/swf/bin/swf-review-findings.mjs` (written `rf` below; type it in full, there is no `rf` command). Its work files go in `<out>/work/`, where `<out>` is `<home>/review-findings` (in a dry run, `<home>/dry-run/review-findings`, passed as `--out`).
+The script is `node ~/.claude/swf/bin/swf-review-findings.mjs` (written `rf` below; type it in full, there is no `rf` command). `<out>` is `<home>/review-findings`, passed as `--out` to every command but `repos`, and `<checks>` is the full path of [finding-checks.md](finding-checks.md). The classes are kept in `<out>/prs.json`: never edit or delete it. Run the `rf` commands one at a time, since `sections` and `class` both rewrite that file. In a dry run `<out>` is `<home>/dry-run/review-findings`: first copy `<home>/review-findings/prs.json` there, over any older copy, so only new PRs need classing.
 
 ## 1. Repos
 
@@ -16,30 +16,49 @@ If no repo's search succeeded, stop here and report the step as failed (`failed:
 
 ## 3. Review sections
 
-For each repo, `rf sections --repo <repo as the host names it, acme/app> < <out>/work/<k>-changes.json > <out>/work/<k>-sections.json`, and read those files. Each change's `mustChange` lists its must-change findings, one line each. Where it is `null` the script couldn't read the must-change group safely, and `review` holds the whole Review section: take from it only what the reviewer said must change before merge, never optional notes or what it couldn't check. A `review` of `null` means the PR has no Review section; skip it. A change with `unreadable: true` had no body to read, and its `error`, when it has one, says why: count it per repo and reason, and never count it as a PR that found nothing. If every change in every repo is unreadable, stop and report the step as failed (`failed: all <u> merged PRs were unreadable (<reasons with counts>); check the host adapter's search-changes row`), so open `reviews:` items are carried rather than cleared.
+For each repo, `rf sections --date <date> --repo <repo as the host names it, acme/app> --out <out> < <out>/work/<k>-changes.json > <out>/work/<k>-sections.json`, and read those files. Each one counts the repo's `merged` PRs, those `classedBefore` on an earlier night, those where the review had `nothingFound`, those with `noReview` section, and the `unreadable` ones by reason (no body to read: they are tried again the next night, and are never PRs that found nothing). `toClass` holds the PRs left for you. The first night after an upgrade that is the whole month, several hundred PRs and about 100,000 tokens to read; after that, the PRs of a day or two.
+
+If every change in every repo is unreadable, stop and report the step as failed (`failed: all <u> merged PRs were unreadable (<reasons with counts>); check the host adapter's search-changes row`), so open `reviews:` items are carried rather than cleared.
 
 ## 4. Classes
 
-`rf classes --date <date> --out <out>` prints the class names of the last night that found any. Give each finding a class: a few words naming the kind of defect, general enough that the same mistake in another file or repo gets the same class (`missing null guard on API response`, `error text names no fix`, `test asserts nothing`). No file names, numbers or quoted text. A finding that fits a row of [finding-checks.md](finding-checks.md) gets that row's class name, even when a printed one is close; otherwise reuse a printed name whenever it fits, so its count can be followed and an open item keeps its label. Leave out a finding that is no kind of mistake beyond its own change (a wrong issue number in that PR). Write `[{repo, number, url, class}]` to `<out>/work/findings.json`.
+`rf classes --checks <checks> --out <out>` prints the class names in use. Give each finding in `toClass` a class: a few words naming the kind of defect, general enough that the same mistake in another file or repo gets the same class (`missing null guard on API response`, `error text names no fix`, `test asserts nothing`). No file names, numbers or quoted text. Use a printed name whenever it fits, the narrower one when two do, and a new one only when none does: a name you reword starts a new count. One finding gets one class, and one PR one row with all its classes. Leave out a finding that is no kind of mistake beyond its own change (a wrong issue number in that PR), and one the PR says was wrong.
 
-## 5. Repeats
+- A PR with `mustChange` lists its findings, one line each.
+- A PR with `review` has the whole Review section, because the script couldn't read a must-change group in it safely. Take only what the reviewer said must change before merge or, where the section doesn't sort its findings, the defects it says were fixed: never what it calls a nit, a note or optional, or what it couldn't check.
+- Its `classes` are `[]` when the review found nothing that had to change. They are `null` when the section doesn't tell: no review ran, or it says how many findings there were and names none. A `null` PR counts as unread.
 
-`rf repeats --date <date> --out <out> < <out>/work/findings.json` stores tonight's classes, counts and PR links in `<out>/<date>.json` and prints each class found in 3 or more PRs, with its repos, its PR links and `was`: its count on the oldest night stored in the last 30 days (null when there is none). Then delete `<out>/work/`.
+One repo at a time, write `[{repo, number, classes}]`, with a row for every PR in its `toClass`, to `<out>/work/<k>-classed.json`, then run `rf class --out <out> < <out>/work/<k>-classed.json`. A run that stops half way keeps the repos it stored, and the next night is handed the rest.
+
+Then `rf trend` (section 5) refuses while any PR is left, naming the oldest. One that is in no `toClass` tonight (it merged over 30 days ago, or its repo wasn't searched) you read by its link with `read-change` and class the same way. If it can't be read, store `null` for one merged over 30 days ago; any other means the step failed: report `failed: <n> merged PRs could not be classed`, so open `reviews:` items are carried rather than cleared by shares that are too low.
+
+## 5. Shares
+
+`rf trend --date <date> --checks <checks> --out <out>` works out the shares from the stored classes, so asking twice gives the same answer. Use its numbers and verdicts as printed. `read` is how many PRs merged in the window had findings that could be read, and each class has its `count` and `percent` of them, with the `newest` 5 PRs. `untold` is how many more had a section that didn't tell. `lessCommon` is how many kinds were too rare to raise.
+
+A class with a check also has `before` and `after`: its share of the PRs merged in the 90 days before the check's Since date, and of those merged after it (at most the last 90 days), in the repos the check covers. Its `verdict` is `fell` or `rose` when the change is larger than chance; `not fallen` when there were enough PRs to see the share halve and it didn't; `unclear` when chance could hide either answer; and `too few PRs` under 65 on either side. A Bitbucket date is the PR's last update, which is the merge date unless someone touched the PR after it merged: on the first night, that can put an older PR on the wrong side of a check.
+
+Then delete `<out>/work/`.
 
 ## Interactive run (the human is here)
 
-Run the steps, then show each repeat with its PRs. One with a row in [finding-checks.md](finding-checks.md) has a check already: offer its lint half for the repos that lack it. For another the human wants made a check, follow "Corrections become checks": a rule in the shared lint config when its repos share one, otherwise a local check in each repo, filed with `swf:open-card` on the human's yes.
+Run the steps, then show each class `trend` prints with its share and newest PRs. One with a row in [finding-checks.md](finding-checks.md) has a check already: offer its lint half for the repos that lack it. For another the human wants made a check, follow "Corrections become checks": a rule in the shared lint config when its repos share one, otherwise a local check in each repo, filed with `swf:open-card` on the human's yes.
 
 ## Unattended run (nightly)
 
-Report in a headline line, `<n> merged PRs found (<u> of them unreadable) in <r> repos (<s> skipped), <k> repeated findings`, then one item per repeat with no row in [finding-checks.md](finding-checks.md):
+Report in a headline line, `<merged> merged PRs in <r> repos (<s> skipped) searched, <new> of them classed tonight; shares are of the <read> merged in 30 days whose findings could be read (<untold> more didn't tell)`, then:
 
-`- [reviews: repeated finding <class>] <count> PRs in 30 days (<repos>): make it a check, per "Corrections become checks"; <PR links>`
+- while `started` is less than 30 days ago, `shares start fresh on <started> and can't be compared with the counts reported before it`;
+- each check whose verdict is `fell`, `rose` or `not fallen`, as `<class> <after percent>%, was <before percent>% before its check`, and how many checks can't be judged yet (`too few PRs` or `unclear`).
 
-A repeat with a row has its check, so add its trend to the headline instead (`weak test assertion 3, was 5 on 2026-12-14`). It gets an item only when both its row's Since and `was`'s date are 28 or more days ago, so the two counts share almost no PRs, and the count hasn't fallen:
+Then one item per class with no `check`:
 
-`- [reviews: check not working <class>] <count> PRs in 30 days, was <count> on <date> (<repos>): sharpen its review line or turn on its lint rule, per finding-checks.md; <PR links>`
+`- [reviews: repeated finding <class>] <percent>% of PRs (<count> of <read>) in 30 days (<repos>): make it a check, per "Corrections become checks"; newest: <PR links>`
 
-When any PR was unreadable, add one item: `- [reviews: unreadable PR bodies] <u> merged PRs in <repos> had no body the script could read: <each reason with its count, or "no reason given">; check the host adapter's search-changes row`. When an adapter said a repo's search was partial, add one item: `- [reviews: partial search] <repos>: the host couldn't date <n> merged PRs or read <p> list pages (<the verdict's reasons>), so the counts may be low`.
+And one per check with `alarm: true`. The script sets it only for a check that acts on the builder: one that has the reviewer look harder can raise the count while it works.
 
-"For the human: nothing" only when no repeat gets an item, no PR was unreadable and no search was partial. Classes, counts and links only: never quote a finding, a PR body or a transcript.
+`- [reviews: check not working <class>] <after percent>% of PRs since <since> (<after count> of <after read>), was <before percent>% (<before count> of <before read>): sharpen the check, per finding-checks.md; newest: <PR links>`
+
+When any PR was unreadable, add one item: `- [reviews: unreadable PR bodies] <u> merged PRs in <repos> had no body the script could read: <each reason with its count, or "no reason given">; check the host adapter's search-changes row`. When an adapter said a repo's search was partial, add one item: `- [reviews: partial search] <repos>: the host couldn't date <n> merged PRs or read <p> list pages (<the verdict's reasons>), so some merged PRs may be missing from the shares`.
+
+"For the human: nothing" only when no class gets an item, no PR was unreadable and no search was partial. Classes, counts and links only: never quote a finding, a PR body or a transcript.

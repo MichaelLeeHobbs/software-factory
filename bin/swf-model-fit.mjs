@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
+import { daysBefore, exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
 import { EFFORTS, FitError, JOBS, TIERS, cell, family, parseLimits, readReference, referencePath, renderReference, seedRow, seedRows, tier } from './swf-model-pick.mjs';
 import { gatherEvidence } from './swf-outcome-evidence.mjs';
@@ -153,12 +153,6 @@ export function mergeRecords(records) {
   }
   return [...byId.values()];
 }
-
-const daysBefore = (date, days) => {
-  const [y, m, d] = date.split('-').map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d - days));
-  return t.toISOString().slice(0, 10);
-};
 
 export function windowed(records, date) {
   const from = daysBefore(date, WINDOW_DAYS);

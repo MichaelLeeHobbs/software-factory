@@ -18,7 +18,7 @@ Eleven steps keep a machine that runs many Claude Code sessions cheap, tidy and 
 |---|---|---|
 | Token efficiency review | [references/token-efficiency.md](references/token-efficiency.md) | writes a report only |
 | Rules compliance | [references/rules-compliance.md](references/rules-compliance.md) | writes a report only |
-| Repeated review findings | [references/review-findings.md](references/review-findings.md) | reads merged PRs, writes a report only |
+| Repeated review findings | [references/review-findings.md](references/review-findings.md) | reads merged PRs, keeps their finding classes in its folder, writes a report |
 | Stray-process cleanup | [references/stray-processes.md](references/stray-processes.md) | kills orphaned dev process trees (Windows) |
 | Worktree prune | [references/worktree-prune.md](references/worktree-prune.md) | removes finished Claude worktrees, then deletes local branches whose work is on the base branch |
 | Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` and `model-fit/` only |

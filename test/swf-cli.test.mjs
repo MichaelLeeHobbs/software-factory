@@ -131,10 +131,10 @@ const STATE_WRITERS = {
       files: 2,
     };
   },
-  'swf-review-findings repeats': () => ({
-    path: join(dir, 'review-findings', `${ledger.date}.json`),
-    write: (path) =>
-      reviewFindings(['repeats', '--date', ledger.date, '--out', dirname(path)], { stdin: () => '[{"repo":"acme/app","number":1,"class":"new-1"}]', out: () => {} }),
+  'swf-review-findings class': () => ({
+    path: join(dir, 'review-findings', 'prs.json'),
+    old: `{"acme/app#1":{"merged":"${ledger.date}"}}`,
+    write: (path) => reviewFindings(['class', '--out', dirname(path)], { stdin: () => '[{"repo":"acme/app","number":1,"classes":["new-1"]}]', out: () => {} }),
     refused: (write) => assert.rejects(write, { code: 'EIO' }),
     holds: /new-1/,
   }),

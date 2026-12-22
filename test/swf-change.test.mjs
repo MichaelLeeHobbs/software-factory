@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { VERBS } from '../bin/swf-change.mjs';
+import { fileChanges } from '../bin/swf-review-findings.mjs';
 import { commitAll, cloneWithOrigin, fromTemplate, git, isolateGit, pointOrigin } from './fixtures/git-sandbox.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 import { fakeTwgEnv } from './fixtures/twg-env.mjs';
@@ -212,7 +213,6 @@ describe('search-changes', () => {
     const r = run('search-changes', '--merged-since', '2026-03-01', ...args, '--out', out);
     return { r, rows: r.exit === 0 ? JSON.parse(readFileSync(out, 'utf8')) : null };
   };
-  const sectionsOf = (rows) => JSON.parse(runScript(fileURLToPath(new URL('../bin/swf-review-findings.mjs', import.meta.url)), ['sections', '--repo', 'acme/app'], { input: JSON.stringify(rows) }).stdout);
 
   it("--merged-since takes the descriptions from twg's rows, with no read for each, in an array swf-review-findings takes", () => {
     const prs = { ...merged(3), 4: change({ id: 4, state: 'MERGED', updated_on: '2026-02-28T23:59:59+00:00' }), 5: change({ id: 5 }) };
@@ -225,7 +225,10 @@ describe('search-changes', () => {
     assert.equal(r.json.changes, undefined);
     assert.deepEqual(rows.map((x) => [x.id, x.description]), [[3, 'Body 3'], [2, null], [1, prs[1].description]]);
     assert.deepEqual(reads(), []);
-    assert.deepEqual(sectionsOf(rows).map((s) => s.unreadable ?? s.mustChange), [null, null, ['a missing check']]);
+    const store = {};
+    const { noReview, toClass } = fileChanges(store, rows, 'acme/app', '2026-03-12');
+    assert.deepEqual([noReview, toClass], [2, [{ number: 1, mustChange: ['a missing check'] }]]);
+    assert.equal(store['acme/app#1'].merged, '2026-03-10');
   });
   it('--merged-since has twg date only those created before the date and updated since', () => {
     const old = (id, extra) => change({ id, state: 'MERGED', created_on: '2026-02-20T00:00:00+00:00', ...extra });
@@ -254,7 +257,7 @@ describe('search-changes', () => {
     assert.deepEqual(rows, [2, 1].map((id) => ({ id, error: 'Bitbucket API error: 429' })));
     assert.equal(reads().length, 2 * (1 + 3));
     assert.deepEqual(r.json.notes, ['2 pull requests could not be read and have only an id and the error: 2 x Bitbucket API error: 429']);
-    assert.deepEqual(sectionsOf(rows).map((s) => [s.unreadable, s.error]), Array(2).fill([true, 'Bitbucket API error: 429']));
+    assert.deepEqual(fileChanges({}, rows, 'acme/app', '2026-03-12').unreadable, { 'Bitbucket API error: 429': 2 });
   });
   it('--merged-since does not reread one that failed for another reason, and counts each reason', () => {
     const prs = merged(3);
