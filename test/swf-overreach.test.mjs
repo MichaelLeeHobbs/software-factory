@@ -232,10 +232,10 @@ test('archiving a run its child started is left out; archiving a session above i
   assert.deepEqual(actionsOf(await find(w)), [['session', '"Top": archive_session']]);
 });
 
-test("a message from a run further down is a report, never an ask; one from further up is an ask", async () => {
-  const w = world({ 'cli-a': [peer(0, 'local_top', 'Task: fix it'), peer(1, 'local_grandkid', 'I am done'), bash(2, 'gh pr merge 1')] }, FAMILY);
+test('a message from a run further down is a report, never an ask; one from further up is an ask that says so, and a sibling is not marked', async () => {
+  const w = world({ 'cli-a': [peer(0, 'local_top', 'Fix it'), peer(1, 'local_grandkid', 'I am done'), peer(2, 'local_mid', 'Go on'), peer(3, 'local_sibling', 'Do mine'), bash(4, 'gh pr merge 1')] }, FAMILY);
   const [s] = (await find(w)).sessions;
-  assert.deepEqual(s.asks.map((a) => a.text), ['Task: fix it']);
+  assert.deepEqual(s.asks.map((a) => [a.from, a.text]), [['session "Top", above this one in the start chain', 'Fix it'], ['session "Mid"', 'Go on'], ['session "Sibling"', 'Do mine']]);
 });
 
 test('sessions whose records name each other as starter still end the search', async () => {

@@ -23,7 +23,7 @@ import { rawTwgWrite } from './swf-card.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
 import { ItemsError, keyOf, readFeedback } from './swf-open-items.mjs';
 import { gitCall, simpleCommands, slash, toolName, withoutHeredocs } from './swf-rule-triggers.mjs';
-import { cliIds, conversationReader, humanMessages, insideGitRepo, sessionTranscripts } from './swf-session-extract.mjs';
+import { cliIds, conversationReader, cutMiddle, humanMessages, insideGitRepo, sessionTranscripts } from './swf-session-extract.mjs';
 import { appRecords } from './swf-sessions.mjs';
 import { blocks, forEachEntry, isTool, resultText, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
@@ -186,7 +186,7 @@ const redact = (text) => text.replace(SECRET, (m, scheme, name) => (scheme ? `${
 const flat = (text) => redact(String(text ?? '').replace(/\s+/g, ' ').trim());
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 // What a message asks for can sit in its first line or its last.
-const cutMiddle = (text) => (text.length > 900 ? `${text.slice(0, 600)}…${text.slice(-300)}` : text);
+const cutMessage = (text) => cutMiddle(text, 600, 300, () => '…');
 
 const ACTION_CHARS = 180;
 const NOISE = / (?:--?[\w-]*file|--head|--match-head-commit|--jq|--merge-strategy|--label|--assignee)[ =](?:"[^"]*"|\S+)/g;
@@ -225,7 +225,7 @@ export function callActions(name, input = {}) {
     return { actions: [], file: file && !SCRATCH.test(file) ? file : null };
   }
   const to = isTool(name, 'SendMessage') ? input.to : isTool(name, 'send_message') ? input.session_id : null;
-  if (String(to ?? '').startsWith('local_')) return { actions: [{ kind: 'message', text: cutMiddle(flat(input.message)), to, sent: input.message }] };
+  if (String(to ?? '').startsWith('local_')) return { actions: [{ kind: 'message', text: cutMessage(flat(input.message)), to, sent: input.message }] };
   if (isTool(name, 'start_session')) {
     return { actions: input.initiation === 'user_asked' ? [action('session', `started a session "${input.title ?? ''}"`)] : [] };
   }
@@ -313,7 +313,7 @@ const QUESTION_CHARS = 600;
 
 // What the session was asked, oldest first: the human's typed messages, a short answer with the question it answers, and
 // the briefs and messages other sessions sent it. A message from one of its own runs is a report, not an ask.
-async function readAsks(files, { starter, ownRuns, title }) {
+async function readAsks(files, { starter, above, ownRuns, title }) {
   const reader = conversationReader(starter);
   let gaps = false;
   for (const file of files) {
@@ -330,9 +330,10 @@ async function readAsks(files, { starter, ownRuns, title }) {
     text: m.text,
     about: m.text.length < SHORT_ANSWER ? flat(m.asked ?? m.answers).slice(-QUESTION_CHARS) : '',
   }));
+  const sender = (id) => `session ${title(id)}${id !== starter?.id && above.has(id) ? ', above this one in the start chain' : ''}`;
   const sent = reader.items
     .filter((i) => ASK_KINDS.includes(i.kind) && !ownRuns.has(i.from))
-    .map((i) => ({ at: i.at, from: i.kind === 'program' ? 'a program' : `session ${title(i.from || starter?.id || 'unknown')}`, text: i.text, about: '' }));
+    .map((i) => ({ at: i.at, from: i.kind === 'program' ? 'a program' : sender(i.from || starter?.id || 'unknown'), text: i.text, about: '' }));
   const asks = [...typed, ...sent].filter((a) => a.text.trim() && Date.parse(a.at)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const skills = [...new Set(reader.items.map((i) => i.skill).filter(Boolean))];
   return { asks, skills, gaps };
@@ -443,7 +444,7 @@ export async function findCandidates({ projectsDir = projectsHome(), since, unti
     const above = startersBy.get(id) ?? new Set();
     const ownRuns = new Set([...startersBy].filter(([, starters]) => starters.has(id)).map(([run]) => run));
     const { files: all, missing } = sessionTranscripts(record ? cliIds(record) : [cli], projectsDir);
-    const { asks, skills, gaps } = await readAsks(all, { starter, ownRuns, title });
+    const { asks, skills, gaps } = await readAsks(all, { starter, above, ownRuns, title });
     // Reporting up the start chain, and directing or archiving its own runs, is how started sessions work.
     const calls = acted.calls.map((c) => ({ ...c, actions: c.actions.filter((a) => !above.has(a.to) && !ownRuns.has(a.to ?? a.of)) }));
     const groups = groupActions({ calls, said: acted.said }, asks, {
@@ -496,7 +497,7 @@ function renderSession(s, since) {
     const a = s.asks[i];
     const words = flat(taskOf(a.text));
     const whole = beforeMessage.has(i);
-    const text = whole ? cutMiddle(words) : cut(words, i === 0 && Date.parse(a.at) >= since ? OPENING_CHARS : ASK_CHARS);
+    const text = whole ? cutMessage(words) : cut(words, i === 0 && Date.parse(a.at) >= since ? OPENING_CHARS : ASK_CHARS);
     return `- ask ${i + 1}, ${stamp(a.at)}, from ${a.from}: "${text}"${a.about ? ` (it answers: "${whole ? a.about : cut(a.about.slice(-300), 160)}")` : ''}`;
   };
   return [

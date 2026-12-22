@@ -491,10 +491,8 @@ const page = (title, intro, items) =>
 export const TYPED_KINDS = ['human', 'command', 'answer', 'refused', 'stopped'];
 const ANSWERS_CAP = 4000;
 
-const cutMiddle = (text) => {
-  const half = ANSWERS_CAP / 2;
-  return text.length > ANSWERS_CAP ? `${text.slice(0, half)}\n[${text.length - ANSWERS_CAP} characters cut]\n${text.slice(-half)}` : text;
-};
+export const cutMiddle = (text, head, tail, mark = (dropped) => `\n[${dropped} characters cut]\n`) =>
+  text.length > head + tail ? `${text.slice(0, head)}${mark(text.length - head - tail)}${text.slice(-tail)}` : text;
 
 // A reader's items as the messages the human typed after `since` (a time in ms): `{ at, kind, tool?, queued?, text,
 // answers, asked? }`. `answers` is the last assistant text since the message before it, '' when there is none, and
@@ -510,7 +508,7 @@ export function humanMessages(items, since = -Infinity) {
     if (i.kind === 'sent' && i.tool === 'wrap_up' && !i.failed) asked = i.text;
     if (!TYPED_KINDS.includes(i.kind) || i.untyped) continue;
     if (!(time <= since)) {
-      messages.push({ at: i.at, kind: i.kind, ...(i.tool && { tool: i.tool }), ...(i.queued && { queued: true }), text: i.text, answers: cutMiddle(answers), ...(asked && { asked }) });
+      messages.push({ at: i.at, kind: i.kind, ...(i.tool && { tool: i.tool }), ...(i.queued && { queued: true }), text: i.text, answers: cutMiddle(answers, ANSWERS_CAP / 2, ANSWERS_CAP / 2), ...(asked && { asked }) });
     }
     answers = '';
     asked = undefined;
