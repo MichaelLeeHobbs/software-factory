@@ -43,6 +43,7 @@ Each child card holds its own acceptance criteria. Size each slice so one builde
 
 ### Verify
 - The single test run (which suites), typecheck and lint of the touched packages, the profile's `verify:` step where the change is visible in the app, any bench and target the work must hold, and any live check (a probe, a log query) that runs after deploy.
+- **Pre-mortem check:** what to run; who runs it; when ("before wave 1", "after the deploy"); what it guards against. One line per check the plan's pre-mortem left for the build, none when it left none.
 
 ### Stop and ask
 - The product or irreversible calls the build must bring back to the human rather than decide alone. Anything else follows the design's defaults.
@@ -67,7 +68,7 @@ File count alone never makes a slice `feature`; a stuck builder steps up (`run-p
   - the headings `### Decided, don't reopen`, `### Out of scope`, `### Conventions`, `### Slices`, `### Sign-off`, `### Verify` and `### Stop and ask`, each with at least one line under it (`- None` counts);
   - under `### Slices`, a table with the columns Wave, Card, Repo, Owns, Skills and Needs, and at least one row.
 
-  Optional: **Overview:** (absent means no page to update), **Ambition:** (absent means minimal change), the **Model** column (absent means the job's pick when the build starts), and `### Changes during the run`.
+  Optional: **Overview:** (absent means no page to update), **Ambition:** (absent means minimal change), the **Model** column (absent means the job's pick when the build starts), the **Pre-mortem check** lines (absent means none), and `### Changes during the run`.
 - **For an epic, every child in the slices table exists,** is nested under the epic, and carries `blocks` links that match the `Needs` column.
 - **For a single card, the slices table has one row: the card itself,** wave 1, `Needs` none, and the card holds its own acceptance criteria. **Design** can point at its own description.
 - **The epic stays open until every child is finished** (the profile's `finish:` state). Only `run-plan` moves the epic, after its last child.
