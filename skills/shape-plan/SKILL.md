@@ -86,7 +86,7 @@ A real defect found on the way gets its own card at once (sensitive data reachin
 
 Once nothing is open, and before step 5, assume the plan shipped and failed, and write the two or three likeliest reasons in the draft. Do it yourself: it starts no agent. Skip it for a single card sized XS or S.
 
-1. **Size first.** Put the plan beside the draft's **Request** and name the words each slice serves. A slice that serves none (it came from your play-back, an accepted default, the Horizon or a panel) makes the plan larger. When the plan is larger, or solves a different problem, that is reason one: write the smaller version that meets the request, and what it leaves out. A smaller plan a reviewer or panel member named is one to weigh.
+1. **Size first.** Put the plan beside the draft's **Request** and name the words each slice serves. A slice that serves none (it came from your play-back, an accepted default, the Horizon or a panel) makes the plan larger. When the plan is larger, or solves a different problem, that is reason one: write the smaller version that meets the request, and what it leaves out. A smaller plan a reviewer or panel member named is one to weigh. One the human already turned down in a decision isn't offered again.
 2. **Each reason names what it changed in the plan, or a check:** what to run, who runs it and when. Drop a reason with neither.
 3. **Run now each check you can,** and let the result change the plan. The rest go in the run brief, one **Pre-mortem check** line each under its [`### Verify`](references/run-brief.md#template).
 

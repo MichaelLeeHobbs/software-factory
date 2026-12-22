@@ -69,6 +69,7 @@ File count alone never makes a slice `feature`; a stuck builder steps up (`run-p
   - under `### Slices`, a table with the columns Wave, Card, Repo, Owns, Skills and Needs, and at least one row.
 
   Optional: **Overview:** (absent means no page to update), **Ambition:** (absent means minimal change), the **Model** column (absent means the job's pick when the build starts), the **Pre-mortem check** lines (absent means none), and `### Changes during the run`.
+- **A card's own pre-mortem checks move into its brief.** Whoever writes a brief for a card whose description already holds **Pre-mortem check** lines (a debate left them) puts each under `### Verify`: `run-plan` reads them nowhere else.
 - **For an epic, every child in the slices table exists,** is nested under the epic, and carries `blocks` links that match the `Needs` column.
 - **For a single card, the slices table has one row: the card itself,** wave 1, `Needs` none, and the card holds its own acceptance criteria. **Design** can point at its own description.
 - **The epic stays open until every child is finished** (the profile's `finish:` state). Only `run-plan` moves the epic, after its last child.

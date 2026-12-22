@@ -66,8 +66,8 @@ R2 skeptic rebuttal -> maintainer: bulk action has no undo, a misclick clears 20
    a loop was cut short because the previous round raised nothing new.
 9. **The request survives word for word.** The user's request appears verbatim in the shared brief, and
    every need it states is either in a slice or in a numbered decision proposing to drop it. Every opening,
-   rebuttal and review in the log has its `Smaller plan:` answer, and a smaller plan the design didn't take
-   is decision 1. A missing answer fails.
+   rebuttal and review in the log has its `Smaller plan:` answer, and when the
+   design took none of the smaller plans named, the smallest is decision 1. A missing answer fails.
 10. **Serial runs and shared revisions say so.** If the panel ran one member at a time, the report says
     the debate was serial. A revision round one agent played for several builders has its `Round <n>: one
     agent revised for <builders>.` line; an opening or rebuttal one agent wrote for two builders fails.
@@ -75,6 +75,8 @@ R2 skeptic rebuttal -> maintainer: bulk action has no undo, a misclick clears 20
     Otherwise every numbered decision that changes what the product does names the requirement IDs it
     adds or changes and the new wording. A decision that changes behaviour with no row, or a line such
     as "update the SRS when built", fails.
+12. **The pre-mortem ran.** Not applicable when `swf:shape-plan` called the debate. Otherwise its reasons
+    follow the decisions, each naming a plan change, or a check with who runs it and when.
 
 ## Self-test
 

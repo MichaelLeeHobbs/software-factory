@@ -242,7 +242,7 @@ test('a pre-mortem reason changes the plan or names a check, and a check left fo
   assert.match(optional, /\*\*Pre-mortem check\*\* lines \(absent means none\)/);
   const run = doc('skills/run-plan/SKILL.md');
   assert.match(markdownSection(run, '4. Run the waves'), /\*\*Pre-mortem checks:\*\* .*run in full when it says.*`comment` its result/);
-  assert.match(markdownSection(run, '5. Stop and ask'), /a failed \*\*Pre-mortem check\*\*/);
+  assert.match(markdownSection(run, '5. Stop and ask'), /a \*\*Pre-mortem check\*\* that the human runs or that failed/);
   assert.match(doc('skills/run-plan/references/check.md'), /Each \*\*Pre-mortem check\*\* in the brief has its result/);
 });
 
@@ -252,7 +252,7 @@ test('reviewers and panel members judge the size against the request word for wo
   assert.match(markdownSection(plan, '4. Refine until nothing is open'), /given the draft's \*\*Request\*\* word for word .*say whether a smaller plan would meet the request/);
   const debate = doc(DEBATE);
   assert.match(markdownSection(debate, '2. Ground it'), /under \*\*Request\*\*, the request and the human's own notes, word for word .*judged against, never the rest of the brief/);
-  assert.match(markdownSection(debate, '5. Report'), /A smaller plan that a member said would meet the request, and the design didn't take, is decision 1/);
+  assert.match(markdownSection(debate, '5. Report'), /the design took none, the smallest is decision 1/);
   const panels = doc('skills/debate-plan/references/panels.md');
   assert.match(markdownSection(panels, 'What each round returns'), /Every opening, rebuttal and review ends with one line[\s\S]*`Smaller plan: none`/);
   assert.match(doc('skills/debate-plan/references/final-check.md'), /has its `Smaller plan:` answer[\s\S]*A missing answer fails\./);
@@ -260,10 +260,13 @@ test('reviewers and panel members judge the size against the request word for wo
 
 test('a debate that shape-plan did not call runs the same pre-mortem, by link and not by a second copy (#400)', () => {
   assert.match(markdownSection(doc(DEBATE), '5. Report'), /Unless shape-plan called you, run its \[pre-mortem\]\(\.\.\/shape-plan\/SKILL\.md#pre-mortem\)/);
+  assert.match(markdownSection(doc(DEBATE), '5. Report'), /each check goes in the description of the card it guards as a \[\*\*Pre-mortem check\*\* line\]/);
+  assert.match(markdownSection(doc('skills/shape-plan/references/run-brief.md'), 'Rules'), /already holds \*\*Pre-mortem check\*\* lines .*puts each under `### Verify`/, 'the brief written later for that card carries its checks');
 });
 
 test("the overview page's risks carry the pre-mortem's reasons, three rows at most (#400)", () => {
   const skill = doc('skills/plan-overview/SKILL.md');
   assert.match(markdownSection(skill, 'What each section holds').match(/^\| `risks` \|.*$/m)?.[0] ?? '', /pre-mortem\]\([^)]*\)'s reasons, three rows at most/);
-  assert.match(markdownSection(skill, 'Check'), /the pre-mortem has three rows or fewer/);
+  assert.match(markdownSection(skill, 'Check'), /once the pre-mortem has run, it has three rows or fewer/);
+  assert.match(markdownSection(skill, 'What each section holds'), /Until it has run, one row says "Not run yet"/, 'a page published in round 1 needs no made-up reason');
 });

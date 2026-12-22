@@ -65,7 +65,7 @@ That is when the read of a page you don't own doesn't say "writer", a publish is
 | `assumptions` | The 3 to 5 choices the design rests on, the weakest first: the choice, what it rests on, what changes if it is wrong |
 | `user-stories` | By role: what they do and why, and the permission it uses |
 | `changes` | Area, today, new |
-| `risks` | For each dependency: what happens when it hangs, fails and floods. Then the [pre-mortem](../shape-plan/SKILL.md#pre-mortem)'s reasons, three rows at most: the reason, and the plan change it made or the check with who runs it and when |
+| `risks` | For each dependency: what happens when it hangs, fails and floods. Then the [pre-mortem](../shape-plan/SKILL.md#pre-mortem)'s reasons, three rows at most: the reason, and the plan change it made or the check with who runs it and when. Until it has run, one row says "Not run yet"; a size reason the human overruled says "Kept larger by the human (<date>)" |
 | `data-security` | Each new table in one line, where sensitive data flows, and the risk score with what it rests on |
 | `waves` | Each wave with its chip, and its slices |
 | `rollout` | The steps in order |
@@ -100,7 +100,7 @@ After each publish, `read` the page (without the Artifact tool, the file you wro
 - every section in the table above is there, in that order, with something in it;
 - no `{{` is left, and no slice shows both its forms;
 - the premises are 5 lines or fewer, each with its tag, and no `assumed` line comes after another kind;
-- the pre-mortem has three rows or fewer, each naming a plan change, or a check with who runs it and when;
+- once the pre-mortem has run, it has three rows or fewer, each naming a plan change, a check with who runs it and when, or the human's choice to keep the larger plan;
 - the timestamp moved, and the round too when this was one;
 - the link in the draft or the brief is the link you published, if you published one.
 

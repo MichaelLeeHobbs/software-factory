@@ -73,11 +73,11 @@ In this order:
 2. **The recommended design**, with mockups for any screen.
 3. **Slices in build order**, rough sizes, each naming its conventions-sheet row and the files it owns.
 4. **Won't build and deferred.** Each deferral names the trigger that brings it back.
-5. **Numbered decisions**, each with a default and the facts it rests on, each fact checked in the code or marked not verified, except who does a job or what they may do, which is checked only against the human or a doc, never code alone ([shape-plan's decisions.md](../shape-plan/references/decisions.md)). Every convention break is one. A smaller plan that a member said would meet the request, and the design didn't take, is decision 1, with what it leaves out. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
+5. **Numbered decisions**, each with a default and the facts it rests on, each fact checked in the code or marked not verified, except who does a job or what they may do, which is checked only against the human or a doc, never code alone ([shape-plan's decisions.md](../shape-plan/references/decisions.md)). Every convention break is one. When members named smaller plans that would meet the request and the design took none, the smallest is decision 1, with what it leaves out. Where the repo keeps `docs/srs/`, each behaviour decision names its rows by ID with the new wording.
 
 The report gives the decisions' count and the top three in one line. Called from `swf:shape-plan`, shape-plan presents them; otherwise present them one per reply, as that file says.
 
-Unless shape-plan called you, run its [pre-mortem](../shape-plan/SKILL.md#pre-mortem) on the design before the report. Its reasons follow the decisions, and its checks go in the description of the card they guard.
+Unless shape-plan called you, run its [pre-mortem](../shape-plan/SKILL.md#pre-mortem) on the design before the report. Its reasons follow the decisions, and each check goes in the description of the card it guards as a [**Pre-mortem check** line](../shape-plan/references/run-brief.md#rules).
 
 A need the human stated stays in, even if large. When the work is a platform piece other features will build on (a shared service, a domain, a registry, a foundation), the shared brief lists its likely consumers over the next one to two years: from the card, the product direction and any system it replaces, each with its source. Design the one-way doors for that list: data shape, who can change what without a deploy, extension points. Build only today's consumer, and defer the rest with their triggers. A decision that is a genuine either/or and expensive to get wrong: offer to settle it with `swf:thinking` in steelman mode.
 
