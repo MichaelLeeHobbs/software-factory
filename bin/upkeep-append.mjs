@@ -2,10 +2,10 @@
 // Writes every file an upkeep entry writes by hand (the run record, a settled decision, a history line, the
 // report and catalog files) into the ledger home catalogHome finds, so a session in a linked worktree writes the
 // main checkout's ledger with a shell write, which the desktop app's Edit and Write refuse there (#178, #195).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { exitTable, isMain } from './swf-cli.mjs';
+import { exitTable, isMain, replaceFile } from './swf-cli.mjs';
 import { repoKey } from './swf-load.mjs';
 import { git } from './swf-profile.mjs';
 import { longPath } from './swf-worktree-owners.mjs';
@@ -340,19 +340,12 @@ function logRun(root, rec) {
   }
 }
 
-// Through a temporary file and a rename, so a reader never sees half a report.
 function write(parsed, stdin) {
   const input = fileOf(stdin, parsed.file, parsed.empty);
   const { path, shared } = home(parsed.root, parsed);
   const body = parsed.merge ? Buffer.from(mergeLines(path, input.toString('utf8').split('\n')).map((l) => `${l}\n`).join('')) : input;
   mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, body);
-    renameSync(tmp, path);
-  } finally {
-    rmSync(tmp, { force: true });
-  }
+  replaceFile(path, body);
   const exact = readFileSync(path).equals(body);
   return { records: [{ t: 'written', path, bytes: body.length, shared }], exit: exact ? EXIT.ok : EXIT.problems };
 }

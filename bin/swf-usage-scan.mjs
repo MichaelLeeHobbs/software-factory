@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
-import { exitTable, isMain, localDate } from './swf-cli.mjs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
 import { BIG_OUTPUT_CHARS, gitCall, simpleCommands, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, newCall, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
@@ -455,6 +455,11 @@ export function floorTrend(current, previous) {
 
 const SCAN_FILE = /^\d{4}-\d{2}-\d{2}\.json$/;
 
+export function saveScan(file, result) {
+  mkdirSync(dirname(file), { recursive: true });
+  replaceFile(file, JSON.stringify(result, null, 1));
+}
+
 // The saved scans dated in the `days` days before `today`, oldest first; one that can't be read is left out.
 export function previousScans(dir, today, days = 7) {
   let names;
@@ -635,8 +640,7 @@ if (isMain(import.meta.url)) {
       const result = await scanUsage(opts);
       result.startupFloor.trend = floorTrend(result.startupFloor, previousScans(outDir, localDate()));
       const outFile = join(outDir, `${localDate()}.json`);
-      mkdirSync(outDir, { recursive: true });
-      writeFileSync(outFile, JSON.stringify(result, null, 1));
+      saveScan(outFile, result);
       console.log(renderMarkdown(result, { outFile }));
     } catch (err) {
       console.error(`Scan failed: ${err.message}`);

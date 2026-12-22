@@ -12,10 +12,10 @@
 // changes.json: one repo's merged changes as the adapter returns them ({number, url, body}, or the {id, url,
 // description} of swf-change's search-changes --merged-since), --repo naming the repo; or [{repo, number, url, body}]. findings.json: [{repo, number, url, class}]. --out defaults to
 // <maintenance home>/review-findings. `repeats` stores classes, counts and PR links only, never a finding's text.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { exitTable, isMain } from './swf-cli.mjs';
+import { exitTable, isMain, replaceFile } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
 import { keyOf } from './swf-open-items.mjs';
 import { git } from './swf-profile.mjs';
@@ -263,7 +263,7 @@ export async function main(argv, { stdin = () => readFileSync(0, 'utf8'), out = 
       const { classes, repeats: found } = repeats(parseJson(stdin()), { min });
       const result = { classes, repeats: withEarlierCount(found, outDir, date) };
       mkdirSync(outDir, { recursive: true });
-      writeFileSync(join(outDir, `${date}.json`), `${JSON.stringify({ date, min, ...result }, null, 2)}\n`);
+      replaceFile(join(outDir, `${date}.json`), `${JSON.stringify({ date, min, ...result }, null, 2)}\n`);
       out(JSON.stringify(result.repeats, null, 2));
     } else if (command === 'classes') {
       for (const c of previousClasses(outDir, needDate(opts))) out(c);

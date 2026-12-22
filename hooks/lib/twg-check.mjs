@@ -2,13 +2,15 @@
 // session-start.mjs starts it once per twg build and set of products, and tells the person what it found missing.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
-import { repoRoot } from '../../bin/swf-cli.mjs';
+import { replaceFile, repoRoot } from '../../bin/swf-cli.mjs';
 import { parseProfile, SOURCES, twgProducts } from '../../bin/swf-profile.mjs';
 import { mayTell } from './update-check.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 // One file for each set of products, so one set's clean result never hides another's gap.
 export const twgCheckFile = (dataDir, set) => join(dataDir, `twg-check-${set}.json`);
+
+export const saveTwgCheck = (file, state, options) => replaceFile(file, JSON.stringify(state), options);
 
 // The file `twg` runs, or null when there is none. `SWF_TWG` overrides it, as for the scripts.
 export function twgFile(env = process.env) {
