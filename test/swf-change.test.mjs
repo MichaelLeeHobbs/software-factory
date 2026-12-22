@@ -232,6 +232,7 @@ describe('search-changes', () => {
     host({ bb: { prs: { ...merged(2), 3: old(3, { updated_on: '2026-03-11T00:00:00+00:00' }), 4: old(4, { merged_on: '2026-02-25T00:00:00+00:00', updated_on: '2026-03-12T00:00:00+00:00' }) } } });
     const { r, rows } = sinceMarch();
     holds(r, /has 3 MERGED/);
+    assert.ok(queries().every((q) => q.includes(' -n 800 ')), queries().join('\n'));
     assert.deepEqual(rows.map((x) => x.id), [3, 2, 1]);
     assert.deepEqual(queries().map((q) => q.match(/--(?:created|updated|merged)-\S+ \S+/g)), [
       ['--created-since 2026-03-01'],
@@ -279,6 +280,28 @@ describe('search-changes', () => {
     holds(r, /has 3 MERGED pull requests that match; written/);
     assert.deepEqual(rows.map((x) => x.id), [9, 2, 1]);
     assert.equal(r.json.partial, undefined);
+  });
+  const older = (...ids) => Object.fromEntries(ids.map((id) => [id, change({ id, state: 'MERGED', created_on: '2026-02-20T00:00:00+00:00', updated_on: `2026-03-0${id}T00:00:00+00:00` })]));
+  for (const [what, undated, tries, missing] of [
+    ['stops once each has been read on some try', [[2, 3], [4]], 2, undefined],
+    ['takes one an earlier try found merged before the date as settled', [[2, 7], [2, 8], [8]], 3, undefined],
+    ['names only the ones no try could read', [[2, 7], [7, 8]], 4, [7]],
+    ['names what a later try missed when no try before it saw every page', [[null], [8]], 4, [8]],
+  ]) {
+    it(`--merged-since asking again ${what}`, () => {
+      host({ bb: { prs: older(2, 3, 4), undated } });
+      const { r, rows } = sinceMarch();
+      assert.deepEqual(rows.map((x) => x.id), [4, 3, 2]);
+      assert.deepEqual([r.json.partial, r.json.undated], [missing && true, missing]);
+      assert.equal(queries().length, 1 + tries);
+    });
+  }
+  it('--merged-since keeps the list it has, and says so, when asking again fails for another reason', () => {
+    host({ bb: { prs: older(2, 3), undated: [2] }, refuse: [{ call: 'bb pull-requests query', nth: 3, stderr: 'Error: socket hang up' }] });
+    const { r, rows } = sinceMarch();
+    assert.deepEqual(rows.map((x) => x.id), [3]);
+    assert.deepEqual(r.json.undated, [2]);
+    assert.equal(r.json.notes[0], 'asking twg again for the rest of the list failed: socket hang up');
   });
   it('--merged-since reads a merged one that has no draft flag', () => {
     host({ bb: { prs: { 1: change({ id: 1, state: 'MERGED', draft: undefined }) }, noDescriptions: true } });

@@ -261,8 +261,8 @@ async function searchChanges(c) {
   if (out) saveTo(run, out, `${JSON.stringify(changes, null, 2)}\n`);
   return [
     `has ${count(changes.length, `${state} pull request`)} that match${changes.length === 1 ? 'es' : ''}`,
-    unread && `${unread} of them unreadable (${tally(errors)})`,
     cut && 'the list may be cut: pass a higher --limit',
+    unread && `${unread} of them unreadable (${tally(errors)})`,
     partial && `twg marked it partial: some ${state.toLowerCase()} ones may be missing${partial.length ? ` (${partialText(partial, since ? 'merge date' : 'pull request')})` : ''}`,
     out && `written to ${out}`,
   ].filter(Boolean).join('; ');
@@ -302,24 +302,36 @@ async function waitForLimit({ waits }) {
   return true;
 }
 
-// The query, asked again while Bitbucket limits it; what is still missing after the last wait is in `partial`.
+// The query, asked again while Bitbucket limits it. `partial` holds what no try could read, or is null.
 async function queryPatiently(c, filters, limit) {
   const found = new Map();
   let last = null;
+  let missing = null;
+  let sawEveryPage = false;
   for (;;) {
     try {
       last = queryChanges(c, filters, limit);
       for (const row of last.rows) found.set(row.id, row);
-      if (!last.partial?.some((f) => LIMITED.test(f.message))) break;
+      // A try that saw every page settled each pull request it doesn't name, in the list or out of it.
+      const settled = sawEveryPage ? new Set(missing.map((f) => f.pullRequestId)) : null;
+      missing = last.partial?.filter((f) => !found.has(f.pullRequestId) && (!settled || settled.has(f.pullRequestId))) ?? null;
+      if (!missing?.length) {
+        // twg can mark a page partial and name no failure.
+        if (last.partial?.length) missing = null;
+        break;
+      }
+      sawEveryPage ||= missing.every((f) => f.pullRequestId !== null);
     } catch (e) {
-      if (!(e instanceof VerbError) || isAuthFailure(e) || (!last && !isLimited(e))) throw e;
-      if (!isLimited(e)) break;
-      if (!last && !c.waits.length) throw e;
+      if (!(e instanceof VerbError) || isAuthFailure(e) || (!last && (!isLimited(e) || !c.waits.length))) throw e;
+      if (!isLimited(e)) {
+        c.run.note(`asking twg again for the rest of the list failed: ${reasonOf(e)}`);
+        break;
+      }
     }
+    if (missing && !missing.some((f) => LIMITED.test(f.message))) break;
     if (!(await waitForLimit(c))) break;
   }
-  const partial = last.partial?.filter((f) => !found.has(f.pullRequestId)) ?? null;
-  return { rows: [...found.values()], more: last.more, partial };
+  return { rows: [...found.values()], more: last.more, partial: missing };
 }
 
 // Each row with its description. twg 1.5's rows hold it; a row without one is read alone, and those Bitbucket limited
@@ -367,7 +379,6 @@ function reasonOf(e, id) {
   return oneLine(said ?? e.message.split('\n')[0], 200).replaceAll(`#${id}`, 'it');
 }
 
-// '43 Bitbucket API error: 429, 1 Resource not found', the most common first.
 function tally(reasons) {
   const counts = new Map();
   for (const reason of reasons) counts.set(reason, (counts.get(reason) ?? 0) + 1);

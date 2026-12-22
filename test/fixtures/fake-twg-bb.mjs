@@ -6,7 +6,8 @@
 //   cap: <n>   the most rows a query answers, whatever its -n   a pull request's merged_on, else updated_on, is its merge time,
 //     and its created_on, else updated_on, its creation
 //   undated: [<n>]   a query's page marked partial with those ids in its failures and not in its rows, exit 3 as twg
-//     does; null stands for a page of the list that failed; undatedTimes: <n>   only the first <n> such pages
+//     does; null stands for a page of the list that failed; undatedTimes: <n>   only the first <n> such pages;
+//     [[<n>], [<n>]] is one list for each such query in turn, the last one repeating
 //   noDescriptions: true   a query's rows without their descriptions
 // A query's --source matches part of a branch name, so a caller must check the whole name itself.
 //   before / after: [{ call: '<command words>', nth, pr, set }]   pull request fields set just before that command runs,
@@ -35,6 +36,7 @@ export const BB_OPTIONS = Object.fromEntries(
 
 const user = (name) => ({ nickname: name, account_id: `id-${name}` });
 
+const undatedNow = (bb) => (!Array.isArray(bb.undated?.[0]) ? bb.undated : bb.undated.length > 1 ? bb.undated.shift() : bb.undated[0]);
 const createdAt = (p) => Date.parse(p.created_on ?? p.updated_on);
 
 export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, fail }) {
@@ -82,7 +84,8 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
       .filter((p) => !used.has('--created-before') || createdAt(p) < Date.parse(opt('--created-before')))
       .sort((a, b) => Date.parse(b.updated_on) - Date.parse(a.updated_on));
     const dates = used.has('--merged-since');
-    const undated = (dates || !used.has('--created-since')) && (bb.undatedTimes ?? 1) > 0 ? bb.undated : undefined;
+    const undated = (dates || !used.has('--created-since')) && (bb.undatedTimes ?? 1) > 0 ? undatedNow(bb) : undefined;
+    if (undated) save();
     if (undated && bb.undatedTimes) {
       bb.undatedTimes -= 1;
       save();
