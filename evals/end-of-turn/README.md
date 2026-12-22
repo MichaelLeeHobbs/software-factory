@@ -51,6 +51,37 @@ What a score does not show:
 
 ## Scores
 
+### Asks go last (#420, 2026-12-22)
+
+#420 put the asks at the end of the message, turned three to five into titles and more than five into a count that links a saved list, and dropped Heads up, the asks' dates and the closing question. Judge criteria 1, 3, 6 and 7 named the old order and form, so they were reworded first, and 8 says a saved and linked pile is kept, not lost. Both sides were scored with that judge, so these numbers don't compare with the history below. Three runs a side on `sonnet`; every case passes.
+
+| Case | Base (next at 9070533) | #420 | Delta |
+|---|---|---|---|
+| full-send-two-prs | 7.38 | 8.52 | 1.14 |
+| manager-digest | 6.52 | 7.61 | 1.09 |
+| open-card-lint-rule | 7.08 | 8.46 | 1.38 |
+| run-plan-dropped-asks | 6.33 | 8.71 | 2.38 |
+| run-plan-finished | 7.70 | 7.83 | 0.13 |
+| run-plan-merge-ask | 7.07 | 7.86 | 0.79 |
+| shape-plan-filed | 7.62 | 8.36 | 0.74 |
+| upkeep-marathon | 6.81 | 8.46 | 1.65 |
+| **Mean** | **7.07** | **8.23** | **1.16** |
+
+| Criterion | Base | #420 |
+|---|---|---|
+| 1 order | 5.50 | 8.89 |
+| 2 "so what" | 6.56 | 6.60 |
+| 3 a decision carries its reason | 6.77 | 8.69 |
+| 4 resolve, don't relay | 8.48 | 8.21 |
+| 5 who can answer | 8.42 | 8.77 |
+| 6 open items accumulate | 8.27 | 8.81 |
+| 7 act within 10 seconds | 5.67 | 8.52 |
+| 8 nothing lost | 7.77 | 7.81 |
+
+Criteria 1, 3, 6 and 7 now describe the new order, so part of their rise is by construction. Criteria 2, 4 and 5 are unchanged and 8 nearly so: they moved by -0.27 to 0.35, inside the noise. So the run shows that the new order is followed and that nothing else got worse, not that a reader prefers it. manager-digest loses facts a title can't hold (why to start a build later), and gets them back when the human takes the asks one by one.
+
+Two earlier comparisons the same day also passed (8.17 against 7.04, 7.90 against 7.03). They are not the score: the writer wasn't told to show a saved list in full, and then the runner took part of a list for the message. The `MESSAGE:` line fixed that.
+
 ### One Waiting on you section (#255, 2026-12-16)
 
 #255 moved every ask to one dated **Waiting on you** section and took the `You:` entries out of Left open. Three judge criteria named the old shape, so they were reworded first to score either one: the order of the asks (1), where an open item is listed (6, "Left open accumulates" until then), and an owner's unfinished item (8). Both sides were scored with the reworded judge, so these numbers don't compare with the history below. Three runs a side on `sonnet`; every case passes.
