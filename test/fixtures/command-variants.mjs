@@ -24,6 +24,13 @@ export const SHELL_FORMS = {
   'in a brace group (#398)': (c) => `{ ${c}\n}`,
   'negated (#398)': (c) => `! ${c}`,
   'timed (#398)': onProgram((c) => `time -p ${c}`),
+  // `((` opens arithmetic, so a command that is itself a subshell has no such spelling.
+  'in a subshell (#406)': (c) => (c.startsWith('(') ? null : c.includes('\n') ? `(${c}\n)` : `(${c})`),
+  'in a subshell after cd (#406)': (c) => (c.includes('\n') ? null : `(cd . && ${c})`),
+  'in a case arm (#406)': (c) => `case $b in main) ${c}\n;; esac`,
+  'in a later case arm (#406)': (c) => `case $b in\n  # a) comment\n  (a|b) true ;;\n  *) ${c}\nesac`,
+  'in a function body (#406)': (c) => `f() { ${c}\n}`,
+  'in a function keyword body (#406)': (c) => `function f { ${c}\n}`,
   'extra spaces': (c) => (/["'\n]/.test(c) ? null : c.replace(/ /g, '  ')),
 };
 
@@ -57,6 +64,20 @@ export const POWERSHELL_FORMS = {
   'lower-case name and parameters': (c) => parameters(firstWord(c, (w) => w.toLowerCase()), (p) => p.toLowerCase()),
   'upper-case name and parameters': (c) => parameters(firstWord(c, (w) => w.toUpperCase()), (p) => p.toUpperCase()),
   'after another statement': (c) => `$x = 1; ${c}`,
+};
+
+// A PowerShell block around the command: for a check built on `simpleCommands`. A guard with its own PowerShell parser
+// can give a loop's body another verdict than the bare command.
+export const POWERSHELL_BLOCK_FORMS = {
+  'in an if block (#406)': (c) => `if (Test-Path x) { ${c} }`,
+  'in an if block, no spaces (#406)': (c) => `if(Test-Path x){${c}}`,
+  'in an else block (#406)': (c) => `if ((Test-Path x) -and (Test-Path y)) { $true } else { ${c} }`,
+  'in a foreach block (#406)': (c) => `foreach ($b in $list) { ${c} }`,
+  'in a for block (#406)': (c) => `for ($i=0; $i -lt 3; $i++) { ${c} }`,
+  'in a try block (#406)': (c) => `try { ${c} } catch { $true }`,
+  'in a catch block (#406)': (c) => `try { $true } catch [Exception] { ${c} }`,
+  'in a ForEach-Object block (#406)': (c) => `1..3 | ForEach-Object { ${c} }`,
+  'in a switch arm (#406)': (c) => `switch ($b) { 'main' { ${c} } }`,
 };
 
 // Each form's spelling of `command`, leaving out forms that don't apply or change nothing.

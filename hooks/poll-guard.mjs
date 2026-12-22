@@ -12,7 +12,7 @@ import { deny, runGuard } from './lib/run-guards.mjs';
 
 const HOOK = 'poll-guard';
 const SLEEP = new Set(['sleep', 'start-sleep']);
-const LEADING = new Set(['if', 'elif', 'do', 'then', 'else', '{', '}', '(', '!', 'time']);
+const LEADING = new Set(['if', 'elif', 'do', 'then', 'else', '!', 'time']);
 // A task's output file is always named by its path; a bare `.output` is a jq filter or a property.
 const TASK_OUTPUT = /[\/][^\/\s'"]+\.output$/i;
 // A `for` loop that sleeps is a bounded retry unless it runs this many passes or sleeps this long in one.
@@ -47,7 +47,6 @@ function bashPoll(command) {
     let words = [...c.keywords, ...c.words];
     let isFor = false;
     for (;;) {
-      if (/^\(./.test(words[0] ?? '')) words = [words[0].slice(1), ...words.slice(1)];
       if (words[0] === 'done') loops.pop();
       else if (words[0] === 'while' || words[0] === 'until') loops.push({ poll: true });
       else if (words[0] === 'for' || words[0] === 'select') {

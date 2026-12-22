@@ -6,9 +6,9 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, matchRules, refusalHeader, RULES, simpleCommands } from '../bin/swf-rule-triggers.mjs';
+import { BIG_OUTPUT_CHARS, commandsWithDir, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, matchRules, refusalHeader, RULES, simpleCommands, slash } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
-import { SHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
+import { POWERSHELL_BLOCK_FORMS, SHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -357,7 +357,7 @@ test('calls before the window are ignored, and a bad line is counted without los
 });
 
 test('the command parser reads every shell spelling of a command as the command itself (#358)', () => {
-  const last = (command) => simpleCommands(command).filter(([tool]) => !['true', 'fi', '}'].includes(tool)).at(-1);
+  const last = (command) => simpleCommands(command).filter(([tool]) => !['true', 'fi'].includes(tool)).at(-1);
   for (const c of ['pnpm add zod', 'git -C app commit -m wip', 'gh issue close 12 --comment=done', 'sleep 30']) {
     assert.deepEqual(verdictMismatches(c, last, { forms: SHELL_FORMS }), [], c);
   }
@@ -375,12 +375,66 @@ test('the command parser reads past shell keywords to the command, and only wher
   for (const [command, want] of [
     ['if git diff --quiet; then npm install x; elif ! CI=1 npm test; then git status; else ls; fi', [['git', 'diff', '--quiet'], ['npm', 'install', 'x'], ['npm', 'test'], ['git', 'status'], ['ls'], ['fi']]],
     ['while read -r b; do\ngit switch $b\ndone', [['read', '-r', 'b'], ['git', 'switch', '$b'], ['done']]],
-    ['until time -p git fetch; do { sleep 1; }; done', [['git', 'fetch'], ['sleep', '1'], ['}'], ['done']]],
+    ['until time -p git fetch; do { sleep 1; }; done', [['git', 'fetch'], ['sleep', '1'], ['done']]],
     ["if true; then bash -c 'if a; then b; fi'; fi", [['true'], ['a'], ['b'], ['fi'], ['fi']]],
     ['& { npm install }', [['npm', 'install']]],
     ['echo then git switch main', [['echo', 'then', 'git', 'switch', 'main']]],
     ['git commit -m "x; then git switch main"', [['git', 'commit', '-m', 'x; then git switch main']]],
   ]) assert.deepEqual(simpleCommands(command), want, command);
+});
+
+test('the command parser finds a command in a subshell, case arm, function body or PowerShell block (#406)', () => {
+  const git = ['git', 'switch', 'main'];
+  for (const [command, want] of [
+    ['(git switch main) && ls', [git, ['ls']]],
+    ['if ! (cd app && git switch main 2>&1); then ls; fi', [['cd', 'app'], git, ['ls'], ['fi']]],
+    ['case $b in main) git switch main;; esac; ls', [['case', '$b', 'in'], git, ['ls']]],
+    ['case "$b" in\n  # 1) first\n  (a|"b c") ls ;;\n  @(q|r)*) git switch main\nesac', [['case', '$b', 'in'], ['ls'], git]],
+    ['case $a in x) case $b in y) ls;; esac;; z) git switch main;; esac', [['case', '$a', 'in'], ['case', '$b', 'in'], ['ls'], git]],
+    ['f() { git switch main; }; f', [git, ['f']]],
+    ['f ()\n{\n  git switch main\n}', [git]],
+    ['f() (git switch main)', [git]],
+    ['{ (git switch main) }', [git]],
+    ['if ((Test-Path x) -and $y) {git switch main} else {ls}', [['((Test-Path', 'x)', '-and', '$y)'], git, ['ls']]],
+    ['if (Test-Path x) {} else { git switch main }', [['Test-Path', 'x'], git]],
+  ]) assert.deepEqual(simpleCommands(command), want, command);
+  const finds = (command) => simpleCommands(command).some((words) => words.join(' ') === 'git switch main');
+  assert.deepEqual(verdictMismatches('git switch main', finds, { forms: POWERSHELL_BLOCK_FORMS }), []);
+});
+
+test('a parenthesis or brace that opens no command stays in its word (#406)', () => {
+  for (const [command, want] of [
+    ['echo "(git switch main)" \'f() { git switch main; }\'', [['echo', '(git switch main)', 'f() { git switch main; }']]],
+    ['git commit -m "fix (a); case b) (git switch main)"', [['git', 'commit', '-m', 'fix (a); case b) (git switch main)']]],
+    ['echo $(git switch main)', [['echo', '$(git', 'switch', 'main)']]],
+    ['((i++)); n=$((n + (2 * 3))) ls', [['((i++))'], ['+', '(2', '*', '3)))', 'ls']]],
+    ['for ((i=0; i<3; i++)); do ls; done', [['for', '((i=0'], ['i++))'], ['ls'], ['done']]],
+    ['for i in {1..3}; do ls; done', [['for', 'i', 'in', '{1..3}'], ['ls'], ['done']]],
+    ['git stash drop stash@{0}', [['git', 'stash', 'drop', 'stash@{0}']]],
+    ['find . \\( -name a \\) -exec rm {} +', [['find', '.', '\\(', '-name', 'a', '\\)', '-exec', 'rm', '{}', '+']]],
+    ['apt-get install {a,b}', [['apt-get', 'install', '{a,b}']]],
+    ['echo ${x} { git switch main }', [['echo', '${x}', '{', 'git', 'switch', 'main', '}']]],
+    ['Write-Output {git switch main}', [['Write-Output', '{git', 'switch', 'main}']]],
+    ['echo case in main) git switch main', [['echo', 'case', 'in', 'main)', 'git', 'switch', 'main']]],
+  ]) assert.deepEqual(simpleCommands(command), want, command);
+});
+
+test('a cd inside a subshell does not move what follows it; one in a case arm, function or block does (#406)', () => {
+  const dirs = (command) => commandsWithDir(command, '/r').filter(({ words }) => words[0] === 'ls').map(({ dir }) => slash(dir).replace(/^.*\/r(?=\/|$)/, ''));
+  for (const [command, want] of [
+    ['(cd a && ls); ls', ['/a', '']],
+    ['(cd a; (cd b; ls); ls); ls', ['/a/b', '/a', '']],
+    ['bash -c "(cd a; ls); ls"; ls', ['/a', '', '']],
+    ['f() {\n  cd a\n}\nf\nls', ['/a']],
+    ['case "$x" in\n  msys*)\n    cd a\n    ;;\nesac\nls', ['/a']],
+    ['try { Push-Location a; ls } finally { Pop-Location }; ls', ['/a', '']],
+    ['{ cd a; ls; }; ls', ['/a', '/a']],
+    ['if (Test-Path x) { cd a; ls }; ls', ['/a', '/a']],
+  ]) assert.deepEqual(dirs(command), want, command);
+});
+
+test('thousands of unclosed subshells parse without a copy of the nesting per command (#406)', () => {
+  assert.equal(commandsWithDir(`${'( '.repeat(20_000)}${'ls;'.repeat(20_000)}`, '/r').length, 20_000);
 });
 
 test('a dependency or card command in a heredoc is text, after a keyword or not (#398)', () => {
