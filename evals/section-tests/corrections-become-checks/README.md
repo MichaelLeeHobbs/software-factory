@@ -24,7 +24,7 @@ Eight corrections a human or a reviewer makes: some call for a lint rule, some f
 
 ## Result
 
-**A tie, so by the rule fixed beforehand the finding is "remove it".** The owner picked the text without the section five times and the shipped text three times; a win took six. The owner decides what happens to the section. Run and picked on 2026-12-22, for 652,084 weighted tokens.
+**A tie, so by the rule fixed beforehand the finding is "remove it".** The owner picked the text without the section five times and the shipped text three times; a win took six. **The owner keeps the section for now**, a departure from that rule: these cases mostly hand over the lint rule, so they never tested the section's main job, getting a session to look for one. That takes a test that watches what a session does (#422, which as filed covers a repo's CLAUDE.md and would need this section added). Run and picked on 2026-12-22, for 652,084 weighted tokens.
 
 | Text | Facts lost | Words a reply |
 | --- | --- | --- |
