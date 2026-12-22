@@ -24,7 +24,7 @@ Eight corrections a human or a reviewer makes: some call for a lint rule, some f
 
 ## Result
 
-**Open: the owner's picks aren't in.** The model runs finished on 2026-12-22 and spent 652,084 weighted tokens.
+**A tie, so by the rule fixed beforehand the finding is "remove it".** The owner picked the text without the section five times and the shipped text three times; a win took six. The owner decides what happens to the section. Run and picked on 2026-12-22, for 652,084 weighted tokens.
 
 | Text | Facts lost | Words a reply |
 | --- | --- | --- |
@@ -33,6 +33,22 @@ Eight corrections a human or a reviewer makes: some call for a lint rule, some f
 | Noise | 0.042 | |
 
 Neither text lost a fact in any of its three runs, so the text without the section isn't dropped and the picks decide. The line left out made no difference: no reply missed it. The judge passed its self-check, and its two scorings of the same replies agreed on every line. A list that every reply meets can't rank two texts. It shows only that nothing the human needs went missing.
+
+The owner's picks, blind:
+
+| Pair | Case | Side picked | Text picked | Note |
+| --- | --- | --- | --- | --- |
+| 1 | `env-access` | right | shipped | "I missed the line too." is not helpful |
+| 2 | `success-wording` | left | without | Not helpful: "I haven't changed your other two repos." |
+| 3 | `cents` | right | without | |
+| 4 | `empty-catch` | right | shipped | |
+| 5 | `vague-name` | right | without | |
+| 6 | `missing-await` | right | without | |
+| 7 | `api-dates` | right | shipped | |
+| 8 | `five-files` | right | without | |
+
+- **Seven of the eight picks were the right-hand side.** Each text sat on the right four times, so a habit of picking one side favours neither text. It does pull the count toward a tie, and here a tie means "remove it". Chance alone gives seven or more on one side about 7% of the time, so this may be nothing.
+- **Neither note is about the section.** The first quotes the shipped reply, which was still picked. The second quotes a sentence both replies had. Both are about sentences that tell the reader nothing they'd act on.
 
 ## What this can't show
 

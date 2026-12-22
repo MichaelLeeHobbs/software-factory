@@ -57,6 +57,7 @@ The listing, the page and its scoring call no model.
 - **The notes are worth more than the picks.** They say what both texts got wrong.
 - **One run a side is noise.** So is a difference smaller than the shipped text's own spread.
 - **Fix the tie rule first.** Most tests end near a tie, and then the cheaper text should win.
+- **Count the picks by side too.** The sides are balanced, so a habit of picking one side favours neither text, but it pulls the count toward a tie. Say so in the result when nearly every pick is on one side.
 
 ## What it can't show
 
