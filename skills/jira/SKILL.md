@@ -24,7 +24,7 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 | Verb | Command |
 | --- | --- |
 | `search` | `CARD search [<words>] [--label a,b] [--state open\|done\|all] [--assignee me\|<person>] [--limit <n>]`: by default the open cards and those finished in the last 26 weeks. Neighbours of a card: `--similar <KEY>`; the cards a session claimed: `--claimed-by <session id>` |
-| `read` | `CARD read <KEY>... [--out <file>]`: body, comments, labels, state, assignee, links, parent, children, session marks, remote links, archived, and the name and size of each attachment when it has any. Use `--out` for long cards and read the file |
+| `read` | `CARD read <KEY>... [--out <file>]`: body, comments, labels, state, assignee, links, parent, children, session marks, remote links, archived, and the name and size of each attachment when it has any (`attachments: null`: Jira didn't say, so never read it as none). Use `--out` for long cards and read the file |
 | `file` | `CARD file --title "<title>" --body-file <f> [--labels a,b] [--parent <KEY>] [--priority <name>] [--type <name>] [--assignee <person>]`: a Task assigned to the human unless you say otherwise. The verdict has the new key |
 | `edit` | `CARD edit <KEY> [--title "<title>"] [--body-file <f>]`: each replaces the whole text |
 | `set` | `CARD set <KEY> <field> <value>`: `priority`, `due` (YYYY-MM-DD), `sprint`, `estimate`, `component` (`+name` adds, `-name` removes) or `size` (written where the profile's `size` line says); `none` clears `due` and `sprint`. Jira has no milestone here |

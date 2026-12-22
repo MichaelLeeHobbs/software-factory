@@ -1021,15 +1021,12 @@ describe('read', () => {
   });
 
   it("lists the card's attachments by name and size, with no call of its own", () => {
-    const calls = () => ctx.state().log.length;
-    board();
-    run('read', KEY);
-    const without = calls();
     board({ attachments: { [KEY]: [{ id: '7', filename: 'shot.png', size: 2048, content: 'https://x' }] } });
-    const r = run('read', KEY, '--out', join(ctx.dir, 'cards.json'));
+    const out = join(ctx.dir, 'cards.json');
+    const r = run('read', KEY, '--out', out);
     assert.equal(r.exit, 0, r.line);
-    assert.deepEqual(r.json.cards[0].attachments, [{ id: '7', name: 'shot.png', size: 2048 }]);
-    assert.equal(calls(), without);
+    for (const [card] of [r.json.cards, JSON.parse(readFileSync(out, 'utf8'))]) assert.deepEqual(card.attachments, [{ id: '7', name: 'shot.png', size: 2048 }]);
+    assert.deepEqual(ctx.state().log.filter((a) => a.join(' ').startsWith('jira workitem attachment')), []);
   });
 
   it('still lists the attachments when another field could not be read', () => {
@@ -1043,11 +1040,11 @@ describe('read', () => {
     assert.doesNotMatch(String(r.json.notes), /came back without its attachments/);
   });
 
-  it('says so when the site leaves the attachments out, and still reads the card', () => {
+  it('gives null and a note when the site leaves the attachments out, and still reads the card', () => {
     board({ attachments: null });
     const r = run('read', KEY);
     assert.equal(r.exit, 0, r.line);
-    assert.equal(r.json.cards[0].attachments, undefined);
+    assert.equal(r.json.cards[0].attachments, null);
     assert.match(r.json.notes.join(), /PROJ-1 came back without its attachments/);
   });
 

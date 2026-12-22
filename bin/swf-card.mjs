@@ -29,8 +29,9 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
   read <KEY>... [--out <file>]                       body, comments, labels, state, assignee, links, parent,
                                                      children, session marks, remote links, whether it is
                                                      archived (or not editable by you) and, when it has any, its
-                                                     attachments (name and size); --out writes that JSON to the
-                                                     file and leaves the bodies out of what is printed
+                                                     attachments (name and size; null: Jira didn't say);
+                                                     --out writes that JSON to the file and leaves the
+                                                     bodies out of what is printed
   set <KEY> <field> <value>                          a planning field: priority, due (YYYY-MM-DD), sprint, estimate,
                                                      component (+name adds, -name removes) or size (one of the
                                                      profile's sizes); \`none\` clears due and sprint
@@ -979,8 +980,10 @@ async function read(c) {
       else if (got[field] === undefined) missing('session marks', `${key} came back without ${field}`);
       else card.sessions = sessionIds(on, got[field]);
     });
-    if (got && got.attachment === undefined) run.note(`${key} came back without its attachments, so whether it has any isn't known`);
-    else if (got)
+    if (got && got.attachment === undefined) {
+      card.attachments = null;
+      run.note(`${key} came back without its attachments, so whether it has any isn't known`);
+    } else if (got)
       attempt('attachments', () => {
         const rows = attachmentRows(on, got.attachment);
         if (rows.length) card.attachments = rows;
