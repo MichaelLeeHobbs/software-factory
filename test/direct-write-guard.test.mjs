@@ -70,6 +70,8 @@ test('each write names the verb that does the same job', () => {
     ['twg bb pull-requests update --pull-request 12 --title x', ['update-change']],
     ['twg bb pull-requests comment create --pull-request 12 --text x', ['comment-change']],
     ['twg bb pull-requests approve 12', ['approve-change']],
+    ['twg bb pipeline run --branch main --commit 0123456789ab --custom test --repo acme/app', ['run-pipeline']],
+    ['twg bitbucket pipeline trigger --branch main', ['run-pipeline']],
     ['twg -o json jira workitem comment create --issue-id APP-12', ['comment']],
     ['node ~/.claude/swf/bin/twg-json.mjs jira workitem comment create --issue-id APP-12', ['comment']],
   ]) {

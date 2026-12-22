@@ -25,6 +25,7 @@ export const DOES = [
   { script: 'swf-change.mjs', calls: ['comment'], verbs: ['comment-change'] },
   { script: 'swf-change.mjs', calls: ['approve'], verbs: ['approve-change'] },
   { script: 'swf-change.mjs', calls: ['merge'], verbs: ['merge-change'] },
+  { script: 'swf-change.mjs', calls: ['runPipeline'], also: ['bb pipeline trigger'], verbs: ['run-pipeline'] },
 ];
 const SCRIPTS = { 'swf-card.mjs': card, 'swf-change.mjs': change };
 const PRODUCTS = { jira: 'jira', bb: 'bitbucket', bitbucket: 'bitbucket' };
