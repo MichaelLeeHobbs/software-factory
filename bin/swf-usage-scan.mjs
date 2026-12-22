@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
 import { BIG_OUTPUT_CHARS, gitCall, simpleCommands, withoutHeredocs } from './swf-rule-triggers.mjs';
-import { forEachEntry, newCall, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
+import { forEachEntry, isCarried, newCall, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
 
 const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
@@ -19,9 +19,12 @@ const rates = (input, output, cacheRead) => ({ input, output, cacheRead, write5m
 const FABLE_5_2 = rates(8, 40, 0.2);
 const FABLE_5_1 = rates(10, 50, 0.25);
 const FABLE_5 = rates(10, 50, 1);
+const OPUS_5_5 = rates(4, 20, 0.2);
 const OPUS_5 = rates(5, 25, 0.5);
+const SONNET_5_5 = rates(2, 10, 0.1);
 
-// List prices, dollars per million tokens: Anthropic first-party API pricing as of 2026-11-03.
+// List prices, dollars per million tokens: Anthropic first-party API pricing as of 2026-12-22,
+// https://platform.claude.com/docs/en/about-claude/pricing.
 // Cache writes bill 1.25x input for the 5-minute TTL and 2x for the 1-hour TTL.
 // `long` is the rate card for a call whose prompt (input + cache read + cache write) is over `above` tokens.
 export const PRICES = {
@@ -31,12 +34,14 @@ export const PRICES = {
   'claude-mythos-5-1': FABLE_5_1,
   'claude-fable-5': FABLE_5,
   'claude-mythos-5': FABLE_5,
-  'claude-opus-5-5': rates(4, 20, 0.2),
+  'claude-opus-5-6': OPUS_5_5,
+  'claude-opus-5-5': OPUS_5_5,
   'claude-opus-5': OPUS_5,
   'claude-opus-4-8': OPUS_5,
   'claude-opus-4-7': OPUS_5,
   'claude-opus-4-6': OPUS_5,
-  'claude-sonnet-5-5': rates(2, 10, 0.1),
+  'claude-sonnet-5-6': SONNET_5_5,
+  'claude-sonnet-5-5': SONNET_5_5,
   'claude-sonnet-5': rates(2, 10, 0.2),
   'claude-sonnet-4-6': rates(3, 15, 0.3),
   'claude-haiku-5-5': { ...rates(0.1, 0.5, 0.01), long: { above: 100_000, ...rates(0.5, 2.5, 0.05) } },
@@ -104,20 +109,23 @@ export function callPattern({ name, input = {} }) {
 }
 
 // What a transcript's big outputs cost by call pattern, an estimate: each is written to the cache by the next call and
-// read back by every later one, until a compaction drops it.
+// read back by every later one, until a compaction drops it. A copied result or call is counted in the transcript it was
+// copied from, but the results stay in this one's context, so its own later calls pay to read them.
 function outputCosts() {
   const patterns = {};
+  const row = (pattern) => (patterns[pattern] ??= { results: 0, chars: 0, dollars: 0 });
   let fresh = {};
   let carried = {};
   return {
     patterns,
-    add(pattern, chars) {
-      const p = (patterns[pattern] ??= { results: 0, chars: 0, dollars: 0 });
-      p.results++;
-      p.chars += chars;
+    add(pattern, chars, copied) {
+      if (!copied) {
+        row(pattern).results++;
+        row(pattern).chars += chars;
+      }
       fresh[pattern] = (fresh[pattern] ?? 0) + chars / CHARS_PER_TOKEN;
     },
-    call(model, u) {
+    call(model, u, copied) {
       const write = u.cache_creation_input_tokens ?? 0;
       const hourShare = write ? Math.min(1, (u.cache_creation?.ephemeral_1h_input_tokens ?? 0) / write) : 0;
       for (const pattern of new Set([...Object.keys(carried), ...Object.keys(fresh)])) {
@@ -128,7 +136,7 @@ function outputCosts() {
           cache_creation: { ephemeral_1h_input_tokens: added * hourShare },
           speed: u.speed,
         };
-        patterns[pattern].dollars += priceCall(model, part, promptTokens(u)) ?? 0;
+        if (!copied) row(pattern).dollars += priceCall(model, part, promptTokens(u)) ?? 0;
         carried[pattern] = (carried[pattern] ?? 0) + added;
       }
       fresh = {};
@@ -194,7 +202,9 @@ export function floorSources(shape, blobs, tokens) {
     .sort((a, b) => b.tokens - a.tokens || a.source.localeCompare(b.source));
 }
 
-async function scanTranscript(file, since) {
+// `copied` holds the ids of the calls another transcript counts; `claims` maps each call counted here to its isCarried and weight.
+async function scanTranscript(file, since, copied = new Set()) {
+  const claims = new Map();
   const s = {
     file,
     ...transcriptInfo(file),
@@ -233,7 +243,7 @@ async function scanTranscript(file, since) {
     if (e.type === 'api-request-shape') startup.shape ??= e.shape;
     else if (e.type === 'api-request-blob') startup.blobs.push(e.message);
     else if (e.type === 'assistant' && e.message?.usage) {
-      if (e.requestSessionId && e.sessionId && e.requestSessionId !== e.sessionId) {
+      if (copied.has(e.message.id) || (e.requestSessionId && e.sessionId && e.requestSessionId !== e.sessionId)) {
         startup.done = true;
         return;
       }
@@ -257,9 +267,12 @@ async function scanTranscript(file, since) {
     if (e.type === 'system' && e.subtype === 'compact_boundary') outputs.compact();
     const m = e.message;
     if (!m) return;
-    if (newCall(e, seen)) {
+    const isCopy = copied.has(m.id);
+    const isNew = newCall(e, seen) !== null;
+    if (isNew) outputs.call(m.model, m.usage, isCopy);
+    if (isNew && !isCopy) {
       const u = m.usage;
-      outputs.call(m.model, u);
+      claims.set(m.id, { carried: isCarried(e, s), weight: weigh(u) });
       s.calls++;
       s.models[m.model] = (s.models[m.model] ?? 0) + 1;
       if (e.effort) s.byEffort[e.effort] = (s.byEffort[e.effort] ?? 0) + 1;
@@ -285,7 +298,8 @@ async function scanTranscript(file, since) {
     }
     for (const c of m.content) {
       if (c.type === 'tool_use') {
-        callById[c.id] = c;
+        callById[c.id] = { ...c, isCopy };
+        if (isCopy) continue;
         s.toolCalls[c.name] = (s.toolCalls[c.name] ?? 0) + 1;
         const fp = c.input?.file_path;
         if (c.name === 'Read' && fp) reads[fp] = (reads[fp] ?? 0) + 1;
@@ -297,12 +311,11 @@ async function scanTranscript(file, since) {
         const call = callById[c.tool_use_id] ?? { name: '?' };
         const { name } = call;
         const n = resultSize(c.content);
+        if (n >= BIG_OUTPUT_CHARS) outputs.add(callPattern(call), n, call.isCopy);
+        if (call.isCopy) continue;
         s.resultCharsByTool[name] = (s.resultCharsByTool[name] ?? 0) + n;
         if (c.is_error) s.toolErrors++;
-        if (n >= BIG_OUTPUT_CHARS) {
-          s.bigResults.push({ tool: name, chars: n });
-          outputs.add(callPattern(call), n);
-        }
+        if (n >= BIG_OUTPUT_CHARS) s.bigResults.push({ tool: name, chars: n });
       } else if (c.type === 'text' && e.type === 'user' && !e.isMeta) {
         s.userMsgs++;
       }
@@ -321,20 +334,48 @@ async function scanTranscript(file, since) {
   s.repeatedBash = Object.entries(bashCmds).filter(([, n]) => n >= 3).map(([cmd, n]) => ({ cmd, n }));
   s.bigResults.sort((a, b) => b.chars - a.chars).splice(10);
   s.bigOutputs = outputs.patterns;
-  return s;
+  return { s, claims };
+}
+
+// A fork's copy can have its usage zeroed, so the heavier copy goes first. Age settles two transcripts that both claim a
+// call as their own: a fork's file is made after its parent's.
+const claimOrder = (a, b) =>
+  a.carried - b.carried || b.weight - a.weight || a.isSubagent - b.isSubagent || a.born - b.born || (a.file < b.file ? -1 : 1);
+
+// Scans each transcript, counting a call that several of them hold in one only: the one that made it, or when that one
+// is gone, one of the copies. Which one never depends on the order of `files`.
+async function scanTranscripts(files, since) {
+  const scans = new Map();
+  const skipped = [];
+  const scan = async (file, copied) => {
+    try {
+      const born = statSync(file).birthtimeMs;
+      scans.set(file, { ...(await scanTranscript(file, since, copied)), born });
+    } catch (e) {
+      scans.delete(file);
+      skipped.push({ file, error: e.code ?? e.message });
+    }
+  };
+  for (const file of files) await scan(file);
+
+  const winners = new Map();
+  const copies = new Map();
+  for (const [file, { s, claims, born }] of scans) {
+    for (const [id, held] of claims) {
+      const claim = { ...held, file, isSubagent: s.isSubagent, born };
+      const best = winners.get(id);
+      const [winner, loser] = !best || claimOrder(claim, best) < 0 ? [claim, best] : [best, claim];
+      winners.set(id, winner);
+      if (loser) copies.set(loser.file, (copies.get(loser.file) ?? new Set()).add(id));
+    }
+  }
+  for (const [file, ids] of copies) await scan(file, ids);
+  return { scanned: [...scans.values()].map(({ s }) => s), skipped };
 }
 
 export async function scanUsage({ projectsDir, hours = 24, now = Date.now(), files }) {
   const since = now - hours * 3600_000;
-  const scanned = [];
-  const skipped = [];
-  for (const f of files ?? transcriptFiles(projectsDir, since)) {
-    try {
-      scanned.push(await scanTranscript(f, since));
-    } catch (e) {
-      skipped.push({ file: f, error: e.code ?? e.message });
-    }
-  }
+  const { scanned, skipped } = await scanTranscripts(files ?? transcriptFiles(projectsDir, since), since);
   const badLines = scanned.reduce((n, s) => n + s.badLines, 0);
   const transcripts = scanned.filter((s) => s.calls > 0);
   const byParent = {};
@@ -487,6 +528,14 @@ const usd = (n) => `$${n.toFixed(2)}`;
 const folder = (g) => (g.cwd ?? g.project).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 
+// Every unpriced model with its share of the weighted tokens, the largest first.
+function unpricedShares({ unpriced, models, total }) {
+  return Object.keys(unpriced)
+    .sort((a, b) => models[b].weighted - models[a].weighted || a.localeCompare(b))
+    .map((m) => `${m} (${pct(models[m].weighted, total) || '<1'}% of weighted tokens)`)
+    .join(', ');
+}
+
 const signed = (n) => `${n >= 0 ? '+' : '-'}${(Math.abs(n) / 1e3).toFixed(1)}k`;
 
 function renderFloor(floor) {
@@ -527,14 +576,15 @@ function renderOutputs({ atLeastChars, dollars, patterns }, total) {
 
 export function renderMarkdown(result, { top = 20, outFile } = {}) {
   const { hours, dollars, total, unpriced, groups, transcriptCount, models, skipped = [], badLines = 0 } = result;
+  const unknown = Object.entries(unpriced);
+  const missing = unknown.length ? `; no price for ${unpricedShares(result)}` : '';
   const out = [
-    `# Token scan, last ${hours}h: ${groups.length} sessions, ${transcriptCount} transcripts, ${usd(dollars)} at list price (${k(total)} weighted tokens)`,
+    `# Token scan, last ${hours}h: ${groups.length} sessions, ${transcriptCount} transcripts, ${usd(dollars)} at list price (${k(total)} weighted tokens)${missing}`,
     '',
   ];
   if (skipped.length || badLines) {
     out.push(`Not counted: ${skipped.length} transcript(s) that couldn't be read, ${badLines} malformed line(s).`, '');
   }
-  const unknown = Object.entries(unpriced);
   if (unknown.length) {
     out.push(
       `Not priced (no row in PRICES in swf-usage-scan.mjs): ${unknown.map(([m, n]) => `${m} ${n} calls`).join(', ')}. Their dollars are missing from every figure below; the sessions with them are listed whatever their rank.`,
@@ -612,7 +662,8 @@ const USAGE = `Usage: node swf-usage-scan.mjs [--hours 24] [--projects <dir>] [-
 
 Ranks Claude Code sessions active in the last --hours by list-price dollars, each call
 priced by its model and cache-write TTL, and prints waste signals. Subagent transcripts
-roll into their parent session. The JSON also keeps weighted tokens (input x1, cache
+roll into their parent session. A call that a forked session copied from its parent
+counts once, in the parent. The JSON also keeps weighted tokens (input x1, cache
 write x1.25, cache read x0.1, output x5, any model) as "total" and "weighted".
 Also reports the startup floor: the first call's context of each session started in
 the window, its median, the median session's tokens by source, and the change against

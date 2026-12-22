@@ -78,6 +78,14 @@ export function newCall(entry, seen) {
   return m;
 }
 
+// Whether an entry names another session as the one that made it. A fork's transcript opens with its parent's entries:
+// they keep the parent's sessionId, or get the fork's and name the parent in requestSessionId. Claude Code before about
+// 2.1.334 rewrote sessionId and named no parent, so false doesn't prove the session made the call.
+export function isCarried(entry, { sessionId, parentSession }) {
+  const owner = parentSession ?? sessionId;
+  return [entry.sessionId, entry.requestSessionId].some((id) => id && id !== owner);
+}
+
 export const userTexts = (entry) => {
   const content = entry.message?.content;
   if (typeof content === 'string') return [content];
