@@ -4,6 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
+- **You can test whether a rule earns its place** (#421). [evals/README.md](evals/README.md) has the method: run the same cases with a section of the always-loaded rules and without it, drop a text only when it loses facts the human needs, and let the human pick from blind pairs under a rule fixed beforehand. `evals/section-use.mjs` lists the sections by size and by how many recent sessions did the work each covers. `evals/section-arms.mjs` runs the arms. `evals/blind-pairs.mjs` builds the page, which never holds an arm's name or the key, and scores the picks. The end-of-turn eval takes `--section <file>`, so a wording is scored without editing `rules.md`. All of it is repo-only: nothing new is installed.
 - **Closing messages change for everyone who has the plugin: what waits on you now comes last** (#420). Every session's end-of-turn message now reads **Done**, **New cards**, **Where we stand**, then **Waiting on you**, so the asks are where you finish reading. What you'll notice:
   - The block opens with **Safe to archive:** Yes or No, and what stops it.
   - One or two asks come numbered and in full, with what each answer does. Three to five are short titles and "One by one, or not now?". More than five are one line with a count and a link: the session saves the whole list on the card or PR it belongs to, or in a notes file, and never files a card for it.

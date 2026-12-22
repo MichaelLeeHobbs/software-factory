@@ -262,7 +262,7 @@ test('the runner refuses bad arguments before any model call', () => {
   }
   for (const [argv, why] of [
     [['--as-written', '--runs', '2'], /takes no --runs/],
-    [['--as-written', '--base', join(out, 'no-such-run')], /takes no --ref, --rules-only or --base/],
+    [['--as-written', '--base', join(out, 'no-such-run')], /takes no --ref, --rules-only, --section or --base/],
     [['--base', join(out, 'no-such-run'), '--runs', '2'], /at least 3 runs a side/],
   ]) {
     const q = quiet();
@@ -270,6 +270,42 @@ test('the runner refuses bad arguments before any model call', () => {
     assert.match(q.text(), why);
   }
   assert.deepEqual(readdirSync(out), [], 'a refused run writes nothing');
+});
+
+test('--section scores a rule text from a file, with the reference file or alone, and leaves rules.md as it is', (t) => {
+  const ctx = fakeClaudeEnv({});
+  const keys = ['SWF_CLAUDE', 'FAKE_CLAUDE_STATE', 'SWF_CONFIG'];
+  const saved = keys.map((k) => [k, process.env[k]]);
+  for (const k of keys) process.env[k] = ctx.env[k];
+  t.after(() => {
+    for (const [k, v] of saved) v === undefined ? delete process.env[k] : (process.env[k] = v);
+    ctx.cleanup();
+  });
+  ctx.setState({ match: [{ contains: 'You are scoring one candidate', reply: scoresAnswer(Array(8).fill(8)) }, { contains: 'You are a coding agent session', reply: '**Done:** rewritten.' }] });
+  const rules = read('rules', 'rules.md');
+  const [id] = loadCases().map((c) => c.id);
+  const score = (name, text, extra = []) => {
+    const file = join(ctx.dir, `${name}.md`);
+    writeFileSync(file, text);
+    const q = quiet();
+    const before = ctx.calls().length;
+    assert.equal(main(['--out', join(ctx.dir, name), '--cap', '100000', '--cases', id, '--runs', '1', '--section', file, ...extra], q.io), EXIT.pass, q.text());
+    return { prompt: ctx.calls()[before].prompt, summary: JSON.parse(readFileSync(join(ctx.dir, name, 'summary.json'), 'utf8')) };
+  };
+  const shipped = '- **Done:** what was made or changed';
+  assert.ok(rules.includes(shipped));
+  const arm = score('arm', '## Ending a turn\n\nARM-TEXT\n');
+  assert.ok(arm.prompt.includes('ARM-TEXT') && arm.prompt.includes('The reference file it names') && !arm.prompt.includes(shipped));
+  assert.equal(arm.summary.ref, 'working tree, section from arm.md');
+  const none = score('none', '', ['--rules-only']);
+  assert.match(none.prompt, /<rules>\n\n<\/rules>/, 'an empty file is no rule at all');
+  assert.equal(read('rules', 'rules.md'), rules);
+
+  for (const argv of [['--section', join(ctx.dir, 'nowhere.md')], ['--as-written', '--section', join(ctx.dir, 'arm.md')]]) {
+    const q = quiet();
+    assert.equal(main(['--out', join(ctx.dir, 'refused'), '--cap', '1000', ...argv], q.io), EXIT.usage, q.text());
+  }
+  assert.equal(existsSync(join(ctx.dir, 'refused')), false);
 });
 
 test("the runner refuses a folder that holds another run's answers", () => {
