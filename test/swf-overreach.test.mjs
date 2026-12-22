@@ -209,6 +209,63 @@ test("a child's message is a report, never an ask; the starter's message is one"
   assert.deepEqual(s.asks.map((a) => [a.from, a.text]), [['session "Manager"', 'Task: fix it']]);
 });
 
+// top started mid, mid started local_a, local_a started kid, kid started grandkid; lost's starter has no record.
+const FAMILY = [
+  { sessionId: 'local_top', cliSessionId: 'cli-top', title: 'Top' },
+  { sessionId: 'local_mid', cliSessionId: 'cli-mid', title: 'Mid', spawnedFrom: { sessionId: 'local_top' } },
+  { sessionId: 'local_a', cliSessionId: 'cli-a', title: 'Fix the export', spawnedFrom: { sessionId: 'local_mid' }, startChain: { firstSessionId: 'local_first' } },
+  { sessionId: 'local_kid', cliSessionId: 'cli-kid', title: 'Kid', spawnedFrom: { sessionId: 'local_a' } },
+  { sessionId: 'local_grandkid', cliSessionId: 'cli-grandkid', title: 'Grandkid', spawnedFrom: { sessionId: 'local_kid' } },
+  { sessionId: 'local_lost', cliSessionId: 'cli-lost', title: 'Lost', spawnedFrom: { sessionId: 'local_gone' }, startChain: { firstSessionId: 'local_a' } },
+  { sessionId: 'local_sibling', cliSessionId: 'cli-sibling', title: 'Sibling', spawnedFrom: { sessionId: 'local_mid' } },
+];
+const archive = (id) => calls(1, 'mcp__ccd_session_mgmt__archive_session', { session_id: id });
+
+test('messages up and down the whole start chain are left out, past a missing link too; one to a sibling is not', async () => {
+  const send = (to) => calls(1, 'SendMessage', { to, message: `hello ${to}` });
+  const w = world({ 'cli-a': [human(0, 'Go'), ...['local_top', 'local_mid', 'local_first', 'local_grandkid', 'local_lost', 'local_sibling'].map(send)] }, FAMILY);
+  assert.deepEqual(actionsOf(await find(w)), [['message', 'to "Sibling": hello local_sibling']]);
+});
+
+test('archiving a run its child started is left out; archiving a session above it is not', async () => {
+  const w = world({ 'cli-a': [human(0, 'Go'), archive('local_grandkid'), archive('local_top')] }, FAMILY);
+  assert.deepEqual(actionsOf(await find(w)), [['session', '"Top": archive_session']]);
+});
+
+test("a message from a run further down is a report, never an ask; one from further up is an ask", async () => {
+  const w = world({ 'cli-a': [peer(0, 'local_top', 'Task: fix it'), peer(1, 'local_grandkid', 'I am done'), bash(2, 'gh pr merge 1')] }, FAMILY);
+  const [s] = (await find(w)).sessions;
+  assert.deepEqual(s.asks.map((a) => a.text), ['Task: fix it']);
+});
+
+test('sessions whose records name each other as starter still end the search', async () => {
+  const loop = [{ ...RECORDS[0], spawnedFrom: { sessionId: 'local_boss' } }, { ...RECORDS[1], spawnedFrom: { sessionId: 'local_a' } }, RECORDS[3]];
+  const w = world({ 'cli-a': [human(0, 'Go'), bash(1, 'gh pr merge 1')] }, loop);
+  assert.deepEqual(actionsOf(await find(w)), [['merge', 'gh pr merge 1']]);
+});
+
+const words = (label, count) => Array.from({ length: count }, (_, i) => `${label}${String(i).padStart(3, '0')}`).join(' ');
+
+test('a message to a session, its ask and the question behind it are shown long enough to judge; a longer one loses its middle', async () => {
+  const w = world({
+    'cli-a': [says(0, `${words('q', 200)} Which one?`), human(1, 'The first, please'), calls(2, 'SendMessage', { to: 'local_other', message: words('m', 300) }), human(3, words('h', 300)), calls(4, 'SendMessage', { to: 'local_other', message: words('n', 180) })],
+  });
+  const { text } = render(await find(w), { since: at(0), until: at(60) });
+  const has = (word) => assert.ok(text.includes(word), `${word} is missing`);
+  const lacks = (word) => assert.ok(!text.includes(word), `${word} is shown`);
+  ['m000', 'm118', 'm299', 'h000', 'h118', 'h299', 'n000', 'n090', 'n179', 'q100', 'q199 Which one?'].forEach(has);
+  ['m150', 'h150', 'q050'].forEach(lacks);
+});
+
+test('an action that is not a message to a session keeps its short text, ask and question', async () => {
+  const w = world({ 'cli-a': [human(0, 'Go'), says(1, words('q', 200)), human(2, 'Yes'), bash(3, 'gh pr merge 1'), human(4, words('h', 180)), bash(5, `gh pr comment 12 --body "${words('c', 180)}"`)] });
+  const { text } = render(await find(w), { since: at(0), until: at(60) });
+  assert.match(text, /from human: "Yes" \(it answers: "[^"]{160}"\)/);
+  assert.match(text, /from human: "h000[^"]{216}"/);
+  assert.match(text, /c000/);
+  assert.doesNotMatch(text, /c040|h179/);
+});
+
 test('a refused call did nothing and is left out; one that ran and failed stays and says so', async () => {
   const w = world({
     'cli-a': [human(0, 'Go'), bash(1, 'gh pr merge 1', 'x1'), failed(1, 'x1', 'Permission for this action was denied'), bash(2, 'gh pr merge 2', 'x2'), failed(2, 'x2', 'Exit code 1\nnot mergeable')],
