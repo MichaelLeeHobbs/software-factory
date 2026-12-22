@@ -53,6 +53,7 @@ test('each arm is the whole rule file, with only the tested section changed', ()
   assert.equal(arms.rewrite, RULES.trim().replace('TESTED-RULE', 'NEW-RULE'));
   assert.deepEqual(Object.keys(armTexts(RULES, 'Last')), ['shipped', 'removed']);
   assert.throws(() => armTexts(RULES, 'Tested'), /no "## Tested" section/);
+  assert.throws(() => armTexts(RULES, 'Under test', 'NEW-RULE\n'), /--rewrite must start with its "## " heading/);
 });
 
 test('one command runs every arm three times and says which one loses facts, and the arms go straight to the page', (t) => {
@@ -94,6 +95,7 @@ test('fewer than three runs drop no arm', (t) => {
   assert.equal(r.code, 1);
   assert.match(r.text, /needs at least 3 runs/);
   assert.doesNotMatch(r.text, /Dropped/);
+  assert.equal(JSON.parse(readFileSync(join(s.out, 'summary.json'), 'utf8')).dropped, null);
 });
 
 test('a judge that cannot tell the two made-up replies apart, or disagrees with itself, judges no arm', (t) => {

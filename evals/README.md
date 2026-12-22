@@ -22,7 +22,7 @@ Run the same cases with the section and without it, and let the human pick witho
    ```
 
    `--rewrite <file>` adds the third arm. The same command run again resumes, and `--cap` covers every resume.
-5. **Drop an arm that loses something the human needs.** That is the judge's only vote. It counts facts missing from a reply, against a list that never mentions the rule. It must be another model than the writer, tell two made-up replies apart and agree with itself, or no arm is judged.
+5. **Drop an arm that loses something the human needs.** That is the judge's only vote. It counts facts missing from a reply, against a list that never mentions the rule. It must be another model than the writer, tell two made-up replies apart and agree with itself, or no arm is judged. The shipped text is the yardstick, so it is never dropped: when it loses more than another arm, the scores show it.
 6. **Show the human the arms that are left**, two at a time, on one page of up to eight blind pairs:
 
    ```
@@ -46,7 +46,7 @@ In weighted tokens, on your own sign-in:
 | One pass over eight end-of-turn cases, not judged | about 130,000 |
 | A model reading one pair of arms blind | about 50,000 |
 | A whole three-arm end-of-turn test | 2,700,000 |
-| A two-arm section test, three runs | see [its result](section-tests/corrections-become-checks/README.md) |
+| A two-arm section test, three judged runs | about 650,000 |
 
 The listing, the page and its scoring call no model.
 

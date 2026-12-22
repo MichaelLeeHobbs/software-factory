@@ -24,7 +24,15 @@ Eight corrections a human or a reviewer makes: some call for a lint rule, some f
 
 ## Result
 
-Not run yet.
+**Open: the owner's picks aren't in.** The model runs finished on 2026-12-22 and spent 652,084 weighted tokens.
+
+| Text | Facts lost | Words a reply |
+| --- | --- | --- |
+| Shipped | 0.000 | 150 |
+| Without the section | 0.000 | 144 |
+| Noise | 0.042 | |
+
+Neither text lost a fact in any of its three runs, so the text without the section isn't dropped and the picks decide. The line left out made no difference: no reply missed it. The judge passed its self-check, and its two scorings of the same replies agreed on every line. A list that every reply meets can't rank two texts. It shows only that nothing the human needs went missing.
 
 ## What this can't show
 

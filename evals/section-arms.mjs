@@ -73,6 +73,7 @@ export function armTexts(rules, title, rewrite) {
   const parts = rules.split(/^(?=## )/m);
   const at = parts.findIndex((p) => p.startsWith(`## ${title}\n`));
   if (at < 0) throw new UsageError(`the rule file has no "## ${title}" section`);
+  if (rewrite !== undefined && !rewrite.trimStart().startsWith('## ')) throw new UsageError('--rewrite must start with its "## " heading, or its text would join the section above');
   const withBlock = (block) => [...parts.slice(0, at), ...(block ? [`${block.trim()}\n\n`] : []), ...parts.slice(at + 1)].join('').trim();
   return { shipped: withBlock(parts[at]), removed: withBlock(''), ...(rewrite === undefined ? {} : { rewrite: withBlock(rewrite) }) };
 }
@@ -170,7 +171,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
     const missed = Object.fromEntries(Object.entries(scorings).map(([arm, s]) => [arm, cases.flatMap((c) => c.mustIds.map((id) => [`${c.id}/${id}`, s.filter((x) => x.get(c.id).missed.includes(id)).length, s.length])).filter(([, n]) => n)]));
     const length = Object.fromEntries(Object.entries(words).map(([arm, w]) => [arm, mean(w)]));
     const { spent } = spend(out);
-    writeFileSync(join(out, 'summary.json'), JSON.stringify({ test: basename(resolve(dir)), section: title, writer, judge, runs, agreement: agreed, ...result, missed, words: length, spent }, null, 1));
+    writeFileSync(join(out, 'summary.json'), JSON.stringify({ test: basename(resolve(dir)), section: title, writer, judge, runs, agreement: agreed, ...result, dropped: enough ? result.dropped : null, missed, words: length, spent }, null, 1));
     io.out(
       [
         `"${title}", ${runs} runs of ${cases.length} cases. Written by ${writer}, checked by ${judge}. Lost is the share of the key's lines a reply lacks.`,

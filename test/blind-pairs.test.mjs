@@ -70,8 +70,23 @@ test("a text's own markup can't run on the page, and the page asks a few pairs a
 });
 
 test('lists keep their numbers and nesting', () => {
-  assert.equal(toHtml('- a\n  - b\n- c\n\nend').replace(/\n/g, ''), '<ul><li>a<ul><li>b</li></ul></li><li>c<p>end</p>'.replace('c<p>end</p>', 'c</li></ul><p>end</p>'));
+  assert.equal(toHtml('- a\n  - b\n- c\n\nend').replace(/\n/g, ''), '<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul><p>end</p>');
   assert.equal(toHtml('2. a\n3. b').replace(/\n/g, ''), '<ol start="2"><li>a</li><li>b</li></ol>');
+});
+
+test('bold can hold code, and markdown inside code stays as it is', () => {
+  assert.equal(toHtml('**`cancel.ts`** fixed. **Use `x` now**'), '<p><strong><code>cancel.ts</code></strong> fixed. <strong>Use <code>x</code> now</strong></p>');
+  assert.equal(toHtml('`a ** b` and `c ** <d>`'), '<p><code>a ** b</code> and <code>c ** &lt;d&gt;</code></p>');
+});
+
+test('a side with answers missing is refused, and the missing cases are named', (t) => {
+  const s = setUp(t);
+  const file = join(s.dir, 'walrus-arm', 'run-1', 'candidates.jsonl');
+  writeFileSync(file, readFileSync(file, 'utf8').split('\n').slice(0, 6).join('\n'));
+  const r = s.build();
+  assert.equal(r.code, 2);
+  assert.match(r.text, /^only one side answered case-6, case-7:/);
+  assert.equal(existsSync(s.file('page.html')), false);
 });
 
 test("each case's situation is shown above its pair, and a case without one is refused", (t) => {
@@ -106,6 +121,7 @@ test('picks read back to the right arm, and nothing is said about them until eve
   assert.match(all.text, /^1 case-\d: a \| note 1$/m);
   assert.match(score(answers(key, ['a', 'a', 'a', 'a', 'a', 'b', 'b', 'same'])).text, /Tie, so the shorter text wins: b\./);
   assert.equal(score(`page 0123456789ab\n${answers(key, Array(8).fill('a'))}`).code, 2, "another page's picks are refused");
+  assert.match(score(answers(key, Array(8).fill('a')).split('\n').slice(1).join('\n')).text, /no "page" line/);
 });
 
 test('an arm wins on the picks it needs, else the tie arm does', () => {

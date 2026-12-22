@@ -48,17 +48,15 @@ export function plan(ids, seed, max = MAX_PAIRS) {
 
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const inline = (s) =>
-  s
-    .split(/(`[^`]+`)/)
-    .map((part) =>
-      /^`[^`]+`$/.test(part)
-        ? `<code>${escape(part.slice(1, -1))}</code>`
-        : escape(part)
-            .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" rel="noreferrer">$1</a>')
-            .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>'),
-    )
-    .join('');
+// Code is set aside first, so bold or a link can hold it and nothing inside it is read as markdown.
+const inline = (s) => {
+  const code = [];
+  const held = s.replaceAll('\0', '').replace(/`([^`]+)`/g, (_, c) => `\0${code.push(c) - 1}\0`);
+  return escape(held)
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" rel="noreferrer">$1</a>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\0(\d+)\0/g, (_, i) => `<code>${escape(code[i])}</code>`);
+};
 
 // The markdown a closing message or a reply uses: paragraphs, headings, fenced code and lists, nested by indent.
 export function toHtml(markdown) {
@@ -129,15 +127,18 @@ export function buildPage(pairs, texts, situations = new Map()) {
 
 export function parsePicks(text, key) {
   const picks = new Map();
+  let named = false;
   for (const line of text.split(/\r?\n/)) {
     const page = /^\s*page ([0-9a-f]+)\s*$/.exec(line);
     if (page && page[1] !== key.page) throw new UsageError(`the picks are for page ${page[1]}, and this key is for page ${key.page}`);
+    if (page) named = true;
     const m = /^\s*(\d+) (left|right|same) \|(.*)$/.exec(line);
     if (!m) continue;
     const pair = key.pairs.find((p) => p.n === Number(m[1]));
     if (!pair) throw new UsageError(`the picks name pair ${m[1]}, which this key does not have`);
     picks.set(pair.n, { case: pair.case, pick: m[2] === 'same' ? null : pair[m[2]], note: m[3].trim() });
   }
+  if (!named) throw new UsageError('the picks have no "page" line, so they may be for another page: copy the whole box');
   return picks;
 }
 
@@ -160,8 +161,10 @@ function build(v) {
   } catch (e) {
     throw new UsageError(e.message);
   }
-  const ids = [...texts.a.keys()].filter((id) => texts.b.has(id));
-  if (ids.length < 2) throw new UsageError('the two sides share fewer than two cases, so no arm can be on each side once');
+  const ids = [...texts.a.keys()];
+  const oneSided = [...ids.filter((id) => !texts.b.has(id)), ...[...texts.b.keys()].filter((id) => !texts.a.has(id))];
+  if (oneSided.length) throw new UsageError(`only one side answered ${oneSided.join(', ')}: finish that run first, or the page asks about fewer pairs than the rule was written for`);
+  if (ids.length < 2) throw new UsageError('there are fewer than two cases, so no arm can be on each side once');
   const pairs = plan(ids, v.seed);
   const win = v.win === undefined ? Math.ceil(pairs.length * 0.75) : Number(v.win);
   if (!Number.isInteger(win) || win <= pairs.length / 2 || win > pairs.length) throw new UsageError(`--win takes more than half of the ${pairs.length} pairs, and at most all of them`);
