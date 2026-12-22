@@ -8,6 +8,8 @@
 //   undated: [<n>]   a query's page marked partial with those ids in its failures and not in its rows, exit 3 as twg
 //     does; null stands for a page of the list that failed; undatedTimes: <n>   only the first <n> such pages;
 //     [[<n>], [<n>]] is one list for each such query in turn, the last one repeating
+//   branches: { <name>: <sha> }   custom: [<name>]   the custom pipelines a start can name; started: { ...pipeline fields }
+//     the fields a started run gets instead of those asked for
 //   noDescriptions: true   a query's rows without their descriptions
 // A query's --source matches part of a branch name, so a caller must check the whole name itself.
 //   before / after: [{ call: '<command words>', nth, pr, set }]   pull request fields set just before that command runs,
@@ -30,6 +32,8 @@ export const BB_OPTIONS = Object.fromEntries(
     'pull-requests comment create': ['--pull-request <id>', '--text <text>', '--reply-to <id>', '--pending', '--path <path>', '--line <line>'],
     'pull-requests comment query': ['-n, --limit <count>'],
     'pipeline get': ['--pipeline <id>', '--logs', '--test-reports', '--step <step>', '--failed-steps', '--lines <count>'],
+    'pipeline run': ['--branch <branch>', '--tag <tag>', '--commit <sha>', '--custom <pattern>', '--selector <pattern>', '--variable <KEY=VALUE...>', '--secured-variable <KEY...>', '--open'],
+    'branch query': ['-q, --query <search>', '--author <name-or-account-id>', '--sort <field>', '-n, --limit <count>'],
     'pipeline query': ['--state <state>', '--status <status>', '--branch <branch>', '-n, --limit <count>'],
   }).map(([command, options]) => [`bb ${command}`, [...options, ...REPO]]),
 );
@@ -146,7 +150,21 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
     wrote();
     said('commented');
   } else if (call === 'pull-requests comment query') json([...(bb.comments?.[id] ?? [])].reverse().slice(0, Math.min(Number(opt('-n') ?? 50), bb.cap ?? Infinity)));
-  else if (call === 'pipeline query') json((bb.pipelines ?? []).map(({ steps, ...p }) => p));
+  else if (call === 'branch query') {
+    const rows = Object.entries(bb.branches ?? {}).filter(([name]) => name.toLowerCase().includes(opt('--query').toLowerCase()));
+    json(rows.slice(0, Number(opt('-n'))).map(([name, hash]) => ({ name, target: { type: 'commit', hash } })));
+  } else if (call === 'pipeline run') {
+    const custom = opt('--custom');
+    // twg 1.5.0's answer to a name the config doesn't have, less its feedback link (#414).
+    if (used.has('--custom') && !bb.custom?.includes(custom)) fail(1, JSON.stringify({ ok: false, error: { code: 'TWG_TOOL_EXECUTION_FAILED', message: 'Bad request', detail: 'Requested selector is not found in bitbucket-pipelines.yml.', statusCode: 400 } }));
+    const build = Math.max(0, ...(bb.pipelines ?? []).map((p) => p.build_number)) + 1;
+    const selector = used.has('--custom') ? { type: 'custom', pattern: custom } : { type: 'branches', pattern: opt('--branch') };
+    const target = { type: 'pipeline_ref_target', ref_type: 'branch', ref_name: opt('--branch'), commit: { type: 'commit', hash: opt('--commit') }, selector };
+    const started = { build_number: build, state: { name: 'PENDING', stage: { name: 'PENDING' } }, target: { ...target, ...bb.started }, steps: [] };
+    if (!dropped) bb.pipelines = [...(bb.pipelines ?? []), started];
+    wrote();
+    said(JSON.stringify(started));
+  } else if (call === 'pipeline query') json((bb.pipelines ?? []).map(({ steps, ...p }) => p));
   else if (used.has('--logs')) process.stdout.write(bb.logs ?? '');
   else json((bb.pipelines ?? []).find((p) => String(p.build_number) === opt('--pipeline')) ?? fail(1, '{"ok":false,"error":{"message":"no such pipeline","statusCode":404}}'));
 }

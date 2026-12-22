@@ -149,7 +149,7 @@ function twgKinds(words) {
 }
 
 const CARD_WRITES = new Set(['assign', 'file', 'edit', 'comment', 'review', 'close', 'reopen']);
-const CHANGE_WRITES = { 'merge-change': 'merge', 'comment-change': 'message', 'approve-change': 'message' };
+const CHANGE_WRITES = { 'merge-change': 'merge', 'comment-change': 'message', 'approve-change': 'message', 'run-pipeline': 'release' };
 const DISPOSABLE = /(?:^|[\\/])(?:node_modules|dist|build|out|coverage|te?mp|scratchpad|\.(?:turbo|next|cache))(?:[\\/]|$)/i;
 const CLOUD_DELETE = /^(?:delete|terminate|remove|rm$|rb$|destroy|deregister)/;
 const CLOUD_WRITE = /^(?:create|put|update|modify|attach|detach|start|stop|run|reboot|restore|register|execute|send|publish|enable|disable|set|add|tag|untag|authorize|revoke|cp$|mv$|sync$|deploy$|invoke$)/;
