@@ -19,6 +19,7 @@ export const DOES = [
   { script: 'swf-card.mjs', calls: ['setField', 'markWrite'], also: ['jira workitem update --fields-json'], verbs: ['set', 'start', 'claim', 'release'] },
   { script: 'swf-card.mjs', calls: ['link'], verbs: ['link'] },
   { script: 'swf-card.mjs', calls: ['tie'], also: ['jira workitem link artifact'], verbs: ['tie'] },
+  { script: 'swf-card.mjs', calls: ['attach'], verbs: ['attach'] },
   { script: 'swf-change.mjs', calls: ['create'], verbs: ['open-change'] },
   { script: 'swf-change.mjs', calls: ['update'], verbs: ['update-change'] },
   { script: 'swf-change.mjs', calls: ['comment'], verbs: ['comment-change'] },

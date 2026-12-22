@@ -64,6 +64,7 @@ test('each write names the verb that does the same job', () => {
     ['twg jira workitem update --id APP-12 --fields-json {}', ['set', 'start', 'claim', 'release']],
     ['twg jira workitem link workitem --id APP-12 --target-id APP-13', ['link']],
     ['twg jira workitem link artifact --type pr --id APP-12 --target https://example.com/1', ['tie']],
+    ['twg jira workitem attachment upload --issue-id APP-12 --file x.png', ['attach']],
     ['twg bb pull-requests create --title x --source b', ['open-change']],
     ['twg bitbucket prs merge 12 --repo acme/app', ['merge-change']],
     ['twg bb pull-requests update --pull-request 12 --title x', ['update-change']],
@@ -122,7 +123,7 @@ test('the warning gives the command to run, and the gap command for what the ver
 });
 
 test('a write no verb does gets only the gap command', () => {
-  for (const command of ['twg jira workitem attachment upload --id APP-12 --file x.png', 'twg bb pipeline rerun-failed 12', 'twg bb pull-requests decline 12', 'twg bb pull-requests comment resolve --comment 5', 'twg jira workitem update --id APP-12 --team x']) {
+  for (const command of ['twg jira workitem attachment delete --id 7', 'twg bb pipeline rerun-failed 12', 'twg bb pull-requests decline 12', 'twg bb pull-requests comment resolve --comment 5', 'twg jira workitem update --id APP-12 --team x']) {
     const text = warn(command);
     assert.match(text, /No verb is known for this form of `twg /, command);
     assert.match(text, /swf-card\.mjs gap "<what you needed>" --used/);
