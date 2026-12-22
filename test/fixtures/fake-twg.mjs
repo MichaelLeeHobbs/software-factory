@@ -27,6 +27,7 @@
 //   refuse / drop: [{ call: '<command words>', flag, nth, status, stderr }]   fail, or silently lose, the calls of that
 //     command that carry `flag` (any when unset), or only the nth of them; `kill: true` dies by a signal, so only in a
 //     real process; `after: true` fails once a create has made its card
+//     or an upload has attached its file
 //   hideFlags: ['<command words> --flag', ...]   flags missing from --help; a bare '<command words>' hides the command,
 //     whose --help then fails as an unknown command
 //   helpCrash: ['<command words>']   that command's --help crashes, as a broken twg build would
@@ -36,12 +37,15 @@
 //   queries: { '<text in the JQL>': [[issue, ...], ...] }   the pages a query whose JQL holds that text answers with,
 //     the first match winning; else `blocked`
 //   remoteLinks: { KEY: [{ object: { url, title } }] }   a card's remote links; `link pr` adds one
+//   attachments: { KEY: [{ id, filename, size }] }   a card's attachments; an upload adds one per --file, of the file's own size
+//     unless `uploadedSize` gives another
 //   version: '<x.y.z>'   what --version prints (default 1.4.5)
 // An update's own flags land where Jira keeps them: --due-date in duedate, --sprint in the field `meta` names Sprint,
 // --story-points in the one it names Story point estimate, components as [{ name }]. A link shows on both cards.
 // --help lists twg 1.4.5's flags, and a call with a flag its help doesn't list is refused. Help calls run side by side,
 // so they are logged in `<state file>.help`, one command a line, and never touch the state.
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { BB_OPTIONS, runBb } from './fake-twg-bb.mjs';
 
 const ROOT_OPTIONS = ['-s, --site <site>', '-o, --output <format>', '--output-summary [level]', '--timeout-ms <ms>'];
@@ -62,6 +66,8 @@ const OPTIONS = {
   'jira workitem link workitem': ['--id <id>', '--target-id <targetId>', '--link-type-id <linkTypeId>'],
   'jira workitem link pr': ['--id <id>', '--target <urlOrAri>', '--url <url>', '--title <title>', '--global-id <globalId>'],
   'jira workitem link artifact': ['--type <type>', '--id <id>', '--target <urlOrAri>', '--url <url>', '--title <title>', '--global-id <globalId>'],
+  'jira workitem attachment query': ['--variables-json <json>', '--issue-id <issueId>'],
+  'jira workitem attachment upload': ['--variables-json <json>', '--issue-id <issueId>', '--file <path>'],
   'jira workitem similar': ['--limit <n>'],
   'jira workitem field update-metadata': ['--id <id>', '--include-system-fields'],
   'jira space status query': ['--id-or-key <idOrKey>'],
@@ -273,6 +279,16 @@ else if (cmd === 'jira workitem get') {
   if (!dropped) state.remoteLinks[key] = [...(state.remoteLinks[key] ?? []), { object: { url: opt('--target'), title: opt('--title') ?? opt('--target') } }];
   save();
   process.stdout.write('linked\n');
+} else if (cmd === 'jira workitem attachment query') {
+  print(state.attachments?.[opt('--issue-id')] ?? []);
+} else if (cmd === 'jira workitem attachment upload') {
+  const key = opt('--issue-id');
+  const now = state.attachments?.[key] ?? [];
+  const sent = opts('--file').map((path, i) => ({ id: String(900 + now.length + i), filename: basename(path), size: state.uploadedSize ?? statSync(path).size }));
+  if (!dropped) state.attachments = { ...state.attachments, [key]: [...now, ...sent] };
+  save();
+  if (refused) fail(refused.status ?? 1, refused.stderr ?? 'fake refusal');
+  process.stdout.write('uploaded\n');
 } else if (cmd === 'jira workitem similar') {
   print(state.similar?.[args[3]] ?? []);
 } else if (cmd === 'user get') {
