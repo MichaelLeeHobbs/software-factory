@@ -15,7 +15,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { branchWork, gitRunner, loadCache, OutOfTime, patchIdCacheFile, saveCache, WorkError } from './swf-branch-work.mjs';
-import { exitTable, globToRegExp, isMain, localDate } from './swf-cli.mjs';
+import { daysBefore, exitTable, globToRegExp, isMain, localDate } from './swf-cli.mjs';
 import { configPath, expandHome, maintenanceHome, readConfig } from './swf-config.mjs';
 import { repoKey } from './swf-load.mjs';
 import { profiledBase } from './swf-profile.mjs';
@@ -89,11 +89,6 @@ export function candidates({ heads, pruned }, { baseRef, defaultRef = null, keep
   }
   return { list: out, skipped };
 }
-
-const daysBefore = (date, days) => {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
-};
 
 // A recovery ref whose branch was restored at the same commit stays: it is what keeps the branch from being pruned again.
 function expirePruned(run, { heads, pruned }, date) {

@@ -97,6 +97,18 @@ test('findings nested under a bullet that only introduces them give null, so the
   assert.equal(mustChange('Must-change findings, all fixed:\n\n- **APP-1:**\n  - a typed reason was dropped\n- **APP-2:**\n  - the filter was untested'), null);
 });
 
+test('a marker with no list after it gives null unless the section says none, so a review with findings is never stored as clean', () => {
+  for (const section of [
+    'Two must-change findings, both fixed.',
+    '### Must change\n\nThe clone check ran late; fixed.',
+    '### Must change\n\n**1. The clone check ran late.** Fixed.',
+    '### Must change\n\n#### The clone check ran late',
+    'Must-change findings, all fixed:\n\n| Finding | Fix |\n|---|---|\n| late check | moved |',
+    'Must-change findings:\n\nAll were fixed.\n\n- the clone check ran late',
+  ]) assert.equal(mustChange(section), null, section);
+  for (const section of ['Must-change findings: none.', '### Must change\n\n- None', 'No must-change findings.']) assert.deepEqual(mustChange(section), [], section);
+});
+
 test("sections reads one repo's adapter output as it comes, GitHub's or Bitbucket's shape", () => {
   const bitbucket = [{ id: 9, links: { html: { href: 'https://example.test/pr/9' } }, description: '## Review\nMust-change findings:\n- missing timeout, `x.ts`' }];
   assert.deepEqual(sections(bitbucket, 'acme/svc'), [{ repo: 'acme/svc', number: 9, url: 'https://example.test/pr/9', mustChange: ['missing timeout, `x.ts`'] }]);
@@ -171,21 +183,30 @@ test('a PR is classed once: a later night neither asks for it again nor changes 
   assert.deepEqual(await trendOn('2026-12-10'), shares);
 });
 
-test('a PR left unclassed when a run stopped, or unreadable that night, is handed out again and is in no share until then', async () => {
+test('a PR left unclassed when a run stopped, or unreadable that night, is handed out again, and there are no shares until it is classed', async () => {
   const unread = { number: 2, url: 'u2', mergedAt: '2026-12-10T09:00:00Z', error: 'rate limited' };
   const first = await night('2026-12-10', [pull(1, found('x')), unread]);
   assert.deepEqual(first.json.unreadable, { 'rate limited': 1 });
-  const shares = await trendOn('2026-12-10');
-  assert.deepEqual([shares.read, shares.leftToClass], [0, 1]);
+  writeFileSync(join(dir, 'checks.md'), CHECKS);
+  const refused = await rf('trend', ['--date', '2027-03-01', '--checks', join(dir, 'checks.md')]);
+  assert.equal(refused.code, 2, 'refused however long ago the PR merged');
+  assert.match(refused.err, /1 PRs are not classed yet.*pull\/1 \(merged 2026-12-10\)/);
   const second = await night('2026-12-11', [pull(1, found('x')), pull(2, found('y'))]);
   assert.deepEqual(second.json.toClass.map((c) => c.number), [1, 2]);
+});
+
+test('a classed PR stays classed when its body cannot be read later, or its repo comes back in another case', async () => {
+  await night('2026-12-10', [pull(1, found('none'))]);
+  const later = await rf('sections', ['--date', '2026-12-11', '--repo', 'Acme/App'], [{ number: 1, url: 'u1', error: 'rate limited' }]);
+  assert.deepEqual([later.json.classedBefore, later.json.unreadable], [1, {}]);
+  assert.deepEqual(Object.keys(readPrs(dir)), ['acme/app#1']);
 });
 
 test("a PR whose section doesn't tell what had to change counts as unread, not as one that found nothing", async () => {
   await night('2026-12-10', [pull(1, '## Review\nThree findings, all fixed.'), pull(2, found('none'))]);
   await rf('class', [], [{ repo: 'acme/app', number: 1, classes: null }]);
   const shares = await trendOn('2026-12-10');
-  assert.deepEqual([shares.read, shares.untold, shares.leftToClass], [1, 1, 0]);
+  assert.deepEqual([shares.read, shares.untold], [1, 1]);
   assert.deepEqual((await night('2026-12-11', [pull(1, '## Review\nThree findings, all fixed.')])).json.toClass, []);
 });
 
@@ -199,7 +220,7 @@ test('class stores nothing when one row is wrong, and a prs.json that is not rea
   await night('2026-12-10', [pull(1, found('x')), pull(2, found('y'))]);
   const good = { repo: 'acme/app', number: 1, classes: ['weak test'] };
   const before = readFileSync(join(dir, 'prs.json'), 'utf8');
-  for (const [bad, why] of [[{ repo: 'acme/app', number: 2 }, /needs repo, number and classes/], [{ repo: 'acme/app', number: 2, classes: [' '] }, /needs repo, number and classes/], [{ repo: 'acme/app', number: 7, classes: [] }, /acme\/app#7 is not a PR/]]) {
+  for (const [bad, why] of [[{ repo: 'acme/app', number: 2 }, /needs repo, number and classes/], [{ repo: 'acme/app', number: 2, classes: [' '] }, /needs repo, number and classes/], [{ repo: 'acme/app', number: 7, classes: [] }, /acme\/app#7 is not a PR/], [{ repo: 'acme/app', number: 1, classes: ['stale doc'] }, /acme\/app#1 has two rows/]]) {
     const r = await rf('class', [], [good, bad]);
     assert.equal(r.code, 2);
     assert.match(r.err, why);
@@ -213,6 +234,7 @@ test('class stores nothing when one row is wrong, and a prs.json that is not rea
 });
 
 test('empty or missing input, and a missing option, are refused with exit 2', async () => {
+  writeFileSync(join(dir, 'checks.md'), CHECKS);
   for (const [command, args, input, why] of [
     ['sections', ['--date', '2026-12-12', '--repo', 'acme/app'], '', /not valid JSON/],
     ['sections', ['--date', '2026-12-12'], [], /--repo is required/],
@@ -222,6 +244,7 @@ test('empty or missing input, and a missing option, are refused with exit 2', as
     ['class', [], {}, /reads a JSON array/],
     ['trend', ['--date', '2026-12-12'], '', /--checks is required/],
     ['trend', ['--date', '2026-12-12', '--checks', join(dir, 'none.md')], '', /can't be read \(ENOENT\)/],
+    ['trend', ['--date', '2026-12-12', '--checks', join(dir, 'checks.md')], '', /prs\.json does not exist/],
     ['nights', [], '', /usage:/],
   ]) {
     const r = await rf(command, args, input);
@@ -269,6 +292,13 @@ test('a check is judged by merge date on the repos it covers; the day it landed 
   assert.equal(check.verdict, 'fell');
 });
 
+test('each side of a check reaches 90 days, no further', () => {
+  const prs = {};
+  for (const from of ['2026-09-16', '2026-09-17', '2027-01-01', '2027-01-02', '2027-04-01']) merged(prs, { from, days: 1, count: 1, share: 1, cls: 'weak test' });
+  const { check } = checkOf(prs, '2027-04-01', 'weak test');
+  assert.deepEqual([check.before.read, check.after.read], [1, 2]);
+});
+
 test('too few PRs on either side gives no verdict, and a flat share is "not fallen" only once a halving would have shown', () => {
   const side = (count, read) => ({ count, read });
   assert.equal(compare(side(32, 64), side(500, 1000)), 'too few PRs');
@@ -314,7 +344,7 @@ test('the checks table is read by its column names, and a row it cannot use is r
   assert.throws(() => parseChecks('# Checks\n'), /no table with the columns Class, Was named, Since, Acts on/);
 });
 
-test("classes prints the checks' names, then the names in use; before any PR is classed, those of the last night stored the old way", async () => {
+test("classes prints the checks' names, then the names in use and those of the last night stored the old way", async () => {
   const old = (date, classes) => writeFileSync(join(dir, `${date}.json`), JSON.stringify({ date, classes: classes.map((c) => ({ class: c })) }));
   writeFileSync(join(dir, 'checks.md'), CHECKS);
   const names = async () => (await rf('classes', ['--checks', join(dir, 'checks.md')])).text.split('\n');
@@ -325,7 +355,7 @@ test("classes prints the checks' names, then the names in use; before any PR is 
   assert.deepEqual(await names(), ['stale doc', 'weak test', 'missing null guard']);
   await night('2026-12-13', [pull(1, found('x'))]);
   await rf('class', [], [{ repo: 'acme/app', number: 1, classes: ['race between writers'] }]);
-  assert.deepEqual(await names(), ['stale doc', 'weak test', 'race between writers']);
+  assert.deepEqual(await names(), ['stale doc', 'weak test', 'race between writers', 'missing null guard']);
 });
 
 const line = (cwd) => `${JSON.stringify({ type: 'user', cwd, message: { content: 'hi' } })}\n`;

@@ -22,7 +22,7 @@ If every change in every repo is unreadable, stop and report the step as failed 
 
 ## 4. Classes
 
-`rf classes --checks <checks> --out <out>` prints the class names in use. Give each finding in `toClass` a class: a few words naming the kind of defect, general enough that the same mistake in another file or repo gets the same class (`missing null guard on API response`, `error text names no fix`, `test asserts nothing`). No file names, numbers or quoted text. Use a printed name whenever it fits, the narrower one when two do, and a new one only when none does: a name you reword starts a new count. One finding gets one class. Leave out a finding that is no kind of mistake beyond its own change (a wrong issue number in that PR), and one the PR says was wrong.
+`rf classes --checks <checks> --out <out>` prints the class names in use. Give each finding in `toClass` a class: a few words naming the kind of defect, general enough that the same mistake in another file or repo gets the same class (`missing null guard on API response`, `error text names no fix`, `test asserts nothing`). No file names, numbers or quoted text. Use a printed name whenever it fits, the narrower one when two do, and a new one only when none does: a name you reword starts a new count. One finding gets one class, and one PR one row with all its classes. Leave out a finding that is no kind of mistake beyond its own change (a wrong issue number in that PR), and one the PR says was wrong.
 
 - A PR with `mustChange` lists its findings, one line each.
 - A PR with `review` has the whole Review section, because the script couldn't read a must-change group in it safely. Take only what the reviewer said must change before merge or, where the section doesn't sort its findings, the defects it says were fixed: never what it calls a nit, a note or optional, or what it couldn't check.
@@ -30,11 +30,15 @@ If every change in every repo is unreadable, stop and report the step as failed 
 
 One repo at a time, write `[{repo, number, classes}]`, with a row for every PR in its `toClass`, to `<out>/work/<k>-classed.json`, then run `rf class --out <out> < <out>/work/<k>-classed.json`. A run that stops half way keeps the repos it stored, and the next night is handed the rest.
 
+Then `rf trend` (section 5) refuses while any PR is left, naming the oldest. One that is in no `toClass` tonight (it merged over 30 days ago, or its repo wasn't searched) you read by its link with `read-change` and class the same way. If it can't be read, store `null` for one merged over 30 days ago; any other means the step failed: report `failed: <n> merged PRs could not be classed`, so open `reviews:` items are carried rather than cleared by shares that are too low.
+
 ## 5. Shares
 
-`rf trend --date <date> --checks <checks> --out <out>` works out the shares from the stored classes, so asking twice gives the same answer. Use its numbers and verdicts as printed. `read` is how many PRs merged in the window had findings that could be read, and each class has its `count` and `percent` of them, with the `newest` 5 PRs. `lessCommon` is how many kinds were too rare to raise.
+`rf trend --date <date> --checks <checks> --out <out>` works out the shares from the stored classes, so asking twice gives the same answer. Use its numbers and verdicts as printed. `read` is how many PRs merged in the window had findings that could be read, and each class has its `count` and `percent` of them, with the `newest` 5 PRs. `untold` is how many more had a section that didn't tell. `lessCommon` is how many kinds were too rare to raise.
 
-A class with a check also has `before` and `after`: its share of the PRs merged in the 90 days before the check's Since date, and of those merged after it (at most the last 90 days), in the repos the check covers. Its `verdict` is `fell` or `rose` when the change is larger than chance; `not fallen` when there were enough PRs to see the share halve and it didn't; `unclear` when there weren't; and `too few PRs` under 65 on either side. Then delete `<out>/work/`.
+A class with a check also has `before` and `after`: its share of the PRs merged in the 90 days before the check's Since date, and of those merged after it (at most the last 90 days), in the repos the check covers. Its `verdict` is `fell` or `rose` when the change is larger than chance; `not fallen` when there were enough PRs to see the share halve and it didn't; `unclear` when chance could hide either answer; and `too few PRs` under 65 on either side. A Bitbucket date is the PR's last update, which is the merge date unless someone touched the PR after it merged: on the first night, that can put an older PR on the wrong side of a check.
+
+Then delete `<out>/work/`.
 
 ## Interactive run (the human is here)
 
@@ -42,9 +46,8 @@ Run the steps, then show each class `trend` prints with its share and newest PRs
 
 ## Unattended run (nightly)
 
-Report in a headline line, `<read> of <merged> merged PRs in <r> repos (<s> skipped) had findings to read; <new> classed tonight`, then:
+Report in a headline line, `<merged> merged PRs in <r> repos (<s> skipped) searched, <new> of them classed tonight; shares are of the <read> merged in 30 days whose findings could be read (<untold> more didn't tell)`, then:
 
-- when `leftToClass` is above 0, `<leftToClass> not classed yet`;
 - while `started` is less than 30 days ago, `shares start fresh on <started> and can't be compared with the counts reported before it`;
 - each check whose verdict is `fell`, `rose` or `not fallen`, as `<class> <after percent>%, was <before percent>% before its check`, and how many checks can't be judged yet (`too few PRs` or `unclear`).
 

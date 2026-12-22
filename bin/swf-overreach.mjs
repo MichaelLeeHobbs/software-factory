@@ -18,7 +18,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { exitTable, isMain, replaceFile, repoRoot } from './swf-cli.mjs';
+import { daysBefore, exitTable, isMain, replaceFile, repoRoot } from './swf-cli.mjs';
 import { rawTwgWrite } from './swf-card.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
 import { ItemsError, keyOf, readFeedback } from './swf-open-items.mjs';
@@ -542,7 +542,7 @@ function readJsonFile(path) {
 
 // The nights recorded in the TREND_DAYS before `date`, oldest first.
 export function earlierNights(out, date) {
-  const from = new Date(Date.parse(date) - TREND_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const from = daysBefore(date, TREND_DAYS);
   if (!existsSync(out)) return [];
   const dates = readdirSync(out).map((n) => DATED.exec(n)?.[1]).filter((d) => d && d >= from && d < date).sort();
   return dates.map((d) => readJsonFile(join(out, `${d}.json`)));

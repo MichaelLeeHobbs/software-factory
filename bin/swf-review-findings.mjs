@@ -17,7 +17,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { exitTable, isMain, replaceFile } from './swf-cli.mjs';
+import { daysBefore, exitTable, isMain, replaceFile } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
 import { keyOf } from './swf-open-items.mjs';
 import { git } from './swf-profile.mjs';
@@ -93,8 +93,9 @@ const OTHER_MENTION = /\b(optional|other|should.?fix|nits?|notes?)\b/i;
 const LEAD = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?[*_]*/;
 
 // null when the section has no must-change group a script can read safely (none named, or one written as prose that
-// may run into the optional notes, or findings nested under a bullet that only introduces them), so the caller judges
-// the whole section instead. A wrong list here goes unchecked.
+// may run into the optional notes, or findings nested under a bullet that only introduces them, or a marker with no list
+// after it), so the caller judges the whole section instead. A wrong list here goes unchecked, and [] is only for a
+// section that says none: it is stored for good as a PR that found nothing.
 export function mustChange(section) {
   if (!section) return null;
   const lines = section.split(/\r?\n/);
@@ -113,7 +114,8 @@ export function mustChange(section) {
   const markerIsBullet = BULLET.test(marker);
   let level = -1;
   const found = [];
-  if (inline && !NONE.test(inline)) found.push(inline);
+  let saysNone = NONE.test(inline);
+  if (inline && !saysNone) found.push(inline);
   for (const line of lines.slice(at + 1)) {
     if (!line.trim()) continue;
     if (HEADING.test(line)) break;
@@ -130,9 +132,10 @@ export function mustChange(section) {
       continue;
     }
     if (indent < level || OTHER_GROUP.test(b[1])) break;
-    if (!NONE.test(b[1])) found.push(b[1].trim());
+    if (NONE.test(b[1])) saysNone = true;
+    else found.push(b[1].trim());
   }
-  return found;
+  return found.length || saysNone ? found : null;
 }
 
 // A change with no `body` or `description` field, or one that isn't text, is unreadable, never an empty body: an adapter
@@ -185,6 +188,8 @@ function savePrs(outDir, prs) {
   replaceFile(storePath(outDir), `{\n${lines.join(',\n')}\n}\n`);
 }
 
+// Hosts match repo names in any case, so two spellings are one PR.
+const keyFor = (repo, number) => `${repo}#${number}`.toLowerCase();
 const isClassed = (pr) => pr.classes !== undefined;
 const DAY = /^\d{4}-\d{2}-\d{2}/;
 
@@ -195,14 +200,14 @@ export function fileChanges(prs, changes, repo, date) {
   const unreadable = {};
   const result = { repo, merged: read.length, classedBefore: 0, nothingFound: 0, noReview: 0, unreadable, toClass: [] };
   read.forEach((s, i) => {
+    const key = keyFor(repo, s.number);
+    if (prs[key] && isClassed(prs[key])) {
+      result.classedBefore++;
+      return;
+    }
     if (s.unreadable) {
       const why = s.error ?? 'no reason given';
       unreadable[why] = (unreadable[why] ?? 0) + 1;
-      return;
-    }
-    const key = `${repo}#${s.number}`;
-    if (prs[key] && isClassed(prs[key])) {
-      result.classedBefore++;
       return;
     }
     if (s.mustChange === null && s.review === null) {
@@ -227,11 +232,14 @@ const tidy = (name) => name.replace(/\s+/g, ' ').trim();
 // All or nothing: a bad row stores none of them. A PR already classed keeps its classes, so a second run changes nothing.
 export function classPrs(prs, classed) {
   if (!Array.isArray(classed)) throw new FindingsError('class reads a JSON array of {repo, number, classes}');
+  const seen = new Set();
   const rows = classed.map((row) => {
-    const key = `${row?.repo}#${row?.number}`;
+    const key = keyFor(row?.repo, row?.number);
     const ok = row?.classes === null || (Array.isArray(row?.classes) && row.classes.every((c) => typeof c === 'string' && c.trim()));
     if (!ok) throw new FindingsError(`each PR needs repo, number and classes (a list of names, [] for none, null when its section doesn't tell): ${JSON.stringify(row)}`);
     if (!Object.hasOwn(prs, key)) throw new FindingsError(`${key} is not a PR \`sections\` listed; nothing was stored`);
+    if (seen.has(key)) throw new FindingsError(`${key} has two rows; give each PR one row with all its classes. Nothing was stored`);
+    seen.add(key);
     return { key, classes: row.classes && [...new Map(row.classes.map((c) => [keyOf(c), tidy(c)])).values()] };
   });
   const fresh = rows.filter(({ key }) => !isClassed(prs[key]));
@@ -262,11 +270,10 @@ export function parseChecks(text) {
   return checks;
 }
 
-const dayBefore = (date, days) => new Date(Date.parse(date) - days * DAY_MS).toISOString().slice(0, 10);
 const repoOfKey = (key) => key.slice(0, key.lastIndexOf('#'));
 
 const WINDOW_DAYS = 30;
-// A class with no check is raised when it is in this many PRs and this share of them. In 408 real PRs read in one month,
+// A class with no check is raised when it is in this many PRs and this share of them. In about 400 real PRs read in one month,
 // 3 PRs alone would have raised about 40 kinds a night, half of them under 2%.
 const RAISE_PRS = 3;
 const RAISE_PERCENT = 5;
@@ -294,12 +301,19 @@ export function compare(before, after) {
   return fall + noise < was / 2 ? 'not fallen' : 'unclear';
 }
 
+// Refused while a PR is unclassed: `sections` stores the PRs that found nothing at once, so shares of a part-classed
+// store come out too low and make a check look as if it worked.
 export function trend(prs, checks, date) {
+  const left = Object.entries(prs).filter(([, pr]) => !isClassed(pr)).sort(([, a], [, b]) => a.merged.localeCompare(b.merged));
+  if (left.length) {
+    const first = left.slice(0, LINKS).map(([key, pr]) => `${pr.url ?? key} (merged ${pr.merged})`).join(', ');
+    throw new FindingsError(`${left.length} PRs are not classed yet, so every share would be too low. Class them, then run trend again. Oldest: ${first}`);
+  }
   const current = new Map(checks.flatMap((c) => [c.class, ...c.was].map((name) => [keyOf(name), c.class])));
   const nameOf = (name) => current.get(keyOf(name)) ?? name;
   const all = Object.entries(prs).map(([key, pr]) => ({ ...pr, key, repo: repoOfKey(key), classes: pr.classes && pr.classes.map(nameOf) }));
   const between = (from, to) => all.filter((pr) => pr.merged >= from && pr.merged <= to);
-  const from = dayBefore(date, WINDOW_DAYS - 1);
+  const from = daysBefore(date, WINDOW_DAYS - 1);
   const window = between(from, date);
   const read = window.filter((pr) => pr.classes);
   const found = new Map(checks.map((c) => [keyOf(c.class), { class: c.class, prs: [], check: c }]));
@@ -323,8 +337,8 @@ export function trend(prs, checks, date) {
     .map(({ class: name, prs: its, check }) => {
       const row = { class: name, count: its.length, percent: percent(its.length, read.length), repos: [...new Set(its.map((pr) => pr.repo))].sort(), newest: newest(its) };
       if (!check) return row;
-      const before = side(check, dayBefore(check.since, COMPARE_DAYS), dayBefore(check.since, 1));
-      const after = side(check, [dayBefore(check.since, -1), dayBefore(date, COMPARE_DAYS - 1)].sort()[1], date);
+      const before = side(check, daysBefore(check.since, COMPARE_DAYS), daysBefore(check.since, 1));
+      const after = side(check, [daysBefore(check.since, -1), daysBefore(date, COMPARE_DAYS - 1)].sort()[1], date);
       const verdict = compare(before, after);
       return { ...row, check: { since: check.since, actsOn: check.on, repos: check.repos, before, after, verdict, alarm: check.on === 'builder' && ['not fallen', 'rose'].includes(verdict) } };
     });
@@ -333,7 +347,6 @@ export function trend(prs, checks, date) {
     to: date,
     read: read.length,
     untold: window.filter((pr) => pr.classes === null).length,
-    leftToClass: window.filter((pr) => !isClassed(pr)).length,
     started: all.map((pr) => pr.seen).sort()[0] ?? null,
     lessCommon: [...found.values()].filter((c) => c.prs.length && !c.check && !isRaised(c)).length,
     classes,
@@ -342,7 +355,7 @@ export function trend(prs, checks, date) {
 
 const DATED = /^(\d{4}-\d{2}-\d{2})\.json$/;
 
-// The names of the last night stored before prs.json existed, so the first night reuses the names open items carry.
+// The names of the last night stored before prs.json existed, so the names open items carry stay on offer.
 function namesBeforeStore(outDir) {
   const nights = existsSync(outDir) ? readdirSync(outDir).filter((n) => DATED.test(n)).sort().reverse() : [];
   for (const night of nights) {
@@ -360,7 +373,7 @@ export function classNames(prs, checks, outDir) {
   const stored = Object.values(prs).flatMap((pr) => pr.classes ?? []);
   const was = new Set(checks.flatMap((c) => c.was.map(keyOf)));
   const names = new Map();
-  for (const name of [...checks.map((c) => c.class), ...(stored.length ? stored : namesBeforeStore(outDir))]) {
+  for (const name of [...checks.map((c) => c.class), ...stored, ...namesBeforeStore(outDir)]) {
     if (!was.has(keyOf(name)) && !names.has(keyOf(name))) names.set(keyOf(name), name);
   }
   return [...names.values()];
@@ -431,7 +444,9 @@ export async function main(argv, { stdin = () => readFileSync(0, 'utf8'), out = 
     } else if (command === 'trend') {
       const date = needDate(opts);
       if (!opts.checks) throw new FindingsError(`--checks is required\n${USAGE}`);
-      out(JSON.stringify(trend(readPrs(outDir), readChecks(opts.checks), date), null, 2));
+      const checks = readChecks(opts.checks);
+      if (!existsSync(storePath(outDir))) throw new FindingsError(`${storePath(outDir)} does not exist: run sections first, or check --out`);
+      out(JSON.stringify(trend(readPrs(outDir), checks, date), null, 2));
     } else {
       throw new FindingsError(USAGE);
     }
