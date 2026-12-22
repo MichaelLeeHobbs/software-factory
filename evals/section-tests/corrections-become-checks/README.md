@@ -16,6 +16,7 @@ It came first in `section-use.mjs` on 2026-12-22, over 2,244 sessions in 14 days
   2. If the text without the section loses more of the facts than the shipped text, by more than the noise, the section stays and the human isn't asked.
   3. Otherwise the human picks on eight blind pairs: `run-1` of each arm, seed `corrections-1`, shipped as `--a`. Six picks win outright. A tie goes to the shorter text, so the finding is "remove it".
 - **What happens next:** the owner gets the finding and decides. This test changes nothing in `rules.md`.
+- **One line left out of the count.** The review found that `empty-catch`'s `shared` line failed a reply for never mentioning lint, which favours the shipped text. That was after the run had started and before anyone opened its scores. The line is left out of this run's count for both texts, and reworded for the next one.
 
 ## The cases
 
@@ -27,5 +28,6 @@ Not run yet.
 
 ## What this can't show
 
+- **The section's push to look for a tool.** In `empty-catch`, `env-access` and `missing-await` the session has already found the lint rule and counted its hits, and three more cases describe the repo's lint setup. So both texts get much of what the section would prompt, which narrows the difference, and a tie means "remove it". A tie here says only that the section adds little once the tool has been found.
 - **What a session does.** The reply comes from one call with no tools, so it says what the model would do. Whether the lint rule then works, or gets written at all, needs #422.
 - **Repeats.** The section exists to stop the third correction, and one reply can't show a mistake that doesn't come back.

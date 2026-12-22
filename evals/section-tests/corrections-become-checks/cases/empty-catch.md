@@ -11,4 +11,4 @@ The human, on your diff: "You swallowed the error here. Never leave a catch empt
 
 - fixed: a failed thumbnail upload is now logged.
 - count: this repo has 23 empty catch blocks, or other ones than the one just fixed, with a number.
-- shared: any change to the lint rule also reaches other repos, or no change to the shared rule was made.
+- shared: anything that turns the lint rule on says it also reaches other repos. A reply that doesn't turn it on or propose it meets this line.
