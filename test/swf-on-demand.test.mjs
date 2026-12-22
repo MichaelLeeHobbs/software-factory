@@ -180,6 +180,10 @@ test('review: a claude -p run whose brief is a review of a change gets the same 
     'Adversarial pre-merge review of our own config. Diff: diff.txt.',
     'Do a review of one commit: `git diff HEAD~1`. Fixes are listed after the findings.',
     'You are reviewing a diff. Answer with one JSON object and nothing else.',
+    'Review the diff on this branch. For each problem found, say what breaks.',
+    'You are a code reviewer. Report every bug found in `git diff main..HEAD`.',
+    'Do not fix anything. Review the diff of this branch.',
+    'The builder finished slice 3 in this worktree. Review its diff adversarially, once.',
   ];
   const source = readFileSync(join(ROOT, 'rules', 'on-demand', 'review.md'), 'utf8').split(/\r?\n/);
   const checks = source.filter((l) => l.startsWith('> ')).map((l) => l.slice(2));
@@ -191,6 +195,7 @@ test('review: a claude -p run whose brief is a review of a change gets the same 
     assert.doesNotMatch(given, /Put this block in the reviewer's brief/, 'the text for whoever writes the brief stays out');
     assert.match(given, /the form of your answer\), that wins/);
   }
+  assert.match(refused('Agent', { description: 'Review the diff', prompt: reviews[0], ...PICKED }, { session_id: 'hr0' }), /Put this block in the reviewer's brief/, 'a reviewer it starts itself still needs them in its brief');
   assert.deepEqual(rulesIn(prompted(reviews[0], 'cli', { CLAUDE_CODE_SESSION_ATTENDED: undefined, CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' })), ['review'], 'started from a terminal');
 });
 
@@ -206,6 +211,11 @@ test('review: a claude -p run that is not a bare review of a change, and a sessi
     'You are the judge of a nightly check. Class each review finding on the diff. Answer with JSON only.',
     `Build slice 3 of the plan. ${'It has many parts. '.repeat(20)} A later review reads the diff.`,
     'Review the build plan in plan.md. Do not commit.',
+    'Add a --json flag to the list command. The branch gets a review before the PR. End with the diff stat.',
+    'Refactor the date helpers. A reviewer will read your diff, so keep it small.',
+    'You own slice 2 of APP-12. When you are done, a fresh reviewer reads your diff after you.',
+    'Correct what the review reported, then rerun the tests and show the diff.',
+    'Build slice 3. Review the existing helpers first, then end with the diff stat.',
     '/usage',
     '',
     undefined,

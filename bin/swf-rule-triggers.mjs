@@ -341,16 +341,20 @@ const FIXES_A_REVIEW = /^\W*(?:re-?)?(?:fix|build|apply|address|implement|plan|w
 // "diff" anywhere, or "review one commit"; a bare "commit" would match every brief that says "do not commit".
 const REVIEWS_A_CHANGE = /\bdiff\b|\breview(?:ing)? (?:\w+ )?commits?\b/i;
 
-// A headless brief has no description, so its opening says what the job is: a reviewer is named or a review asked for
-// before any other job is, and what follows isn't a review that already happened ("review findings", "the review of x found").
+// A headless brief has no description, so its opening must give the reader the review as its own job: the role ("You are
+// a fresh-context reviewer"), or a sentence that asks for one ("Review the diff", "Do an adversarial review of ..."). A
+// review only mentioned is someone else's, or one that already happened. Past the first sentence, what is reviewed must be
+// a change, so a builder told to review the helpers first stays a builder.
 const OPENING = 300;
-const OPENS_A_REVIEW = /^([\s\S]*?)\breview(?:er|ing)?\b([\s\S]{0,80})/i;
-const OTHER_JOB = /\b(?:re-?)?(?:fix(?:es|ing)?|build(?:er|ing)?|appl(?:y|ying)|address(?:ing)?|implement(?:er|ing)?|writ(?:e|er|ing)|judge|scor(?:e|ing))\b/i;
-const PAST_REVIEW = /^\W*(?:findings?|comments?|fix(?:es)?|notes|results?|feedback)\b|\bfound\b/i;
-function opensAReview(prompt) {
-  const [, before, rest] = OPENS_A_REVIEW.exec(prompt.trimStart().slice(0, OPENING)) ?? [];
-  return before !== undefined && !OTHER_JOB.test(before) && !PAST_REVIEW.test(rest);
-}
+const NOT_THE_JOB = "(?!['’]?\\s+(?:findings?|comments?|feedback|notes|results?|fix(?:es)?|follow-?ups?|is|has|came|found|passed)\\b)";
+const KIND = '(?:(?:[a-z]+-[a-z-]+|adversarial|independent|defensive|security|correctness|code|fresh|full|careful|thorough|quick|final),? (?:and )?){0,6}';
+const ASKS = `(?:please )?(?:(?:do|run|perform) an? )?${KIND}review\\b${NOT_THE_JOB}`;
+const ASSIGNS_A_REVIEW = [
+  new RegExp(`\\byou(?:['’]re| are) (?:an? |the )?(?:(?!(?:an?|the|who|builder|writer|judge|fix\\w*)\\b)[\\w-]+,? ){0,6}review(?:er|ing)?\\b${NOT_THE_JOB}`, 'i'),
+  new RegExp(`^\\W*${ASKS}`, 'i'),
+  new RegExp(`(?:[.:!?)]\\s+|\\n)[\\s#*>-]*${ASKS}(?: [\\w'’-]+){0,5} (?:diff|branch|commits?|change|pr|pull request)\\b`, 'i'),
+];
+const opensAReview = (prompt) => ASSIGNS_A_REVIEW.some((re) => re.test(prompt.trimStart().slice(0, OPENING)));
 
 // What starts a review of a change with a brief that lacks the checks: an agent call (issue #257), or the prompt a
 // headless `claude -p` run was given, which its own UserPromptSubmit hook passes here (issue #413). Else null.

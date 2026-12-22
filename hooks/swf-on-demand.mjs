@@ -6,7 +6,7 @@
 // UserPromptSubmit gives a headless `claude -p` reviewer the review checks its brief lacks (#413). It runs in the
 // reviewer's own session, where the whole brief can be read however the command passed it, and not on the command that
 // starts it: auto mode can deny a call whose input a hook changed.
-// Any error lets the call through with nothing added: this hook runs on every shell call, file read, search and write, listing, and session or subagent start.
+// Any error lets the call through with nothing added: this hook runs on every shell call, file read, search and write, listing, prompt, and session or subagent start.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ import { isMain } from '../bin/swf-cli.mjs';
 import { deliveredRules, deliveryHeader, REFUSED, refusalHeader, RULES, rulesToDeliver } from '../bin/swf-rule-triggers.mjs';
 import { blocks, hookState, log, parseLines, readTail, resultText } from './lib/manager-session.mjs';
 import { deny, runGuard } from './lib/run-guards.mjs';
+import { headless } from './lib/update-check.mjs';
 
 const HOOK = 'swf-on-demand';
 const RULES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'rules', 'on-demand');
@@ -36,17 +37,14 @@ const reviewChecks = () => {
   return `These checks are part of your brief. They add to what you look for. Where the brief or the repo's own review step says otherwise (what to review, what you may do, the form of your answer), that wins.\n\n${block}`;
 };
 
-// Claude Code documents neither variable. The first is 0 in a `claude -p` run and 1 in a session someone can answer;
-// the second is inherited, so a run a desktop session starts reads as the desktop app.
-const isHeadlessRun = (env) => env.CLAUDE_CODE_SESSION_ATTENDED === '0' || env.CLAUDE_CODE_ENTRYPOINT === 'sdk-cli';
-
-// Only a run's first prompt is its brief: a resumed run is sent answers, and findings to fix.
-function checkPrompt(input, env) {
-  if (!isHeadlessRun(env)) return null;
+// Only a run's first prompt is its brief: a resumed run is sent answers, and findings to fix. The rule isn't recorded as
+// sent: a reviewer that starts a reviewer of its own hasn't been told to put the checks in that brief.
+function checkPrompt(input) {
+  if (!headless()) return null;
   const { state, save } = hookState(HOOK, `${input.session_id ?? 'none'}-main`);
   if (state.briefed) return null;
   const [hit] = rulesToDeliver({ name: input.hook_event_name, input: { prompt: input.prompt } });
-  save({ ...state, briefed: true, sent: [...(state.sent ?? []), ...(hit ? [hit[0]] : [])] });
+  save({ ...state, briefed: true });
   return hit ? { hookEventName: input.hook_event_name, additionalContext: `${deliveryHeader(...hit)}\n\n${reviewChecks()}` } : null;
 }
 
@@ -129,7 +127,7 @@ export function check(input) {
     const { state, save } = hookState(HOOK, key);
     save({ sent: [], briefed: state.briefed });
   }
-  if (event === 'UserPromptSubmit') return checkPrompt(input, process.env);
+  if (event === 'UserPromptSubmit') return checkPrompt(input);
   if (event !== 'PreToolUse' && event !== 'PostToolUse') return null;
   const { state: before, save } = hookState(HOOK, key);
   const state = settle(before, input);
