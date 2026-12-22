@@ -109,6 +109,7 @@ describe('usage and profile errors exit 2 before any twg call', () => {
     [['run-pipeline', '--branch', 'feature'], /--head is required/],
     [['run-pipeline', '--branch', 'feature', '--head', HEAD, '--variable', 'hunter2'], /--variable takes KEY=VALUE, the key in letters/],
     [['run-pipeline', '--branch', 'feature', '--head', HEAD, '--variable', 'A=1', 'B=hunter2'], /give each variable its own --variable/],
+    [['run-pipeline', '--branch', 'feature', '--head', HEAD, 'A=hunter2'], /unexpected text beside the options/],
   ]) {
     it(args.join(' '), () => {
       host();
@@ -644,6 +645,17 @@ describe('run-pipeline', () => {
     });
   }
 
+  it("hides a variable's value that a failed read-back repeats, and says the pipeline started", () => {
+    const r = start({ args: ['--variable', `TOKEN=${SECRET}`], refuse: [{ call: 'bb pipeline get', stderr: `Error: no pipeline with ${SECRET}` }] });
+    refuses(r, 4, 'read-back', /pipeline 102 already sent: .*don't start it again; wait for it .* --pipeline 102\. .*no pipeline with <value>/);
+    assert.match(r.json.twg, /no pipeline with <value>/);
+    assert.doesNotMatch(JSON.stringify(r), /hun/);
+  });
+  it("leaves its own words alone when they hold a variable's value", () => {
+    const r = start({ args: ['--custom', 'to-staging', '--variable', 'TARGET=staging'] });
+    refuses(r, 1, 'start', /custom pipeline "to-staging" was not started: Bad request/);
+  });
+
   it('refuses a head that has moved, starting nothing', () => {
     const r = start({ bb: { branches: { feature: OTHER } } });
     refuses(r, 1, 'head', /the head of feature is b{40}, not a{12}: check the new head/);
@@ -685,6 +697,9 @@ describe('run-pipeline', () => {
       assert.match(r.line, /^FAIL run-pipeline step=read-back pipeline 102 already sent: .*Don't start it again/);
     });
   }
+  it("refuses when a custom pipeline ran instead of the branch's own", () => {
+    refuses(start({ bb: { started: { selector: { type: 'custom', pattern: 'deploy' } } } }), 1, 'read-back', /it runs custom "deploy"/);
+  });
 });
 
 describe('ci-logs', () => {

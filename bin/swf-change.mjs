@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Carries out swf:verbs' host verbs on a Bitbucket pull request: every check that can refuse runs before the first
+// Carries out swf:verbs' host verbs on Bitbucket: every check that can refuse runs before the first
 // write, and what was written is read back.
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -66,7 +66,7 @@ Exit codes:
       request has merged and needs a follow-up
   2   usage error, or a missing or broken profile, or one whose host isn't Bitbucket
   4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag.
-      At step=read-back, the write was sent but what came back can't be compared. At step=audit, the pull request
+      At step=read-back or step=number, the write was sent but what came back can't be compared: don't send it again. At step=audit, the pull request
       has merged and needs a follow-up
   77  twg auth failed: run \`twg doctor\` once, then ask the human to run \`twg setup bitbucket --force\``;
 
@@ -782,27 +782,37 @@ function buildNumber(printed) {
   }
 }
 
-// twg can repeat a variable's value, in an error or in the pipeline it shows. Only twg's own text is searched: a short
-// value would also match a build number in this script's words.
-function hideValues(run, e, values) {
+// twg can repeat a variable's value, in an error or in a pipeline it shows. The mask is for twg's own text alone: a
+// short value would also match this script's words.
+function masker(variables) {
+  const values = variables.map((v) => v.slice(v.indexOf('=') + 1));
   const forms = values.flatMap((v) => [v, JSON.stringify(v).slice(1, -1)]).filter(Boolean).sort((a, b) => b.length - a.length);
-  if (!forms.length) return;
+  if (!forms.length) return (text) => text;
   const any = new RegExp(forms.map((f) => f.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g');
-  if (e.detail?.twg) e.detail.twg = e.detail.twg.replace(any, '<value>');
-  if (run.step === 'start') e.message = e.message.replace(any, '<value>');
+  return (text) => text.replace(any, '<value>');
 }
 
-function sendStart({ run, repo, branch, custom, variables }, what, commit) {
+// A twg call whose failure, message and all, is twg's text. `reword` gets twg's message, masked, and the error itself.
+function maskedCall(mask, call, reword) {
   try {
-    return run.write('runPipeline', { '--branch': branch, '--commit': commit, '--custom': custom, '--variable': variables, '--repo': repo, ...AS_JSON }, { sent: `a start of ${what} on ${branch}` });
+    return call();
   } catch (e) {
-    if (!(e instanceof VerbError)) throw e;
+    if (!(e instanceof VerbError) || isAuthFailure(e)) throw e;
     const error = twgError(e);
-    // Only a 4xx says that nothing started.
-    if (e.exit === EXIT.refused && error?.message && error.statusCode >= 400 && error.statusCode < 500) e.message = `${what} was not started: ${[error.message, error.detail].filter(Boolean).join(': ')}`;
-    else if (e.exit === EXIT.refused || e.detail.mayHaveWritten) e.message = `it may have started all the same, so look on Bitbucket's Pipelines page before you start it again: ${e.message}`;
+    e.message = reword(mask(e.message), e, error && mask([error.message, error.detail].filter(Boolean).join(': ')), error?.statusCode);
+    if (e.detail.twg) e.detail.twg = mask(e.detail.twg);
     throw e;
   }
+}
+
+function sendStart({ run, repo, branch, custom, variables }, what, commit, mask) {
+  const flags = { '--branch': branch, '--commit': commit, '--custom': custom, '--variable': variables, '--repo': repo, ...AS_JSON };
+  return maskedCall(mask, () => run.write('runPipeline', flags, { sent: `a start of ${what} on ${branch}` }), (text, e, said, status) => {
+    // Only a 4xx says that nothing started.
+    if (e.exit === EXIT.refused && said && status >= 400 && status < 500) return `${what} was not started: ${said}`;
+    if (e.exit === EXIT.refused || e.detail.mayHaveWritten) return `it may have started all the same, so look on Bitbucket's Pipelines page before you start it again: ${text}`;
+    return text;
+  });
 }
 
 async function runPipeline(c) {
@@ -811,29 +821,32 @@ async function runPipeline(c) {
   const commit = branchHead(c);
   if (!sameCommit(commit, head)) run.refuse(`the head of ${branch} is ${commit}, not ${head}: check the new head, then pass it`, { head: commit });
 
+  const mask = masker(variables);
   const what = custom ? `custom pipeline "${custom}"` : "the branch's own pipeline";
   if (variables.length) run.detail.variables = variables.map((v) => v.split('=')[0]);
-  try {
-    run.step = 'start';
-    // --commit pins the run, so a push after the look above can't change what it checks.
-    const printed = sendStart(c, what, commit);
-    run.step = 'number';
-    const build = buildNumber(printed);
-    if (!build) run.twgFailed(`it started, but twg's answer has no build number: find it on Bitbucket's Pipelines page, and don't start it again`, printed);
-    run.detail.key = `pipeline ${build}`;
-    run.detail.pipeline = build;
-    confirmStarted(c, build, commit);
-    return `started ${what} on ${branch} at ${commit}; wait for it in the background: node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --repo ${repo} --pipeline ${build}`;
-  } catch (e) {
-    hideValues(run, e, variables.map((v) => v.slice(v.indexOf('=') + 1)));
-    throw e;
-  }
+  run.step = 'start';
+  // --commit pins the run, so a push after the look above can't change what it checks.
+  const printed = sendStart(c, what, commit, mask);
+  run.step = 'number';
+  const build = buildNumber(printed);
+  if (!build) run.twgFailed(`it started, but twg's answer has no build number: find it on Bitbucket's Pipelines page, and don't start it again`, mask(printed));
+  run.detail.key = `pipeline ${build}`;
+  run.detail.pipeline = build;
+  const wait = `wait for it in the background: node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --repo ${repo} --pipeline ${build}`;
+  confirmStarted(c, { build, commit, mask, wait });
+  return `started ${what} on ${branch} at ${commit}; ${wait}`;
 }
 
-function confirmStarted({ run, repo, branch, custom }, build, commit) {
+function confirmStarted({ run, repo, branch, custom }, { build, commit, mask, wait }) {
   run.step = 'read-back';
-  const pipeline = run.read('pipeline', { '--pipeline': build, '--repo': repo, ...AS_JSON });
-  part(run, pipeline, `pipeline ${build} came back without its state, commit or selector`, (v) => Number(v?.build_number) === build && typeof v.state?.name === 'string' && commitOf(v.target?.commit) && typeof v.target.selector?.type === 'string');
+  const pipeline = maskedCall(
+    mask,
+    () => {
+      const read = run.read('pipeline', { '--pipeline': build, '--repo': repo, ...AS_JSON });
+      return part(run, read, `pipeline ${build} came back without its state, commit or selector`, (v) => Number(v?.build_number) === build && typeof v.state?.name === 'string' && commitOf(v.target?.commit) && typeof v.target.selector?.type === 'string');
+    },
+    (text) => `it could not be read back, so check its commit and branch on Bitbucket's Pipelines page, and don't start it again; ${wait}. ${text}`,
+  );
   const { ref_name: ref = null, selector } = pipeline.target;
   const now = { commit: commitOf(pipeline.target.commit), branch: ref, selector: { type: selector.type, pattern: selector.pattern ?? null } };
   Object.assign(run.detail, { to: stateLabel(pipeline), url: pipelineUrl(repo, build), readBack: now });
@@ -859,7 +872,7 @@ function readArgs(run, argv) {
   const { id, required = [] } = VERBS[verb];
   const [given, ...rest] = id ? positionals : [undefined, ...positionals];
   // It can hold a variable's value.
-  if (rest.length && values.variable) usage('unexpected text beside the options: give each variable its own --variable');
+  if (rest.length && verb === 'run-pipeline') usage('unexpected text beside the options: give each variable its own --variable');
   if (rest.length) usage(`unexpected "${rest[0]}"`);
   const n = ID.exec(given ?? '')?.[1];
   if (given !== undefined && !n) usage(`"${given}" is not a pull request number`);
