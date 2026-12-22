@@ -187,9 +187,15 @@ test('a time without a zone, or a window with no calls, is an error rather than 
   await assert.rejects(spendCli(['--projects', dir, '--session', SESSION, '--since', '2026-12-09T10:00:00Z', '--until', '2026-12-09T11:00:00Z'], {}), /no model call in that window/);
 });
 
-test('the CLI exits 2 when the session has no transcript', () => {
+test('the CLI exits 2 on a missing --since or session, and 1 when the session has no transcript', () => {
   const dir = projects();
+  const env = { ...process.env, CLAUDE_CODE_SESSION_ID: undefined };
+  for (const [args, why] of [[[], /^--since must be an ISO time/], [['--since', SINCE], /^no --session and no CLAUDE_CODE_SESSION_ID/]]) {
+    const bare = runScript(CLI, args, { env });
+    assert.equal(bare.status, 2);
+    assert.match(bare.stderr, why);
+  }
   const r = runScript(CLI, ['--projects', dir, '--session', 'nope', '--since', SINCE]);
-  assert.equal(r.status, 2);
+  assert.equal(r.status, 1);
   assert.match(r.stderr, /no transcript for session nope/);
 });

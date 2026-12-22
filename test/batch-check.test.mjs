@@ -258,7 +258,7 @@ describe('batch-check', () => {
     ]);
   });
 
-  test('the CLI exits 0 on pass, 1 on a failed check, 2 on bad arguments', () => {
+  test('the CLI exits 0 on pass, 1 on a failed check, 2 on missing arguments, 3 on a git error', () => {
     const run = (args) => runScript(CLI, args);
     const base = ['--repo', repo, '--base', 'main', '--batch', 'batch', '--card', cards[0], '--card', cards[1]];
     const pass = run(base);
@@ -266,7 +266,19 @@ describe('batch-check', () => {
     assert.equal(pass.stdout.trim(), '7 pass\n8 pass\n9 pass\n10 pass');
     commit('g.txt', 'loose commit');
     assert.equal(run(base).status, 1);
-    assert.equal(run(['--base', 'main']).status, 2);
+    const noBase = run(['--repo', repo, '--base', 'no-such-branch', '--batch', 'batch', '--card', cards[0]]);
+    assert.equal(noBase.status, 3);
+    assert.match(noBase.stderr, /no-such-branch/);
+    for (const [args, why] of [
+      [[], /^--base and --batch are required/],
+      [['--base', 'main'], /^--base and --batch are required/],
+      [['--base', 'main', '--batch', 'batch'], /^at least one --card is required/],
+      [['--base', 'main', '--batch', 'batch', '--card'], /^--card needs a value/],
+    ]) {
+      const r = run(args);
+      assert.equal(r.status, 2, args.join(' '));
+      assert.match(r.stderr, why);
+    }
   });
 });
 

@@ -31,9 +31,9 @@ Write it so that a fresh session with no memory of the planning can build the wo
 ### Slices
 | Wave | Card | Repo | Owns (files/areas) | Skills | Model | Needs |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | APP-101 Order desk scope | app | `src/orders/routes/*` | route skill, test skill | sonnet | none |
-| 1 | APP-102 Order contract | app | `packages/contracts/order/*` | route skill | opus | none |
-| 2 | APP-103 Intake and storage | app | `src/orders/intake/*`, migration | migration doc | opus | APP-102 |
+| 1 | APP-101 Order desk scope | app | `src/orders/routes/*` | route skill, test skill | sonnet (medium effort) | none |
+| 1 | APP-102 Order contract | app | `packages/contracts/order/*` | route skill | opus (high effort) | none |
+| 2 | APP-103 Intake and storage | app | `src/orders/intake/*`, migration | migration doc | opus (high effort) | APP-102 |
 
 Each child card holds its own acceptance criteria. Size each slice so one builder finishes in about 80 tool calls; split anything bigger. Slices in the same wave must not own the same files. When a screen is replaced, each screen slice's acceptance names the inventory jobs it carries.
 
@@ -43,6 +43,7 @@ Each child card holds its own acceptance criteria. Size each slice so one builde
 
 ### Verify
 - The single test run (which suites), typecheck and lint of the touched packages, the profile's `verify:` step where the change is visible in the app, any bench and target the work must hold, and any live check (a probe, a log query) that runs after deploy.
+- **Pre-mortem check:** what to run; who runs it; when ("before wave 1", "after the deploy"); what it guards against. One line per check the plan's pre-mortem left for the build, none when it left none.
 
 ### Stop and ask
 - The product or irreversible calls the build must bring back to the human rather than decide alone. Anything else follows the design's defaults.
@@ -50,14 +51,14 @@ Each child card holds its own acceptance criteria. Size each slice so one builde
 
 ## Model rule
 
-The **Model** cell is the model the builder runs on, passed straight to it, optionally followed by an effort level.
+The **Model** cell holds the model and the effort the builder runs at: `opus (high effort)`. Both come from the owner's table: name the slice's job and copy what `node ~/.claude/swf/bin/swf-model-pick.mjs <job>` prints on its first line, unless the owner's note it prints says otherwise for this slice. The jobs a slice can be:
 
-Read the model-fit reference first: `model-fit.md` in the maintenance home (default `~/.claude/swf/maintenance/`), which nightly maintenance keeps from counted outcomes. The row for the slice's job gives the Default model and the brief style that worked (a tight brief or an open goal); its owner notes win. Without the file, or with no row that fits:
+- `mechanical`: lint fixes, codemods, renames and type tightening by pattern, however many files they touch, and a small change to a few files with nothing to decide.
+- `security-data`: security, data integrity, migrations or database work.
+- `ci-cd`: CI/CD.
+- `feature`: any other build or fix.
 
-- The fast model (`sonnet`): a small change touching a few files, and mechanical work however many files it touches: lint fixes, codemods, renames, type tightening by pattern.
-- The strongest model (`opus`): complex logic, security, data integrity or database work, CI/CD.
-
-File count alone never earns `opus`; a stuck `sonnet` builder escalates (`run-plan` step 5).
+File count alone never makes a slice `feature`; a stuck builder steps up (`run-plan` step 5). The builder starts inside the owner's limits as they stand that day, whatever the cell says (`~/.claude/swf/on-demand/dispatch.md`).
 
 ## Rules
 
@@ -67,7 +68,8 @@ File count alone never earns `opus`; a stuck `sonnet` builder escalates (`run-pl
   - the headings `### Decided, don't reopen`, `### Out of scope`, `### Conventions`, `### Slices`, `### Sign-off`, `### Verify` and `### Stop and ask`, each with at least one line under it (`- None` counts);
   - under `### Slices`, a table with the columns Wave, Card, Repo, Owns, Skills and Needs, and at least one row.
 
-  Optional: **Overview:** (absent means no page to update), **Ambition:** (absent means minimal change), the **Model** column (absent means `opus`), and `### Changes during the run`.
+  Optional: **Overview:** (absent means no page to update), **Ambition:** (absent means minimal change), the **Model** column (absent means the job's pick when the build starts), the **Pre-mortem check** lines (absent means none), and `### Changes during the run`.
+- **A card's own pre-mortem checks move into its brief.** Whoever writes a brief for a card whose description already holds **Pre-mortem check** lines (a debate left them) puts each under `### Verify`: `run-plan` reads them nowhere else.
 - **For an epic, every child in the slices table exists,** is nested under the epic, and carries `blocks` links that match the `Needs` column.
 - **For a single card, the slices table has one row: the card itself,** wave 1, `Needs` none, and the card holds its own acceptance criteria. **Design** can point at its own description.
 - **The epic stays open until every child is finished** (the profile's `finish:` state). Only `run-plan` moves the epic, after its last child.

@@ -39,7 +39,7 @@ Start every agent in one batch so they run concurrently, in the background if yo
 Debaters must not see each other's output. Independent strength is the point, and cross-talk produces
 convergence on whoever wrote first.
 
-Vary the model across agents where you can, and judge on a different model family from the debaters.
+Judge on the `review` job's pick. Vary the debaters' model where the owner's limits leave you more than one.
 
 ## Phase C: judge
 

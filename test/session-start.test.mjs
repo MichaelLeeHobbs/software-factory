@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { byHandSince, compareVersions, mayTell, pluginRepo } from '../hooks/lib/update-check.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(REPO_ROOT, 'hooks', 'session-start.mjs');
@@ -49,7 +50,10 @@ function env(extra = {}) {
 
 // The text the person sees, or null when the hook printed nothing.
 function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), nodeArgs = []) {
-  const r = spawnSync(process.execPath, [...nodeArgs, HOOK], { input: stdin, encoding: 'utf8', env: env(extra) });
+  // A thread can't take node flags such as --import.
+  const r = nodeArgs.length
+    ? spawnSync(process.execPath, [...nodeArgs, HOOK], { input: stdin, encoding: 'utf8', env: env(extra) })
+    : runScript(HOOK, [], { input: stdin, env: env(extra) });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout) return null;
   const out = JSON.parse(r.stdout);
@@ -238,7 +242,7 @@ test('the background check starts only once the session start has saved, so it n
 test('a failed check keeps the last version found, saves the error, and is not retried until tomorrow', () => {
   setState({ latest: '1.1.0', checkedAt: '2000-01-01T00:00:00Z' });
   fakeGh('', 1);
-  const r = spawnSync(process.execPath, [FETCH, dataDir, 'acme/factory'], { encoding: 'utf8', env: env() });
+  const r = runScript(FETCH, [dataDir, 'acme/factory'], { env: env() });
   assert.equal(r.status, 0, r.stderr);
   const s = state();
   assert.equal(s.latest, '1.1.0');
@@ -246,16 +250,16 @@ test('a failed check keeps the last version found, saves the error, and is not r
   assert.ok(Date.now() - Date.parse(s.checkedAt) < 60000);
 
   fakeGh('not json');
-  spawnSync(process.execPath, [FETCH, dataDir, 'acme/factory'], { env: env() });
+  runScript(FETCH, [dataDir, 'acme/factory'], { env: env() });
   assert.match(state().error, /JSON/);
 
-  spawnSync(process.execPath, [FETCH, dataDir, 'acme/factory'], { env: env({ SWF_GH: join(work, 'no-such-gh.exe') }) });
+  runScript(FETCH, [dataDir, 'acme/factory'], { env: env({ SWF_GH: join(work, 'no-such-gh.exe') }) });
   assert.match(state().error, /ENOENT/);
   assert.equal(state().latest, '1.1.0');
 });
 
 test('the fetch refuses a repo that is not owner/name', () => {
-  spawnSync(process.execPath, [FETCH, dataDir, 'acme/factory;rm -rf'], { env: env() });
+  runScript(FETCH, [dataDir, 'acme/factory;rm -rf'], { env: env() });
   assert.match(state().error, /usage/);
 });
 

@@ -21,4 +21,4 @@ Every card branch of a wave is cut from `<wave start>`, never from a batch that 
 
 ## Later fixes and escalation
 
-A review finding, a failed test or CI check, or a stuck builder goes to the owning builder by SendMessage (or, escalated, to the next model with the old builder's handoff). With no other builder running: `git switch <key>-<slug>`, let the builder edit uncommitted, and when it returns, `git add -- <its files>`, commit with its message, `git switch` back and merge the branch again. One fix at a time.
+A review finding, a failed test or CI check, or a stuck builder goes to the owning builder by SendMessage (or, escalated, to the next step up with the old builder's handoff). With no other builder running: `git switch <key>-<slug>`, let the builder edit uncommitted, and when it returns, `git add -- <its files>`, commit with its message, `git switch` back and merge the branch again. One fix at a time.

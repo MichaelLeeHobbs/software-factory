@@ -10,10 +10,10 @@
 // restores its own id on its confirm, but an id another session removed in that window comes back.
 //
 // Config: ~/.claude/swf/config.json, or the path in env SWF_CONFIG.
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { exitTable, isMain } from './swf-cli.mjs';
+import { exitTable, isMain, replaceFile } from './swf-cli.mjs';
 import { configPath, readConfig as readConfigFile } from './swf-config.mjs';
 import { boardOf, readOnlyRefusal, readSiteRules } from './swf-site-rules.mjs';
 import { runTwg, twgJson, TwgError } from './twg-json.mjs';
@@ -75,8 +75,7 @@ function writeJiraConfig(path, values) {
   const config = readConfig(path);
   config.jira = { ...(config.jira ?? {}), ...values };
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(`${path}.tmp`, JSON.stringify(config, null, 2) + '\n');
-  renameSync(`${path}.tmp`, path);
+  replaceFile(path, JSON.stringify(config, null, 2) + '\n');
 }
 
 function discoverHint(key = '<KEY>') {

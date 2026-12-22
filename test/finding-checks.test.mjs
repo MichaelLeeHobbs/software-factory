@@ -61,14 +61,18 @@ test('exit codes: a script names every exit code from its exitTable(), so a call
   );
 });
 
-test('exit codes: exitTable refuses a code with two names, a table with no 0 and a dangling alias; an alias shares its code', async () => {
+test('exit codes: exitTable refuses a code with two names, a table with no 0, a dangling alias, and a usage error that shares a code or is not 2 or 64; an alias shares its code', async () => {
   const { exitTable } = await import('../bin/swf-cli.mjs');
-  assert.deepEqual(exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } }), { ok: 0, failed: 1, usage: 1 });
+  assert.deepEqual(exitTable({ ok: 0, failed: 1 }, { aliases: { problems: 'failed' } }), { ok: 0, failed: 1, problems: 1 });
   assert.ok(Object.isFrozen(exitTable({ ok: 0 })));
   assert.throws(() => exitTable({ ok: 0, failed: 1, refused: 1 }), /exit code 1 is both failed and refused/);
   assert.throws(() => exitTable({ failed: 1 }), /needs a code 0/);
   assert.throws(() => exitTable({ ok: 0, big: 256 }), /not a whole number from 0 to 255/);
-  assert.throws(() => exitTable({ ok: 0 }, { aliases: { usage: 'failed' } }), /names failed, which has no code/);
+  assert.throws(() => exitTable({ ok: 0 }, { aliases: { problems: 'failed' } }), /names failed, which has no code/);
+  assert.throws(() => exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } }), /alias usage shares the code of failed/);
+  assert.throws(() => exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } }), /alias failed shares the code of usage/);
+  assert.throws(() => exitTable({ ok: 0, usage: 1 }), /usage is 1: make it 2, or 64/);
+  assert.equal(exitTable({ ok: 0, failed: 1, kept: 2, usage: 64 }).usage, 64);
   assert.throws(() => exitTable({ ok: 0, failed: 1 }, { aliases: { ok: 'failed' } }), /already a name/);
 });
 
@@ -125,7 +129,7 @@ test('alternate syntax: verdictMismatches names each spelling a check that reads
   const plainOnly = (c) => /^pnpm add /.test(c);
   assert.deepEqual(
     verdictMismatches('pnpm add zod', plainOnly).map((m) => m.form),
-    ['env setting', 'quoted env setting', 'quoted env setting after another (#288)', 'timeout wrapper', 'after cd', 'after another command', 'program with .exe', 'program by path', 'inside bash -c', 'extra spaces'],
+    ['env setting', 'quoted env setting', 'quoted env setting after another (#288)', 'timeout wrapper', 'after cd', 'after another command', 'program with .exe', 'program by path', 'inside bash -c', 'after a condition (#398)', 'as a condition (#398)', 'in a brace group (#398)', 'negated (#398)', 'timed (#398)', 'in a subshell (#406)', 'in a subshell after cd (#406)', 'in a case arm (#406)', 'in a later case arm (#406)', 'in a function body (#406)', 'in a function keyword body (#406)', 'extra spaces'],
   );
   const joined = (c) => c.includes('--comment=');
   assert.deepEqual(verdictMismatches('gh issue close 12 --comment=done', joined, { valueFlags: ['--comment'] }).map((m) => m.form), ['--flag=value as --flag value']);
@@ -136,33 +140,6 @@ test('alternate syntax: verdictMismatches names each spelling a check that reads
     'upper-case name and parameters',
   ]);
 });
-
-// Entry points with no test yet named for empty or missing input; this list only shrinks (#358).
-const BOUNDARY_GAPS = [
-  'bin/batch-check.mjs',
-  'bin/jira-claude-session.mjs',
-  'bin/swf-branch-prune.mjs',
-  'bin/swf-capacity.mjs',
-  'bin/swf-load.mjs',
-  'bin/swf-model-fit.mjs',
-  'bin/swf-pages.mjs',
-  'bin/swf-quickref.mjs',
-  'bin/swf-readme.mjs',
-  'bin/swf-rules-scan.mjs',
-  'bin/swf-unpushed.mjs',
-  'bin/swf-worktree-clean.mjs',
-  'bin/swf-worktree-remove.mjs',
-  'bin/twg-json.mjs',
-  'bin/upkeep-append.mjs',
-  'bin/upkeep-due.mjs',
-  'bin/upkeep-find-reinvention.mjs',
-  'bin/upkeep-plan.mjs',
-  'bin/upkeep-probe.mjs',
-  'bin/upkeep-prove.mjs',
-  'bin/upkeep-spend.mjs',
-  'hooks/pre-tool-use.mjs',
-  'evals/corrections/run.mjs',
-];
 
 // A script's own tests are `test/<stem>.test.mjs` and `test/<stem>-*.test.mjs`; an eval's stem is its folder. A
 // mention in another script's test doesn't count: it rarely runs this script on empty input.
@@ -179,11 +156,10 @@ test('boundary input: every script entry point has a test for empty or missing i
   };
   const gaps = entryPoints().filter((f) => !tested(f));
   assert.deepEqual(
-    gaps.filter((f) => !BOUNDARY_GAPS.includes(f)),
+    gaps,
     [],
     'Add a test named for empty or missing input (no arguments, an empty file or list, a missing file or field) and, where the script takes a list, one item.',
   );
-  assert.deepEqual(BOUNDARY_GAPS.filter((f) => !gaps.includes(f)), [], 'These now have a boundary test: take them off BOUNDARY_GAPS.');
 });
 
 // A test that only checks a failure exited non-zero passes when it fails for the wrong reason.
@@ -208,4 +184,38 @@ test('exit codes: the non-zero check catches each way of writing it', () => {
   const good = ['assert.equal(r.status, 1);', 'assert.ok(r.stderr.includes("x"))', 'assert.ok(statusLine)', 'assert.equal(r.status, EXIT.usage)'];
   assert.deepEqual(bad.map((l) => nonZeroOnly(l).length), bad.map(() => 1));
   assert.deepEqual(good.flatMap(nonZeroOnly), []);
+});
+
+// Renaming a file the script itself just wrote is replaceFile by hand, without its wait for a reader or its cleanup.
+export function handRolledReplaces(file, source) {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const calls = { writeFileSync: [], renameSync: [] };
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && node.arguments.length) {
+      const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : node.expression.getText();
+      if (Object.hasOwn(calls, callee)) calls[callee].push(node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  const written = new Set(calls.writeFileSync.map((n) => n.getText()));
+  return calls.renameSync.filter((n) => written.has(n.getText())).map((n) => `${file}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`);
+}
+
+// The check can't see a plain writeFileSync onto a state file: the code doesn't say which files are state and which are
+// output.
+test('state files: a script replaces a file through replaceFile, never its own write and rename (#378)', () => {
+  const found = scripts().filter((f) => f !== 'bin/swf-cli.mjs').flatMap((f) => handRolledReplaces(f, read(f)));
+  assert.deepEqual(found, [], 'Write it with replaceFile(file, text) from bin/swf-cli.mjs.');
+});
+
+test('state files: the check catches a write and rename by hand, and leaves other renames alone', () => {
+  const bad = [
+    'const tmp = `${p}.tmp`; writeFileSync(tmp, text); renameSync(tmp, p);',
+    'writeFileSync(`${p}.tmp`, text);\nrenameSync(`${p}.tmp`, p);',
+    'fs.writeFileSync(tmp, text); fs.renameSync(tmp, p);',
+  ];
+  const good = ['replaceFile(p, text);', 'renameSync(p, aside);', 'writeFileSync(out, text);', 'writeFileSync(p, text); renameSync(old, aside);'];
+  assert.deepEqual(bad.map((s) => handRolledReplaces('x.mjs', s).length), bad.map(() => 1));
+  assert.deepEqual(good.flatMap((s) => handRolledReplaces('x.mjs', s)), []);
 });

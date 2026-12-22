@@ -5,7 +5,7 @@
 //   node ~/.claude/swf/bin/upkeep-due.mjs [<repo>...] [--recent]
 //
 // --recent adds the repos sessions on this machine worked in over the last 30 days (swf-review-findings' list).
-// A linked worktree counts as its main checkout, whose ledger home it shares. Exit 1: a bad argument.
+// A linked worktree counts as its main checkout, whose ledger home it shares. Exit 2: a bad argument.
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { dueReason, packageOf } from './upkeep-append.mjs';
@@ -15,7 +15,7 @@ import { recentRepos } from './swf-review-findings.mjs';
 import { norm } from './swf-worktree-owners.mjs';
 import { CatalogHomeError, DUE, catalogHome, mainCheckout, readJsonl, suiteGrowthText } from './upkeep-lib.mjs';
 
-const EXIT = exitTable({ ok: 0, usage: 1 });
+const EXIT = exitTable({ ok: 0, usage: 2 });
 
 export const ENTRY = 'test-purge';
 const USAGE = 'usage: upkeep-due.mjs [<repo>...] [--recent]';

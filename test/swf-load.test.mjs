@@ -260,12 +260,15 @@ test('a corrupt profiles file is moved aside and a new one started; the run stil
   assert.equal(readdirSync(home).filter((f) => f.startsWith('load-profiles.json.bad-')).length, 1);
 });
 
-test('show prints the class and its runs; bad usage exits 2', () => {
+test('show prints the class and its runs; a missing command or empty --repo exits 2 with the usage', () => {
   const repo = profiled(['load: very heavy']);
   const res = runCli(['show', '--repo', repo]);
   assert.equal(res.status, 0, res.stderr);
   const out = JSON.parse(res.stdout);
   assert.deepEqual({ class: out.class, source: out.source, runs: out.runs }, { class: 'very heavy', source: 'profile', runs: [] });
-  assert.equal(runCli(['run', '--repo', repo]).status, 2);
-  assert.equal(runCli(['launch']).status, 2);
+  for (const args of [[], ['launch'], ['run', '--repo', repo], ['run', '--repo', repo, '--'], ['show', '--repo', '']]) {
+    const r = runCli(args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /usage: swf-load\.mjs run/);
+  }
 });

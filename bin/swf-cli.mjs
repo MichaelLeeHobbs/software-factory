@@ -3,7 +3,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // A script's exit codes, one name per code (#358). The numbers are each script's contract with its callers, so the
-// table fixes only that 0 exists and no code means two things; an alias is a second name a caller already uses.
+// table fixes only that 0 exists, no code means two things, and a usage error (`usage`) is never told as anything else:
+// it is 2, or 64 (sysexits' EX_USAGE) in a script whose callers already read 2 as an outcome (#380). An alias is a second
+// name a caller already uses.
 export function exitTable(codes, { aliases = {} } = {}) {
   const byCode = new Map();
   for (const [name, code] of Object.entries(codes)) {
@@ -12,9 +14,11 @@ export function exitTable(codes, { aliases = {} } = {}) {
     byCode.set(code, name);
   }
   if (!byCode.has(0)) throw new Error('an exit table needs a code 0 for success');
+  if ('usage' in codes && ![2, 64].includes(codes.usage)) throw new Error(`usage is ${codes.usage}: make it 2, or 64 when 2 is taken`);
   const table = { ...codes };
   for (const [alias, name] of Object.entries(aliases)) {
     if (!(name in codes)) throw new Error(`exit alias ${alias} names ${name}, which has no code`);
+    if (alias === 'usage' || name === 'usage') throw new Error(`exit alias ${alias} shares the code of ${name}: a usage error needs its own`);
     if (alias in codes) throw new Error(`exit alias ${alias} is already a name with its own code`);
     table[alias] = codes[name];
   }
@@ -56,7 +60,12 @@ const IN_USE = new Set(['EPERM', 'EACCES', 'EBUSY']);
 /** Writes `text` to `file` whole or not at all, waiting up to `waitMs` for a reader to let go; else throws. */
 export function replaceFile(file, text, { waitMs = 2000, rename = renameSync } = {}) {
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
+  try {
+    writeFileSync(tmp, text);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
   const end = Date.now() + waitMs;
   for (let pause = 5; ; pause = Math.min(pause * 2, 100)) {
     try {

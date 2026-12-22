@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { exitTable, globToRegExp, isMain, repoRoot } from './swf-cli.mjs';
 import { CatalogHomeError, catalogCandidates, catalogHome } from './upkeep-lib.mjs';
 
-export const EXIT = exitTable({ ok: 0, refused: 1, usage: 2, ownerYes: 3 }, { aliases: { failed: 'usage' } });
+export const EXIT = exitTable({ ok: 0, refused: 1, usage: 2, ownerYes: 3, failed: 4 });
 
 const BOM = String.fromCharCode(0xfeff);
 const stripBom = (text) => (text.startsWith(BOM) ? text.slice(1) : text);
@@ -431,7 +431,8 @@ export const checkExitCode = (result) => (result.refused.length ? EXIT.refused :
 const USAGE = `usage:
   swf-guard.mjs add --name <name> --path <canonical file> --signature <text> --behaviour <text> [--allow <glob>]... [--repo <dir>]
   swf-guard.mjs check --base <ref> [--repo <dir>]
-check exits 0 when no ruled copy is added, 1 when one is refused, 3 when only the owner's yes can allow one, 2 on an error.`;
+check exits 0 when no ruled copy is added, 1 when one is refused, 3 when only the owner's yes can allow one, 2 on bad
+arguments, 4 on any other error.`;
 
 export function main(argv) {
   const [command, ...rest] = argv;

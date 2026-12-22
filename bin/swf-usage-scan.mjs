@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
-import { exitTable, isMain, localDate } from './swf-cli.mjs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
 import { maintenanceHome } from './swf-config.mjs';
 import { BIG_OUTPUT_CHARS, gitCall, simpleCommands, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, newCall, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
@@ -79,7 +79,7 @@ function resultSize(content) {
   return 0;
 }
 
-const SILENT = new Set(['cd', 'echo', 'export', 'set', 'sleep', 'mkdir']);
+const SILENT = new Set(['cd', 'echo', 'export', 'set', 'sleep', 'mkdir', 'true', 'test', '[', '[[', 'done', 'fi', 'esac', '}']);
 const SEARCHES = new Set(['grep', 'rg', 'egrep', 'Select-String', 'findstr']);
 const gitVerb = (words) => gitCall(words, '')?.verb;
 
@@ -202,6 +202,7 @@ async function scanTranscript(file, since) {
     cwd: null,
     models: {},
     byModel: {},
+    byEffort: {},
     calls: 0,
     dollars: 0,
     unpriced: {},
@@ -261,6 +262,7 @@ async function scanTranscript(file, since) {
       outputs.call(m.model, u);
       s.calls++;
       s.models[m.model] = (s.models[m.model] ?? 0) + 1;
+      if (e.effort) s.byEffort[e.effort] = (s.byEffort[e.effort] ?? 0) + 1;
       const bm = (s.byModel[m.model] ??= { calls: 0, weighted: 0, dollars: 0 });
       bm.calls++;
       bm.weighted += weigh(u);
@@ -453,6 +455,11 @@ export function floorTrend(current, previous) {
 
 const SCAN_FILE = /^\d{4}-\d{2}-\d{2}\.json$/;
 
+export function saveScan(file, result) {
+  mkdirSync(dirname(file), { recursive: true });
+  replaceFile(file, JSON.stringify(result, null, 1));
+}
+
 // The saved scans dated in the `days` days before `today`, oldest first; one that can't be read is left out.
 export function previousScans(dir, today, days = 7) {
   let names;
@@ -633,8 +640,7 @@ if (isMain(import.meta.url)) {
       const result = await scanUsage(opts);
       result.startupFloor.trend = floorTrend(result.startupFloor, previousScans(outDir, localDate()));
       const outFile = join(outDir, `${localDate()}.json`);
-      mkdirSync(outDir, { recursive: true });
-      writeFileSync(outFile, JSON.stringify(result, null, 1));
+      saveScan(outFile, result);
       console.log(renderMarkdown(result, { outFile }));
     } catch (err) {
       console.error(`Scan failed: ${err.message}`);

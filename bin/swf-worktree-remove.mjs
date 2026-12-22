@@ -10,7 +10,7 @@
 // Only a worktree inside <repo>/.claude/worktrees/ that git lists unlocked, and that swf-worktree-clean passes, is
 // touched. --builder is for a builder agent's worktree (issue #223): its untracked and ignored files are scratch and go
 // with it, so only a tracked change keeps it; work inside a submodule shows as one. Prints JSON. Exit 0: removed. Exit 2: kept, `reason`
-// says why. Exit 1: it couldn't check.
+// says why. Exit 1: it couldn't check. Exit 64: bad arguments.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -19,7 +19,7 @@ import { configPath, readConfig } from './swf-config.mjs';
 import { CleanError, worktreeClean } from './swf-worktree-clean.mjs';
 import { isInside, longPath, norm } from './swf-worktree-owners.mjs';
 
-export const EXIT = exitTable({ ok: 0, failed: 1, kept: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT = exitTable({ ok: 0, failed: 1, kept: 2, usage: 64 });
 export const EXIT_KEPT = EXIT.kept;
 
 export class RemoveError extends Error {}
@@ -145,7 +145,7 @@ export function removeWorktree(repo, wt, { builder = false, extra = [], remove =
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env, opts = {}) {
   const builder = argv[0] === '--builder';
   const paths = builder ? argv.slice(1) : argv;
-  if (paths.length !== 2 || paths.some((a) => a.startsWith('--'))) {
+  if (paths.length !== 2 || paths.some((a) => !a || a.startsWith('--'))) {
     err('usage: swf-worktree-remove.mjs [--builder] <repo> <worktree>');
     return EXIT.usage;
   }

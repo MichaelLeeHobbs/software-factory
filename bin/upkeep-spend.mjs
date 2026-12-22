@@ -8,7 +8,7 @@ import { configPath, readConfig, usageLogPath } from './swf-config.mjs';
 import { forEachEntry, newCall } from './swf-transcripts.mjs';
 import { priceCall, WEIGHTS } from './swf-usage-scan.mjs';
 
-const EXIT = exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 const USAGE = `Usage: node upkeep-spend.mjs --since <ISO time> [--until <ISO time>] [--session <id>]...
        [--brief <text>]... [--agent <id>]... [--work <folder>]... [--usage <file>]... [--projects <dir>]

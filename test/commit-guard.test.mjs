@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,7 +7,8 @@ import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { check, commitCall } from '../hooks/commit-guard.mjs';
 import { GUARDS } from '../hooks/pre-tool-use.mjs';
-import { verdictMismatches } from './fixtures/command-variants.mjs';
+import { POWERSHELL_BLOCK_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,7 +46,7 @@ const liveSession = (sessionId, cwd, extra = {}) =>
 function hook(command, { cwd = main, tool = 'Bash', session = 'me' } = {}) {
   const input = JSON.stringify({ hook_event_name: 'PreToolUse', session_id: session, tool_name: tool, tool_input: { command }, cwd });
   const env = { ...process.env, SWF_HOOK_STATE_DIR: stateDir, SWF_HOOK_SESSIONS_DIR: sessionsDir, SWF_HOOK_SKIP_PID_CHECK: '1' };
-  const r = spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', env });
+  const r = runScript(HOOK, [], { input, env });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout) return null;
   const out = JSON.parse(r.stdout).hookSpecificOutput;
@@ -117,11 +118,17 @@ test('a commit in a shared checkout is refused, and a mention passes, however th
   for (const [command, refused] of [['git -c user.name=t commit --message=wip', true], ['git log --grep commit', false], ['git commit --dry-run', false]]) {
     assert.equal(refuses(command), refused, command);
     assert.deepEqual(verdictMismatches(command, isCommit), [], command);
+    assert.deepEqual(verdictMismatches(command, isCommit, { forms: POWERSHELL_BLOCK_FORMS }), [], command);
   }
+  for (const [command, commits] of [
+    ['for d in a b; do git -C $d commit -m x; done', true],
+    ['echo "if true; then git commit -m x; fi"', false],
+    ["cat <<'EOF'\nthen git commit -m x\nEOF", false],
+  ]) assert.equal(isCommit(command), commits, command);
 });
 
 test('the hook fails open on bad input', () => {
-  const r = spawnSync(process.execPath, [HOOK], { input: 'not json', encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+  const r = runScript(HOOK, [], { input: 'not json', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
   assert.match(readFileSync(join(stateDir, 'commit-guard.log'), 'utf8'), /failed open/);

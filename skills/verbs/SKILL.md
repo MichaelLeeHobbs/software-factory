@@ -83,6 +83,22 @@ instead: see [Merging](#merging).
 work is merged and verified counts as finished, and nobody moves it further. Before `close done`, run the
 leftovers step in `~/.claude/swf/on-demand/leftovers.md`.
 
+### Closing a card
+
+Close a card as `done`, by hand or by a `tie` that closes it on merge, only when every request in its
+description and comments is done, or the human dropped it. A small remainder is done now. For any other,
+do one of these:
+
+- `tie` the change as part of the card, not as closing it, and leave the card open with a `comment` saying
+  what is left.
+- `file` one card for the rest, `link` the two, then close.
+
+A request skipped on purpose (it conflicts with an accepted requirement, or needs a product decision) is a
+remainder too: saying so in a change or a report doesn't replace the card.
+
+Failure: a comment on a bug card described a second case of the bug. The change fixed the first, closed the
+card, and mentioned the second in its notes. No open card held it, so nothing brought it back.
+
 ## Host verbs
 
 | Verb | Does | Done when (read back) |
@@ -95,7 +111,7 @@ leftovers step in `~/.claude/swf/on-demand/leftovers.md`.
 | `approve-change <change>` | Approve a change, only where the host requires an approval before merge, and only for a change the human (or a standing yes, see [Merging](#merging)) said to land. Never approve your own change where the host forbids self-approval: report that a reviewer is needed | `read-change` shows your approval at the head commit you meant |
 | `merge-change <change>` | Merge an open, non-draft change you have the go-ahead to merge (see [Merging](#merging)), in the repo's allowed way, only at the head commit that was read, and only when every check has finished green. Refuse when its target is another change's branch that has already merged: retarget it first | `read-change` shows it merged, and its merge commit is an ancestor of the branch the work is meant for (normally the repo's main branch) |
 | `stop-auto-merge <change>` | Turn off auto-merge and take the change out of any merge queue, so nothing merges it without a person. Where the host has neither, say so | `read-change` shows no auto-merge armed and the change not queued |
-| `ci-wait <change>` | Wait for the change's checks with the base profile's `ci wait` command ([Merging](#merging)), `<n>` replaced by the change number, run on its own as one background command: no `cd`, redirect, `echo $?` or polling loop. The exit notification is the result. With `ci wait: none`, there is no CI: say so and skip; a full local run on the head stands in ([the gate](../full-send/references/merge-gate.md#the-gate), item 2) | You hold the final state of every check (pass, fail, stopped) at the head commit you meant |
+| `ci-wait <change>` | Wait for the change's checks with the base profile's `ci wait` command ([Merging](#merging)), `<n>` replaced by the change number, run on its own as one background command: no `cd`, redirect, `echo $?` or polling loop. The exit notification is the result. With `ci wait: none`, there is no CI: say so and skip; the gate's local run on the head stands in ([the gate](../full-send/references/merge-gate.md#the-gate), item 2) | You hold the final state of every check (pass, fail, stopped) at the head commit you meant |
 | `ci-logs <change>` | Get the logs of the failed steps or jobs of the change's latest run | You hold each failed step's name and the log lines around its failure |
 
 ## Merging

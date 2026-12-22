@@ -92,10 +92,12 @@ test('a package folder given as the root still appends to the repo ledger, and t
   assert.equal(existsSync(join(main, 'apps', 'web', '.claude')), false);
 });
 
-test('appends nothing for input that is not one object with its key, a bad entry or package, or two homes', () => {
+test('appends nothing for empty input, input that is not one object with its key, a bad entry or package, or two homes', () => {
   const { main } = checkouts('');
   const refused = [
     [['ledger', '--root', main], `${RECORD}\n${RECORD}\n`, 'not_one_line'],
+    [['ledger', '--root', main], '', 'bad_json'],
+    [['settled', '--root', main, '--entry', 'a'], '\n', 'bad_json'],
     [['ledger', '--root', main], '[1]', 'not_object'],
     [['ledger', '--root', main], '{"skill":', 'bad_json'],
     [['ledger', '--root', main], '{"decision":"x"}', 'missing_field'],

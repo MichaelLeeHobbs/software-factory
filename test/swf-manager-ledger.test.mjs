@@ -16,6 +16,7 @@ import {
   LedgerHeldError,
   ledgerHome,
   LISTING_FALLBACK,
+  managerOwners,
   lookupSession,
   managerName,
   openRows,
@@ -124,6 +125,14 @@ describe('names and slugs', () => {
   });
   test('the global manager is "Manager: global"', () => {
     assert.equal(managerName({ type: 'global', date: DATE, home }).title, 'Manager: global');
+  });
+  test("the managers are the owners of the newest two days' ledgers", () => {
+    createLedger({ type: 'general', owner: 'local_old', date: '2026-12-01', home });
+    createLedger({ type: 'general', owner: 'local_y', date: YESTERDAY, home });
+    createLedger({ type: 'scoped', scope: 'acme', owner: 'local_s', date: DATE, home });
+    createLedger({ type: 'global', owner: 'local_g', date: DATE, home });
+    assert.deepEqual([...managerOwners({ home })].sort(), ['local_g', 'local_s', 'local_y']);
+    assert.deepEqual([...managerOwners({ home: join(home, 'none') })], []);
   });
   test('scopes that would collide with the general or global slugs are refused', () => {
     for (const s of ['general', 'General 2', 'global', 'global 2', '!!!']) assert.throws(() => scopeSlug(s));
@@ -446,7 +455,7 @@ describe('due-picks', () => {
     const bad = cli('due-picks', '--owner', 'local_a', '--now', '2026-12-06T12:00:00Z');
     assert.equal(bad.status, 0, bad.stderr);
     assert.match(bad.stderr, /manager\.pickStandsAfter/);
-    assert.equal(cli('due-picks', '--owner', 'local_a', '--now', 'later').status, 1);
+    assert.equal(cli('due-picks', '--owner', 'local_a', '--now', 'later').status, 64);
   });
 });
 
@@ -548,7 +557,7 @@ describe('looked-up sessions', () => {
     const gone = cli('lookup-session', '--owner', 'local_me', '--role', 'global', '--gone', 'local_x, local_glob1', '--date', DATE);
     assert.equal(gone.status, 0, gone.stderr);
     assert.equal(JSON.parse(gone.stdout).next, LISTING_FALLBACK);
-    assert.equal(cli('record-session', '--owner', 'local_me', '--role', 'global', '--session', 'nope').status, 1);
+    assert.equal(cli('record-session', '--owner', 'local_me', '--role', 'global', '--session', 'nope').status, 64);
   });
 });
 
@@ -577,9 +586,10 @@ describe('CLI', () => {
     assert.deepEqual([out.title, out.path], ['Manager: send it APP-123', join(home, DATE, 'send-it-app-123.md')]);
     assert.deepEqual(parseLedger(readFileSync(out.path, 'utf8')).header, { owner: 'local_s', title: 'Manager: send it APP-123', scope: 'APP-123', type: 'send-it' });
   });
-  test('bad input exits 1 with a message', () => {
+  test('bad input exits 64 with a message, and an owner with no ledger 1', () => {
+    assert.equal(cli('record-session', '--owner', 'local_none', '--role', 'global', '--session', 'local_x').status, 1);
     const r = cli('name', '--type', 'boss');
-    assert.equal(r.status, 1);
+    assert.equal(r.status, 64);
     assert.match(r.stderr, /--type must be one of/);
   });
 });

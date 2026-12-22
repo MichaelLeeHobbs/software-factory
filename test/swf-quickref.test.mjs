@@ -53,6 +53,19 @@ test('an example slash command is the plugin one, and a repeat in another case o
   assert.deepEqual(examplesOf('Use for "/run-plan APP-1", "/swf:help", "full stop", "Full stop."'), ['/swf:run-plan APP-1', '/swf:help', 'full stop']);
 });
 
+test('an empty SKILL.md is named as a problem, and a repo with no skills or a missing skills folder is not read as one with some', () => {
+  const work = mkdtempSync(join(tmpdir(), 'swf-quickref-'));
+  try {
+    assert.throws(() => readSkills(work), /ENOENT/);
+    mkdirSync(join(work, 'skills', 'blank'), { recursive: true });
+    assert.deepEqual(readSkills(work), [], 'a folder with no SKILL.md is no skill');
+    writeFileSync(join(work, 'skills', 'blank', 'SKILL.md'), '');
+    assert.throws(() => build(work), /blank: metadata\.group must be one of .*\n\s+blank: no metadata\.summary/);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test('metadata written as a block is refused, naming the skill', () => {
   assert.throws(() => parseFrontmatter('---\nname: x\nmetadata:\n  summary: >-\n    two\n    lines\n---\n'), /metadata\.summary must be one line/);
   const work = mkdtempSync(join(tmpdir(), 'swf-quickref-'));

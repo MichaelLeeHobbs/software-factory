@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,6 +6,7 @@ import { after, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { pollKind } from '../hooks/poll-guard.mjs';
 import { POWERSHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'poll-guard.mjs');
 const work = mkdtempSync(join(tmpdir(), 'swf-poll-guard-'));
@@ -32,6 +32,10 @@ test('Bash: a while or until loop that sleeps, or a long for loop that does, is 
     'for i in $(seq 1 120); do gh pr checks 12 && break; sleep 30; done',
     'for i in {1..60}; do curl -sf localhost && break; sleep 2; done',
     'for i in 1 2 3; do gh run view 9 && break; sleep 1m; done',
+    'while true; do CI=1 sleep 5; done',
+    "while bash -c 'sleep 5'; do gh run view 99; done",
+    'for i in $(seq 1 40); do case "$s" in *RUNNING*) sleep 15;; *) break;; esac; done',
+    'while (gh pr checks 12); do (sleep 5); done',
   ]) {
     assert.equal(pollKind('Bash', command), 'loop', command);
     assert.deepEqual(verdictMismatches(command, (c) => pollKind('Bash', c)), [], command);
@@ -42,6 +46,35 @@ test("Bash: a sleep then a read of a background task's output file is a poll", (
   for (const command of [`sleep 60 && tail -20 ${TASK}`, `sleep 30; cat "${TASK}"`, `for i in 1 2 3; do sleep 5; tail -5 ${TASK}; done`]) {
     assert.equal(pollKind('Bash', command), 'reread', command);
     assert.deepEqual(verdictMismatches(command, (c) => pollKind('Bash', c)), [], command);
+  }
+});
+
+const ROOM = 'node ~/.claude/swf/bin/swf-capacity.mjs --repo .';
+
+test('a loop or a long sleep around the room check is its own poll, with or without a sleep in the loop', () => {
+  for (const command of [
+    `for i in $(seq 1 60); do ${ROOM} > /dev/null 2>&1 && { echo "gate open after $i"; break; }; sleep 60; done`,
+    `for i in 1 2 3; do ${ROOM} && break; done`,
+    `until ${ROOM}; do sleep 300; done`,
+    `while ! ${ROOM}; do :; done`,
+    `while true; do if ${ROOM}; then break; fi; sleep 30; done`,
+    `sleep 300; ${ROOM}`,
+    `sleep 5m && ${ROOM}`,
+  ]) {
+    assert.equal(pollKind('Bash', command), 'room', command);
+    assert.deepEqual(verdictMismatches(command, (c) => pollKind('Bash', c)), [], command);
+  }
+  for (const command of [
+    `while ($true) { ${ROOM}; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 60 }`,
+    `do { ${ROOM} } until ($LASTEXITCODE -eq 0)`,
+    `foreach ($i in 1..60) { node "$HOME/.claude/swf/bin/swf-capacity.mjs"; Start-Sleep 5 }`,
+    `Start-Sleep -Seconds 300; ${ROOM}`,
+  ]) {
+    assert.equal(pollKind('PowerShell', command), 'room', command);
+  }
+  for (const command of [ROOM, `${ROOM} --wait 60`, `sleep 2; ${ROOM}`, 'for f in *.mjs; do grep -l swf-capacity.mjs "$f"; done', `echo "until ${ROOM}; do sleep 5; done"`]) {
+    assert.equal(pollKind('Bash', command), null, command);
+    assert.equal(pollKind('PowerShell', command), null, command);
   }
 });
 
@@ -56,7 +89,10 @@ test('Bash near misses pass: loops without sleep, sleeps outside a while loop, d
     `tail -20 ${TASK}`,
     `cat ${TASK}; sleep 1`,
     'sleep 1 && cat build.log',
+    '(while true; do ls; done); sleep 1',
+    'case $x in a) sleep 1;; esac',
     'echo "while true; do sleep 1; done"',
+    "while true; do bash -c 'echo hi'; done; sleep 1",
     'git commit -m "until the wait tool lands, no while loops that sleep"',
     "git commit -F - <<'EOF'\nwhile true; do sleep 1; done\nEOF",
     'grep -rn "sleep" src | while read -r l; do echo "$l"; done',
@@ -106,7 +142,7 @@ test('PowerShell near misses pass', () => {
 
 function hook(command, { tool = 'Bash', session = 's1', background } = {}) {
   const input = JSON.stringify({ hook_event_name: 'PreToolUse', session_id: session, tool_name: tool, tool_input: { command, run_in_background: background }, cwd: work });
-  const r = spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+  const r = runScript(HOOK, [], { input, env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.equal(r.status, 0, r.stderr);
   if (!r.stdout) return null;
   const out = JSON.parse(r.stdout).hookSpecificOutput;
@@ -132,8 +168,18 @@ test('a background poll passes: its exit notifies the session', () => {
   assert.equal(hook('until curl -sf localhost:3000; do sleep 2; done', { background: true }), null);
 });
 
+test('a loop around the room check is refused in the background too, once, naming --wait and what to do with an older script', () => {
+  const loop = `for i in $(seq 1 60); do ${ROOM} && break; done`;
+  const reason = hook(loop, { background: true });
+  assert.match(reason, /swf-capacity\.mjs --repo <repo> --wait <minutes>/);
+  assert.match(reason, /exits 2 .* install script/);
+  assert.equal(hook(loop, { background: true }), null, 'the retry passes');
+  assert.ok(hook(`${loop}; true`), 'and in the foreground');
+  assert.equal(hook(`${ROOM} --wait 60`, { background: true }), null);
+});
+
 test('the hook fails open on bad input', () => {
-  const r = spawnSync(process.execPath, [HOOK], { input: 'not json', encoding: 'utf8', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
+  const r = runScript(HOOK, [], { input: 'not json', env: { ...process.env, SWF_HOOK_STATE_DIR: stateDir } });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
   assert.match(readFileSync(join(stateDir, 'poll-guard.log'), 'utf8'), /failed open/);

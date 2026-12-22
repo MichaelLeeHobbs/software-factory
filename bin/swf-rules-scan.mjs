@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { exitTable, isMain, localDate } from './swf-cli.mjs';
@@ -355,10 +355,10 @@ Checks whether sessions read each on-demand rule file (~/.claude/swf/on-demand/<
 before the first tool call that should have sent them there: a dependency command or a
 manifest edit (deps),
 an edit to HTML, CSS or a component file, tests aside (ui), a repo config change
-(repo-config: settings, .gitignore, .mcp.json, plugin installs), a card moved to its finish
-state or a follow-up filed (leftovers: swf-card file, close or review, a Jira transition twg
-reports as Done, Review, Closed or Resolved, a GitHub issue closed, a PR merged with gh,
-swf-change or twg, a card created), a write to a test file (tests), another session
+(repo-config: settings, .gitignore, .mcp.json, plugin installs), a PR opened, a card moved to
+its finish state or a follow-up filed (leftovers: swf-card file, close or review, a Jira
+transition twg reports as Done, Review, Closed or Resolved, a GitHub issue closed, a PR opened
+or merged with gh, swf-change or twg, a card created), a write to a test file (tests), another session
 started (sessions), a subagent
 started to review a change whose brief lacks the repeated-finding checks (review), a
 script that burns CPU on several processes or workers (machine-load), or a first big output
@@ -391,6 +391,7 @@ if (isMain(import.meta.url)) {
     console.log(USAGE);
   } else {
     try {
+      if (!existsSync(opts.projectsDir)) throw new Error(`no projects folder at ${opts.projectsDir}`);
       const outDir = opts.outDir ?? defaultOutDir();
       const result = await scanRules(opts);
       const outFile = join(outDir, `${localDate()}.json`);

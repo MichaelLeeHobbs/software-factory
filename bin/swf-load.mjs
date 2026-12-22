@@ -10,11 +10,11 @@
 // (one file, a rerun) would read light and pull it down. Profiles live in load-profiles.json beside
 // ~/.claude/swf/config.json (or beside the file SWF_CONFIG names).
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { constants, cpus, freemem, totalmem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { exitTable, isMain } from './swf-cli.mjs';
+import { exitTable, isMain, replaceFile } from './swf-cli.mjs';
 import { configPath } from './swf-config.mjs';
 import { git, readProfile } from './swf-profile.mjs';
 import { isAlive, readJson } from './swf-sessions.mjs';
@@ -114,14 +114,14 @@ export function runningSteps(dir, alive = isAlive, now = Date.now()) {
     .filter((s) => s && Number.isInteger(s.pid) && fresh(s) && alive(s.pid));
 }
 
-function registerStep(dir, step) {
+export function registerStep(dir, step) {
   mkdirSync(dir, { recursive: true });
   for (const f of readdirSync(dir).filter((name) => name.endsWith('.json'))) {
     const pid = readJson(join(dir, f))?.pid;
     if (Number.isInteger(pid) && !isAlive(pid)) rmSync(join(dir, f), { force: true });
   }
   const file = join(dir, `${step.pid}.json`);
-  writeFileSync(file, JSON.stringify(step) + '\n');
+  replaceFile(file, JSON.stringify(step) + '\n');
   return file;
 }
 
@@ -149,11 +149,9 @@ export function recordRun(store, key, run) {
   return { ...store, repos: { ...store.repos, [key]: entry } };
 }
 
-// Write then rename, so a reader never sees half a file; two runs finishing together can still lose one run.
+// Two runs finishing together can still lose one run.
 export function writeStore(path, store) {
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(store, null, 2) + '\n');
-  renameSync(tmp, path);
+  replaceFile(path, JSON.stringify(store, null, 2) + '\n');
 }
 
 // Every worktree of a checkout shares the main checkout's key, so runs in any of them teach the same profile.

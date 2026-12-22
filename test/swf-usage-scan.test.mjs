@@ -46,8 +46,8 @@ test('weights tokens, counts a streamed reply once, and skips lines outside the 
   const usage = { input_tokens: 100, cache_creation_input_tokens: 1000, cache_read_input_tokens: 10000, output_tokens: 10 };
   transcript('work-a/s1.jsonl', [
     assistant('old', usage, { at: ago(48) }),
-    assistant('m1', usage),
-    assistant('m1', usage),
+    { ...assistant('m1', usage), effort: 'high' },
+    { ...assistant('m1', usage), effort: 'high' },
     'not json',
     { type: 'user', timestamp: ago(1), message: { content: 'hello' } },
   ]);
@@ -58,6 +58,7 @@ test('weights tokens, counts a streamed reply once, and skips lines outside the 
   assert.equal(g.weighted, 100 + 1250 + 1000 + 50);
   assert.equal(g.main.peakContext, 11100);
   assert.equal(g.main.userMsgs, 1);
+  assert.deepEqual(g.main.byEffort, { high: 1 });
   assert.equal(result.total, g.weighted);
 });
 
@@ -253,6 +254,9 @@ test('a call pattern names the habit: whole or part reads, wide or narrow Greps,
     [shell('S="C:/my notes"; git fetch && git -C ../app diff main'), 'shell: git diff'],
     [shell('sed -n 1,900p a.ts'), 'shell: sed, head, tail'],
     [shell('pnpm test 2>&1 | tail -400'), 'shell: pnpm'],
+    [shell('if [ -f a ]; then pnpm test; fi'), 'shell: pnpm'],
+    [shell('while true; do cat a; done'), 'shell: cat'],
+    ...['while true; do sleep 1; done', 'if test -f a; then echo hi; fi', '{ [[ -f a ]]; }', 'cd a; esac'].map((c) => [shell(c), 'shell: other']),
     [{ name: 'mcp__ccd_session_mgmt__list_sessions', input: {} }, 'list_sessions'],
   ]) assert.equal(callPattern(call), expected, JSON.stringify(call));
 });

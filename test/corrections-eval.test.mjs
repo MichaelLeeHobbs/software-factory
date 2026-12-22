@@ -118,7 +118,7 @@ test('an answer that cannot be read exits 3 with its case id and none of its tex
   }
 });
 
-test('bad arguments, a set or --out inside a git repo, and an unusable set exit 2 before any model call, with nothing written', (t) => {
+test('missing or bad arguments, a set or --out inside a git repo, and an unusable set exit 2 before any model call, with nothing written', (t) => {
   const s = setUp(t);
   const repo = join(s.dir, 'repo');
   mkdirSync(join(repo, '.git'), { recursive: true });
@@ -127,6 +127,7 @@ test('bad arguments, a set or --out inside a git repo, and an unusable set exit 
   writeFileSync(broken, `${jsonl(CASES)}PRIVATE not JSON\n`);
   const ok = ['--out', s.out, '--cap', '1000'];
   for (const [argv, why] of [
+    [[], /needs --out/],
     [['--cap', '1000'], /needs --out/],
     [['--out', s.out], /a whole --cap/],
     [[...ok, '--runs', '0'], /a whole --runs/],
@@ -146,7 +147,7 @@ test('bad arguments, a set or --out inside a git repo, and an unusable set exit 
   assert.deepEqual(readdirSync(repo).sort(), ['.git', 'set.jsonl']);
 });
 
-test('a set is refused for a bad line, named by its number, a repeated id, or a label no case has', () => {
+test('a set is refused when empty, for a bad line, named by its number, a repeated id, or a label no case has', () => {
   const [yes, , no] = CASES;
   assert.deepEqual(parseCases(jsonl([yes, no])), [yes, no]);
   for (const [rows, why] of [
@@ -156,6 +157,7 @@ test('a set is refused for a bad line, named by its number, a repeated id, or a 
     [[yes, { ...no, message: { ...no.message, answers: undefined } }], /line 2 has no usable "message"/],
     [[yes, { ...no, message: { ...no.message, kind: 'peer' } }], /line 2 has no usable "message"/],
     [[yes, { ...no, message: { ...no.message, kind: 'refused' } }], /line 2 has no usable "message"/],
+    [[], /no case with "correction": true/],
     [[yes], /no case with "correction": false/],
     [[no], /no case with "correction": true/],
   ])

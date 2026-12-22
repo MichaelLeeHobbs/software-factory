@@ -542,20 +542,20 @@ test('a subagent entry with no time that repeats another is written once, and on
   assert.deepEqual(labelled(page).map(([, t]) => t), ['Build it', 'file_path: tidy.mjs', 'file_path: tidy.mjs', 'command: ls']);
 });
 
-test('an unknown subagent fails and writes nothing', () => {
+test('an unknown subagent fails, a malformed id is a usage error, and neither writes anything', () => {
   const w = withAgents({ aa: [unsigned('Build it')] });
-  for (const id of ['zz', '../agent-aa']) {
+  for (const [id, code] of [['zz', 1], ['../agent-aa', 64]]) {
     const r = run(w, '--session', SESSION, '--agent', id, '--out', w.out);
-    assert.equal(r.code, 1, id);
+    assert.equal(r.code, code, id);
     assert.match(r.stderr, /subagent/, id);
   }
   assert.equal(existsSync(w.out), false);
 });
 
-test('an unknown session fails and writes nothing', () => {
+test('an unknown session fails, a malformed id is a usage error, and neither writes anything', () => {
   const w = world();
-  for (const id of ['local_nope', 'cli-nope', '../cli-a']) {
-    assert.equal(run(w, '--session', id, '--out', w.out).code, 1, id);
+  for (const [id, code] of [['local_nope', 1], ['cli-nope', 1], ['../cli-a', 64]]) {
+    assert.equal(run(w, '--session', id, '--out', w.out).code, code, id);
     assert.equal(existsSync(w.out), false, id);
   }
 });
@@ -762,7 +762,7 @@ test('a long assistant text is cut in its middle, with its start, its end and th
 
 test('a pattern that is not a regular expression is said plainly', () => {
   const r = run(world(), '--list', '--days', '30', '--calls', 'tidy(');
-  assert.equal(r.code, 1);
+  assert.equal(r.code, 64);
   assert.match(r.stderr, /--calls is not a valid regular expression: .*tidy\(/);
 });
 
@@ -772,7 +772,7 @@ test('a missing value, an unknown argument, a bad --days or --since, or --human 
   const conflicts = [['--human'], [...typed, '--out', w.out], [...typed, '--agent', 'aa'], [...typed, '--list', '--skill', 'x', '--days', '30'], [...typed, '--since', 'yesterday-ish'], ['--session', SESSION, '--out', w.out, '--since', '2026-12-01']];
   for (const args of [['--session', SESSION], ['--out', w.out], ['--list', '--skill', 'x'], ['--list', '--days', '30'], ['--list', '--skill', 'x', '--days', '0'], ['--verbose'], ...conflicts]) {
     const r = run(w, ...args);
-    assert.equal(r.code, 1, args.join(' '));
+    assert.equal(r.code, 64, args.join(' '));
     assert.match(r.stderr, /usage:/, args.join(' '));
   }
 });

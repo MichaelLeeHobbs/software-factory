@@ -32,6 +32,10 @@ only, never the application.
 The stage commands call the model through `bin/swf-model.mjs`, one stage at a time; you start no workers
 for steps 2 to 5 and hold only each stage's summary line. Tiers: describe `sonnet`; map and group's model
 split `opus`; judge the tier `judge` chooses once per repo ([JUDGE.md](find-reinvention/JUDGE.md)).
+These are the tool's own, since stored answers are kept by tier, and `swf-model.mjs` passes no effort.
+The owner's limits still hold: before the first stage, run
+`node ~/.claude/swf/bin/swf-model-pick.mjs triage --cell <model>` for each. When it prints another model,
+pass that one to `describe`, `map` or `group` as `--model`; for `judge`, stop and ask the owner.
 
 **No fallback.** When the preflight at `init`, or any later stage, says needs setup or stopped (exit 10 to
 16, swf-model's line on stderr), the run stops there. Never describe, map or judge with harness workers

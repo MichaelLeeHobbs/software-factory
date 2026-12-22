@@ -127,7 +127,7 @@ test('export refuses a target inside the repo, a non-empty target and an unknown
   ];
   for (const [args, reason] of cases) {
     const r = run(args);
-    assert.deepEqual([r.exit, r.out.t, r.out.reason], [2, 'error', reason], args.join(' '));
+    assert.deepEqual([r.exit, r.out.t, r.out.reason], [reason === 'usage' ? 2 : 3, 'error', reason], args.join(' '));
   }
   assert.equal(readFileSync(join(full, 'x.txt'), 'utf8'), 'x\n');
   assert.equal(existsSync(join(root, 'out')), false);

@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,6 +7,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ledgerText } from '../bin/swf-manager-ledger.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
+import { runScript } from './fixtures/run-script.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hook = join(root, 'hooks', 'manager-archive-guard.mjs');
@@ -52,7 +52,7 @@ const run = (env, { toolName = TOOL, sessionId = MANAGER, raw, transcript } = {}
   const input =
     raw ??
     JSON.stringify({ session_id: CLI, transcript_path: transcriptPath, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: { session_id: sessionId } });
-  const result = spawnSync(process.execPath, [hook], {
+  const result = runScript(hook, [], {
     input,
     env: {
       ...process.env,
@@ -62,7 +62,6 @@ const run = (env, { toolName = TOOL, sessionId = MANAGER, raw, transcript } = {}
       SWF_HOOK_SKIP_PID_CHECK: '1',
       SWF_HOOK_STATE_DIR: join(env.dir, 'state'),
     },
-    encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');

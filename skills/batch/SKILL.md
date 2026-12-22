@@ -64,10 +64,10 @@ Cards that fail the test go to `swf:triage-card` (unclear or risky) or `swf:shap
 
 - **One builder per card**, or per group of cards that share files (built one after another on their own branches). Brief each with run-plan's [builder brief](../run-plan/references/builder-brief.md): the card's acceptance lines, the files it owns, the conventions sheet, for UI work its UI step (brief item 5), and the [isolated agent rules](../run-plan/references/isolated-agent-rules.md#the-block). Builders write tests but don't run them (brief item 7), and never touch a file the profile's `generated:` lines name.
 - **Where builders work:** `builders: isolated` (the default), each in a worktree the Agent tool makes ([builder worktrees](../run-plan/references/isolated-agent-rules.md#builder-worktrees)); `builders: shared`, all in your worktree on disjoint files, committed by you ([shared-worktree.md](../run-plan/references/shared-worktree.md)).
-- **Model:** each builder's by the [model rule](../run-plan/references/builder-brief.md) for a batch card: `sonnet` by default, `opus` for a card the rule puts there. The review runs on the strongest model.
+- **Model and effort:** each builder's by the [model rule](../run-plan/references/builder-brief.md#model-and-effort) for a batch card. The review runs on the `review` job's pick.
 - **How many at once:** the profile's [`max builders`](../../docs/profile.md#keys). Isolated builders: start the next when one returns. Shared builders run wave by wave ([shared-worktree.md](../run-plan/references/shared-worktree.md)).
 - **Wait idle.** An interim notice that a builder is still running gets no turn of work.
-- **Escalate a stuck builder** as run-plan step 4 says: the same error after two honest tries, or it asks for help; the next model up continues on the same branch. Note each escalation for the PR.
+- **Escalate a stuck builder** as run-plan step 4 says: the same error after two honest tries, or it asks for help; the next step up continues on the same branch. Note each escalation for the PR.
 
 ## 4. Integrate
 
@@ -80,7 +80,7 @@ Read each card's diff, merge it into the batch with `--no-ff`, and send wrong wo
 As [branches.md](references/branches.md#one-review-one-test-run-one-pr) says: the base profile's `review:` step once over the batch diff, every fix made by the owning card's builder on its branch; one test run on the batch through `node ~/.claude/swf/bin/swf-load.mjs run -- "<command>"`, redirected to a file with the exit status recorded; the profile's `verify:` step per card on `seed data:`; one PR whose title lists every card key, with per-card evidence.
 
 - A card whose change can't be seen until it's in production ("not observable in prod yet") is reported as **not verified**, with what will show it, never as verified.
-- With `ci wait: none`, the full local run on the final head is the CI.
+- With `ci wait: none`, the local run on the final head is the CI ([the gate](../full-send/references/merge-gate.md#the-gate), item 2).
 
 ## 6. Merge and close out
 

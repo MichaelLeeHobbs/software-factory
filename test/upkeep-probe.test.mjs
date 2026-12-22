@@ -242,10 +242,30 @@ test('workspace globs match the manifest path: * stays in one folder, ** crosses
   assert.deepEqual(workspacePackages(deep), ['libs', 'libs/a/b']);
 });
 
-test('the CLI refuses an entry that is not package-scope', () => {
-  const r = runScript(CLI, [monorepo(), '--entry', 'debt-ledger']);
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /no probe for debt-ledger/);
+test('the CLI refuses a missing repo, missing candidates flags and an entry that is not package-scope', () => {
+  for (const [args, why] of [
+    [[], /^give one repo folder/],
+    [[''], /^ is not a folder/],
+    [['candidates'], /^give --root and --entry/],
+    [[monorepo(), '--entry', 'debt-ledger'], /^no probe for debt-ledger/],
+  ]) {
+    const r = runScript(CLI, args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, why);
+  }
+});
+
+test('the CLI exits 1, not the usage 2, when it cannot write its work folder', () => {
+  const root = repo({ 'notes.txt': 'a file, where the work folder should be' });
+  const r = runScript(CLI, ['candidates', '--root', root, '--entry', 'triage-todos', '--work', join(root, 'notes.txt')]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /notes\.txt/);
+});
+
+test('no entry applies to an empty repo folder', () => {
+  const rows = probeRepo(repo({}));
+  assert.ok(rows.length > 0);
+  assert.deepEqual(rows.filter((r) => r.applies || r.scope !== '.'), []);
 });
 
 test('the CLI prints one JSON line per entry and package', () => {

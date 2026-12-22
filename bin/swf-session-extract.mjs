@@ -19,7 +19,7 @@
 // input matches the regex (any case, ^ and $ at each line). It is tried on each field's value alone, and on the whole
 // input with a `field: value` line for each. The session running the search is left out.
 // Exit 0: done, or --check-out is outside every git repo. Exit 2: --out or --check-out is inside one, or can't be
-// shown not to be; nothing was written. Exit 1: anything else, such as an unknown session.
+// shown not to be; nothing was written. Exit 64: bad arguments. Exit 1: anything else, such as an unknown session.
 import { lstatSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -31,7 +31,7 @@ import { asUserEntry, blocks, forEachEntry, isHandback, isOwnText, isTool, peerS
 export class ExtractError extends Error {}
 class ExtractUsageError extends ExtractError {}
 
-export const EXIT = exitTable({ ok: 0, failed: 1, inRepo: 2 }, { aliases: { usage: 'failed' } });
+export const EXIT = exitTable({ ok: 0, failed: 1, inRepo: 2, usage: 64 });
 export const EXIT_IN_REPO = EXIT.inRepo;
 
 const USAGE = `usage:
@@ -491,10 +491,8 @@ const page = (title, intro, items) =>
 export const TYPED_KINDS = ['human', 'command', 'answer', 'refused', 'stopped'];
 const ANSWERS_CAP = 4000;
 
-const cutMiddle = (text) => {
-  const half = ANSWERS_CAP / 2;
-  return text.length > ANSWERS_CAP ? `${text.slice(0, half)}\n[${text.length - ANSWERS_CAP} characters cut]\n${text.slice(-half)}` : text;
-};
+export const cutMiddle = (text, head, tail, mark = (dropped) => `\n[${dropped} characters cut]\n`) =>
+  text.length > head + tail ? `${text.slice(0, head)}${mark(text.length - head - tail)}${text.slice(-tail)}` : text;
 
 // A reader's items as the messages the human typed after `since` (a time in ms): `{ at, kind, tool?, queued?, text,
 // answers, asked? }`. `answers` is the last assistant text since the message before it, '' when there is none, and
@@ -510,7 +508,7 @@ export function humanMessages(items, since = -Infinity) {
     if (i.kind === 'sent' && i.tool === 'wrap_up' && !i.failed) asked = i.text;
     if (!TYPED_KINDS.includes(i.kind) || i.untyped) continue;
     if (!(time <= since)) {
-      messages.push({ at: i.at, kind: i.kind, ...(i.tool && { tool: i.tool }), ...(i.queued && { queued: true }), text: i.text, answers: cutMiddle(answers), ...(asked && { asked }) });
+      messages.push({ at: i.at, kind: i.kind, ...(i.tool && { tool: i.tool }), ...(i.queued && { queued: true }), text: i.text, answers: cutMiddle(answers, ANSWERS_CAP / 2, ANSWERS_CAP / 2), ...(asked && { asked }) });
     }
     answers = '';
     asked = undefined;
@@ -531,7 +529,7 @@ const relayedNote = (items) => {
   return numbers.length ? ` ${numbers.length} message(s) came from other sessions and can relay the human's words, so read these in briefs.md: ${numbers.join(', ')}.` : '';
 };
 
-const cliIds = (record) => [...new Set([...(record.priorCliSessionIds ?? []), record.lastAssistantCliSessionId, record.cliSessionId].filter(Boolean))];
+export const cliIds = (record) => [...new Set([...(record.priorCliSessionIds ?? []), record.lastAssistantCliSessionId, record.cliSessionId].filter(Boolean))];
 
 // A record's transcripts, oldest first, and the ids that have none on disk.
 export function sessionTranscripts(ids, projectsDir) {

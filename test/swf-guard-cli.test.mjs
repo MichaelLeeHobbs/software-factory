@@ -215,10 +215,10 @@ test('an unreadable rule line is reported and skipped', () => {
   assert.match(r.out, /skipped rule line 1 of \.claude\/clean-code\/guard\/rules\.jsonl at main: not JSON/);
 });
 
-test('a base that does not exist, or a missing --base, is an error with exit 2', () => {
+test('a base that does not exist exits 4, and a missing --base 2', () => {
   const repo = fixture();
   const bad = cli(repo, 'check', '--base', 'no-such-branch');
-  assert.equal(bad.code, 2);
+  assert.equal(bad.code, 4);
   assert.match(bad.err, /swf-guard: git merge-base no-such-branch HEAD failed/);
   const missing = cli(repo, 'check');
   assert.equal(missing.code, 2);
@@ -252,7 +252,7 @@ test('add refuses a second rule for a name, a path that does not declare it, and
   const repo = fixture();
   assert.match(cli(repo, ...ADD).err, /already has a rule for `formatDate`; change that line instead/);
   const notThere = cli(repo, 'add', '--name', 'parseDate', '--path', 'src/a.ts', '--signature', 's', '--behaviour', 'b');
-  assert.equal(notThere.code, 2);
+  assert.equal(notThere.code, 4);
   assert.match(notThere.err, /src\/a\.ts does not declare `parseDate`/);
   const badPath = cli(repo, 'add', '--name', 'parseDate', '--path', './src/a.ts', '--signature', 's', '--behaviour', 'b');
   assert.match(badPath.err, /starts with `\/` or `\.\/`/);
@@ -261,11 +261,11 @@ test('add refuses a second rule for a name, a path that does not declare it, and
   assert.equal(readFileSync(join(repo, RULES), 'utf8'), JSON.stringify(RULE) + '\n');
 });
 
-test('outside a git repo the commands are an error with exit 2', () => {
+test('outside a git repo the commands are an error with exit 4', () => {
   const dir = mkdtempSync(join(tmpdir(), 'swf-guard-nogit-'));
   try {
     const r = cli(dir, 'check', '--base', 'main');
-    assert.equal(r.code, 2);
+    assert.equal(r.code, 4);
     assert.match(r.err, /is not inside a git repo/);
   } finally {
     rmSync(dir, { recursive: true, force: true });

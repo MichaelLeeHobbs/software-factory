@@ -45,7 +45,7 @@ sorted by how much of their attention each card needs.
 
 `read` each card's description, comments, links and parent, and give it a provisional tier, a size (S, M,
 L), a one-line reason and any open questions with defaults. With more than about ten cards, fan out
-read-only subagents on a cheaper model, about ten cards each. Each brief carries the tier table below, the
+read-only subagents on the `triage` job's pick, about ten cards each. Each brief carries the tier table below, the
 risk flags copied from the merge gate file's Risk flags section, the conventions sheet, "Read-only: no card
 writes, no repository changes", and its own scratch folder.
 

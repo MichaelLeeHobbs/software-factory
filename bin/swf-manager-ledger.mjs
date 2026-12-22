@@ -11,7 +11,8 @@
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs record-session --owner <session id> --role <role> --session <id> [--title <t>]
 //   node ~/.claude/swf/bin/swf-manager-ledger.mjs lookup-session --owner <session id> --role <role> [--gone <id>[,<id>…]] [--date D]
 //
-// Prints JSON. Exit 1: bad input or a ledger that can't be written. Exit 2 (can-archive): open rows remain.
+// Prints JSON. Exit 1: a ledger that isn't there, or can't be read or written. Exit 2 (can-archive): open rows remain.
+// Exit 64: bad input.
 // Exit 3 (create --type global): another owner holds today's global ledger; prints { held: [{ path, slug, owner }] }.
 // Config: manager.ledgerHome and (due-picks) manager.pickStandsAfter in ~/.claude/swf/config.json (or the file in env SWF_CONFIG).
 import { createHash } from 'node:crypto';
@@ -19,10 +20,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { configPath, expandHome, readConfig } from './swf-config.mjs';
-import { exitTable, isMain, localDate } from './swf-cli.mjs';
+import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
 
 export const TYPES = ['general', 'scoped', 'send-it', 'global'];
-export const EXIT = exitTable({ ok: 0, failed: 1, openRows: 2, ledgerHeld: 3 }, { aliases: { usage: 'failed' } });
+export const EXIT = exitTable({ ok: 0, failed: 1, openRows: 2, ledgerHeld: 3, usage: 64 });
 export const EXIT_OPEN_ROWS = EXIT.openRows;
 export const EXIT_LEDGER_HELD = EXIT.ledgerHeld;
 const CLOSED_STATE = /^(closed|handed over|handed off)\b/i;
@@ -144,9 +145,9 @@ function createGlobal({ owner, date, home, takeOver }) {
     .sort((a, b) => number(a) - number(b));
   if (takeOver) {
     const target = held.find((l) => l.header.owner === takeOver || l.slug === takeOver);
-    if (!target) throw new UsageError(`No global ledger for ${date} is held by ${takeOver}.`);
+    if (!target) throw new Error(`No global ledger for ${date} is held by ${takeOver}.`);
     const fresh = ledgerText({ ...name, slug: target.slug, owner, date });
-    writeFileSync(target.path, withOwner(readFileSync(target.path, 'utf8'), owner, fresh));
+    replaceFile(target.path, withOwner(readFileSync(target.path, 'utf8'), owner, fresh));
     return { ...name, slug: target.slug, path: target.path, created: false, tookOverFrom: takeOver };
   }
   if (held.length) throw new LedgerHeldError(held.map((l) => ({ path: l.path, slug: l.slug, owner: l.header.owner ?? null })));
@@ -280,10 +281,20 @@ export function findLedgers({ home, owner }) {
   return dateFolders(home).flatMap((d) => readLedgers(join(home, d), d).filter((l) => l.header.owner === owner));
 }
 
+// The session ids that own a ledger in the newest `days` date folders. Two, since a manager reopens
+// yesterday's file after midnight.
+export function managerOwners({ home, days = 2 }) {
+  const owners = new Set();
+  for (const d of dateFolders(home).slice(-days)) {
+    for (const l of readLedgers(join(home, d), d)) if (l.header.owner) owners.add(l.header.owner);
+  }
+  return owners;
+}
+
 export function archiveCheck({ home, owner, ledger }) {
   let ledgers;
   if (ledger) {
-    if (!existsSync(ledger)) throw new UsageError(`No ledger at ${ledger}.`);
+    if (!existsSync(ledger)) throw new Error(`No ledger at ${ledger}.`);
     ledgers = [{ path: ledger, ...parseLedger(readFileSync(ledger, 'utf8')) }];
   } else if (owner) {
     ledgers = findLedgers({ home, owner });
@@ -319,7 +330,7 @@ export function closeAsk({ home, owner, ask, how, time }) {
   const reason = String(how ?? '').replace(/\s+/g, ' ').trim();
   if (!CLOSED_HOW.test(reason)) throw new UsageError('--how must start "answered via <where>" or "superseded by <card or PR>".');
   const ledger = findLedgers({ home, owner }).at(-1);
-  if (!ledger) throw new UsageError(`No ledger is owned by ${owner}.`);
+  if (!ledger) throw new Error(`No ledger is owned by ${owner}.`);
   const text = readFileSync(ledger.path, 'utf8');
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const line = `- ${time} closed ${ask}: ${reason}`;
@@ -333,7 +344,7 @@ export function closeAsk({ home, owner, ask, how, time }) {
     while (end > heading + 1 && !lines[end - 1].trim()) end--;
     lines.splice(end, 0, ...(end === heading + 1 ? ['', line] : [line]));
   }
-  writeFileSync(ledger.path, lines.join(eol) + eol);
+  replaceFile(ledger.path, lines.join(eol) + eol);
   return { path: ledger.path, ask, line };
 }
 
@@ -365,13 +376,13 @@ function writeSessions(path, sessions) {
     else lines.splice(end, 0, ...block);
   }
   while (!lines.at(-1)?.trim()) lines.pop();
-  writeFileSync(path, lines.join(eol) + eol);
+  replaceFile(path, lines.join(eol) + eol);
 }
 
 function ownLedger(home, owner) {
   if (!owner) throw new UsageError('--owner <session id> is required.');
   const ledger = findLedgers({ home, owner }).at(-1);
-  if (!ledger) throw new UsageError(`No ledger is owned by ${owner}.`);
+  if (!ledger) throw new Error(`No ledger is owned by ${owner}.`);
   return ledger;
 }
 
@@ -465,7 +476,7 @@ export function duePicks({ home, owner, config, now }) {
   if (!owner) throw new UsageError('--owner <session id> is required.');
   const after = pickStandsAfter(config);
   const ledger = findLedgers({ home, owner }).at(-1);
-  if (!ledger) throw new UsageError(`No ledger is owned by ${owner}.`);
+  if (!ledger) throw new Error(`No ledger is owned by ${owner}.`);
   const result = { path: ledger.path, pickStandsAfter: after.setting, due: [], badMarks: [] };
   if (after.warning) result.warning = after.warning;
   if (after.ms === null) return result;

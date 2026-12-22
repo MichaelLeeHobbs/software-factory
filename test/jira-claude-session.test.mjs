@@ -88,11 +88,14 @@ describe('add and remove', () => {
     assert.deepEqual(ctx.state().fields['APP-1'].customfield_2, ['local_abc']);
   });
 
-  it('refuses a session title passed in place of an id', () => {
+  it('refuses a missing or empty id, and a session title in its place, before any twg call', () => {
     ctx = fakeTwgEnv({ fields: {} });
-    const r = run(['add', 'APP-1', 'Fix the login page', '--field', F]);
-    assert.equal(r.status, 2);
-    assert.match(r.stderr, /Usage/);
+    for (const args of [[], ['add'], ['add', 'APP-1'], ['add', 'APP-1', ''], ['add', 'APP-1', 'Fix the login page', '--field', F]]) {
+      const r = run(args);
+      assert.equal(r.status, 2, args.join(' '));
+      assert.match(r.stderr, /Usage/);
+    }
+    assert.equal(ctx.state().log, undefined);
   });
 });
 

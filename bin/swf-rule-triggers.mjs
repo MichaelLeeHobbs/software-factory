@@ -18,23 +18,182 @@ export const slash = (p) => p.replace(/\\/g, '/');
 export const isTestPath = (p) => Boolean(p) && TEST_PATHS.some((re) => re.test(slash(p)));
 export const isUiPath = (p) => Boolean(p) && UI_EXT.test(p) && !isTestPath(p);
 
-// Words of each simple command. Quotes are honoured, so an operator inside a quoted string doesn't split it,
-// and redirects (`2>&1`, `> out.txt`) are dropped so they never read as arguments.
-function commandSegments(command) {
-  const segments = [[]];
-  const tokens = command.match(/"(?:[^"\\]|\\.)*"?|'[^']*'?|&&|\|\||[;|\n]|(?:[^\s"';|&]|&(?!&))+/g) ?? [];
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    if (['&&', '||', ';', '|', '\n'].includes(tok)) segments.push([]);
-    else if (/^[\d*&]?[<>]+$/.test(tok)) {
-      if (!['&&', '||', ';', '|', '\n'].includes(tokens[i + 1])) i++;
-    }
-    else if (!/^[^"']*[<>]/.test(tok)) segments.at(-1).push(tok);
+const unquote = (w) => w.replace(/^(["'])([\s\S]*)\1?$/, '$2').replace(/^["']|["']$/g, '');
+
+const SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', 'time', '!']);
+const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
+const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card', 'swf-change.mjs': 'swf-change' };
+export const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
+
+// `A="x y"` is two tokens, `A=` and the value, which must not read as a word of the command.
+const isQuotedValue = (tokens, i) => i > 0 && /^[A-Za-z_]\w*=$/.test(tokens[i - 1]) && /^["']/.test(tokens[i]);
+
+// A segment's tokens as unquoted words, past the shell keywords, env settings and wrappers before its program.
+function pastPrefix(tokens) {
+  let words = tokens.flatMap((w, i) => (isQuotedValue(tokens, i) ? [] : [unquote(w)]));
+  const keywords = [];
+  for (;;) {
+    if (SHELL_KEYWORDS.has(words[0])) {
+      const [keyword] = words;
+      keywords.push(keyword);
+      words = words.slice(1);
+      if (keyword === 'time') while (words[0]?.startsWith('-')) words = words.slice(1);
+    } else if (/^[A-Za-z_]\w*=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
+    else if (words[0] === 'timeout') {
+      words = words.slice(1);
+      while (words[0]?.startsWith('-')) words = words.slice(1);
+      if (/^\d/.test(words[0] ?? '')) words = words.slice(1);
+    } else if (toolName(words[0] ?? '') === 'node' && CLI_SCRIPTS[toolName(words[1] ?? '')]) words = [CLI_SCRIPTS[toolName(words[1])], ...words.slice(2)];
+    else return { keywords, words };
   }
-  return segments;
 }
 
-const unquote = (w) => w.replace(/^(["'])([\s\S]*)\1?$/, '$2').replace(/^["']|["']$/g, '');
+const TOKEN = /"(?:[^"\\]|\\.)*"?|'[^']*'?|&&|\|\||;;&?|;&(?!&)|[;|\n(){}]|(?:\\[(){}]|[^\s"';|&(){}]|&(?!&))+/g;
+const OPERATOR = /^(?:&&|\|\||;;?&?|\||\n)$/;
+const FUNCTION_NAME = /^[\w.:-]+$/;
+// PowerShell: what takes a block after its parentheses, what takes one directly, and a cmdlet that runs a script block.
+const TAKES_PARENS = /^(?:if|elseif|for|foreach|while|until|switch|function)(?=\(|$)/i;
+const TAKES_BLOCK = /^(?:try|catch|finally|function|filter|trap|begin|process|end|%|\?)$/i;
+// Enough tokens to tell a command's program; reading them all at each parenthesis is quadratic.
+const HEAD = 20;
+const CMDLET = /^(?!Write-)[A-Za-z]+-[A-Za-z]+$/i;
+
+// The tokens of each simple command, and the innermost subshell around it (`scope`, linked to its `parent`: a `cd`
+// inside one ends with it). Quotes are honoured, so an operator inside a quoted string doesn't split it, and
+// redirects (`2>&1`, `> out.txt`) are dropped so they never read as arguments. A parenthesis or brace splits only where
+// the shell would run what it holds; in `$(...)`, `((i++))`, `stash@{0}` or `{a,b}` it stays part of the word.
+function commandSegments(command, outer) {
+  const segments = [{ tokens: [], scope: outer }];
+  const open = [];
+  let tokens = segments[0].tokens;
+  let word = '';
+  let end = 0;
+  let isTarget = false; // the next token is a redirect's target
+  let blockNext = false; // a brace here opens a block
+  let definesFunction = false;
+
+  const innermost = () => open.findLast((o) => o.scope)?.scope ?? outer;
+  const split = () => {
+    tokens = [];
+    isTarget = false;
+    segments.push({ tokens, scope: innermost() });
+  };
+  const add = (tok) => {
+    if (isTarget) isTarget = false;
+    else if (/^[\d*&]?[<>]+$/.test(tok)) isTarget = true;
+    else if (!/^[^"']*[<>]/.test(tok)) tokens.push(tok);
+  };
+  const lastOpen = (type) => open.findLastIndex((o) => o.type === type);
+  const flush = () => {
+    if (!word) return;
+    const tok = word;
+    word = '';
+    add(tok);
+    if (tok === 'esac' && tokens.length === 1 && lastOpen('case') >= 0) {
+      open.length = lastOpen('case');
+      segments.pop();
+      split();
+    } else if (tok === 'in' && tokens.includes('case')) {
+      const { words } = pastPrefix(tokens.slice(0, HEAD));
+      if (words[0] !== 'case' || words.length < 3) return;
+      open.push({ type: 'case', pattern: { depth: 0, begun: false, comment: false } });
+      split();
+    }
+  };
+  const readPattern = (tok, adjacent) => {
+    const arm = open.at(-1);
+    const { pattern } = arm;
+    if (tok === '\n') pattern.comment = false;
+    else if (pattern.comment) return;
+    else if (tok.startsWith('#') && !adjacent) pattern.comment = true;
+    else if (tok === 'esac' && !pattern.begun) {
+      open.pop();
+      split();
+    } else if (tok === ')' && !pattern.depth) {
+      arm.pattern = null;
+      split();
+    } else {
+      if (tok === ')') pattern.depth--;
+      else if (tok === '(' && pattern.begun) pattern.depth++;
+      pattern.begun = true;
+    }
+  };
+  const words = () => {
+    const head = tokens.slice(0, HEAD);
+    return pastPrefix(word ? [...head, word] : head).words;
+  };
+  const atStart = () => (!word || SHELL_KEYWORDS.has(word)) && !isTarget && !words().length;
+  const openGroup = (type, more) => {
+    flush();
+    open.push({ type, group: true, ...more });
+    split();
+  };
+  const keep = (tok) => {
+    if (tok === '(' || tok === '{') open.push({ type: tok, beforeBlock: TAKES_PARENS.test(tokens[0] ?? word) });
+    word += tok;
+  };
+  const opensBlock = (at, expected) => {
+    const rest = command.slice(at, at + 200);
+    if (/^\{[^\s{}]*(?:,|\.\.)[^\s{}]*\}/.test(rest)) return false;
+    if (expected) return true;
+    if (atStart()) return word !== '' || tokens.length > 0 || /^\{\s/.test(rest);
+    if (!word && open.at(-1)?.arms) return true;
+    const [head, ...args] = words();
+    if (word && args.length) return false;
+    return TAKES_BLOCK.test(head) || (CMDLET.test(head) && !/^\{\s*\}/.test(rest));
+  };
+
+  for (const { 0: tok, index } of command.matchAll(TOKEN)) {
+    const adjacent = index === end;
+    end = index + tok.length;
+    if (!adjacent || OPERATOR.test(tok) || /^["']/.test(tok)) flush();
+    if (open.at(-1)?.pattern) {
+      readPattern(tok, adjacent);
+      continue;
+    }
+    const expected = blockNext;
+    blockNext = false;
+    if (OPERATOR.test(tok)) {
+      if (tok.length > 1 && tok[0] === ';' && lastOpen('case') >= 0) {
+        open.length = lastOpen('case') + 1;
+        open[open.length - 1] = { type: 'case', pattern: { depth: 0, begun: false, comment: false } };
+      }
+      split();
+    } else if (/^["']/.test(tok)) add(tok);
+    else if (tok === '(') {
+      const named = words();
+      if (/^\(\s*\)/.test(command.slice(index, index + 20)) && FUNCTION_NAME.test(named.at(-1) ?? '') && (named.length === 1 || (named.length === 2 && named[0] === 'function'))) {
+        word = '';
+        tokens.length = 0;
+        definesFunction = true;
+      } else if (atStart() && command[end] !== '(') openGroup('(', { scope: { parent: innermost() } });
+      else {
+        if (atStart()) flush();
+        keep(tok);
+      }
+    } else if (tok === ')' && definesFunction) blockNext = true;
+    else if (tok === '{' && opensBlock(index, expected)) {
+      const head = (tokens[0] ?? word).toLowerCase();
+      openGroup('{', { arms: head.startsWith('switch') });
+      definesFunction = false;
+    } else if (tok === ')' || tok === '}') {
+      const at = lastOpen(tok === ')' ? '(' : '{');
+      if (at >= 0 && open[at].group) {
+        flush();
+        open.length = at;
+        split();
+        blockNext = tok === ')';
+      } else {
+        keep(tok);
+        blockNext = tok === ')' && Boolean(open[at]?.beforeBlock);
+        if (at >= 0) open.length = at;
+      }
+    } else keep(tok);
+    if (tok !== '(' && tok !== ')' && tok !== '\n') definesFunction = false;
+  }
+  flush();
+  return segments;
+}
 
 const DEP_ADD = new Set(['add', 'remove', 'rm', 'uninstall', 'un', 'update', 'up', 'upgrade']);
 const DEP_INSTALL = new Set(['install', 'i']);
@@ -70,35 +229,23 @@ function changesDependencies([tool, ...args]) {
   return tool === 'go' && verb === 'get';
 }
 
-const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
-const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card', 'swf-change.mjs': 'swf-change' };
-export const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
-
-// `A="x y"` is two tokens, `A=` and the value, which must not read as a word of the command.
-const isQuotedValue = (tokens, i) => i > 0 && /^[A-Za-z_]\w*=$/.test(tokens[i - 1]) && /^["']/.test(tokens[i]);
-
 // Each simple command as unquoted words, the program's bare name first, past env settings and wrappers
-// (`timeout 60 pnpm add`, `node .../pnpm.cjs add`, `& pnpm add`) and into `bash -c "..."`.
-export function simpleCommands(command) {
+// (`timeout 60 pnpm add`, `node .../pnpm.cjs add`, `& pnpm add`) and into `bash -c "..."`. The shell keywords
+// before it (`then`, `do`, `!`) are kept apart; a keyword with no command after it has empty `words`.
+// `scope` is the subshell it runs in, for `commandsWithDir`.
+export function keywordCommands(command, outer = null) {
   const out = [];
-  for (const segment of commandSegments(command)) {
-    let words = segment.flatMap((w, i) => (isQuotedValue(segment, i) ? [] : [unquote(w)]));
-    for (;;) {
-      if (/^[A-Za-z_]\w*=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
-      else if (words[0] === 'timeout') {
-        words = words.slice(1);
-        while (words[0]?.startsWith('-')) words = words.slice(1);
-        if (/^\d/.test(words[0] ?? '')) words = words.slice(1);
-      } else if (toolName(words[0] ?? '') === 'node' && CLI_SCRIPTS[toolName(words[1] ?? '')]) words = [CLI_SCRIPTS[toolName(words[1])], ...words.slice(2)];
-      else break;
-    }
-    if (!words.length) continue;
-    words = [toolName(words[0]), ...words.slice(1)];
-    if (['bash', 'sh', 'zsh'].includes(words[0]) && words[1] === '-c' && words[2]) out.push(...simpleCommands(words[2]));
-    else out.push(words);
+  for (const { tokens, scope } of commandSegments(command, outer)) {
+    let { keywords, words } = pastPrefix(tokens);
+    if (words.length) words = [toolName(words[0]), ...words.slice(1)];
+    if (['bash', 'sh', 'zsh'].includes(words[0]) && words[1] === '-c' && words[2]) {
+      out.push({ keywords, words: [], scope }, ...keywordCommands(words[2], scope));
+    } else out.push({ keywords, words, scope });
   }
-  return out;
+  return out.filter((c) => c.keywords.length || c.words.length);
 }
+
+export const simpleCommands = (command) => keywordCommands(command).flatMap(({ words }) => (words.length ? [words] : []));
 
 // A heredoc's or PowerShell here-string's body is data (a commit message), not commands.
 export const withoutHeredocs = (command) =>
@@ -115,12 +262,24 @@ const cdTarget = ([, ...args]) => {
   return named >= 0 ? args[named + 1] : args.find((a) => !a.startsWith('-'));
 };
 
-// Each simple command with the directory it runs in, following `cd`/`Set-Location` from `cwd`.
+const PUSH = new Set(['pushd', 'Push-Location']);
+const POP = new Set(['popd', 'Pop-Location']);
+
+// Each simple command with the directory it runs in, following `cd`/`Set-Location` from `cwd`. One inside a subshell
+// doesn't move what comes after it.
 export function commandsWithDir(command, cwd) {
-  let dir = cwd;
-  return simpleCommands(withoutHeredocs(command)).map((words) => {
-    if (CD.has(words[0]) && cdTarget(words)) dir = within(dir, cdTarget(words));
-    return { words, dir };
+  const dirs = new Map([[null, cwd]]);
+  const pushed = [];
+  return keywordCommands(withoutHeredocs(command)).flatMap(({ words, scope }) => {
+    const entered = [];
+    let known = scope;
+    for (; !dirs.has(known); known = known.parent) entered.push(known);
+    for (const s of entered) dirs.set(s, dirs.get(known));
+    if (!words.length) return [];
+    if (PUSH.has(words[0])) pushed.push(dirs.get(scope));
+    if (CD.has(words[0]) && cdTarget(words)) dirs.set(scope, within(dirs.get(scope), cdTarget(words)));
+    else if (POP.has(words[0]) && pushed.length) dirs.set(scope, pushed.pop());
+    return [{ words, dir: dirs.get(scope) }];
   });
 }
 
@@ -139,7 +298,7 @@ export function gitCall(words, dir) {
 }
 
 // The words of the first simple command that adds, removes or bumps a dependency, or null.
-const dependencySegment = (command) => simpleCommands(command).find(changesDependencies) ?? null;
+const dependencySegment = (command) => simpleCommands(withoutHeredocs(command)).find(changesDependencies) ?? null;
 
 export const isDependencyCommand = (command) => dependencySegment(command) !== null;
 
@@ -160,18 +319,20 @@ const fileLabel = (c) => `${c.name} ${basename(slash(editedPath(c)))}`;
 const MANIFESTS = new Set(['package.json', 'pnpm-workspace.yaml', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'go.mod']);
 const GITIGNORE_APPEND = />>?\s*["']?[^\s"';|&]*\.gitignore\b/;
 
-// A card closed, merged, filed or moved (Jira transitions only count once twg reports a finish status; swf-card's verb
-// already names one).
+// A PR opened (its body says whether the merge closes the card), or a card closed, merged, filed or moved (Jira
+// transitions only count once twg reports a finish status; swf-card's verb already names one).
 function cardCall([tool, area, verb, sub, ...rest]) {
-  if ((tool === 'swf-card' && ['close', 'review', 'file'].includes(area)) || (tool === 'swf-change' && area === 'merge-change')) return { label: `${tool} ${area}` };
-  if (tool === 'gh' && ((area === 'issue' && (verb === 'close' || verb === 'create')) || (area === 'pr' && verb === 'merge'))) return { label: `gh ${area} ${verb}` };
-  if (tool === 'twg' && ['bb', 'bitbucket'].includes(area) && ['pull-requests', 'prs'].includes(verb) && sub === 'merge') return { label: 'twg bb pull-requests merge' };
+  if ((tool === 'swf-card' && ['close', 'review', 'file'].includes(area)) || (tool === 'swf-change' && ['open-change', 'merge-change'].includes(area))) return { label: `${tool} ${area}` };
+  if (tool === 'gh' && ((area === 'issue' && (verb === 'close' || verb === 'create')) || (area === 'pr' && ['create', 'new', 'merge'].includes(verb)))) return { label: `gh ${area} ${verb}` };
+  if (tool === 'twg' && ['bb', 'bitbucket'].includes(area) && ['pull-requests', 'prs'].includes(verb) && ['create', 'merge'].includes(sub)) return { label: `twg bb pull-requests ${sub}` };
   if (tool !== 'twg' || area !== 'jira' || verb !== 'workitem') return null;
   if (sub === 'create') return { label: 'twg jira workitem create' };
   if (sub === 'transition' && rest.some((w) => w.startsWith('--transition-id'))) return { label: 'twg jira workitem transition', transition: true };
   return null;
 }
-const firstCardCall = (c) => simpleCommands(shellCommand(c)).map(cardCall).find(Boolean) ?? null;
+const firstCardCall = (c) => simpleCommands(withoutHeredocs(shellCommand(c))).map(cardCall).find(Boolean) ?? null;
+
+const isSessionStart = (name) => /(^|__)start_session$/.test(String(name ?? ''));
 
 // The first line of the block rules/on-demand/review.md tells a reviewer's brief to carry.
 export const REVIEW_CHECKS = 'Repeated findings, check each:';
@@ -188,15 +349,41 @@ function bareReviewBrief({ name, input }) {
   return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
 }
 
-// Prose that writes or removes text holding a "can't" (issue #361): a doc, note, ledger or memory file, or a session's or subagent's brief.
+// An agent or session start that leaves out its model or its effort, so it would run at whatever its parent does (#390).
+// A fork, a cloud session and an offer take neither, and any other agent type can name its own. Returns what started it.
+const PLAIN_AGENTS = new Set([undefined, 'general-purpose', 'claude']);
+function bareDispatch(c) {
+  const i = c.input ?? {};
+  const headless = simpleCommands(withoutHeredocs(shellCommand(c))).some(([tool, ...args]) => {
+    const has = (...flags) => args.some((a) => flags.some((f) => a === f || a.startsWith(`${f}=`)));
+    return tool === 'claude' && has('-p', '--print') && !(has('--model') && has('--effort'));
+  });
+  if (headless) return 'claude -p';
+  if (i.model && i.effort) return null;
+  if (c.name === 'Agent' || c.name === 'Task') return PLAIN_AGENTS.has(i.subagent_type) ? c.name : null;
+  const takesBoth = !i.proposal_id && i.initiation !== 'offer' && i.context !== 'fork' && i.target !== 'cloud';
+  return isSessionStart(c.name) && takesBoth ? 'start_session' : null;
+}
+
+// Prose that writes or removes text holding a "can't" (issue #361): a doc, note, ledger or memory file, by an edit or a
+// shell command, a session's or subagent's brief, or a message to another session.
 const CANT = /\bcan['’]?t\b|\bcannot\b|\bcan no longer\b/i;
 export const PROSE = /\.(md|mdx|txt)$/i;
+// A shell or inline Node write to a Markdown file (#380). A .txt target is left out: in a shell that is a log.
+const MD_PATH = '(?:"[^"\\n]{0,300}\\.mdx?"|\'[^\'\\n]{0,300}\\.mdx?\'|[^\\s"\';|&<>()]{1,300}\\.mdx?(?![\\w.]))';
+const SHELL_PROSE = new RegExp(`(?<!=)>>?\\s{0,5}${MD_PATH}|\\b(?:tee|Add-Content|Set-Content|Out-File)\\b[^\\n;|]{0,200}?${MD_PATH}`, 'i');
+const SCRIPT_WRITE = /\b(?:append|write)File(?:Sync)?\s{0,5}\(/;
+const writesProse = (command) => SHELL_PROSE.test(command) || (SCRIPT_WRITE.test(command) && /\.mdx?\b/i.test(command));
+const MESSAGES = /^SendMessage$|(?:^|__)ccd_session_mgmt__send_message$/;
 function cantClaim(c) {
   const input = c.input ?? {};
+  const command = shellCommand(c);
+  if (command) return CANT.test(command) && writesProse(command) ? `${c.name} write to a doc` : null;
+  if (MESSAGES.test(String(c.name ?? ''))) return typeof input.message === 'string' && CANT.test(input.message) ? 'message to a session' : null;
   const edits = Array.isArray(input.edits) ? input.edits : [input];
   const texts = (key) => edits.map((e) => e?.[key]).filter((t) => typeof t === 'string');
   if (PROSE.test(editedPath(c))) return [...texts('content'), ...texts('new_string'), ...texts('old_string')].some((t) => CANT.test(t)) ? fileLabel(c) : null;
-  const brief = /(^|__)start_session$/.test(String(c.name ?? '')) || c.name === 'Agent' || c.name === 'Task';
+  const brief = isSessionStart(c.name) || c.name === 'Agent' || c.name === 'Task';
   return brief && typeof input.prompt === 'string' && CANT.test(input.prompt) ? `${c.name.replace(/^mcp__\w+__/, '')} brief` : null;
 }
 
@@ -309,11 +496,18 @@ export const RULES = {
   'repo-config': {
     call: (c, home) => {
       if (isRepoConfigPath(editedPath(c), home)) return fileLabel(c);
-      if (simpleCommands(shellCommand(c)).some(([tool, a, b]) => tool === 'claude' && a === 'plugin' && b === 'install')) return 'claude plugin install';
+      if (simpleCommands(withoutHeredocs(shellCommand(c))).some(([tool, a, b]) => tool === 'claude' && a === 'plugin' && b === 'install')) return 'claude plugin install';
       return GITIGNORE_APPEND.test(shellCommand(c)) ? '>> .gitignore' : null;
     },
   },
-  sessions: { call: (c) => (/(^|__)start_session$/.test(String(c.name ?? '')) ? 'start_session' : null), refuse: true },
+  sessions: { call: (c) => (isSessionStart(c.name) ? 'start_session' : null), refuse: true },
+  dispatch: {
+    call: (c) => {
+      const started = bareDispatch(c);
+      return started && `${started} with no model or effort`;
+    },
+    refuse: true,
+  },
   'tool-facts': { call: cantClaim },
   review: { call: (c) => (bareReviewBrief(c) ? `${c.name} review` : null), refuse: true },
   'machine-load': {

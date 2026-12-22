@@ -14,12 +14,12 @@
 // label starts with the prefix even though tonight didn't list them (a step that failed tonight). An explanation that
 // opens with "(worse)" says the thing is clearly worse than when the human answered won't do, and raises it again.
 // --answers prints the answers a step must respect, with what each item said when it was answered.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { exitTable, isMain, localDate } from './swf-cli.mjs';
+import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
 import { expandHome, maintenanceHome } from './swf-config.mjs';
 
-const EXIT = exitTable({ ok: 0, failed: 1 }, { aliases: { usage: 'failed' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 export class ItemsError extends Error {}
 
@@ -66,7 +66,7 @@ export function readFeedback(home) {
 
 function writeStore(path, value) {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(value, null, 1) + '\n');
+  replaceFile(path, JSON.stringify(value, null, 1) + '\n');
 }
 
 const short = (date) => date.slice(5);

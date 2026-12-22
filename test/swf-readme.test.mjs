@@ -176,8 +176,8 @@ test('check exits 1 and prints one line per problem, each with its file and line
   assert.match(lines[1], /assets\/banner-dark\.svg:2: /);
 });
 
-test('bad arguments exit 2 with the usage', () => {
-  for (const args of [[], ['lint'], ['check'], ['check', 'a', 'b'], ['check', join(ROOT, 'no-such.md')], ['check', ROOT], ['shots', 'https://example.com'], ['shots', 'README.md', 'out']]) {
+test('missing or bad arguments exit 2 with the usage', () => {
+  for (const args of [[], ['lint'], ['check'], ['check', ''], ['check', 'a', 'b'], ['check', join(ROOT, 'no-such.md')], ['check', ROOT], ['shots', 'https://example.com'], ['shots', 'README.md', 'out']]) {
     const r = run(args);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, /usage:/);

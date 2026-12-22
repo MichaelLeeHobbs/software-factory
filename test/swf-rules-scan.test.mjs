@@ -6,9 +6,9 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { BIG_OUTPUT_CHARS, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, matchRules, refusalHeader, RULES, simpleCommands } from '../bin/swf-rule-triggers.mjs';
+import { BIG_OUTPUT_CHARS, commandsWithDir, deliveryHeader, isDependencyCommand, isRepoConfigPath, isTestPath, matchRules, refusalHeader, RULES, simpleCommands, slash } from '../bin/swf-rule-triggers.mjs';
 import { renderMarkdown, scanRules } from '../bin/swf-rules-scan.mjs';
-import { SHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
+import { POWERSHELL_BLOCK_FORMS, SHELL_FORMS, verdictMismatches } from './fixtures/command-variants.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -171,7 +171,7 @@ test('dependency commands: changes count, plain installs and other verbs do not'
     assert.equal(isDependencyCommand(c), false, c);
 });
 
-test('tool-facts: prose or a brief that adds or removes a "can\'t" matches; code, and prose without one, do not (#361)', () => {
+test('tool-facts: prose, a brief or a message to a session that adds or removes a "can\'t" matches; code, and prose without one, do not (#361, #380)', () => {
   const call = (name, input) => RULES['tool-facts'].call({ name, input });
   assert.equal(call('Write', { file_path: 'C:/n/note.md', content: "twg can't set priority" }), 'Write note.md');
   assert.equal(call('Edit', { file_path: 'D:/r/docs/a.md', old_string: 'gh cannot list them', new_string: 'gh lists them' }), 'Edit a.md', 'retiring a fact');
@@ -181,6 +181,25 @@ test('tool-facts: prose or a brief that adds or removes a "can\'t" matches; code
   assert.equal(call('Write', { file_path: 'D:/r/bin/a.mjs', content: "throw new Error(\"can't start\")" }), null, 'code');
   assert.equal(call('Write', { file_path: 'C:/n/note.md', content: 'twg sets priority' }), null);
   assert.equal(call('Agent', { prompt: 'Review the diff.' }), null);
+  for (const name of ['SendMessage', 'mcp__ccd_session_mgmt__send_message']) {
+    assert.equal(call(name, { message: "Blocked: gh can't merge it" }), 'message to a session', name);
+    assert.equal(call(name, { message: 'Merged.' }), null, name);
+    assert.equal(call(name, {}), null, name);
+  }
+  assert.equal(call('mcp__chat__send_message', { message: "I can't make it" }), null, 'a chat message to a person');
+  for (const [name, command, matches] of [
+    ['Bash', "cat >> notes/ledger.md <<'EOF'\ntwg can't set it\nEOF", true],
+    ['Bash', 'cat >> "C:/my notes/ledger.md" <<EOF\ntwg cannot set it\nEOF', true],
+    ['Bash', 'echo "twg can\'t set it" | tee -a notes.md', true],
+    ['Bash', `node -e "const f='ledger.md'; require('fs').appendFileSync(f, 'twg cannot set it')"`, true],
+    ['PowerShell', 'Add-Content -Path .\\ledger.md -Value "twg cannot set it"', true],
+    ['Bash', 'grep -rn "cannot" rules/rules.md', false],
+    ['Bash', 'grep -rn "cannot" rules/rules.md > "$S/hits.txt"', false],
+    ['Bash', 'git commit -m "say why twg cannot set it, in notes.md"', false],
+    ['Bash', "cat > a.mjs <<'EOF'\nthrow new Error('cannot start');\nEOF", false],
+    ['Bash', 'echo "twg sets it" >> notes.md', false],
+    ['Bash', `node -e "xs.map(f=>'README.md'); throw new Error('cannot')"`, false],
+  ]) assert.equal(call(name, { command }), matches ? `${name} write to a doc` : null, command);
 });
 
 test('machine-load: text that starts several processes running a loop that only burns CPU matches; a near miss in any one of the three does not (#292)', () => {
@@ -338,7 +357,7 @@ test('calls before the window are ignored, and a bad line is counted without los
 });
 
 test('the command parser reads every shell spelling of a command as the command itself (#358)', () => {
-  const last = (command) => simpleCommands(command).at(-1);
+  const last = (command) => simpleCommands(command).filter(([tool]) => !['true', 'fi'].includes(tool)).at(-1);
   for (const c of ['pnpm add zod', 'git -C app commit -m wip', 'gh issue close 12 --comment=done', 'sleep 30']) {
     assert.deepEqual(verdictMismatches(c, last, { forms: SHELL_FORMS }), [], c);
   }
@@ -349,6 +368,79 @@ test('the command parser reads every shell spelling of a command as the command 
   for (const [c, want] of [['claude plugin install swf', ['repo-config', 'search']], ['gh issue close 12 --comment done', ['search', 'leftovers']], ['git status', ['search']]]) {
     assert.deepEqual(rules(c), want, c);
     assert.deepEqual(verdictMismatches(c, rules, { valueFlags: ['--comment'] }), [], c);
+  }
+});
+
+test('the command parser reads past shell keywords to the command, and only where a command starts (#398)', () => {
+  for (const [command, want] of [
+    ['if git diff --quiet; then npm install x; elif ! CI=1 npm test; then git status; else ls; fi', [['git', 'diff', '--quiet'], ['npm', 'install', 'x'], ['npm', 'test'], ['git', 'status'], ['ls'], ['fi']]],
+    ['while read -r b; do\ngit switch $b\ndone', [['read', '-r', 'b'], ['git', 'switch', '$b'], ['done']]],
+    ['until time -p git fetch; do { sleep 1; }; done', [['git', 'fetch'], ['sleep', '1'], ['done']]],
+    ["if true; then bash -c 'if a; then b; fi'; fi", [['true'], ['a'], ['b'], ['fi'], ['fi']]],
+    ['& { npm install }', [['npm', 'install']]],
+    ['echo then git switch main', [['echo', 'then', 'git', 'switch', 'main']]],
+    ['git commit -m "x; then git switch main"', [['git', 'commit', '-m', 'x; then git switch main']]],
+  ]) assert.deepEqual(simpleCommands(command), want, command);
+});
+
+test('the command parser finds a command in a subshell, case arm, function body or PowerShell block (#406)', () => {
+  const git = ['git', 'switch', 'main'];
+  for (const [command, want] of [
+    ['(git switch main) && ls', [git, ['ls']]],
+    ['if ! (cd app && git switch main 2>&1); then ls; fi', [['cd', 'app'], git, ['ls'], ['fi']]],
+    ['case $b in main) git switch main;; esac; ls', [['case', '$b', 'in'], git, ['ls']]],
+    ['case "$b" in\n  # 1) first\n  (a|"b c") ls ;;\n  @(q|r)*) git switch main\nesac', [['case', '$b', 'in'], ['ls'], git]],
+    ['case $a in x) case $b in y) ls;; esac;; z) git switch main;; esac', [['case', '$a', 'in'], ['case', '$b', 'in'], ['ls'], git]],
+    ['f() { git switch main; }; f', [git, ['f']]],
+    ['f ()\n{\n  git switch main\n}', [git]],
+    ['f() (git switch main)', [git]],
+    ['{ (git switch main) }', [git]],
+    ['if ((Test-Path x) -and $y) {git switch main} else {ls}', [['((Test-Path', 'x)', '-and', '$y)'], git, ['ls']]],
+    ['if (Test-Path x) {} else { git switch main }', [['Test-Path', 'x'], git]],
+  ]) assert.deepEqual(simpleCommands(command), want, command);
+  const finds = (command) => simpleCommands(command).some((words) => words.join(' ') === 'git switch main');
+  assert.deepEqual(verdictMismatches('git switch main', finds, { forms: POWERSHELL_BLOCK_FORMS }), []);
+});
+
+test('a parenthesis or brace that opens no command stays in its word (#406)', () => {
+  for (const [command, want] of [
+    ['echo "(git switch main)" \'f() { git switch main; }\'', [['echo', '(git switch main)', 'f() { git switch main; }']]],
+    ['git commit -m "fix (a); case b) (git switch main)"', [['git', 'commit', '-m', 'fix (a); case b) (git switch main)']]],
+    ['echo $(git switch main)', [['echo', '$(git', 'switch', 'main)']]],
+    ['((i++)); n=$((n + (2 * 3))) ls', [['((i++))'], ['+', '(2', '*', '3)))', 'ls']]],
+    ['for ((i=0; i<3; i++)); do ls; done', [['for', '((i=0'], ['i++))'], ['ls'], ['done']]],
+    ['for i in {1..3}; do ls; done', [['for', 'i', 'in', '{1..3}'], ['ls'], ['done']]],
+    ['git stash drop stash@{0}', [['git', 'stash', 'drop', 'stash@{0}']]],
+    ['find . \\( -name a \\) -exec rm {} +', [['find', '.', '\\(', '-name', 'a', '\\)', '-exec', 'rm', '{}', '+']]],
+    ['apt-get install {a,b}', [['apt-get', 'install', '{a,b}']]],
+    ['echo ${x} { git switch main }', [['echo', '${x}', '{', 'git', 'switch', 'main', '}']]],
+    ['Write-Output {git switch main}', [['Write-Output', '{git', 'switch', 'main}']]],
+    ['echo case in main) git switch main', [['echo', 'case', 'in', 'main)', 'git', 'switch', 'main']]],
+  ]) assert.deepEqual(simpleCommands(command), want, command);
+});
+
+test('a cd inside a subshell does not move what follows it; one in a case arm, function or block does (#406)', () => {
+  const dirs = (command) => commandsWithDir(command, '/r').filter(({ words }) => words[0] === 'ls').map(({ dir }) => slash(dir).replace(/^.*\/r(?=\/|$)/, ''));
+  for (const [command, want] of [
+    ['(cd a && ls); ls', ['/a', '']],
+    ['(cd a; (cd b; ls); ls); ls', ['/a/b', '/a', '']],
+    ['bash -c "(cd a; ls); ls"; ls', ['/a', '', '']],
+    ['f() {\n  cd a\n}\nf\nls', ['/a']],
+    ['case "$x" in\n  msys*)\n    cd a\n    ;;\nesac\nls', ['/a']],
+    ['try { Push-Location a; ls } finally { Pop-Location }; ls', ['/a', '']],
+    ['{ cd a; ls; }; ls', ['/a', '/a']],
+    ['if (Test-Path x) { cd a; ls }; ls', ['/a', '/a']],
+  ]) assert.deepEqual(dirs(command), want, command);
+});
+
+test('thousands of unclosed subshells parse without a copy of the nesting per command (#406)', () => {
+  assert.equal(commandsWithDir(`${'( '.repeat(20_000)}${'ls;'.repeat(20_000)}`, '/r').length, 20_000);
+});
+
+test('a dependency or card command in a heredoc is text, after a keyword or not (#398)', () => {
+  const heredoc = (body) => ({ name: 'Bash', input: { command: `git commit -F - <<'EOF'\nNotes\n\n${body}\nEOF` } });
+  for (const body of ['npm install x', 'then npm install x', 'gh issue close 12', 'then gh issue close 12', 'claude plugin install swf', 'then claude plugin install swf']) {
+    assert.deepEqual(matchRules(heredoc(body), HOME).map(([rule]) => rule), ['search'], body);
   }
 });
 
@@ -513,7 +605,7 @@ test('raw twg writes count unless their session logged a gap of the same form, a
   assert.match(renderMarkdown(unreadable), /: 5, and the gap log couldn't be read/);
 });
 
-test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument', () => {
+test('the CLI writes <local date>.json into --out, counts nothing in an empty projects folder, and exits 1 on a missing one, and 2 on a missing or bad value', () => {
   transcript('p/s5.jsonl', [bash('pnpm add a')]);
   const out = join(work, 'out');
   const run = runScript(SCRIPT, ['--projects', projects, '--out', out]);
@@ -521,5 +613,19 @@ test('the CLI writes <local date>.json into --out, and exits 2 on a bad argument
   assert.match(run.stdout, /On-demand rules, last 168h/);
   assert.equal(existsSync(join(out, `${localDate()}.json`)), true);
   assert.equal(JSON.parse(readFileSync(join(out, `${localDate()}.json`), 'utf8')).rules.deps.missed, 1);
-  assert.equal(runScript(SCRIPT, ['--hours', '0']).status, 2);
+  const none = join(work, 'none');
+  mkdirSync(none);
+  const empty = runScript(SCRIPT, ['--projects', none, '--out', out]);
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.match(empty.stdout, /^# On-demand rules, last 168h: 0 transcripts/);
+  const gone = runScript(SCRIPT, ['--projects', join(work, 'gone'), '--out', join(work, 'gone-out')]);
+  assert.equal(gone.status, 1);
+  assert.match(gone.stderr, /^Scan failed: no projects folder at .*gone/);
+  assert.equal(gone.stdout, '');
+  assert.equal(existsSync(join(work, 'gone-out')), false);
+  for (const [args, why] of [[['--hours', '0'], /^--hours needs a positive number/], [['--hours'], /^--hours needs a value/], [['--out'], /^--out needs a value/]]) {
+    const r = runScript(SCRIPT, args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, why);
+  }
 });

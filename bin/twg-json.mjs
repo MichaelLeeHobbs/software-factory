@@ -9,15 +9,15 @@
 //   - paged queries print a `nextCursor: ...` line after the JSON: it becomes `_nextCursor`;
 //   - `workitem get` prints YAML unless asked for JSON: `-o json` is added, and the result is printed
 //     as per-key items ({input, ok, data} or {input, ok: false, error}).
-// Other text output (YAML, tables) is refused with exit 2 rather than guessed at. When twg fails, its
-// output goes to stderr and this exits with twg's own status (77 = AUTH_INVALID).
+// Other text output (YAML, tables) is refused with exit 1 rather than guessed at. When twg fails, its
+// output goes to stderr and this exits with twg's own status (77 = AUTH_INVALID). Exit 2 with the usage: bad arguments.
 //
 // Env SWF_TWG replaces the twg executable (a .mjs/.js path runs under node), for tests.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { exitTable, isMain, toolCommand } from './swf-cli.mjs';
 
-const EXIT = exitTable({ ok: 0, usage: 2 }, { aliases: { failed: 'usage' } });
+const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 // `details` carries what callers classify on: `code` (spawn error), `stdout`/`stderr`, `statusCode`.
 export class TwgError extends Error {
@@ -37,13 +37,15 @@ export function runTwg(args, { env = process.env, timeout } = {}) {
 }
 
 // runTwg for calls that can run side by side: resolves to the same { status, stdout, stderr, error } and never rejects.
-export function runTwgAsync(args, { env = process.env } = {}) {
-  const [cmd, prefix] = twgCommand(env);
+export const runTwgAsync = (args, { env = process.env } = {}) => runToolAsync(twgCommand(env), args, { env });
+
+// The same for any tool, given toolCommand's answer. One that outlives `timeout` ms is killed: its status is null.
+export function runToolAsync([cmd, prefix], args, { env = process.env, timeout } = {}) {
   return new Promise((resolve) => {
     const result = { status: null, stdout: '', stderr: '' };
     let child;
     try {
-      child = spawn(cmd, [...prefix, ...args], { env, windowsHide: true });
+      child = spawn(cmd, [...prefix, ...args], { env, windowsHide: true, timeout });
     } catch (error) {
       // Windows refuses a .cmd or .bat file before the process exists.
       return resolve({ ...result, error });
@@ -145,7 +147,7 @@ function partialAnswer(r) {
 
 function main(argv) {
   const args = [...argv];
-  if (!args.length) throw new TwgError('Usage: twg-json.mjs <twg args...> | --file <saved output>', EXIT.usage);
+  if (!args.length || (args[0] === '--file' && !args[1])) throw new TwgError('Usage: twg-json.mjs <twg args...> | --file <saved output>', EXIT.usage);
   if (args.length === 1 && existsSync(args[0]) && statSync(args[0]).isFile()) args.unshift('--file');
   const result = args[0] === '--file' ? normalize(parseTwgOutput(readFileSync(args[1], 'utf8'))) : twgJson(args);
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');

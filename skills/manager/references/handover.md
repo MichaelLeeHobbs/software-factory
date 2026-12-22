@@ -34,7 +34,7 @@ When a newer manager tells you it has replaced you (its `Replaced by <date>/<slu
 2. **Make sure it recorded every finished child of yours** (step 4 above): archiving you also archives them.
 3. **Run `node ~/.claude/swf/bin/swf-manager-ledger.mjs can-archive --owner <your session id>`.**
    - **Exit 0:** `send_message` the replacing manager `<date>/<slug> handed over N rows; archiving myself now.`, then `archive_session` with `session_id` `"self"`. That ends this session, so it's your last call. If the permission check refuses it, `send_message` the replacing manager `Archive refused: archive <your session id> on the human's yes.` instead; it asks in its next digest.
-   - **Exit 2 or 1:** don't archive. `send_message` the replacing manager the open row count (or the reason it couldn't check) and stay up until the rows are handed over; it tells the human in its digest.
+   - **Any other exit:** don't archive. `send_message` the replacing manager the open row count (or the reason it couldn't check) and stay up until the rows are handed over; it tells the human in its digest.
 
 You may archive only yourself this way. Archiving another manager, or yourself when `can-archive` doesn't exit 0, still needs the human's yes ([below](#archiving-a-manager-refused-while-its-ledger-isnt-empty)).
 
@@ -48,4 +48,4 @@ Run `node ~/.claude/swf/bin/swf-manager-ledger.mjs can-archive --owner <its sess
 
 - **Exit 0:** no open rows (or no ledger, or a Global manager's, which is never handed over: tomorrow's Global manager carries it). Archive on the human's yes, or with no question when you're archiving yourself because you were replaced.
 - **Exit 2:** **refuse.** It names the open rows; tell the human the count and offer the handover above. Rerun it after the handover.
-- **Exit 1:** it couldn't check (the message says why). Don't archive until it can.
+- **Any other exit:** it couldn't check (the message says why). Don't archive until it can.

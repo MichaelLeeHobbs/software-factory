@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { caseName, deltaLine, diffCases, suiteCases, testDelta } from '../bin/swf-test-delta.mjs';
+import { caseName, casesIn, deltaLine, suiteCases, testDelta } from '../bin/swf-test-delta.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
@@ -76,31 +76,81 @@ test('a declaration line names its case in each stack; other lines are not cases
     assert.equal(caseName(line), null, line);
 });
 
-test('a deleted test file counts as removals, a "---" or "+++" line inside a hunk is content, not a header, and unnamed cases never pair', () => {
-  const diff = [
-    'diff --git a/test/old.test.mjs b/test/old.test.mjs',
-    'deleted file mode 100644',
-    '--- a/test/old.test.mjs',
-    '+++ /dev/null',
-    '@@ -1,2 +0,0 @@',
-    "-test('one', () => {});",
-    "-test('two', () => {});",
-    'diff --git a/src/a.mjs b/src/a.mjs',
-    '--- a/src/a.mjs',
-    '+++ b/src/a.mjs',
-    '@@ -1,2 +1,2 @@',
-    "--- a/test/fake.test.mjs",
-    "-test('not in a test file', () => {});",
-    "+++ b/test/fake.test.mjs",
-    "+test('still not in a test file', () => {});",
-    'diff --git a/test/J.java b/test/ParserTest.java',
-    '--- a/test/ParserTest.java',
-    '+++ b/test/ParserTest.java',
-    '@@ -1 +1 @@',
-    '-    @Test',
-    '+    @Test',
-  ].join('\n');
-  assert.deepEqual(diffCases(diff), { added: 1, removed: 3, edited: 0 });
+test('a case ends where its body does in each stack, and what follows it is outside', () => {
+  const HELPER = 'helper line';
+  const LOOP = 'for (const x of xs) {';
+  for (const [stack, lines, names] of [
+    ['a JavaScript one-liner', ["test('a (b', () => check(/[(]/));", HELPER], ['a (b']],
+    ['options before the callback', ["test('a', {", '  timeout: 5,', '}, () => {', '  check();', '});', HELPER], ['a']],
+    ['a template literal with a closer at column 0', ["test('a', () => {", '  const s = `{', '}', '});`;', '  check(s);', '});', HELPER], ['a']],
+    ['a backtick in a regular expression', ["test('a', () => {", '  check(/`/);', '});', HELPER], ['a']],
+    ['a case in a loop', [LOOP, "  test('a', () =>", '    check(x));', '} // loop', HELPER], ['a']],
+    ['an arrow body with no braces', ["test('a', () =>", '  check(x));', HELPER, 'const more = {', '};', HELPER], ['a']],
+    ['Kotlin', ['    @Test', '    fun parses() = check()', HELPER], ['parses']],
+    ['Python', ['def test_a(', '    x,', '):', '    s = """', 'text', '"""', '    assert x', '', HELPER], ['test_a']],
+    ['Ruby', ["it 'adds' do", '  check', 'end', HELPER], ['adds']],
+    ['Go with a subtest', ['func TestA(t *testing.T) {', '\tt.Run("inner", func(t *testing.T) {', '\t\tcheck(t)', '\t})', '}', HELPER], ['TestA', 'inner']],
+    ['Java', ['    @Test', '    @DisplayName("x")', '    void parses() {', '        check();', '    }', HELPER], ['parses']],
+    ['C#', ['    [Fact]', '    public void Parses()', '    {', '        Check();', '    }', HELPER], ['Parses']],
+  ]) {
+    const { cases, outside } = casesIn(lines.join('\n'));
+    assert.deepEqual(cases.map((c) => c.name), names, stack);
+    assert.deepEqual([...outside].map((n) => lines[n - 1]), lines.filter((line, i) => i >= lines.indexOf(HELPER) || line === LOOP || line === '} // loop'), stack);
+  }
+});
+
+const SUITE = [
+  "import { check } from 'x';",
+  '',
+  'const helper = (x) => {',
+  '  return x;',
+  '};',
+  '',
+  "test('one', () => {",
+  '  check(helper(1), 1);',
+  '});',
+  '',
+  "test('two', () => {",
+  '  check(helper(2), 2);',
+  '});',
+  '',
+].join('\n');
+
+// The delta of a branch that changes one committed test file from one text to the other.
+const deltaOf = (before, after, path = 'test/a.test.mjs') => {
+  commitFiles({ [path]: before }, 'suite');
+  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'switch', '--quiet', '-c', 'work');
+  commitFiles({ [path]: after }, 'work');
+  return testDelta(wt);
+};
+
+for (const [change, after, cases, outside] of [
+  ['an assertion changed in one case is one edited', SUITE.replace('check(helper(1), 1)', 'check(helper(1))'), { added: 0, removed: 0, edited: 1 }, { added: 0, removed: 0 }],
+  ['an assertion removed from one case is one edited', SUITE.replace('  check(helper(1), 1);\n', ''), { added: 0, removed: 0, edited: 1 }, { added: 0, removed: 0 }],
+  ['a case added between two others is none edited', SUITE.replace("test('two'", "test('new', () => {\n  check(helper(3), 3);\n});\n\ntest('two'"), { added: 1, removed: 0, edited: 0 }, { added: 0, removed: 0 }],
+  ['a second case of the same name added first is none edited', SUITE.replace("test('one'", "test('one', () => {\n  check(0, 0);\n});\n\ntest('one'"), { added: 1, removed: 0, edited: 0 }, { added: 0, removed: 0 }],
+  ['a renamed case is one added and one removed', SUITE.replace("test('one'", "test('uno'"), { added: 1, removed: 1, edited: 0 }, { added: 0, removed: 0 }],
+  ['a case now skipped is one edited', SUITE.replace("test('one'", "test.skip('one'"), { added: 0, removed: 0, edited: 1 }, { added: 0, removed: 0 }],
+  ['a changed shared helper is lines outside cases', SUITE.replace('return x;', 'return x ?? 0;'), { added: 0, removed: 0, edited: 0 }, { added: 1, removed: 1 }],
+  ['a changed line that looks like a diff header still counts', SUITE.replace('  return x;', '-- a/src/x.mjs'), { added: 0, removed: 0, edited: 0 }, { added: 1, removed: 1 }],
+])
+  test(`${change} (#395)`, () => {
+    const d = deltaOf(SUITE, after);
+    assert.deepEqual([d.cases, d.outside], [cases, outside]);
+    assert.ok(deltaLine(d).includes(`${cases.edited} edited (net ${cases.added > cases.removed ? '+1' : '0'}); lines outside cases +${outside.added} -${outside.removed};`), deltaLine(d));
+  });
+
+test('a change inside a subtest edits the subtest, not the case around it (#395)', () => {
+  const go = (body) => `func TestA(t *testing.T) {\n\tt.Run("inner", func(t *testing.T) {\n\t\t${body}\n\t})\n}\n`;
+  const d = deltaOf(go('check(t, 1)'), go('check(t)'), 'a_test.go');
+  assert.deepEqual([d.cases, d.outside], [{ added: 0, removed: 0, edited: 1 }, { added: 0, removed: 0 }]);
+});
+
+test('an annotated case is known by its method: adding one edits none, changing one edits it (#395)', () => {
+  const java = (...methods) => ['class ParserTest {', ...methods.map(([name, body]) => `    @Test\n    void ${name}() {\n        ${body}\n    }\n`), '}', ''].join('\n');
+  const d = deltaOf(java(['one', 'check(1);'], ['two', 'check(2);']), java(['one', 'check(1);'], ['added', 'check(3);'], ['two', 'check();']), 'test/ParserTest.java');
+  assert.deepEqual([d.cases, d.outside], [{ added: 1, removed: 0, edited: 1 }, { added: 0, removed: 0 }]);
 });
 
 test('an empty branch over a repo with no tests is a zero delta, and one case added is one (#358)', () => {
@@ -153,6 +203,7 @@ test('the delta counts the branch since it left its base, from any folder: adds,
     mergeBase: undefined,
     files: { added: 3, deleted: 1, changed: 2 },
     cases: { added: 5, removed: 2, edited: 1 },
+    outside: { added: 0, removed: 0 },
     suite: { before: { files: 4, cases: 7 }, after: { files: 6, cases: 10 } },
   };
   const d = testDelta(wt);
@@ -160,7 +211,7 @@ test('the delta counts the branch since it left its base, from any folder: adds,
   assert.deepEqual({ ...testDelta(join(wt, 'src')), mergeBase: undefined }, expected);
   assert.equal(
     deltaLine(d),
-    'Test delta vs origin/main: cases +5 added, -2 removed, 1 edited (net +3); files +3 new, -1 deleted, 2 changed; suite 7 -> 10 cases in 4 -> 6 files.'
+    'Test delta vs origin/main: cases +5 added, -2 removed, 1 edited (net +3); lines outside cases +0 -0; files +3 new, -1 deleted, 2 changed; suite 7 -> 10 cases in 4 -> 6 files.'
   );
   const r = runScript(CLI, [wt, '--base', 'main']);
   assert.equal(r.status, 0, r.stderr);
@@ -180,6 +231,7 @@ test('--scope counts only the test files under one folder, and suiteCases counts
     mergeBase: undefined,
     files: { added: 1, deleted: 0, changed: 1 },
     cases: { added: 2, removed: 0, edited: 0 },
+    outside: { added: 0, removed: 0 },
     suite: { before: { files: 1, cases: 1 }, after: { files: 2, cases: 3 } },
   });
   assert.match(deltaLine(d), /^Test delta vs origin\/main in pkg: cases \+2 added/);
@@ -214,6 +266,7 @@ test('a testify suite counts its methods and s.Run subtests: added, removed and 
       mergeBase: undefined,
       files: { added: 0, deleted: 0, changed: 1 },
       cases: { added: 2, removed: 2, edited: 2 },
+      outside: { added: 0, removed: 0 },
       suite: { before: { files: 1, cases: 6 }, after: { files: 1, cases: 6 } },
     }
   );
@@ -249,9 +302,9 @@ test("with no --base, the profile's `base branch` on origin is the base, and ori
 test('the CLI exits 1 with the reason outside a repo, for an unknown base and for an unknown option', () => {
   const outside = mkdtempSync(join(tmpdir(), 'swf-test-delta-norepo-'));
   try {
-    for (const [args, reason] of [
-      [[outside], /is not a git repo/],
-      [[wt, '--base', 'nope'], /base nope not found/],
+    for (const [args, reason, code = 2] of [
+      [[outside], /is not a git repo/, 1],
+      [[wt, '--base', 'nope'], /base nope not found/, 1],
       [[wt, '--base'], /--base needs a branch or ref/],
       [[wt, '--base', '--json'], /--base needs a branch or ref/],
       [[wt, '--since'], /unknown option --since/],
@@ -260,7 +313,7 @@ test('the CLI exits 1 with the reason outside a repo, for an unknown base and fo
       [[wt, '--scope', 'pkg\\a'], /is not "\." or a repo-relative folder/],
     ]) {
       const r = runScript(CLI, args);
-      assert.equal(r.status, 1, args.join(' '));
+      assert.equal(r.status, code, args.join(' '));
       assert.match(r.stderr, reason, args.join(' '));
     }
   } finally {
