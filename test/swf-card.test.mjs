@@ -1020,6 +1020,46 @@ describe('read', () => {
     assert.match(r.json.cards[0].unread[0].error, /HTTP 500/);
   });
 
+  it("lists the card's attachments by name and size, with no call of its own", () => {
+    const calls = () => ctx.state().log.length;
+    board();
+    run('read', KEY);
+    const without = calls();
+    board({ attachments: { [KEY]: [{ id: '7', filename: 'shot.png', size: 2048, content: 'https://x' }] } });
+    const r = run('read', KEY, '--out', join(ctx.dir, 'cards.json'));
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(r.json.cards[0].attachments, [{ id: '7', name: 'shot.png', size: 2048 }]);
+    assert.equal(calls(), without);
+  });
+
+  it('still lists the attachments when another field could not be read', () => {
+    board({ attachments: { [KEY]: [{ id: '7', filename: 'shot.png', size: 1 }] } });
+    const state = ctx.state();
+    state.fields[KEY][SESSIONS] = 'not a list';
+    writeFileSync(ctx.env.FAKE_TWG_STATE, JSON.stringify(state));
+    const r = run('read', KEY);
+    refuses(r, 4, 'read', /could not read PROJ-1's fields/);
+    assert.deepEqual(r.json.cards[0].attachments, [{ id: '7', name: 'shot.png', size: 1 }]);
+    assert.doesNotMatch(String(r.json.notes), /came back without its attachments/);
+  });
+
+  it('says so when the site leaves the attachments out, and still reads the card', () => {
+    board({ attachments: null });
+    const r = run('read', KEY);
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(r.json.cards[0].attachments, undefined);
+    assert.match(r.json.notes.join(), /PROJ-1 came back without its attachments/);
+  });
+
+  it('names attachments in another form as unread and prints the rest', () => {
+    board({ attachments: { [KEY]: [{ id: '7', name: 'shot.png' }] } });
+    const r = run('read', KEY);
+    refuses(r, 4, 'read', /could not read PROJ-1's attachments/);
+    assert.equal(r.json.cards[0].attachments, undefined);
+    assert.equal(r.json.cards[0].title, 'Title');
+    assert.deepEqual(r.json.cards[0].sessions, ['sess-1']);
+  });
+
   it('names the session marks as unread when no field id is known yet', () => {
     board({ config: undefined });
     const r = run('read', KEY);

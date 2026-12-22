@@ -12,6 +12,7 @@ Parse through `bin/twg-json.mjs`. Raw twg output is not plain JSON (YAML pointer
 - `jira workitem query --jql <jql> --fields <a,b> -n <n> [--after <cursor>]` gives `{issues: [...], _nextCursor?}`. A page as long as its `-n`, or with a `_nextCursor`, is cut off.
 - `jira workitem field update-metadata --id <KEY> --include-system-fields` gives `{data: {fields: [{id, name, required, schema, allowedValues, operations}]}}`. Empty `fields` means archived or no permission.
 - `jira workitem attachment query --issue-id <KEY>` gives `{data: [{id, filename, size, mimeType, created, author, content}]}`, every attachment on one page and `[]` for none (twg 1.5.0). `attachment upload --issue-id <KEY> --file <path>` takes several `--file`; `attach` sends one a call, so an error names its file. Its output isn't recorded, and nothing reads it.
+- `jira workitem get <KEY> --field attachment` gives the same entries under `data.attachment`, `[]` for none, so `read` lists them with no call of its own. `--field attachments` is ignored without an error (twg 1.5.0).
 - `jira workitem similar <KEY> --limit <n>` (at most 100) and `user get` (the signed-in account): not recorded; `swf-card.mjs` accepts a few shapes and exits 4 on any other.
 
 ## Traps
