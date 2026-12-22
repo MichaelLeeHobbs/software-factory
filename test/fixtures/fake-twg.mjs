@@ -38,7 +38,7 @@
 //     the first match winning; else `blocked`
 //   remoteLinks: { KEY: [{ object: { url, title } }] }   a card's remote links; `link pr` adds one
 //   attachments: { KEY: [{ id, filename, size }] }   a card's attachments; an upload adds one per --file, of the file's own size
-//     unless `uploadedSize` gives another
+//     unless `uploadedSize` gives another; null: `get` leaves the field out
 //   version: '<x.y.z>'   what --version prints (default 1.4.5)
 // An update's own flags land where Jira keeps them: --due-date in duedate, --sprint in the field `meta` names Sprint,
 // --story-points in the one it names Story point estimate, components as [{ name }]. A link shows on both cards.
@@ -208,6 +208,7 @@ else if (cmd === 'jira workitem get') {
   const key = args[3];
   const known = state.fields?.[key] ?? {};
   const data = { key, ...Object.fromEntries(opts('--field').filter((f) => f in known).map((f) => [f, known[f]])) };
+  if (opts('--field').includes('attachment') && state.attachments !== null) data.attachment = state.attachments?.[key] ?? [];
   if (used.has('--comments')) {
     data.comments = (state.comments?.[key] ?? []).map((c) => ({ ...c, body: BODIES[state.commentShape ?? 'plain'](c.body) }));
     if (state.commentsCut) data.comments = { comments: data.comments, startAt: 0, maxResults: data.comments.length, total: data.comments.length + 1 };
