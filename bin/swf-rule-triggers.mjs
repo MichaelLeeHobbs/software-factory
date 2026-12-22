@@ -70,6 +70,7 @@ function changesDependencies([tool, ...args]) {
   return tool === 'go' && verb === 'get';
 }
 
+const SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', 'time', '!', '{']);
 const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
 const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card', 'swf-change.mjs': 'swf-change' };
 export const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
@@ -78,13 +79,22 @@ export const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)
 const isQuotedValue = (tokens, i) => i > 0 && /^[A-Za-z_]\w*=$/.test(tokens[i - 1]) && /^["']/.test(tokens[i]);
 
 // Each simple command as unquoted words, the program's bare name first, past env settings and wrappers
-// (`timeout 60 pnpm add`, `node .../pnpm.cjs add`, `& pnpm add`) and into `bash -c "..."`.
-export function simpleCommands(command) {
+// (`timeout 60 pnpm add`, `node .../pnpm.cjs add`, `& pnpm add`) and into `bash -c "..."`. The shell keywords
+// before it (`then`, `do`, `!`) are kept apart; a keyword with no command after it has empty `words`.
+export function keywordCommands(command) {
   const out = [];
   for (const segment of commandSegments(command)) {
     let words = segment.flatMap((w, i) => (isQuotedValue(segment, i) ? [] : [unquote(w)]));
+    const keywords = [];
     for (;;) {
-      if (/^[A-Za-z_]\w*=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
+      if (SHELL_KEYWORDS.has(words[0])) {
+        const [keyword] = words;
+        keywords.push(keyword);
+        words = words.slice(1);
+        if (keyword === 'time') while (words[0]?.startsWith('-')) words = words.slice(1);
+        // PowerShell closes a block with no separator: `& { npm install }`.
+        if (keyword === '{' && words.at(-1) === '}') words = words.slice(0, -1);
+      } else if (/^[A-Za-z_]\w*=/.test(words[0] ?? '') || WRAPPERS.has(words[0])) words = words.slice(1);
       else if (words[0] === 'timeout') {
         words = words.slice(1);
         while (words[0]?.startsWith('-')) words = words.slice(1);
@@ -92,13 +102,14 @@ export function simpleCommands(command) {
       } else if (toolName(words[0] ?? '') === 'node' && CLI_SCRIPTS[toolName(words[1] ?? '')]) words = [CLI_SCRIPTS[toolName(words[1])], ...words.slice(2)];
       else break;
     }
-    if (!words.length) continue;
-    words = [toolName(words[0]), ...words.slice(1)];
-    if (['bash', 'sh', 'zsh'].includes(words[0]) && words[1] === '-c' && words[2]) out.push(...simpleCommands(words[2]));
-    else out.push(words);
+    if (words.length) words = [toolName(words[0]), ...words.slice(1)];
+    if (['bash', 'sh', 'zsh'].includes(words[0]) && words[1] === '-c' && words[2]) out.push({ keywords, words: [] }, ...keywordCommands(words[2]));
+    else out.push({ keywords, words });
   }
-  return out;
+  return out.filter((c) => c.keywords.length || c.words.length);
 }
+
+export const simpleCommands = (command) => keywordCommands(command).flatMap(({ words }) => (words.length ? [words] : []));
 
 // A heredoc's or PowerShell here-string's body is data (a commit message), not commands.
 export const withoutHeredocs = (command) =>
@@ -139,7 +150,7 @@ export function gitCall(words, dir) {
 }
 
 // The words of the first simple command that adds, removes or bumps a dependency, or null.
-const dependencySegment = (command) => simpleCommands(command).find(changesDependencies) ?? null;
+const dependencySegment = (command) => simpleCommands(withoutHeredocs(command)).find(changesDependencies) ?? null;
 
 export const isDependencyCommand = (command) => dependencySegment(command) !== null;
 
@@ -171,7 +182,7 @@ function cardCall([tool, area, verb, sub, ...rest]) {
   if (sub === 'transition' && rest.some((w) => w.startsWith('--transition-id'))) return { label: 'twg jira workitem transition', transition: true };
   return null;
 }
-const firstCardCall = (c) => simpleCommands(shellCommand(c)).map(cardCall).find(Boolean) ?? null;
+const firstCardCall = (c) => simpleCommands(withoutHeredocs(shellCommand(c))).map(cardCall).find(Boolean) ?? null;
 
 const isSessionStart = (name) => /(^|__)start_session$/.test(String(name ?? ''));
 
@@ -337,7 +348,7 @@ export const RULES = {
   'repo-config': {
     call: (c, home) => {
       if (isRepoConfigPath(editedPath(c), home)) return fileLabel(c);
-      if (simpleCommands(shellCommand(c)).some(([tool, a, b]) => tool === 'claude' && a === 'plugin' && b === 'install')) return 'claude plugin install';
+      if (simpleCommands(withoutHeredocs(shellCommand(c))).some(([tool, a, b]) => tool === 'claude' && a === 'plugin' && b === 'install')) return 'claude plugin install';
       return GITIGNORE_APPEND.test(shellCommand(c)) ? '>> .gitignore' : null;
     },
   },

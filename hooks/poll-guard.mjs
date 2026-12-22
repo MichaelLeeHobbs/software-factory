@@ -6,13 +6,13 @@
 // Any error lets the call through: this hook runs on every shell call.
 import { createHash } from 'node:crypto';
 import { isMain } from '../bin/swf-cli.mjs';
-import { simpleCommands, withoutHeredocs } from '../bin/swf-rule-triggers.mjs';
+import { keywordCommands, withoutHeredocs } from '../bin/swf-rule-triggers.mjs';
 import { hookState } from './lib/manager-session.mjs';
 import { deny, runGuard } from './lib/run-guards.mjs';
 
 const HOOK = 'poll-guard';
 const SLEEP = new Set(['sleep', 'start-sleep']);
-const LEADING = new Set(['do', 'then', 'else', '{', '}', '(', '!', 'time']);
+const LEADING = new Set(['if', 'elif', 'do', 'then', 'else', '{', '}', '(', '!', 'time']);
 // A task's output file is always named by its path; a bare `.output` is a jq filter or a property.
 const TASK_OUTPUT = /[\/][^\/\s'"]+\.output$/i;
 // A `for` loop that sleeps is a bounded retry unless it runs this many passes or sleeps this long in one.
@@ -43,7 +43,8 @@ function bashPoll(command) {
   const loops = [];
   let slept = 0;
   let kind = null;
-  for (let words of simpleCommands(withoutHeredocs(command))) {
+  for (const c of keywordCommands(withoutHeredocs(command))) {
+    let words = [...c.keywords, ...c.words];
     let isFor = false;
     for (;;) {
       if (/^\(./.test(words[0] ?? '')) words = [words[0].slice(1), ...words.slice(1)];
