@@ -83,6 +83,22 @@ instead: see [Merging](#merging).
 work is merged and verified counts as finished, and nobody moves it further. Before `close done`, run the
 leftovers step in `~/.claude/swf/on-demand/leftovers.md`.
 
+### Closing a card
+
+Close a card as `done`, by hand or by a `tie` that closes it on merge, only when every request in its
+description and comments is done, or the human dropped it. A small remainder is done now. For any other,
+do one of these:
+
+- `tie` the change as part of the card, not as closing it, and leave the card open with a `comment` saying
+  what is left.
+- `file` one card for the rest, `link` the two, then close.
+
+A request skipped on purpose (it conflicts with an accepted requirement, or needs a product decision) is a
+remainder too: saying so in a change or a report doesn't replace the card.
+
+Failure: a comment on a bug card described a second case of the bug. The change fixed the first, closed the
+card, and mentioned the second in its notes. No open card held it, so nothing brought it back.
+
 ## Host verbs
 
 | Verb | Does | Done when (read back) |

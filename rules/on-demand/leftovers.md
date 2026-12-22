@@ -1,8 +1,8 @@
 # Leftovers
 
-Read before moving a card to its finish state (the profile's `finish:`), before naming any follow-up, or before leaving a step until something else happens.
+Read before opening a PR, before moving a card to its finish state (the profile's `finish:`), before naming any follow-up, or before leaving a step until something else happens.
 
-List what the work left unfinished (deferred cleanup, follow-ups you named, checks you couldn't run), then cut it down:
+List what the card asked for that isn't done (go through its description and every comment; a request skipped on purpose counts), and what the work left unfinished (deferred cleanup, follow-ups you named, checks you couldn't run), then cut it down:
 
 - **Do it now if you can.** A check that runs minutes after a merge or deploy (a curl, a log query, a read-only DB check) belongs to this card: wait and run it. If the deploy is the human's, say so and run the check when they say it's out.
 - **Fix small things.** A one-line doc fix, a typo or a stale command goes into this card's change, or its own small PR if that one is merged.
@@ -11,7 +11,9 @@ List what the work left unfinished (deferred cleanup, follow-ups you named, chec
 - **No idea cards without the human.** Parked ideas go in the closing card's or epic's description.
 - **One follow-up card at most,** with a checklist. Separate cards only for unrelated work (a bug found on the way, a design decision).
 
-What survives goes on that card: assign it to the human, name the closing card and PR in its description, and link the two (say so if the link fails). Nothing left: say that. Every leftover ends fixed or on that card. A comment on a closing card, "for the next change" or "noted in the PR" is not an owner; nobody reads those again. Parked ideas are the one exception, since they aren't work that has to happen.
+A card request that survives also decides the PR: it closes the card only once the rest is on that follow-up card; otherwise it says `Part of` and the card stays open (`swf:verbs`, "Closing a card"). If the PR you just opened says otherwise, fix its body now.
+
+What else survives goes on that follow-up card: assign it to the human, name the closing card and PR in its description, and link the two (say so if the link fails). Nothing left: say that. Every leftover ends fixed, on that card, or, for a card request, on its own card left open with a comment saying what is left. A comment on a closing card, "for the next change" or "noted in the PR" is not an owner; nobody reads those again. Parked ideas are the one exception, since they aren't work that has to happen.
 
 ## A step that waits on a condition
 

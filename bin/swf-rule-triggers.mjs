@@ -171,12 +171,12 @@ const fileLabel = (c) => `${c.name} ${basename(slash(editedPath(c)))}`;
 const MANIFESTS = new Set(['package.json', 'pnpm-workspace.yaml', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'go.mod']);
 const GITIGNORE_APPEND = />>?\s*["']?[^\s"';|&]*\.gitignore\b/;
 
-// A card closed, merged, filed or moved (Jira transitions only count once twg reports a finish status; swf-card's verb
-// already names one).
+// A PR opened (its body says whether the merge closes the card), or a card closed, merged, filed or moved (Jira
+// transitions only count once twg reports a finish status; swf-card's verb already names one).
 function cardCall([tool, area, verb, sub, ...rest]) {
-  if ((tool === 'swf-card' && ['close', 'review', 'file'].includes(area)) || (tool === 'swf-change' && area === 'merge-change')) return { label: `${tool} ${area}` };
-  if (tool === 'gh' && ((area === 'issue' && (verb === 'close' || verb === 'create')) || (area === 'pr' && verb === 'merge'))) return { label: `gh ${area} ${verb}` };
-  if (tool === 'twg' && ['bb', 'bitbucket'].includes(area) && ['pull-requests', 'prs'].includes(verb) && sub === 'merge') return { label: 'twg bb pull-requests merge' };
+  if ((tool === 'swf-card' && ['close', 'review', 'file'].includes(area)) || (tool === 'swf-change' && ['open-change', 'merge-change'].includes(area))) return { label: `${tool} ${area}` };
+  if (tool === 'gh' && ((area === 'issue' && (verb === 'close' || verb === 'create')) || (area === 'pr' && ['create', 'new', 'merge'].includes(verb)))) return { label: `gh ${area} ${verb}` };
+  if (tool === 'twg' && ['bb', 'bitbucket'].includes(area) && ['pull-requests', 'prs'].includes(verb) && ['create', 'merge'].includes(sub)) return { label: `twg bb pull-requests ${sub}` };
   if (tool !== 'twg' || area !== 'jira' || verb !== 'workitem') return null;
   if (sub === 'create') return { label: 'twg jira workitem create' };
   if (sub === 'transition' && rest.some((w) => w.startsWith('--transition-id'))) return { label: 'twg jira workitem transition', transition: true };
