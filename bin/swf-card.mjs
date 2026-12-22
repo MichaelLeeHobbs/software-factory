@@ -46,7 +46,8 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
   tie <KEY> --change <url> [--title <text>]          link the change on the card
   attach <KEY> --file <path> [--file <path>]...
                                                      attach files, which everyone who can see the card can open; one
-                                                     already there with the same name and size is left alone
+                                                     already there with the same name and size is left alone, and one
+                                                     there with the same name and another size refuses the call
   file --title <text> --body-file <file> [--assignee me|<person>] [--labels <a,b>] [--parent <KEY>]
        [--priority <name>] [--type <name>]           create a card on the profile's board, assigned to you, as a Task
   edit <KEY> [--title <text>] [--body-file <file>]   replace the title, the body or both
@@ -1407,7 +1408,9 @@ async function attach(c) {
   const before = attachmentsOf(c);
   const there = files.filter((f) => on(before, f));
   const sending = files.filter((f) => !there.includes(f));
-  for (const f of sending) if (before.some((a) => sameName(a.name, f.name))) run.note(`the card already had a "${f.name}" of another size: that one stays, beside the new one`);
+  // Jira may rename the newcomer (JRACLOUD-67750), so the read-back and a rerun would miss it.
+  const clash = sending.filter((f) => before.some((a) => sameName(a.name, f.name)));
+  if (clash.length) run.refuse(`the card already has ${quoted(clash.map((f) => f.name))} with another size, so nothing was sent: rename your file and attach it under the new name`);
 
   // One call per file, so a refused one doesn't stop the rest and the error names its file.
   const failed = new Map();
@@ -1425,17 +1428,22 @@ async function attach(c) {
   let after = before;
   if (sending.length) {
     run.step = 'read-back';
-    after = attachmentsOf(c);
+    try {
+      after = attachmentsOf(c);
+    } catch (e) {
+      if (failed.size) e.lead = `twg reported a failure for ${quoted([...failed.keys()].map((f) => f.name))}`;
+      throw e;
+    }
   }
-  run.detail.readBack.attachments = files.map((f) => on(after, f)).filter(Boolean);
+  run.detail.readBack.attachments = after.filter((a) => files.some((f) => sameName(a.name, f.name)));
   const missing = sending.filter((f) => !on(after, f));
   if (missing.length) {
     if (missing.every((f) => failed.has(f))) run.step = 'attach';
     const why = missing.map((f) => {
-      const other = after.find((a) => sameName(a.name, f.name) && !before.some((b) => b.id === a.id));
-      return `"${f.name}": ${failed.get(f) ?? (other ? `it is there with ${count(other.size, 'byte')}, not ${f.size}` : 'it is not on the card')}`;
+      const other = after.find((a) => sameName(a.name, f.name));
+      return `"${f.name}": ${failed.has(f) ? oneLine(failed.get(f), 250) : (other ? `it is there with ${count(other.size, 'byte')}, not ${f.size}` : 'it is not on the card')}`;
     });
-    run.refuse(`${missing.length} of ${count(files.length, 'file')} not attached: ${why.join('; ')}`);
+    run.refuse(why.join('; '), {}, `${missing.length} of ${count(files.length, 'file')} not attached: ${quoted(missing.map((f) => f.name))}`);
   }
   for (const f of failed.keys()) run.note(`twg reported a failure for "${f.name}", but it is on the card`);
   const left = there.length ? `${show(there)} already there with the same name and size, so left alone (the contents were not compared)` : '';

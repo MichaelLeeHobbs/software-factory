@@ -42,7 +42,7 @@
 //   version: '<x.y.z>'   what --version prints (default 1.4.5)
 // An update's own flags land where Jira keeps them: --due-date in duedate, --sprint in the field `meta` names Sprint,
 // --story-points in the one it names Story point estimate, components as [{ name }]. A link shows on both cards.
-// --help lists twg 1.4.5's flags, and a call with a flag its help doesn't list is refused. Help calls run side by side,
+// --help lists twg 1.4.5's flags (the attachment commands: 1.5.0's), and a call with a flag its help doesn't list is refused. Help calls run side by side,
 // so they are logged in `<state file>.help`, one command a line, and never touch the state.
 import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';

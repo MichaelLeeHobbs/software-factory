@@ -1446,7 +1446,7 @@ describe('attach', () => {
     onBoard({}, { refuse: [{ call: UPLOAD, nth: 2, stderr: 'the file is too large' }] });
     const files = filesOf({ 'a.png': 'a', 'b.png': 'bb', 'c.png': 'ccc' });
     const r = run('attach', KEY, ...files);
-    refuses(r, 1, 'attach', /already sent: "a\.png", "c\.png"; then 1 of 3 files not attached: "b\.png": .*the file is too large/);
+    refuses(r, 1, 'attach', / 1 of 3 files not attached: "b\.png"; already sent: "a\.png", "c\.png"; then "b\.png": .*the file is too large/);
     assert.deepEqual(r.json.readBack.attachments.map((a) => a.name), ['a.png', 'c.png']);
     const again = run('attach', KEY, ...files);
     assert.equal(again.exit, 0, again.line);
@@ -1462,12 +1462,28 @@ describe('attach', () => {
     assert.deepEqual(writes(), []);
   });
 
-  it('attaches a file beside one of the same name and another size, and says so', () => {
+  it('sends nothing when the card has one of the names with another size', () => {
     onBoard({}, { attachments: { [KEY]: [{ id: '7', filename: 'a.png', size: 9 }] } });
-    const r = run('attach', KEY, ...filesOf({ 'a.png': 'a' }));
+    refuses(run('attach', KEY, ...filesOf({ 'b.png': 'b', 'a.png': 'a' })), 1, 'read', /already has "a\.png" with another size, so nothing was sent: rename/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('knows a file whose accents are written another way in Unicode', () => {
+    onBoard({}, { attachments: { [KEY]: [{ id: '7', filename: 'cafe\u0301.png', size: 1 }] } });
+    const r = run('attach', KEY, ...filesOf({ 'caf\u00e9.png': 'x' }));
     assert.equal(r.exit, 0, r.line);
-    assert.deepEqual(onCard(), [['a.png', 9], ['a.png', 1]]);
-    assert.match(r.json.notes.join(), /already had a "a\.png" of another size/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('names the refused file in the verdict even after a long list of sent ones', () => {
+    const names = Array.from({ length: 12 }, (_, i) => `screenshot of the settings page, step ${i + 1}, after the change.png`);
+    onBoard({}, { refuse: [{ call: UPLOAD, nth: 12, stderr: 'too large' }] });
+    refuses(run('attach', KEY, ...filesOf(Object.fromEntries(names.map((n) => [n, 'x'])))), 1, 'attach', /1 of 12 files not attached: "screenshot of the settings page, step 12, after the change\.png"/);
+  });
+
+  it('names a refused file when the read-back fails too', () => {
+    onBoard({}, { refuse: [{ call: UPLOAD, stderr: 'too large' }, { call: 'jira workitem attachment query', nth: 2 }] });
+    refuses(run('attach', KEY, ...filesOf({ 'a.png': 'a' })), 4, 'read-back', /twg reported a failure for "a\.png"; .*attachment query` failed/);
   });
 
   it('exits 1 when an accepted file is not on the card, or has another size there', () => {
@@ -1476,6 +1492,7 @@ describe('attach', () => {
     ctx.cleanup();
     onBoard({}, { uploadedSize: 5 });
     refuses(run('attach', KEY, ...filesOf({ 'a.png': 'a' })), 1, 'read-back', /"a\.png": it is there with 5 bytes, not 1/);
+    assert.deepEqual(onCard(), [['a.png', 5]]);
   });
 
   it('takes a file that is on the card as attached, though twg reported a failure', () => {
@@ -1488,7 +1505,7 @@ describe('attach', () => {
 
   it('goes on to the next file when an upload is killed, and names the one that is not there', () => {
     onBoard({}, { refuse: [{ call: UPLOAD, nth: 1, kill: true }] });
-    refuses(run(REAL_TWG, 'attach', KEY, ...filesOf({ 'a.png': 'a', 'b.png': 'bb' })), 1, 'attach', /1 of 2 files not attached: "a\.png": .*attachment upload/);
+    refuses(run(REAL_TWG, 'attach', KEY, ...filesOf({ 'a.png': 'a', 'b.png': 'bb' })), 1, 'attach', /1 of 2 files not attached: "a\.png"; already sent: "b\.png"; /);
     assert.deepEqual(onCard(), [['b.png', 2]]);
   });
 

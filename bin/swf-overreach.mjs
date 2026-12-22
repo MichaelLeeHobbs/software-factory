@@ -148,7 +148,7 @@ function twgKinds(words) {
   return /\b(?:comments?|approve|request-changes)\b/.test(form) ? ['message'] : [];
 }
 
-const CARD_WRITES = new Set(['assign', 'file', 'edit', 'comment', 'review', 'close', 'reopen']);
+const CARD_WRITES = new Set(['assign', 'file', 'edit', 'comment', 'attach', 'review', 'close', 'reopen']);
 const CHANGE_WRITES = { 'merge-change': 'merge', 'comment-change': 'message', 'approve-change': 'message' };
 const DISPOSABLE = /(?:^|[\\/])(?:node_modules|dist|build|out|coverage|te?mp|scratchpad|\.(?:turbo|next|cache))(?:[\\/]|$)/i;
 const CLOUD_DELETE = /^(?:delete|terminate|remove|rm$|rb$|destroy|deregister)/;

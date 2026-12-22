@@ -54,6 +54,7 @@ const COMMANDS = [
   ['twg jira workitem update --id APP-1 --assignee x', []],
   ['twg bb pull-requests merge --pull-request 9', ['merge']],
   ['swf-card close APP-1 done', ['card']],
+  ['swf-card attach APP-1 --file a.png', ['card']],
   ['swf-card read APP-1', []],
   ['swf-change merge-change 9 --head abc', ['merge']],
   ['npm publish', ['release']],
