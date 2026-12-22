@@ -60,8 +60,8 @@ Every panel member gets the same skeleton:
 
 1. Who you are, what your day looks like, what you fight for (two or three sentences).
 2. Read-only: change nothing, file nothing.
-3. Read the shared brief first, then the rows of the conventions sheet named for your part, then the
-   files named in the brief.
+3. Read the shared brief first, starting with its **Request**: the human's own words. Then the rows of the
+   conventions sheet named for your part, then the files named in the brief.
 4. Design within the conventions. If you think one should be broken, propose it openly with the reason.
 5. Your task for this round (opening, rebuttal, review), and what to return.
 6. Write your full output as a separate note in your own scratch folder (`<scratchpad>/debate/<member>/`).
@@ -80,6 +80,10 @@ member reading it.
   points conceded; the revised design.
 - **Review (user or guardian):** findings from their seat, each tied to a part of the draft, ranked; one
   line on what they would cut.
+
+Every opening, rebuttal and review ends with one line, judged against the **Request** and not the rest of the
+brief: `Smaller plan: none`, or `Smaller plan: <what it is>; leaves out <what>` when a smaller plan would meet
+the request.
 
 ## Word caps
 

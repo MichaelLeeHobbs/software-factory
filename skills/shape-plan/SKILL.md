@@ -29,6 +29,8 @@ Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI o
 
 Before proposing anything, read what exists in the code and say back, in a few lines: what you understood the human wants, in their terms; what is there today, with file paths, and where it diverges; what you'd need to know to go further.
 
+**Keep the request.** Copy the human's words into the top of the draft (`<scratchpad>/shape/draft.md`) under **Request**, word for word: a card's description and comments when it came as a card, a formed idea's problem and goal, which the human agreed. Add their later words that widen or narrow it, dated. Your play-back and a default they accepted don't go there.
+
 **From a formed idea:** when started with an idea from `swf:form-idea` (its slug, and the repo it is in when that is another):
 
 - **Bring its folder where your links open.** In this repo but not yet on base: work on its branch in your worktree (`git switch idea/<slug>`, or `git switch --detach origin/idea/<slug>` when another worktree holds it, pushing with `git push origin HEAD:idea/<slug>`). From another repo or the ideas repo: read its two files from that repo's pushed branch, or its base once merged (`git -C <that checkout> fetch origin`, then `git -C <that checkout> show origin/idea/<slug>:<path>`), write them to `docs/ideas/<slug>/` here, add `Copied from: <repo> <path> at <commit>` under its status line, and commit it with your docs change, or as a docs-only change of its own.
@@ -60,7 +62,7 @@ Once the plan needs more than one card, end each round that changed it by runnin
 ## 3. Bring in other skills when they earn it
 
 - **`swf:thinking`** when the option space is open (brainstorm mode) or one either/or is expensive to get wrong (steelman mode).
-- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the vision rules, the Horizon lines, the premises with their tags and the conventions sheet word for word, and the overview page's link, or say there is none yet. Bring its report back in the short-loop shape; the full report stays in the draft, with the page's link it hands back.
+- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the draft's **Request** and the vision rules, the Horizon lines, the premises with their tags and the conventions sheet word for word, and the overview page's link, or say there is none yet. Bring its report back in the short-loop shape; the full report stays in the draft, with the page's link it hands back.
 - **`swf:explore`** when the goal is a number and the path to it is unknown ("cut load time 80%", "halve the test suite"): the plan becomes an explore card, and the distill cards come later. Steps 5 to 7 then take the [explore branch](#explore-card-instead).
 - **Project skills for grounding:** the UI, route, schema or worker skill tells you what is cheap and what is expensive here. Read them before sizing.
 - **`swf:triage-card`** for existing cards the idea touches: fold them in, supersede them or leave them, and say which.
@@ -76,11 +78,23 @@ Loop until:
 - you've re-checked the plan's key facts against the code;
 - a plan with a screen has a **sign-off list** the human agrees to: the tasks they'll do by hand to accept it, in their words, with click counts where they matter. For a replacement it covers every job in the inventory. There is no late "parity" slice.
 
-After the human's answers change the design, have a fresh subagent (the `review` job's pick, given the conventions sheet) review just the changed parts adversarially. Tell the human in a few lines what it changed. Don't rerun the whole debate.
+After the human's answers change the design, have a fresh subagent (the `review` job's pick, given the draft's **Request** word for word and the conventions sheet) review just the changed parts adversarially, and say whether a smaller plan would meet the request, and which. Tell the human in a few lines what it changed. Don't rerun the whole debate.
 
 A real defect found on the way gets its own card at once (sensitive data reaching the wrong audience first). It isn't fixed here.
 
+### Pre-mortem
+
+Once nothing is open, and before step 5, assume the plan shipped and failed, and write the two or three likeliest reasons in the draft. Do it yourself: it starts no agent. Skip it for a single card sized XS or S.
+
+1. **Size first.** Put the plan beside the draft's **Request** and name the words each slice serves. A slice that serves none (it came from your play-back, an accepted default, the Horizon or a panel) makes the plan larger. When the plan is larger, or solves a different problem, that is reason one: write the smaller version that meets the request, and what it leaves out. A smaller plan a reviewer or panel member named is one to weigh. One the human already turned down in a decision isn't offered again.
+2. **Each reason names what it changed in the plan, or a check:** what to run, who runs it and when. Drop a reason with neither.
+3. **Run now each check you can,** and let the result change the plan. The rest go in the run brief, one **Pre-mortem check** line each under its [`### Verify`](references/run-brief.md#template).
+
+Then update the [overview page](../plan-overview/SKILL.md), when there is one.
+
 ## 5. Confirm the cards before filing
+
+Show the pre-mortem's reasons first, one line each with its change or check. When reason one is size, show the smaller version beside the plan: the cards of each, what the smaller one leaves out, and your pick with its why. The human picks; "use defaults" takes your pick. If they pick the smaller one, cut the draft and the page to it before filing.
 
 Show the card plan in one short block: **one card** when the work fits one branch, otherwise **an epic plus child cards** in build order, with waves, each naming its repo and what it owns; plus any follow-up cards the human asked to keep, with where they sit. File on the human's yes; "use defaults" is a yes.
 
@@ -91,7 +105,7 @@ Follow the project's card conventions for every field, and the verbs' rules for 
 1. `file` the epic (or the single card) first, then each child, and `nest` each child under the epic. Each child holds its goal, acceptance criteria, the files or areas it owns, and the project skills it must follow.
 2. `link` the children `blocks` in build order, matching the brief's `Needs` column.
 3. `edit` the epic's description to hold the [run brief](references/run-brief.md), with the real keys in its slices table and the overview page's link, when there is one, on its **Overview:** line.
-4. Record architecture decisions where the project keeps them, then `comment` the full design on the epic (with its assumptions, user stories and failure modes) and point the brief's **Design** line at it. Write SRS rows per section 6 of the conventions pass.
+4. Record architecture decisions where the project keeps them, then `comment` the full design on the epic (with its assumptions, user stories, failure modes and pre-mortem reasons) and point the brief's **Design** line at it. Write SRS rows per section 6 of the conventions pass.
 5. `read` everything back: each child's parent, each `blocks` link from both sides, the brief's [required parts](references/run-brief.md#rules). Only then make the epic plan-ready ([the steps](references/run-brief.md#making-a-card-plan-ready)).
 6. Update the [overview page](../plan-overview/SKILL.md), when there is one: the cards are filed, and each slice links to its card.
 
@@ -109,4 +123,4 @@ Under **Done** (`swf:where-we-stand`'s `references/end-of-turn.md`; an ask the b
 
 ## Check
 
-Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; the epic carries `plan-ready`, and its size and `ready status` where the profile sets them; a plan of more than one card has its overview page's link in the brief, and the page passes [its own check](../plan-overview/SKILL.md#check) (a session that [can't publish](../plan-overview/SKILL.md#when-the-session-cant-publish) has no link, and may have no page). For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; an `idea.md` this plan started from reads `handed off` with the epic's or card's key, committed and pushed; no main checkout's branch was switched; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.
+Before the report, from the read-back and not from memory: every card in the confirmed plan exists; each child's parent is the epic; the `blocks` links match the `Needs` column; the epic's description holds every [required part](references/run-brief.md#rules) of the run brief and every slices row names a real key; each check the [pre-mortem](#pre-mortem) left for later is a **Pre-mortem check** line in the brief, with who runs it and when; the epic carries `plan-ready`, and its size and `ready status` where the profile sets them; a plan of more than one card has its overview page's link in the brief, and the page passes [its own check](../plan-overview/SKILL.md#check) (a session that [can't publish](../plan-overview/SKILL.md#when-the-session-cant-publish) has no link, and may have no page). For an explore card instead: one card whose description holds `## Explore brief` with every field but **Baseline** filled, and no `plan-ready`. Always: no card still carries this session's claim; an `idea.md` this plan started from reads `handed off` with the epic's or card's key, committed and pushed; no main checkout's branch was switched; where the repo keeps an SRS, every behaviour decision is cited by a row in the docs change. Run the verbs' check (every write listed with its read-back). A failed item is reported as not done.

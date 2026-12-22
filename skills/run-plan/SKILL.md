@@ -39,6 +39,8 @@ One card: one branch, one PR. An epic: each slice on its own branch, merged loca
 
 ## 4. Run the waves
 
+**Pre-mortem checks:** see that each such line under the brief's **Verify** is run in full when it says, by whom it says, before the work that waits on it, and `comment` its result on the epic (or the single card). One a builder runs goes in its brief; one the human runs is a question to them (step 5).
+
 A wave is the set of slices whose `Needs` are all merged into the integration branch. For each wave:
 
 1. **Brief one builder per slice** with [references/builder-brief.md](references/builder-brief.md): the shared-pieces note, the conventions sheet, the [isolated agent rules](references/isolated-agent-rules.md), and the slice's model and effort ([model rule](references/builder-brief.md#model-and-effort)).
@@ -51,7 +53,7 @@ A wave is the set of slices whose `Needs` are all merged into the integration br
 8. **Check the whole screen.** When a screen spans slices, after each wave that touches it a fresh agent renders it as each role, runs the UI skill's checks and the sign-off tasks that should work by now, and keeps screenshots for the review. At the first wave after which the screen works end to end, stop and ask the human to try the **Sign-off** tasks; later waves don't build on it until they have.
 ## 5. Stop and ask
 
-Only for: the brief's **Stop and ask** items, an irreversible action (a data delete, a production change, a force-push to a shared branch), a product call the brief doesn't settle, a builder's visual-language proposal, a builder's report that the brief contradicts an owning skill (both sides and your pick), the walkthrough, and a merge that needs the human's yes (step 6). Batch the questions, each with a default.
+Only for: the brief's **Stop and ask** items, an irreversible action (a data delete, a production change, a force-push to a shared branch), a product call the brief doesn't settle, a builder's visual-language proposal, a builder's report that the brief contradicts an owning skill (both sides and your pick), a **Pre-mortem check** that the human runs or that failed, the walkthrough, and a merge that needs the human's yes (step 6). Batch the questions, each with a default.
 
 ## 6. Review, test, verify, ship
 

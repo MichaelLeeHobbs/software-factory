@@ -262,6 +262,18 @@
           </tbody>
         </table>
       </div>
+      <div class="part">
+        <h3>If it shipped and failed, the likeliest reasons</h3>
+        <div class="scroll" tabindex="0" role="region" aria-label="Pre-mortem table">
+          <table>
+            <thead><tr><th scope="col">Reason</th><th scope="col">What it changed, or who checks it and when</th></tr></thead>
+            <tbody>
+              <!-- Repeat: one row per reason, up to 3, a size reason first -->
+              <tr><th scope="row">{{failureReason}}</th><td>{{failureAnswer}}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </section>
 
