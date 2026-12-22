@@ -27,9 +27,11 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
                                                      in the last 26 weeks, at most 50; each with its key, title,
                                                      state, labels and assignee
   read <KEY>... [--out <file>]                       body, comments, labels, state, assignee, links, parent,
-                                                     children, session marks, remote links and whether it is
-                                                     archived (or not editable by you); --out writes that JSON to
-                                                     the file and leaves the bodies out of what is printed
+                                                     children, session marks, remote links, whether it is
+                                                     archived (or not editable by you) and, when it has any, its
+                                                     attachments (name and size; null: Jira didn't say);
+                                                     --out writes that JSON to the file and leaves the
+                                                     bodies out of what is printed
   set <KEY> <field> <value>                          a planning field: priority, due (YYYY-MM-DD), sprint, estimate,
                                                      component (+name adds, -name removes) or size (one of the
                                                      profile's sizes); \`none\` clears due and sprint
@@ -960,8 +962,9 @@ async function read(c) {
       }
     };
     run.step = 'read';
+    let got;
     attempt('fields', () => {
-      const got = readCard(on, ['status', 'summary', 'description', 'labels', 'assignee', 'issuelinks'], ['parent', ...(field ? [field] : [])]);
+      got = readCard(on, ['status', 'summary', 'description', 'labels', 'assignee', 'issuelinks'], ['parent', 'attachment', ...(field ? [field] : [])]);
       Object.assign(card, {
         title: got.summary,
         state: got.status.name,
@@ -977,6 +980,14 @@ async function read(c) {
       else if (got[field] === undefined) missing('session marks', `${key} came back without ${field}`);
       else card.sessions = sessionIds(on, got[field]);
     });
+    if (got && got.attachment === undefined) {
+      card.attachments = null;
+      run.note(`${key} came back without its attachments, so whether it has any isn't known`);
+    } else if (got)
+      attempt('attachments', () => {
+        const rows = attachmentRows(on, got.attachment);
+        if (rows.length) card.attachments = rows;
+      });
     attempt('comments', () => {
       card.comments = commentList(on).map(({ author, created, body }) => ({ author, created, body: textOf(body) }));
     });
@@ -1390,9 +1401,10 @@ async function tie(c) {
   return `links ${change}. ${SEEN_BY_KEY}`;
 }
 
-function attachmentsOf({ run, key }) {
-  const value = run.read('attachments', { '--issue-id': key, '-o': 'json' });
-  const list = part(run, value?.data, `${key}'s attachments are not a list with names and sizes`, (v) => Array.isArray(v) && v.every((a) => typeof a?.filename === 'string' && Number.isFinite(a.size)));
+const attachmentsOf = ({ run, key }) => attachmentRows({ run, key }, run.read('attachments', { '--issue-id': key, '-o': 'json' })?.data);
+
+function attachmentRows({ run, key }, value) {
+  const list = part(run, value, `${key}'s attachments are not a list with names and sizes`, (v) => Array.isArray(v) && v.every((a) => typeof a?.filename === 'string' && Number.isFinite(a.size)));
   return list.map((a) => ({ id: a.id ?? null, name: a.filename, size: a.size }));
 }
 
