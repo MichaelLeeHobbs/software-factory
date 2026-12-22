@@ -10,7 +10,7 @@
 //   node swf-review-findings.mjs classes --date <YYYY-MM-DD> [--out <dir>]
 //
 // changes.json: one repo's merged changes as the adapter returns them ({number, url, body}, or the {id, url,
-// description} of swf-change's search-changes --merged-since), --repo naming the repo; or [{repo, number, url, body}]. findings.json: [{repo, number, url, class}]. --out defaults to
+// description} or {id, error} of swf-change's search-changes --merged-since), --repo naming the repo; or [{repo, number, url, body}]. findings.json: [{repo, number, url, class}]. --out defaults to
 // <maintenance home>/review-findings. `repeats` stores classes, counts and PR links only, never a finding's text.
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -144,7 +144,7 @@ export function sections(changes, defaultRepo) {
     const url = c.url ?? c.links?.html?.href;
     if (!repo) throw new FindingsError(`each change needs a repo (or --repo): ${JSON.stringify({ number, url })}`);
     const body = bodyOf(c);
-    if (body === undefined || number === undefined) return { repo, number: number ?? null, url: url ?? null, unreadable: true };
+    if (body === undefined || number === undefined) return { repo, number: number ?? null, url: url ?? null, unreadable: true, ...(typeof c.error === 'string' && { error: c.error }) };
     const review = reviewSection(body);
     const must = mustChange(review);
     return must === null ? { repo, number, url, mustChange: null, review } : { repo, number, url, mustChange: must };

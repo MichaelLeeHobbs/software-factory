@@ -3,12 +3,14 @@
 // write, and what was written is read back.
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './swf-cli.mjs';
 import { baseBranch, fetchBranch, git, originDefault, readGate, readProfile } from './swf-profile.mjs';
-import { confirmComment, count, EXIT, newestSays, parseVerbArgs, part, quoted, readText, runVerb, signedIn, usage, VerbError } from './swf-verb.mjs';
+import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, runVerb, signedIn, usage, VerbError } from './swf-verb.mjs';
 import { evenSpaces, isNamed, isObject, markdownGap, strictGap } from './swf-verb-text.mjs';
 import { DEFAULTS, failedSteps, logTails, selectPipeline, stateLabel, EXIT as WAIT } from './swf-wait-bitbucket-logic.mjs';
+import { parseTwgOutput } from './twg-json.mjs';
 
 const WAITER = fileURLToPath(new URL('./swf-wait-bitbucket.mjs', import.meta.url));
 const ID = /^#?([1-9]\d*)$/;
@@ -18,7 +20,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const STATES = ['OPEN', 'MERGED', 'DECLINED'];
 const STRATEGIES = ['merge_commit', 'squash', 'fast_forward'];
 const LIST_LIMIT = 25;
-const MERGED_WINDOWS = [50, 200, 800];
+const MERGED_LIMIT = 800;
+// Seconds, for one run in all. Bitbucket was seen to answer again 20 to 60 seconds after its first 429.
+const LIMIT_WAITS = [15, 30, 45];
 const BITBUCKET_PAGE = 50;
 // Bitbucket's default page; whether twg's `--statuses` reads past it is not recorded.
 const STATUS_PAGE = 10;
@@ -29,7 +33,8 @@ export const USAGE = `Usage: swf-change.mjs <verb> [<n>] ... [--repo <dir>]
   search-changes [--state OPEN|MERGED|DECLINED] [--author <nick>] [--source <branch>] [--dest <branch>]
                  [--query <text>] [--limit <n>] [--out <file>]
                                           list pull requests (default: OPEN, the newest ${LIST_LIMIT})
-  search-changes --merged-since <date> ... the ones merged on or after the date, each with its description
+  search-changes --merged-since <date> ... the ones merged on or after the date, each with its description,
+                                          or {id, error}; waits up to ${LIMIT_WAITS.reduce((a, b) => a + b)} s in all when Bitbucket limits it
   read-change <n> [--diff-file <file>]    one pull request, its approvals, checks and conflicts; the diff goes to a file
   open-change --title <text> --body-file <file> --source <branch> [--dest <branch>] [--draft]
   update-change <n> [--title <text>] [--body-file <file>] [--dest <branch>] [--add-reviewer <nick>]...
@@ -64,7 +69,7 @@ const JSON_FLAGS = ['--repo', ...Object.keys(AS_JSON)];
 
 export const CALLS = {
   change: { command: 'bb pull-requests get', flags: ['--statuses', ...JSON_FLAGS] },
-  changes: { command: 'bb pull-requests query', flags: ['--state', '--author', '--source', '--dest', '--query', '--merged-since', '-n', ...JSON_FLAGS], partial: true },
+  changes: { command: 'bb pull-requests query', flags: ['--state', '--author', '--source', '--dest', '--query', '--created-since', '--created-before', '--updated-since', '--merged-since', '-n', ...JSON_FLAGS], partial: true },
   conflicts: { command: 'bb pull-requests conflicts', flags: JSON_FLAGS },
   diff: { command: 'bb pull-requests diff', flags: ['--repo', '-o'] },
   comments: { command: 'bb pull-requests comment query', flags: ['-n', ...JSON_FLAGS] },
@@ -149,13 +154,14 @@ function needHead(run, change) {
 }
 
 // twg prints a bare array, or since 1.5 with --merged-since a page: `{ values, hasMore, partial, failures }`, where
-// `partial` means some pull requests' merge dates couldn't be read, so matching ones may be missing.
+// `partial` means some pull requests' merge dates, or a page of the list (a failure with no pullRequestId), couldn't be
+// read, so matching ones may be missing.
 function queryChanges({ run, repo }, filters, limit) {
   const flags = Object.fromEntries(Object.entries(filters).map(([k, v]) => [`--${k}`, v]));
   const page = run.read('changes', { ...flags, '-n': limit, '--repo': repo, ...AS_JSON });
   const rows = Array.isArray(page) ? page : page?.values;
   part(run, page, 'the query is not a list of pull requests with ids, states and branches', () => Array.isArray(rows) && rows.every((r) => Number.isInteger(r?.id) && hasBranches(r)));
-  const partial = page?.partial === true ? [page.failures].flat().filter((f) => Number.isInteger(f?.pullRequestId)).map((f) => f.pullRequestId) : null;
+  const partial = page?.partial === true ? [page.failures ?? []].flat().map((f) => ({ pullRequestId: f?.pullRequestId ?? null, message: oneLine(f?.message ?? f?.code ?? 'no reason given', 200) })) : null;
   return { rows, more: page?.hasMore === true, partial };
 }
 
@@ -244,19 +250,28 @@ async function searchChanges(c) {
   await checkFlags(c);
   run.step = 'query';
   const filters = { state, author, source, dest, query };
-  const { rows, cut, partial = null } = since ? mergedSince(c, filters) : openList(c, filters, limit ?? LIST_LIMIT);
-  const changes = since ? rows.map((row) => readMerged(c, row.id)) : rows.map(changeOf);
-  const unread = changes.filter((r) => r.state === undefined).length;
-  if (unread) run.note(`${count(unread, 'pull request')} could not be read and ${unread === 1 ? 'has' : 'have'} only an id`);
-  Object.assign(run.detail, { count: changes.length, cut, ...(partial && { partial: true, undated: partial }), ...(out ? { out } : { changes }) });
+  const { rows, cut, partial = null } = since ? await mergedSince(c, filters) : openList(c, filters, limit ?? LIST_LIMIT);
+  const changes = since ? await withDescriptions(c, rows) : rows.map(changeOf);
+  const errors = changes.filter((r) => r.error !== undefined).map((r) => r.error);
+  const unread = errors.length;
+  if (unread) run.note(`${count(unread, 'pull request')} could not be read and ${unread === 1 ? 'has' : 'have'} only an id and the error: ${tally(errors)}`);
+  if (partial?.length) run.note(`twg could not read all of the list: ${tally(partial.map((f) => f.message))}`);
+  const undated = partial?.map((f) => f.pullRequestId).filter(Number.isInteger);
+  Object.assign(run.detail, { count: changes.length, cut, ...(partial && { partial: true, undated }), ...(out ? { out } : { changes }) });
   if (out) saveTo(run, out, `${JSON.stringify(changes, null, 2)}\n`);
   return [
     `has ${count(changes.length, `${state} pull request`)} that match${changes.length === 1 ? 'es' : ''}`,
-    unread && `${unread} of them unreadable`,
     cut && 'the list may be cut: pass a higher --limit',
-    partial && `twg marked it partial: some ${state.toLowerCase()} ones may be missing${partial.length ? ` (${count(partial.length, since ? 'merge date' : 'pull request')} unread)` : ''}`,
+    unread && `${unread} of them unreadable (${tally(errors)})`,
+    partial && `twg marked it partial: some ${state.toLowerCase()} ones may be missing${partial.length ? ` (${partialText(partial, since ? 'merge date' : 'pull request')})` : ''}`,
     out && `written to ${out}`,
   ].filter(Boolean).join('; ');
+}
+
+function partialText(partial, noun) {
+  const dated = partial.filter((f) => Number.isInteger(f.pullRequestId)).length;
+  const pages = partial.length - dated;
+  return `${[dated && count(dated, noun), pages && count(pages, 'list page')].filter(Boolean).join(' and ')} unread: ${tally(partial.map((f) => f.message))}`;
 }
 
 // A short list that is whole pages long may be twg's own cap.
@@ -267,24 +282,107 @@ function openList(c, filters, limit) {
   return { rows, cut: more || mayBeCut(rows, limit), partial };
 }
 
-function mergedSince(c, filters) {
-  const { limit, since } = c;
-  const windows = [...MERGED_WINDOWS.filter((w) => !limit || w < limit), ...(limit ? [limit] : [])];
-  for (const window of windows) {
-    const { rows, more, partial } = queryChanges(c, { ...filters, 'merged-since': since }, window);
-    const cut = more || mayBeCut(rows, window);
-    if (!cut || window === windows.at(-1)) return { rows, cut, partial };
-  }
+// twg reads --merged-since's dates one pull request at a time, from every merged one the other filters leave, and
+// Bitbucket answers 429 after a few hundred. So only those created before the date and updated since are dated: one
+// created since the date was merged since too.
+async function mergedSince(c, filters) {
+  const { since, limit = MERGED_LIMIT } = c;
+  const young = await queryPatiently(c, { ...filters, 'created-since': since }, limit);
+  const old = await queryPatiently(c, { ...filters, 'created-before': since, 'updated-since': since, 'merged-since': since }, limit);
+  const rows = [...young.rows, ...old.rows].sort((a, b) => Date.parse(b.updated_on) - Date.parse(a.updated_on));
+  const cut = [young, old].some((q) => q.more || mayBeCut(q.rows, limit)) || rows.length >= limit;
+  const partial = young.partial || old.partial ? [...(young.partial ?? []), ...(old.partial ?? [])] : null;
+  return { rows: rows.slice(0, limit), cut, partial };
 }
+
+// The next wait for Bitbucket's rate limit, or false when the run has used them all. twg passes no Retry-After on.
+async function waitForLimit({ waits }) {
+  if (!waits.length) return false;
+  await sleep(waits.shift() * 1000);
+  return true;
+}
+
+// The query, asked again while Bitbucket limits it. `partial` holds what no try could read, or is null.
+async function queryPatiently(c, filters, limit) {
+  const found = new Map();
+  let last = null;
+  let missing = null;
+  let sawEveryPage = false;
+  for (;;) {
+    try {
+      last = queryChanges(c, filters, limit);
+      for (const row of last.rows) found.set(row.id, row);
+      // A try that saw every page settled each pull request it doesn't name, in the list or out of it.
+      const settled = sawEveryPage ? new Set(missing.map((f) => f.pullRequestId)) : null;
+      missing = last.partial?.filter((f) => !found.has(f.pullRequestId) && (!settled || settled.has(f.pullRequestId))) ?? null;
+      if (!missing?.length) {
+        // twg can mark a page partial and name no failure.
+        if (last.partial?.length) missing = null;
+        break;
+      }
+      sawEveryPage ||= missing.every((f) => f.pullRequestId !== null);
+    } catch (e) {
+      if (!(e instanceof VerbError) || isAuthFailure(e) || (!last && (!isLimited(e) || !c.waits.length))) throw e;
+      if (!isLimited(e)) {
+        c.run.note(`asking twg again for the rest of the list failed: ${reasonOf(e)}`);
+        break;
+      }
+    }
+    if (missing && !missing.some((f) => LIMITED.test(f.message))) break;
+    if (!(await waitForLimit(c))) break;
+  }
+  return { rows: [...found.values()], more: last.more, partial: missing };
+}
+
+// Each row with its description. twg 1.5's rows hold it; a row without one is read alone, and those Bitbucket limited
+// are read again once the rest are done.
+async function withDescriptions(c, rows) {
+  const changes = new Map(rows.map((row) => [row.id, isText(row.description) ? { ...changeOf(row), description: row.description } : null]));
+  let left = rows.filter((row) => !changes.get(row.id)).map((row) => row.id);
+  while (left.length) {
+    const limited = [];
+    for (const id of left) {
+      const { change, retry } = readMerged(c, id);
+      changes.set(id, change);
+      if (retry) limited.push(id);
+    }
+    if (!limited.length || !(await waitForLimit(c))) break;
+    left = limited;
+  }
+  return [...changes.values()];
+}
+
+const isText = (description) => description === null || typeof description === 'string';
 
 function readMerged(c, id) {
   try {
     const pr = readPr({ ...c, n: String(id) }, { draft: false });
-    return Object.hasOwn(pr, 'description') ? { ...changeOf(pr), description: pr.description } : { id };
+    return { change: isText(pr.description) ? { ...changeOf(pr), description: pr.description } : { id, error: 'twg gave no description' } };
   } catch (e) {
     if (!(e instanceof VerbError) || isAuthFailure(e)) throw e;
-    return { id };
+    return { change: { id, error: reasonOf(e, id) }, retry: isLimited(e) };
   }
+}
+
+const LIMITED = /API error: 429\b|"statusCode":\s*429\b/;
+const isLimited = (e) => LIMITED.test(e.detail.twg ?? '');
+
+// twg's own message alone: the text around it holds a feedback link with the signed-in account's email. The pull
+// request's number is left out so the same reason counts as one.
+function reasonOf(e, id) {
+  let said;
+  try {
+    said = parseTwgOutput(e.detail.twg).error?.message;
+  } catch {
+    said = /^Error: (.*)$/m.exec(e.detail.twg ?? '')?.[1];
+  }
+  return oneLine(said ?? e.message.split('\n')[0], 200).replaceAll(`#${id}`, 'it');
+}
+
+function tally(reasons) {
+  const counts = new Map();
+  for (const reason of reasons) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([reason, n]) => `${n} x ${reason}`).join(', ');
 }
 
 const participantsOf = (run, pr) => part(run, pr.participants, `#${pr.id}'s participants are not a list`, (v) => Array.isArray(v) && v.every((p) => typeof p?.approved === 'boolean' && isObject(p.user)));
@@ -715,12 +813,15 @@ function bitbucketProfile(run, dir) {
   return read;
 }
 
+// SWF_LIMIT_WAITS, seconds such as `0,0,0`, is for tests.
+const limitWaits = (env) => (env.SWF_LIMIT_WAITS ? env.SWF_LIMIT_WAITS.split(',').map(Number) : [...LIMIT_WAITS]);
+
 async function act(run, argv) {
   const { dir, ...args } = readArgs(run, argv);
   const { root, profile } = bitbucketProfile(run, dir);
   const repo = profile.host.repo;
   run.detail.key ??= args.pipeline ? `pipeline ${args.pipeline}` : repo;
-  return VERBS[args.verb].act({ ...args, run, root, repo, profile, project: profile.tracker.project });
+  return VERBS[args.verb].act({ ...args, run, root, repo, waits: limitWaits(run.env), profile, project: profile.tracker.project });
 }
 
 export const main = (argv, env = process.env) => runVerb({ argv, usage: USAGE, act, calls: CALLS, product: 'bitbucket', unwrap: true, env });

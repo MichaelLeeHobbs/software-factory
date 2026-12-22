@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **`search-changes --merged-since` on Bitbucket reads every merged PR's description, and says why when it can't** (#411). The cause was Bitbucket's rate limit (`429`), and the script hit it by itself: `twg` looked up the merge date of every old merged PR, three times over, and then each PR was read alone. It now asks for PRs created since the date without looking up dates, has only older ones updated since dated, and takes the descriptions from the list. When Bitbucket still limits it, it waits and asks again for what is missing, up to 90 seconds a run. A row it can't read is `{id, error}`, the verdict and note count each reason, a page of the list that failed is now reported too, and the nightly report's "unreadable PR bodies" item gives the reasons.
+
+By hand: nothing.
+
 ## 0.89.0 (2026-12-22)
 
 - **Guards see a command in a subshell, a `case` arm, a function body or a PowerShell block** (#406). `(git switch main)`, `case $b in main) git switch main;; esac`, `f() { git switch main; }` and `if (Test-Path x) { git switch main }` got past the checkout and commit guards, the on-demand rules, the outcome evidence and the token, rules and overreach scans. The shared shell splitter now finds the command in each. A parenthesis or brace that opens no command (`$(...)`, `((i++))`, `stash@{0}`, `{a,b}`, quoted text) stays in its word, a `cd` inside a subshell doesn't count for what follows it, and `popd` and `Pop-Location` go back. The poll guard drops its own handling of `(`, and now also catches a loop whose sleep sits in a `case` arm.

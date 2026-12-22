@@ -3,8 +3,12 @@
 //   pipelines: [pipeline]   logs, diff: '<text>'   me: <user>   mergeCommit: <sha>
 //   prints: { '<command words>': '<text>' }   a write's answer, instead of the usual one
 //   alterComment: ['<from>', '<to>']   a posted comment is kept with each <from> replaced
-//   cap: <n>   the most rows a query answers, whatever its -n   a pull request's merged_on, else updated_on, is its merge time
-//   undated: [<n>]   a query's page marked partial with those ids in its failures, exit 3 as twg does
+//   cap: <n>   the most rows a query answers, whatever its -n   a pull request's merged_on, else updated_on, is its merge time,
+//     and its created_on, else updated_on, its creation
+//   undated: [<n>]   a query's page marked partial with those ids in its failures and not in its rows, exit 3 as twg
+//     does; null stands for a page of the list that failed; undatedTimes: <n>   only the first <n> such pages;
+//     [[<n>], [<n>]] is one list for each such query in turn, the last one repeating
+//   noDescriptions: true   a query's rows without their descriptions
 // A query's --source matches part of a branch name, so a caller must check the whole name itself.
 //   before / after: [{ call: '<command words>', nth, pr, set }]   pull request fields set just before that command runs,
 //     or just after, to stand for another person's push or for a value Bitbucket changed; each nth call, or every one
@@ -31,6 +35,9 @@ export const BB_OPTIONS = Object.fromEntries(
 );
 
 const user = (name) => ({ nickname: name, account_id: `id-${name}` });
+
+const undatedNow = (bb) => (!Array.isArray(bb.undated?.[0]) ? bb.undated : bb.undated.length > 1 ? bb.undated.shift() : bb.undated[0]);
+const createdAt = (p) => Date.parse(p.created_on ?? p.updated_on);
 
 export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, fail }) {
   const { bb } = state;
@@ -72,15 +79,32 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
       .filter((p) => !used.has('--source') || p.source.branch.name.includes(opt('--source')))
       .filter((p) => !used.has('--query') || `${p.title} ${p.description}`.includes(opt('--query')))
       .filter((p) => !used.has('--merged-since') || Date.parse(p.merged_on ?? p.updated_on) >= Date.parse(opt('--merged-since')))
+      .filter((p) => !used.has('--updated-since') || Date.parse(p.updated_on) >= Date.parse(opt('--updated-since')))
+      .filter((p) => !used.has('--created-since') || createdAt(p) >= Date.parse(opt('--created-since')))
+      .filter((p) => !used.has('--created-before') || createdAt(p) < Date.parse(opt('--created-before')))
       .sort((a, b) => Date.parse(b.updated_on) - Date.parse(a.updated_on));
-    const values = rows.slice(0, Math.min(Number(opt('-n')), bb.cap ?? Infinity)).map(({ description, participants, reviewers, ...row }) => row);
+    const dates = used.has('--merged-since');
+    const undated = (dates || !used.has('--created-since')) && (bb.undatedTimes ?? 1) > 0 ? undatedNow(bb) : undefined;
+    if (undated) save();
+    if (undated && bb.undatedTimes) {
+      bb.undatedTimes -= 1;
+      save();
+    }
+    const values = rows
+      .filter((p) => !undated?.includes(p.id))
+      .slice(0, Math.min(Number(opt('-n')), bb.cap ?? Infinity))
+      .map(({ description, participants, reviewers, ...row }) => (bb.noDescriptions || description === undefined ? row : { ...row, description }));
     // twg 1.5 pages a --merged-since query; `bb.bareQuery` keeps the older bare array.
-    if ((!used.has('--merged-since') && !bb.undated) || bb.bareQuery) json(values);
+    if ((!dates && !undated) || bb.bareQuery) json(values);
     else {
-      const failures = (bb.undated ?? []).map((n) => ({ code: 'merge_date_unavailable', pullRequestId: n, message: 'Bitbucket API error: 429 ' }));
-      json({ values, returned: values.length, hasMore: values.length < rows.length, ...(bb.undated && { partial: true, failures }) });
+      const failures = (undated ?? []).map((n) =>
+        n === null
+          ? { code: 'merge_query_failed', message: 'repositories/acme/app/pullrequests: Bitbucket API error: 429 ' }
+          : { code: 'merge_date_unavailable', pullRequestId: n, message: 'Bitbucket API error: 429 ' },
+      );
+      json({ values, returned: values.length, hasMore: values.length < rows.length, ...(undated && { partial: true, failures }) });
       // Real twg exits 3 on a partial page.
-      if (bb.undated) process.exitCode = 3;
+      if (undated) process.exitCode = 3;
     }
   } else if (call === 'pull-requests conflicts') json(bb.conflicts?.[id] ?? []);
   else if (call === 'pull-requests diff') process.stdout.write(bb.diff ?? '');

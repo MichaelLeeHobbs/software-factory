@@ -49,7 +49,7 @@ function host({ bb = {}, profile = PROFILE, ...state } = {}) {
 }
 
 function run(...args) {
-  const r = runScript(CLI, [...args, '--repo', repo], { env: { ...ctx.env, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: '1' }, threadChildren: true });
+  const r = runScript(CLI, [...args, '--repo', repo], { env: { ...ctx.env, SWF_LIMIT_WAITS: '0,0,0', GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: '1' }, threadChildren: true });
   assert.equal(r.stderr, '');
   const [line, ...rest] = r.stdout.split('\n');
   return { exit: r.status, line, json: JSON.parse(rest.join('\n')) };
@@ -204,42 +204,107 @@ describe('search-changes', () => {
 
   const merged = (n, day = '2026-03-10') => Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, change({ id: i + 1, state: 'MERGED', description: `Body ${i + 1}`, updated_on: `${day}T00:00:${String(i % 60).padStart(2, '0')}+00:00` })]));
 
-  it('--merged-since reads each one for its description and writes a bare array swf-review-findings takes', () => {
-    const prs = { ...merged(3), 4: change({ id: 4, state: 'MERGED', updated_on: '2026-02-28T23:59:59+00:00' }), 5: change({ id: 5 }) };
-    delete prs[2].description;
-    prs[1].description = '## Review\n\nMust change:\n- a missing check\n';
-    host({ bb: { prs }, refuse: [{ call: 'bb pull-requests get', nth: 1 }] });
+  const queries = () => log().filter((q) => q.startsWith('pull-requests query'));
+  const reads = () => log().filter((q) => q.startsWith('pull-requests get')).map((q) => Number(/get (\d+)/.exec(q)[1]));
+  const limited = JSON.stringify({ ok: false, error: { message: 'Bitbucket API error: 429', statusCode: 429, feedback: { url: 'https://feedback.test/?email=ada%40example.test' } } });
+  const sinceMarch = (...args) => {
     const out = join(ctx.dir, 'changes.json');
-    const r = run('search-changes', '--merged-since', '2026-03-01', '--limit', '4', '--out', out);
-    holds(r, /3 MERGED pull requests that match; 2 of them unreadable; written to /);
+    const r = run('search-changes', '--merged-since', '2026-03-01', ...args, '--out', out);
+    return { r, rows: r.exit === 0 ? JSON.parse(readFileSync(out, 'utf8')) : null };
+  };
+  const sectionsOf = (rows) => JSON.parse(runScript(fileURLToPath(new URL('../bin/swf-review-findings.mjs', import.meta.url)), ['sections', '--repo', 'acme/app'], { input: JSON.stringify(rows) }).stdout);
+
+  it("--merged-since takes the descriptions from twg's rows, with no read for each, in an array swf-review-findings takes", () => {
+    const prs = { ...merged(3), 4: change({ id: 4, state: 'MERGED', updated_on: '2026-02-28T23:59:59+00:00' }), 5: change({ id: 5 }) };
+    prs[1].description = '## Review\n\nMust change:\n- a missing check\n';
+    prs[2].description = null;
+    host({ bb: { prs } });
+    const { r, rows } = sinceMarch('--limit', '4');
+    holds(r, /has 3 MERGED pull requests that match; written to /);
     assert.equal(r.json.cut, false);
     assert.equal(r.json.changes, undefined);
-    const rows = JSON.parse(readFileSync(out, 'utf8'));
-    assert.deepEqual(rows.slice(0, 2), [{ id: 3 }, { id: 2 }]);
-    const findings = runScript(fileURLToPath(new URL('../bin/swf-review-findings.mjs', import.meta.url)), ['sections', '--repo', 'acme/app'], { input: JSON.stringify(rows) });
-    assert.deepEqual(
-      JSON.parse(findings.stdout).map((s) => s.unreadable ?? s.mustChange),
-      [true, true, ['a missing check']],
-    );
+    assert.deepEqual(rows.map((x) => [x.id, x.description]), [[3, 'Body 3'], [2, null], [1, prs[1].description]]);
+    assert.deepEqual(reads(), []);
+    assert.deepEqual(sectionsOf(rows).map((s) => s.unreadable ?? s.mustChange), [null, null, ['a missing check']]);
   });
-  it('--merged-since leaves the date to twg, and asks for more while the list may be cut', () => {
-    host({ bb: { prs: { ...merged(60), 61: change({ id: 61, state: 'MERGED', updated_on: '2026-01-01T00:00:00+00:00' }) } } });
-    const out = join(ctx.dir, 'changes.json');
-    const r = run('search-changes', '--merged-since', '2026-03-01', '--out', out);
-    holds(r, /has 60 MERGED/);
-    assert.equal(r.json.cut, false);
-    const queries = log().filter((a) => a.startsWith('pull-requests query'));
-    assert.deepEqual(queries.map((a) => / -n (\d+)/.exec(a)[1]), ['50', '200']);
-    assert.ok(queries.every((a) => a.includes(' --merged-since 2026-03-01 ')), queries.join('\n'));
+  it('--merged-since has twg date only those created before the date and updated since', () => {
+    const old = (id, extra) => change({ id, state: 'MERGED', created_on: '2026-02-20T00:00:00+00:00', ...extra });
+    host({ bb: { prs: { ...merged(2), 3: old(3, { updated_on: '2026-03-11T00:00:00+00:00' }), 4: old(4, { merged_on: '2026-02-25T00:00:00+00:00', updated_on: '2026-03-12T00:00:00+00:00' }) } } });
+    const { r, rows } = sinceMarch();
+    holds(r, /has 3 MERGED/);
+    assert.ok(queries().every((q) => q.includes(' -n 800 ')), queries().join('\n'));
+    assert.deepEqual(rows.map((x) => x.id), [3, 2, 1]);
+    assert.deepEqual(queries().map((q) => q.match(/--(?:created|updated|merged)-\S+ \S+/g)), [
+      ['--created-since 2026-03-01'],
+      ['--created-before 2026-03-01', '--updated-since 2026-03-01', '--merged-since 2026-03-01'],
+    ]);
   });
-  it('--merged-since leaves out one merged before the date and updated since', () => {
-    host({ bb: { prs: { ...merged(3), 4: change({ id: 4, state: 'MERGED', merged_on: '2026-02-01T00:00:00+00:00', updated_on: '2026-03-11T00:00:00+00:00' }) } } });
-    const out = join(ctx.dir, 'changes.json');
-    holds(run('search-changes', '--merged-since', '2026-03-01', '--out', out), /has 3 MERGED/);
-    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).map((c) => c.id), [3, 2, 1]);
+  it('--merged-since rereads the limited ones after the rest, and returns every description', () => {
+    host({ bb: { prs: merged(4), noDescriptions: true }, refuse: [1, 1].map((nth) => ({ call: 'bb pull-requests get', nth, stderr: limited })) });
+    const { r, rows } = sinceMarch();
+    holds(r, /has 4 MERGED pull requests that match; written to /);
+    assert.deepEqual(rows.map((x) => x.description), ['Body 4', 'Body 3', 'Body 2', 'Body 1']);
+    assert.deepEqual(reads(), [4, 3, 2, 1, 4, 3]);
+    assert.deepEqual(r.json.notes, []);
+  });
+  it("--merged-since stops when its waits are used up, and each row it couldn't read says why", () => {
+    host({ bb: { prs: merged(2), noDescriptions: true }, refuse: [{ call: 'bb pull-requests get', stderr: limited }] });
+    const { r, rows } = sinceMarch();
+    holds(r, /2 of them unreadable \(2 x Bitbucket API error: 429\); written to /);
+    assert.deepEqual(rows, [2, 1].map((id) => ({ id, error: 'Bitbucket API error: 429' })));
+    assert.equal(reads().length, 2 * (1 + 3));
+    assert.deepEqual(r.json.notes, ['2 pull requests could not be read and have only an id and the error: 2 x Bitbucket API error: 429']);
+    assert.deepEqual(sectionsOf(rows).map((s) => [s.unreadable, s.error]), Array(2).fill([true, 'Bitbucket API error: 429']));
+  });
+  it('--merged-since does not reread one that failed for another reason, and counts each reason', () => {
+    const prs = merged(3);
+    delete prs[1].description;
+    const gone = JSON.stringify({ ok: false, error: { message: 'Resource not found.', statusCode: 404 } });
+    host({ bb: { prs, noDescriptions: true }, refuse: [{ call: 'bb pull-requests get', nth: 1, stderr: gone }] });
+    const { r, rows } = sinceMarch();
+    assert.deepEqual(rows.map((x) => x.error), ['Resource not found.', undefined, 'twg gave no description']);
+    assert.deepEqual(reads(), [3, 2, 1]);
+    holds(r, /2 of them unreadable \(1 x Resource not found\., 1 x twg gave no description\)/);
+  });
+  it('--merged-since asks again for a query Bitbucket limited, and fails when it stays limited', () => {
+    host({ bb: { prs: merged(2) }, refuse: [{ call: 'bb pull-requests query', nth: 1, stderr: limited }] });
+    holds(sinceMarch().r, /has 2 MERGED pull requests that match; written/);
+    host({ bb: { prs: merged(2) }, refuse: [{ call: 'bb pull-requests query', stderr: limited }] });
+    refuses(sinceMarch().r, 4, 'query', /429/);
+    assert.equal(queries().length, 1 + 3);
+  });
+  it('--merged-since asks again for the merge dates and list pages Bitbucket limited', () => {
+    const late = change({ id: 9, state: 'MERGED', created_on: '2026-02-20T00:00:00+00:00', updated_on: '2026-03-11T00:00:00+00:00' });
+    host({ bb: { prs: { ...merged(2), 9: late }, undated: [9, null], undatedTimes: 2 } });
+    const { r, rows } = sinceMarch();
+    holds(r, /has 3 MERGED pull requests that match; written/);
+    assert.deepEqual(rows.map((x) => x.id), [9, 2, 1]);
+    assert.equal(r.json.partial, undefined);
+  });
+  const older = (...ids) => Object.fromEntries(ids.map((id) => [id, change({ id, state: 'MERGED', created_on: '2026-02-20T00:00:00+00:00', updated_on: `2026-03-0${id}T00:00:00+00:00` })]));
+  for (const [what, undated, tries, missing] of [
+    ['stops once each has been read on some try', [[2, 3], [4]], 2, undefined],
+    ['takes one an earlier try found merged before the date as settled', [[2, 7], [2, 8], [8]], 3, undefined],
+    ['names only the ones no try could read', [[2, 7], [7, 8]], 4, [7]],
+    ['names what a later try missed when no try before it saw every page', [[null], [8]], 4, [8]],
+  ]) {
+    it(`--merged-since asking again ${what}`, () => {
+      host({ bb: { prs: older(2, 3, 4), undated } });
+      const { r, rows } = sinceMarch();
+      assert.deepEqual(rows.map((x) => x.id), [4, 3, 2]);
+      assert.deepEqual([r.json.partial, r.json.undated], [missing && true, missing]);
+      assert.equal(queries().length, 1 + tries);
+    });
+  }
+  it('--merged-since keeps the list it has, and says so, when asking again fails for another reason', () => {
+    host({ bb: { prs: older(2, 3), undated: [2] }, refuse: [{ call: 'bb pull-requests query', nth: 3, stderr: 'Error: socket hang up' }] });
+    const { r, rows } = sinceMarch();
+    assert.deepEqual(rows.map((x) => x.id), [3]);
+    assert.deepEqual(r.json.undated, [2]);
+    assert.equal(r.json.notes[0], 'asking twg again for the rest of the list failed: socket hang up');
   });
   it('--merged-since reads a merged one that has no draft flag', () => {
-    host({ bb: { prs: { 1: change({ id: 1, state: 'MERGED', draft: undefined }) } } });
+    host({ bb: { prs: { 1: change({ id: 1, state: 'MERGED', draft: undefined }) }, noDescriptions: true } });
     const out = join(ctx.dir, 'changes.json');
     holds(run('search-changes', '--merged-since', '2026-03-01', '--out', out), /has 1 MERGED pull request that matches; written/);
     assert.equal(JSON.parse(readFileSync(out, 'utf8'))[0].description, 'Why it is needed.');
@@ -264,24 +329,25 @@ describe('search-changes', () => {
     }
   });
   it("--merged-since takes twg's hasMore as a list that may be cut, however short", () => {
-    host({ bb: { prs: merged(40), cap: 30 } });
+    const prs = Object.fromEntries(Object.entries(merged(40)).map(([n, p]) => [n, { ...p, created_on: '2026-02-20T00:00:00+00:00' }]));
+    host({ bb: { prs, cap: 30 } });
     const r = run('search-changes', '--merged-since', '2026-03-01', '--out', join(ctx.dir, 'x.json'));
     holds(r, /has 30 MERGED .*may be cut/);
     assert.equal(r.json.cut, true);
-    assert.deepEqual(log().filter((a) => a.startsWith('pull-requests query')).map((a) => / -n (\d+)/.exec(a)[1]), ['50', '200', '800']);
   });
   it('--merged-since says when twg marks the page partial, with the pull requests it could not date', () => {
-    host({ bb: { prs: merged(2), undated: [9, 11] } });
+    host({ bb: { prs: merged(2), undated: [9, 11, null] } });
     const r = run('search-changes', '--merged-since', '2026-03-01', '--out', join(ctx.dir, 'x.json'));
-    holds(r, /has 2 MERGED pull requests that match; twg marked it partial: some merged ones may be missing \(2 merge dates unread\); written to /);
+    holds(r, /has 2 MERGED pull requests that match; twg marked it partial: some merged ones may be missing \(2 merge dates and 1 list page unread: 2 x Bitbucket API error: 429, 1 x repositories\/acme\/app\/pullrequests: Bitbucket API error: 429\); written to /);
     assert.equal(r.json.cut, false);
     assert.equal(r.json.partial, true);
     assert.deepEqual(r.json.undated, [9, 11]);
+    assert.match(r.json.notes[0], /^twg could not read all of the list: 2 x /);
   });
   it('an open list says when twg marks its page partial', () => {
     host({ bb: { prs: { 1: change({ id: 1 }) }, undated: [5] } });
     const r = run('search-changes');
-    holds(r, /has 1 OPEN pull request that matches; twg marked it partial: some open ones may be missing \(1 pull request unread\)/);
+    holds(r, /has 1 OPEN pull request that matches; twg marked it partial: some open ones may be missing \(1 pull request unread: 1 x Bitbucket API error: 429\)/);
     assert.deepEqual(r.json.undated, [5]);
   });
   it("twg's exit 3 is a failure when what it printed is not a page marked partial", () => {
@@ -289,7 +355,7 @@ describe('search-changes', () => {
     refuses(run('search-changes', '--merged-since', '2026-03-01'), 4, 'query', /fake incomplete result/);
   });
   it('an auth failure half way is a failure, not an unreadable row', () => {
-    host({ bb: { prs: merged(2) }, refuse: [{ call: 'bb pull-requests get', nth: 2, status: 77 }] });
+    host({ bb: { prs: merged(2), noDescriptions: true }, refuse: [{ call: 'bb pull-requests get', nth: 2, status: 77 }] });
     refuses(run('search-changes', '--merged-since', '2026-03-01'), 77, 'query', /auth failed/);
   });
 });
