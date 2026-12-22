@@ -6,8 +6,8 @@ The one list of what a session still owes, and the walk that settles it. `swf:wh
 
 From **every** report the session sent, not only the last one (for another session: its `list_events`, paged back, and its transcript):
 
-- the Waiting on you entries (not the Parked ones) and any decision still open;
-- each Heads up, Left open and Couldn't verify line, each "not done", and each promise ("I'll check after the deploy", "follow-up card");
+- the Waiting on you entries (not the Parked ones) and any decision still open. A report that gives only a count ("There are 16 decisions waiting") links the list: read it there;
+- each Done line that leaves an action, each Left open and Couldn't verify line, each "not done", and each promise ("I'll check after the deploy", "follow-up card");
 - what it holds or left behind: card claims, comments it posted, temporary files, worktrees and branches, background tasks and sessions it started, open changes.
 
 A caller that already read and checked these (where-we-stand's steps 1 to 3, sweep-sessions' steps 2 and 3) reuses that rather than reading twice.
@@ -23,7 +23,7 @@ Card read, change state, a task's process, the file on disk. A worktree or branc
 - **Yours to settle:** what the code, the docs, a best practice or `~/.claude/swf/on-demand/leftovers.md` settles (a small fix you can make now, a claim you may release): settle it, and report it done.
 - **Someone else's:** a question another session or person owns goes to them, not into the walk.
 
-Every open item is a **Waiting on you** entry in the report, and N is the count of those entries.
+Every open item is a **Waiting on you** ask in the report, and N counts them, the ones on a saved list included.
 
 ## 4. Walk
 

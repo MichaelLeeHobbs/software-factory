@@ -40,9 +40,9 @@ Ask only for the reasons in [Asking](references/merge-gate.md#asking).
 
 ## Report
 
-In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Done:** the change link and merge commit; the proof stays in the change description. **Heads up:** every call you made that the human would have made had they been watching, each with a one-line reason (a manager collects them for its digest), then what the merge set off, from the profile's `main deploys`:
+In the order `swf:where-we-stand`'s `references/end-of-turn.md` gives. **Done:** the change link and merge commit; the proof stays in the change description. Under it, a line of its own for every call you made that the human would have made had they been watching, each with a one-line reason (a manager collects them for its digest). Beside the merge, what it set off, from the profile's `main deploys`:
 
 - `prod` or `staging`: deployed, with the deploy check's evidence, or unverified and which check you couldn't run.
 - `none`: **"Merged, not deployed: the next deploy ships it"**, naming the repo's release step if it documents one, so whoever deploys next isn't surprised.
 
-End with the Where we stand block.
+Then the Where we stand block, and **Waiting on you** last when something is.

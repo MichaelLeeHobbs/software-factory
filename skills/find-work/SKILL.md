@@ -109,7 +109,7 @@ The human answers with numbers ("build 1-4, 7 with defaults, triage 12, close 19
   in the prompt.
 - **Risky** cards go to `swf:triage-card`, **Plan it** cards to `swf:shape-plan`, here or in a new
   session as the human prefers.
-- End with the Where we stand block (`swf:where-we-stand`, `references/end-of-turn.md`).
+- End with the Where we stand block, then **Waiting on you** when something is (`swf:where-we-stand`, `references/end-of-turn.md`).
 
 ## Check
 

@@ -59,7 +59,7 @@ Ask with the harness's question tool, so the session shows it's waiting; a quest
 - the goal is ambiguous in a way that changes the result;
 - another change makes this one obsolete.
 
-Decide everything else yourself, settling a non-obvious one (a real either/or, or several workable designs) with `swf:thinking` rather than asking, and list each such decision in the report, under **Heads up**, with a one-line reason. No question tool, or no answer: leave the change open and unmerged, and start your final message with the question.
+Decide everything else yourself, settling a non-obvious one (a real either/or, or several workable designs) with `swf:thinking` rather than asking, and list each such decision in the report, on its own line under **Done**, with a one-line reason. No question tool, or no answer: leave the change open and unmerged, and end your final message on the question, under **Waiting on you**.
 
 ## The handoff (when you don't merge)
 
@@ -69,4 +69,4 @@ Decide everything else yourself, settling a non-obvious one (a real either/or, o
 - **Waiting on approval only:** a required human approval is the one thing left, confirmed against the host.
 - **Blocked:** what stops it, what you tried, and what's needed.
 
-Report, under **Waiting on you** (`swf:where-we-stand`'s `references/end-of-turn.md`): the merge ask with the change link, its final head commit and the verdict, its `Risk:` lines if any, proof and review in one clause, and that it's still open and unmerged. The remaining risks go under **Heads up**; the full proof and the review outcome stay in the change description.
+Report, under **Waiting on you** (`swf:where-we-stand`'s `references/end-of-turn.md`): the merge ask with the change link, its final head commit and the verdict, its `Risk:` lines if any, proof and review in one clause, and that it's still open and unmerged. The remaining risks go beside that ask; the full proof and the review outcome stay in the change description.
