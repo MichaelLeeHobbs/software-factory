@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import fs, { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { discover } from '../bin/jira-claude-session.mjs';
 import { saveCache } from '../bin/swf-branch-work.mjs';
 import { replaceFile } from '../bin/swf-cli.mjs';
 import { registerStep, writeStore } from '../bin/swf-load.mjs';
 import { closeAsk, createLedger, ledgerText, recordSession } from '../bin/swf-manager-ledger.mjs';
+import { initReference } from '../bin/swf-model-fit.mjs';
+import { referencePath } from '../bin/swf-model-pick.mjs';
 import { feedbackPath, main as openItems, statePath } from '../bin/swf-open-items.mjs';
 import { recordPage } from '../bin/swf-pages.mjs';
 import { run as upkeepAppend } from '../bin/upkeep-append.mjs';
@@ -100,7 +102,7 @@ const ledgerWriter = (type, write) => () => {
 };
 
 // Each writer's state file, a write to it, and what the new content must hold; `old` where the writer reads its old
-// content, `refused` where a failed write is told some other way than by throwing,
+// content (null where it only creates the file), `refused` where a failed write is told some other way than by throwing,
 // `files` where one write replaces more than one.
 const STATE_WRITERS = {
   'swf-manager-ledger take-over': ledgerWriter('global', (home) => createLedger({ type: 'global', owner: 'new-1', date: ledger.date, home, takeOver: ledger.owner })),
@@ -108,6 +110,8 @@ const STATE_WRITERS = {
   'swf-manager-ledger recordSession': ledgerWriter('general', (home) =>
     recordSession({ home, owner: ledger.owner, role: 'global', session: 'local_00000000-0000-4000-8000-000000000000', title: 'new-1', time: '10:00' }),
   ),
+  // A half-written create would last: the next run finds the file and leaves it.
+  'swf-model-fit initReference': () => ({ path: referencePath(join(dir, 'maintenance')), old: null, write: (path) => initReference(dirname(path)), holds: /^# Model fit\n[^]*\| ci-cd \|/ }),
   'swf-open-items main': () => {
     const home = join(dir, 'maintenance');
     mkdirSync(home);
@@ -193,7 +197,7 @@ for (const [name, setUp] of Object.entries(STATE_WRITERS)) {
   test(`${name} leaves its old state file whole when the write fails, and waits out a reader (#378)`, async (t) => {
     const { path, write, holds, old = '{"old":true}', files = 1, refused = (attempt) => assert.throws(attempt, { code: 'EIO' }) } = await setUp(t);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, old);
+    if (old !== null) writeFileSync(path, old);
     const listing = readdirSync(dirname(path));
 
     let restore = refuseRenames(t, 'EIO', Infinity);
@@ -202,7 +206,7 @@ for (const [name, setUp] of Object.entries(STATE_WRITERS)) {
     } finally {
       restore();
     }
-    assert.equal(readFileSync(path, 'utf8'), old);
+    assert.equal(existsSync(path) ? readFileSync(path, 'utf8') : null, old);
     assert.deepEqual(readdirSync(dirname(path)), listing);
 
     restore = refuseRenames(t, 'EPERM', 2);
@@ -214,6 +218,6 @@ for (const [name, setUp] of Object.entries(STATE_WRITERS)) {
     }
     assert.equal(calls, 2 + files);
     assert.match(readFileSync(path, 'utf8'), holds);
-    assert.deepEqual(readdirSync(dirname(path)), listing);
+    assert.deepEqual(readdirSync(dirname(path)), old === null ? [basename(path)] : listing);
   });
 }
