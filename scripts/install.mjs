@@ -15,7 +15,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { exitTable, isMain } from '../bin/swf-cli.mjs';
+import { exitTable, isMain, replaceFile } from '../bin/swf-cli.mjs';
 import { readConfig } from '../bin/swf-config.mjs';
 import { stalePages } from '../bin/swf-pages.mjs';
 import { byHandSince, readChangelog } from '../hooks/lib/update-check.mjs';
@@ -116,10 +116,7 @@ function readState(swfDir, notices) {
 
 // `plugin` is the swf version these files came from; the SessionStart hook compares it with the running plugin.
 function writeState(swfDir, state, plugin) {
-  const path = join(swfDir, STATE_FILE);
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ version: STATE_VERSION, ...(plugin && { plugin }), files: state.files }, null, 2)}\n`);
-  renameSync(tmp, path);
+  replaceFile(join(swfDir, STATE_FILE), `${JSON.stringify({ version: STATE_VERSION, ...(plugin && { plugin }), files: state.files }, null, 2)}\n`);
 }
 
 export function sourceVersion(sourceDir) {

@@ -123,7 +123,7 @@ export function initReference(home) {
   const path = referencePath(home);
   if (existsSync(path)) return { path, created: false };
   mkdirSync(home, { recursive: true });
-  writeFileSync(path, renderReference(seedRows()));
+  replaceFile(path, renderReference(seedRows()));
   return { path, created: true };
 }
 

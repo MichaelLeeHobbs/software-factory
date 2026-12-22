@@ -202,15 +202,11 @@ export function handRolledReplaces(file, source) {
   return calls.renameSync.filter((n) => written.has(n.getText())).map((n) => `${file}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`);
 }
 
-// This list only shrinks. The check can't see a plain writeFileSync onto a state file: the code doesn't say which
-// files are state and which are output.
-const REPLACE_GAPS = ['bin/upkeep-append.mjs', 'scripts/install.mjs'];
-
+// The check can't see a plain writeFileSync onto a state file: the code doesn't say which files are state and which are
+// output.
 test('state files: a script replaces a file through replaceFile, never its own write and rename (#378)', () => {
   const found = scripts().filter((f) => f !== 'bin/swf-cli.mjs').flatMap((f) => handRolledReplaces(f, read(f)));
-  const files = [...new Set(found.map((p) => p.split(':')[0]))];
-  assert.deepEqual(found.filter((p) => !REPLACE_GAPS.includes(p.split(':')[0])), [], 'Write it with replaceFile(file, text) from bin/swf-cli.mjs.');
-  assert.deepEqual(REPLACE_GAPS.filter((f) => !files.includes(f)), [], 'These use replaceFile now: take them off REPLACE_GAPS.');
+  assert.deepEqual(found, [], 'Write it with replaceFile(file, text) from bin/swf-cli.mjs.');
 });
 
 test('state files: the check catches a write and rename by hand, and leaves other renames alone', () => {

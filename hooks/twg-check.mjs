@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { replaceFile } from '../bin/swf-cli.mjs';
 import { log } from './lib/manager-session.mjs';
+import { saveTwgCheck } from './lib/twg-check.mjs';
 
 const [file, key, ...scope] = process.argv.slice(2);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,7 +30,7 @@ try {
   try {
     state = JSON.parse(readFileSync(file, 'utf8'));
   } catch {}
-  if (state.key === key) replaceFile(file, JSON.stringify({ ...state, result, finishedAt: new Date().toISOString() }));
+  if (state.key === key) saveTwgCheck(file, { ...state, result, finishedAt: new Date().toISOString() });
 } catch (err) {
   log('twg-check', `result not saved: ${err?.message ?? err}`);
 }
