@@ -2,7 +2,7 @@
 
 Read before starting a subagent that reviews a diff or a commit.
 
-These findings keep coming back in review after review. Put this block in the reviewer's brief, word for word, beside what rules.md says to give it. A repo's own `review:` step wins: add only the checks it lacks.
+These findings keep coming back in review after review. Put this block in the reviewer's brief, word for word, beside what rules.md says to give it. A repo's own `review:` step wins: add only the checks it lacks. That holds for a `claude -p` reviewer too: a hook adds the block when it sees the prompt is a review of a diff, but it misses some, and any prompt that only names a brief file.
 
 > **Repeated findings, check each:**
 >

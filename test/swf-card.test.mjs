@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { CALLS, categoryOf, fieldHolds, screenFields } from '../bin/swf-card.mjs';
@@ -65,7 +65,7 @@ function bodyFile(text) {
   return file;
 }
 
-const isWrite = (a) => /^jira workitem (create|update|comment create|link workitem|link pr) /.test(a.join(' ')) || a.includes('--transition-id');
+const isWrite = (a) => /^jira workitem (create|update|comment create|link workitem|link pr|attachment upload) /.test(a.join(' ')) || a.includes('--transition-id');
 const writeCalls = () => (ctx.state().log ?? []).filter(isWrite).map((a) => a.slice(2));
 const writes = () => writeCalls().map((a) => a.join(' '));
 const statusNow = () => ctx.state().fields[KEY].status.name;
@@ -1409,6 +1409,139 @@ describe('tie', () => {
   it('exits 2 without a change address', () => {
     onBoard();
     refuses(run('tie', KEY, '--change', 'not a url'), 2, 'args', /tie needs --change <url>/);
+  });
+});
+
+describe('attach', () => {
+  const UPLOAD = 'jira workitem attachment upload';
+  // Files by name and text in the test's folder, as attach's arguments.
+  const filesOf = (files) =>
+    Object.entries(files).flatMap(([name, text]) => {
+      const path = join(ctx.dir, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text);
+      return ['--file', path];
+    });
+  const sent = () => writeCalls().map((a) => basename(a.at(-1)));
+  const onCard = () => (ctx.state().attachments?.[KEY] ?? []).map((a) => [a.filename, a.size]);
+
+  it('attaches one file and reads back its name and size', () => {
+    onBoard();
+    const r = run('attach', KEY, ...filesOf({ 'shot.png': 'pixels' }));
+    assert.equal(r.exit, 0, r.line);
+    assert.equal(r.line, `OK attach ${KEY} has "shot.png" (6 bytes)`);
+    assert.deepEqual(writes(), [`attachment upload --issue-id ${KEY} --file ${join(ctx.dir, 'shot.png')}`]);
+    assert.deepEqual(r.json.readBack.attachments, [{ id: '900', name: 'shot.png', size: 6 }]);
+  });
+
+  it('attaches several files', () => {
+    onBoard();
+    const r = run('attach', KEY, ...filesOf({ 'a.png': 'a', 'b.log': 'bb' }));
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /has "a\.png" \(1 byte\), "b\.log" \(2 bytes\)$/);
+    assert.deepEqual(onCard(), [['a.png', 1], ['b.log', 2]]);
+  });
+
+  it('attaches the others when one is refused, names that one, and a rerun sends only it', () => {
+    onBoard({}, { refuse: [{ call: UPLOAD, nth: 2, stderr: 'the file is too large' }] });
+    const files = filesOf({ 'a.png': 'a', 'b.png': 'bb', 'c.png': 'ccc' });
+    const r = run('attach', KEY, ...files);
+    refuses(r, 1, 'attach', / 1 of 3 files not attached: "b\.png"; already sent: "a\.png", "c\.png"; then "b\.png": .*the file is too large/);
+    assert.deepEqual(r.json.readBack.attachments.map((a) => a.name), ['a.png', 'c.png']);
+    const again = run('attach', KEY, ...files);
+    assert.equal(again.exit, 0, again.line);
+    assert.match(again.line, /has "b\.png" \(2 bytes\); "a\.png" \(1 byte\), "c\.png" \(3 bytes\) already there with the same name and size, so left alone/);
+    assert.deepEqual(sent(), ['a.png', 'b.png', 'c.png', 'b.png']);
+  });
+
+  it('writes nothing when every file is already there', () => {
+    onBoard({}, { attachments: { [KEY]: [{ id: '7', filename: 'a.png', size: 1 }] } });
+    const r = run('attach', KEY, ...filesOf({ 'a.png': 'x' }));
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.line, /^OK attach PROJ-1 "a\.png" \(1 byte\) already there .*the contents were not compared/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('sends nothing when the card has one of the names with another size', () => {
+    onBoard({}, { attachments: { [KEY]: [{ id: '7', filename: 'a.png', size: 9 }] } });
+    refuses(run('attach', KEY, ...filesOf({ 'b.png': 'b', 'a.png': 'a' })), 1, 'read', /already has "a\.png" with another size, so nothing was sent: rename/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('knows a file whose accents are written another way in Unicode', () => {
+    onBoard({}, { attachments: { [KEY]: [{ id: '7', filename: 'cafe\u0301.png', size: 1 }] } });
+    const r = run('attach', KEY, ...filesOf({ 'caf\u00e9.png': 'x' }));
+    assert.equal(r.exit, 0, r.line);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('names the refused file in the verdict even after a long list of sent ones', () => {
+    const names = Array.from({ length: 12 }, (_, i) => `screenshot of the settings page, step ${i + 1}, after the change.png`);
+    onBoard({}, { refuse: [{ call: UPLOAD, nth: 12, stderr: 'too large' }] });
+    refuses(run('attach', KEY, ...filesOf(Object.fromEntries(names.map((n) => [n, 'x'])))), 1, 'attach', /1 of 12 files not attached: "screenshot of the settings page, step 12, after the change\.png"/);
+  });
+
+  it('names a refused file when the read-back fails too', () => {
+    onBoard({}, { refuse: [{ call: UPLOAD, stderr: 'too large' }, { call: 'jira workitem attachment query', nth: 2 }] });
+    refuses(run('attach', KEY, ...filesOf({ 'a.png': 'a' })), 4, 'read-back', /twg reported a failure for "a\.png"; .*attachment query` failed/);
+  });
+
+  it('exits 1 when an accepted file is not on the card, or has another size there', () => {
+    onBoard({}, { drop: [{ call: UPLOAD }] });
+    refuses(run('attach', KEY, ...filesOf({ 'a.png': 'a' })), 1, 'read-back', /"a\.png": it is not on the card/);
+    ctx.cleanup();
+    onBoard({}, { uploadedSize: 5 });
+    refuses(run('attach', KEY, ...filesOf({ 'a.png': 'a' })), 1, 'read-back', /"a\.png": it is there with 5 bytes, not 1/);
+    assert.deepEqual(onCard(), [['a.png', 5]]);
+  });
+
+  it('takes a file that is on the card as attached, though twg reported a failure', () => {
+    onBoard({}, { refuse: [{ call: UPLOAD, after: true, stderr: 'timed out' }] });
+    const r = run('attach', KEY, ...filesOf({ 'a.png': 'a' }));
+    assert.equal(r.exit, 0, r.line);
+    assert.match(r.json.notes.join(), /reported a failure for "a\.png", but it is on the card/);
+    assert.match(r.json.failed[0].error, /timed out/);
+  });
+
+  it('goes on to the next file when an upload is killed, and names the one that is not there', () => {
+    onBoard({}, { refuse: [{ call: UPLOAD, nth: 1, kill: true }] });
+    refuses(run(REAL_TWG, 'attach', KEY, ...filesOf({ 'a.png': 'a', 'b.png': 'bb' })), 1, 'attach', /1 of 2 files not attached: "a\.png"; already sent: "b\.png"; /);
+    assert.deepEqual(onCard(), [['b.png', 2]]);
+  });
+
+  it('stops at an auth failure', () => {
+    onBoard({}, { refuse: [{ call: UPLOAD, status: 77 }] });
+    refuses(run('attach', KEY, ...filesOf({ 'a.png': 'a', 'b.png': 'b' })), 77, 'attach', /twg auth failed/);
+    assert.deepEqual(sent(), ['a.png']);
+  });
+
+  it('exits 4 before any upload when the attachments come back in another form', () => {
+    onBoard({}, { attachments: { [KEY]: [{ id: '7', name: 'a.png' }] } });
+    refuses(run('attach', KEY, ...filesOf({ 'a.png': 'a' })), 4, 'read', /attachments are not a list with names and sizes/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('refuses an archived card', () => {
+    onBoard();
+    const state = ctx.state();
+    state.meta[KEY] = [];
+    writeFileSync(ctx.env.FAKE_TWG_STATE, JSON.stringify(state));
+    refuses(run('attach', KEY, ...filesOf({ 'a.png': 'a' })), 1, 'archived', /is archived/);
+  });
+
+  it('exits 2 before any twg call for a missing, empty or repeated file, or a folder', () => {
+    onBoard();
+    const good = filesOf({ 'a.png': 'a' });
+    for (const [args, why] of [
+      [[], /attach needs a --file/],
+      [[...good, '--file', join(ctx.dir, 'none.png')], /can't read --file: .*none\.png/],
+      [[...good, ...filesOf({ 'empty.png': '' })], /empty\.png" is empty/],
+      [[...good, '--file', ctx.dir], /is not a file/],
+      [[...good, ...filesOf({ 'other/a.png': 'b' })], /two files are named "a\.png"/],
+    ])
+      refuses(run('attach', KEY, ...args), 2, 'args', why);
+    assert.equal(ctx.state().log, undefined);
+    assert.deepEqual(ctx.helpCalls(), []);
   });
 });
 

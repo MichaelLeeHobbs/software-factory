@@ -18,7 +18,7 @@ Eleven steps keep a machine that runs many Claude Code sessions cheap, tidy and 
 |---|---|---|
 | Token efficiency review | [references/token-efficiency.md](references/token-efficiency.md) | writes a report only |
 | Rules compliance | [references/rules-compliance.md](references/rules-compliance.md) | writes a report only |
-| Repeated review findings | [references/review-findings.md](references/review-findings.md) | reads merged PRs, writes a report only |
+| Repeated review findings | [references/review-findings.md](references/review-findings.md) | reads merged PRs, keeps their finding classes in its folder, writes a report |
 | Stray-process cleanup | [references/stray-processes.md](references/stray-processes.md) | kills orphaned dev process trees (Windows) |
 | Worktree prune | [references/worktree-prune.md](references/worktree-prune.md) | removes finished Claude worktrees, then deletes local branches whose work is on the base branch |
 | Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` and `model-fit/` only |
@@ -37,7 +37,7 @@ Read `~/.claude/swf/config.json` (`SWF_CONFIG` overrides the path; a missing fil
 | `maintenance.home` | `~/.claude/swf/maintenance/` | Nightly reports (`<date>.md`), the efficiency folder (`efficiency/`), rules scans (`rules/`), review finding classes (`review-findings/`), branch prune recovery files (`branches/`), the model-fit reference (`model-fit.md`), gap drafts (`gaps/`), each night's overreach hits (`overreach/`), the open items (`open-items.json`) and the human's answers to them (`feedback.json`) |
 | `maintenance.repoRoots` | `[]` | Extra folders whose git repos (up to 3 levels down) the worktree prune checks, besides repos found from session folders |
 | `maintenance.watchRepos` | `[]` | Repos whose agent-facing changes (CLAUDE.md, AGENTS.md, `.claude/skills`, `skills/`) the efficiency review measures before and after |
-| `maintenance.contextCeiling` | `200000` | Context size (tokens) the efficiency review treats as too high for one session |
+| `maintenance.contextCeiling` | the largest `autoCompactWindow` in `~/.claude/settings.json`, else `200000` | Context size (tokens) above which the usage scan counts a session as too high |
 | `maintenance.strayNames` | `[]` | Extra executable names (no `.exe`) the stray scan treats as dev processes |
 | `maintenance.disposableIgnored` | `[]` | Extra git-ignore patterns (`tmp/`, `*.bak`) whose files the worktree prune may delete with a worktree, besides generated output |
 | `maintenance.keepBranches` | `[]` | Branch name patterns (`release/*`, `backup/**`) the branch prune never deletes |

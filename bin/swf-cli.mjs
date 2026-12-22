@@ -85,6 +85,12 @@ export function localDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// The `YYYY-MM-DD` date `days` before `date`; a negative `days` goes forward.
+export function daysBefore(date, days) {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+}
+
 // `*` stays within one path segment, `**` crosses them, and `**/` also matches no segment.
 export function globToRegExp(glob) {
   // Repeated `**/` would nest optional groups that backtrack for seconds on a deep path.

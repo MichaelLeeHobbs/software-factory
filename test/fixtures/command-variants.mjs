@@ -12,6 +12,7 @@ export const SHELL_FORMS = {
   'env setting': onProgram((c) => `CI=1 ${c}`),
   'quoted env setting': onProgram((c) => `A="x y" ${c}`),
   'quoted env setting after another (#288)': onProgram((c) => `CI=1 A="x y" ${c}`),
+  'env wrapper (#410)': onProgram((c) => `env CI=1 ${c}`),
   'timeout wrapper': onProgram((c) => `timeout 60 ${c}`),
   'after cd': (c) => `cd . && ${c}`,
   'after another command': (c) => `true; ${c}`,

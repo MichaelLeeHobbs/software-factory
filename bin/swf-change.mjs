@@ -1,35 +1,42 @@
 #!/usr/bin/env node
-// Carries out swf:verbs' host verbs on a Bitbucket pull request: every check that can refuse runs before the first
+// Carries out swf:verbs' host verbs on Bitbucket: every check that can refuse runs before the first
 // write, and what was written is read back.
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './swf-cli.mjs';
 import { baseBranch, fetchBranch, git, originDefault, readGate, readProfile } from './swf-profile.mjs';
-import { confirmComment, count, EXIT, newestSays, parseVerbArgs, part, quoted, readText, runVerb, signedIn, usage, VerbError } from './swf-verb.mjs';
+import { confirmComment, count, EXIT, newestSays, oneLine, parseVerbArgs, part, quoted, readText, runVerb, signedIn, usage, VerbError } from './swf-verb.mjs';
 import { evenSpaces, isNamed, isObject, markdownGap, strictGap } from './swf-verb-text.mjs';
-import { DEFAULTS, failedSteps, logTails, selectPipeline, stateLabel, EXIT as WAIT } from './swf-wait-bitbucket-logic.mjs';
+import { DEFAULTS, failedSteps, logTails, pipelineUrl, selectPipeline, stateLabel, EXIT as WAIT } from './swf-wait-bitbucket-logic.mjs';
+import { parseTwgOutput } from './twg-json.mjs';
 
 const WAITER = fileURLToPath(new URL('./swf-wait-bitbucket.mjs', import.meta.url));
 const ID = /^#?([1-9]\d*)$/;
 const COMMIT = /^[0-9a-f]{12,40}$/;
+const VARIABLE = /^[A-Za-z_]\w*=/;
 const CARD_KEY = /\b[A-Z][A-Z0-9_]+-\d+\b/g;
 const DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const STATES = ['OPEN', 'MERGED', 'DECLINED'];
 const STRATEGIES = ['merge_commit', 'squash', 'fast_forward'];
 const LIST_LIMIT = 25;
-const MERGED_WINDOWS = [50, 200, 800];
+const MERGED_LIMIT = 800;
+// Seconds, for one run in all. Bitbucket was seen to answer again 20 to 60 seconds after its first 429.
+const LIMIT_WAITS = [15, 30, 45];
 const BITBUCKET_PAGE = 50;
 // Bitbucket's default page; whether twg's `--statuses` reads past it is not recorded.
 const STATUS_PAGE = 10;
 const COMMENT_LIMIT = 500;
+const BRANCH_LIMIT = 100;
 
 export const USAGE = `Usage: swf-change.mjs <verb> [<n>] ... [--repo <dir>]
 
   search-changes [--state OPEN|MERGED|DECLINED] [--author <nick>] [--source <branch>] [--dest <branch>]
                  [--query <text>] [--limit <n>] [--out <file>]
                                           list pull requests (default: OPEN, the newest ${LIST_LIMIT})
-  search-changes --merged-since <date> ... the ones merged on or after the date, each with its description
+  search-changes --merged-since <date> ... the ones merged on or after the date, each with its description,
+                                          or {id, error}; waits up to ${LIMIT_WAITS.reduce((a, b) => a + b)} s in all when Bitbucket limits it
   read-change <n> [--diff-file <file>]    one pull request, its approvals, checks and conflicts; the diff goes to a file
   open-change --title <text> --body-file <file> --source <branch> [--dest <branch>] [--draft]
   update-change <n> [--title <text>] [--body-file <file>] [--dest <branch>] [--add-reviewer <nick>]...
@@ -39,10 +46,14 @@ export const USAGE = `Usage: swf-change.mjs <verb> [<n>] ... [--repo <dir>]
   merge-change <n> --head <sha> [--merge-strategy ${STRATEGIES.join('|')}]
   ci-logs <n> | --pipeline <build> [--lines <n>] [--out <file>]
                                           the end of each failed step's log (default: ${DEFAULTS.logLines} lines a step)
+  run-pipeline --branch <branch> --head <sha> [--custom <name>] [--variable <KEY=VALUE>]...
+                                          start a pipeline on the branch's head and give its build number: the custom
+                                          one named, else the one the repo's config runs for that branch
 
   --repo <dir>   the repo whose Factory profile names the Bitbucket repo (default: the current folder)
   --head <sha>   the commit you checked and were given the go-ahead for, 12 characters or more. For merge-change the
-                 go-ahead is yours to hold: this script can't see one
+                 go-ahead is yours to hold: this script can't see one. The same goes for a pipeline that deploys
+  --variable     never a secret: it is on the command line, and Bitbucket shows it. No value is printed here
   --out <file>   write the result there, not in the detail: search-changes a bare JSON array, ci-logs the log lines
 
 Prints one line, \`OK <verb> #<n> <what is now true>\` or \`FAIL <verb> step=<step> #<n> <why>\`, then the detail as JSON:
@@ -55,7 +66,7 @@ Exit codes:
       request has merged and needs a follow-up
   2   usage error, or a missing or broken profile, or one whose host isn't Bitbucket
   4   a twg read failed, twg couldn't run, its output couldn't be read, or the installed twg lacks a flag.
-      At step=read-back, the write was sent but what came back can't be compared. At step=audit, the pull request
+      At step=read-back or step=number, the write was sent but what came back can't be compared: don't send it again. At step=audit, the pull request
       has merged and needs a follow-up
   77  twg auth failed: run \`twg doctor\` once, then ask the human to run \`twg setup bitbucket --force\``;
 
@@ -64,12 +75,14 @@ const JSON_FLAGS = ['--repo', ...Object.keys(AS_JSON)];
 
 export const CALLS = {
   change: { command: 'bb pull-requests get', flags: ['--statuses', ...JSON_FLAGS] },
-  changes: { command: 'bb pull-requests query', flags: ['--state', '--author', '--source', '--dest', '--query', '--merged-since', '-n', ...JSON_FLAGS], partial: true },
+  changes: { command: 'bb pull-requests query', flags: ['--state', '--author', '--source', '--dest', '--query', '--created-since', '--created-before', '--updated-since', '--merged-since', '-n', ...JSON_FLAGS], partial: true },
   conflicts: { command: 'bb pull-requests conflicts', flags: JSON_FLAGS },
   diff: { command: 'bb pull-requests diff', flags: ['--repo', '-o'] },
   comments: { command: 'bb pull-requests comment query', flags: ['-n', ...JSON_FLAGS] },
   pipelines: { command: 'bb pipeline query', flags: ['-n', ...JSON_FLAGS] },
   pipeline: { command: 'bb pipeline get', flags: ['--pipeline', ...JSON_FLAGS] },
+  branches: { command: 'bb branch query', flags: ['--query', '-n', ...JSON_FLAGS] },
+  runPipeline: { command: 'bb pipeline run', flags: ['--branch', '--commit', '--custom', '--variable', ...JSON_FLAGS] },
   logs: { command: 'bb pipeline get', flags: ['--pipeline', '--logs', '--failed-steps', '--lines', '--repo', '-o'] },
   create: { command: 'bb pull-requests create', flags: ['--title', '--source', '--dest', '--description-file', '--draft', '--repo'] },
   update: { command: 'bb pull-requests update', flags: ['--pull-request', '--title', '--description-file', '--dest', '--add-reviewer', '--draft', '--ready', '--repo'] },
@@ -106,6 +119,12 @@ export const VERBS = {
   'approve-change': { act: approveChange, id: true, calls: ['change', 'me', 'approve'], options: { head: string }, required: ['head'] },
   'merge-change': { act: mergeChange, id: true, calls: ['change', 'conflicts', 'changes', 'merge'], options: { head: string, 'merge-strategy': string }, required: ['head'] },
   'ci-logs': { act: ciLogs, id: true, calls: ['change', 'pipelines', 'pipeline', 'logs'], options: { pipeline: string, lines: string, out: string } },
+  'run-pipeline': {
+    act: runPipeline,
+    calls: ['branches', 'runPipeline', 'pipeline'],
+    options: { branch: string, head: string, custom: string, variable: { type: 'string', multiple: true } },
+    required: ['branch', 'head'],
+  },
 };
 
 const isAuthFailure = (e) => e instanceof VerbError && e.exit === EXIT.auth;
@@ -149,13 +168,14 @@ function needHead(run, change) {
 }
 
 // twg prints a bare array, or since 1.5 with --merged-since a page: `{ values, hasMore, partial, failures }`, where
-// `partial` means some pull requests' merge dates couldn't be read, so matching ones may be missing.
+// `partial` means some pull requests' merge dates, or a page of the list (a failure with no pullRequestId), couldn't be
+// read, so matching ones may be missing.
 function queryChanges({ run, repo }, filters, limit) {
   const flags = Object.fromEntries(Object.entries(filters).map(([k, v]) => [`--${k}`, v]));
   const page = run.read('changes', { ...flags, '-n': limit, '--repo': repo, ...AS_JSON });
   const rows = Array.isArray(page) ? page : page?.values;
   part(run, page, 'the query is not a list of pull requests with ids, states and branches', () => Array.isArray(rows) && rows.every((r) => Number.isInteger(r?.id) && hasBranches(r)));
-  const partial = page?.partial === true ? [page.failures].flat().filter((f) => Number.isInteger(f?.pullRequestId)).map((f) => f.pullRequestId) : null;
+  const partial = page?.partial === true ? [page.failures ?? []].flat().map((f) => ({ pullRequestId: f?.pullRequestId ?? null, message: oneLine(f?.message ?? f?.code ?? 'no reason given', 200) })) : null;
   return { rows, more: page?.hasMore === true, partial };
 }
 
@@ -244,19 +264,28 @@ async function searchChanges(c) {
   await checkFlags(c);
   run.step = 'query';
   const filters = { state, author, source, dest, query };
-  const { rows, cut, partial = null } = since ? mergedSince(c, filters) : openList(c, filters, limit ?? LIST_LIMIT);
-  const changes = since ? rows.map((row) => readMerged(c, row.id)) : rows.map(changeOf);
-  const unread = changes.filter((r) => r.state === undefined).length;
-  if (unread) run.note(`${count(unread, 'pull request')} could not be read and ${unread === 1 ? 'has' : 'have'} only an id`);
-  Object.assign(run.detail, { count: changes.length, cut, ...(partial && { partial: true, undated: partial }), ...(out ? { out } : { changes }) });
+  const { rows, cut, partial = null } = since ? await mergedSince(c, filters) : openList(c, filters, limit ?? LIST_LIMIT);
+  const changes = since ? await withDescriptions(c, rows) : rows.map(changeOf);
+  const errors = changes.filter((r) => r.error !== undefined).map((r) => r.error);
+  const unread = errors.length;
+  if (unread) run.note(`${count(unread, 'pull request')} could not be read and ${unread === 1 ? 'has' : 'have'} only an id and the error: ${tally(errors)}`);
+  if (partial?.length) run.note(`twg could not read all of the list: ${tally(partial.map((f) => f.message))}`);
+  const undated = partial?.map((f) => f.pullRequestId).filter(Number.isInteger);
+  Object.assign(run.detail, { count: changes.length, cut, ...(partial && { partial: true, undated }), ...(out ? { out } : { changes }) });
   if (out) saveTo(run, out, `${JSON.stringify(changes, null, 2)}\n`);
   return [
     `has ${count(changes.length, `${state} pull request`)} that match${changes.length === 1 ? 'es' : ''}`,
-    unread && `${unread} of them unreadable`,
     cut && 'the list may be cut: pass a higher --limit',
-    partial && `twg marked it partial: some ${state.toLowerCase()} ones may be missing${partial.length ? ` (${count(partial.length, since ? 'merge date' : 'pull request')} unread)` : ''}`,
+    unread && `${unread} of them unreadable (${tally(errors)})`,
+    partial && `twg marked it partial: some ${state.toLowerCase()} ones may be missing${partial.length ? ` (${partialText(partial, since ? 'merge date' : 'pull request')})` : ''}`,
     out && `written to ${out}`,
   ].filter(Boolean).join('; ');
+}
+
+function partialText(partial, noun) {
+  const dated = partial.filter((f) => Number.isInteger(f.pullRequestId)).length;
+  const pages = partial.length - dated;
+  return `${[dated && count(dated, noun), pages && count(pages, 'list page')].filter(Boolean).join(' and ')} unread: ${tally(partial.map((f) => f.message))}`;
 }
 
 // A short list that is whole pages long may be twg's own cap.
@@ -267,24 +296,110 @@ function openList(c, filters, limit) {
   return { rows, cut: more || mayBeCut(rows, limit), partial };
 }
 
-function mergedSince(c, filters) {
-  const { limit, since } = c;
-  const windows = [...MERGED_WINDOWS.filter((w) => !limit || w < limit), ...(limit ? [limit] : [])];
-  for (const window of windows) {
-    const { rows, more, partial } = queryChanges(c, { ...filters, 'merged-since': since }, window);
-    const cut = more || mayBeCut(rows, window);
-    if (!cut || window === windows.at(-1)) return { rows, cut, partial };
-  }
+// twg reads --merged-since's dates one pull request at a time, from every merged one the other filters leave, and
+// Bitbucket answers 429 after a few hundred. So only those created before the date and updated since are dated: one
+// created since the date was merged since too.
+async function mergedSince(c, filters) {
+  const { since, limit = MERGED_LIMIT } = c;
+  const young = await queryPatiently(c, { ...filters, 'created-since': since }, limit);
+  const old = await queryPatiently(c, { ...filters, 'created-before': since, 'updated-since': since, 'merged-since': since }, limit);
+  const rows = [...young.rows, ...old.rows].sort((a, b) => Date.parse(b.updated_on) - Date.parse(a.updated_on));
+  const cut = [young, old].some((q) => q.more || mayBeCut(q.rows, limit)) || rows.length >= limit;
+  const partial = young.partial || old.partial ? [...(young.partial ?? []), ...(old.partial ?? [])] : null;
+  return { rows: rows.slice(0, limit), cut, partial };
 }
+
+// The next wait for Bitbucket's rate limit, or false when the run has used them all. twg passes no Retry-After on.
+async function waitForLimit({ waits }) {
+  if (!waits.length) return false;
+  await sleep(waits.shift() * 1000);
+  return true;
+}
+
+// The query, asked again while Bitbucket limits it. `partial` holds what no try could read, or is null.
+async function queryPatiently(c, filters, limit) {
+  const found = new Map();
+  let last = null;
+  let missing = null;
+  let sawEveryPage = false;
+  for (;;) {
+    try {
+      last = queryChanges(c, filters, limit);
+      for (const row of last.rows) found.set(row.id, row);
+      // A try that saw every page settled each pull request it doesn't name, in the list or out of it.
+      const settled = sawEveryPage ? new Set(missing.map((f) => f.pullRequestId)) : null;
+      missing = last.partial?.filter((f) => !found.has(f.pullRequestId) && (!settled || settled.has(f.pullRequestId))) ?? null;
+      if (!missing?.length) {
+        // twg can mark a page partial and name no failure.
+        if (last.partial?.length) missing = null;
+        break;
+      }
+      sawEveryPage ||= missing.every((f) => f.pullRequestId !== null);
+    } catch (e) {
+      if (!(e instanceof VerbError) || isAuthFailure(e) || (!last && (!isLimited(e) || !c.waits.length))) throw e;
+      if (!isLimited(e)) {
+        c.run.note(`asking twg again for the rest of the list failed: ${reasonOf(e)}`);
+        break;
+      }
+    }
+    if (missing && !missing.some((f) => LIMITED.test(f.message))) break;
+    if (!(await waitForLimit(c))) break;
+  }
+  return { rows: [...found.values()], more: last.more, partial: missing };
+}
+
+// Each row with its description. twg 1.5's rows hold it; a row without one is read alone, and those Bitbucket limited
+// are read again once the rest are done.
+async function withDescriptions(c, rows) {
+  const changes = new Map(rows.map((row) => [row.id, isText(row.description) ? { ...changeOf(row), description: row.description } : null]));
+  let left = rows.filter((row) => !changes.get(row.id)).map((row) => row.id);
+  while (left.length) {
+    const limited = [];
+    for (const id of left) {
+      const { change, retry } = readMerged(c, id);
+      changes.set(id, change);
+      if (retry) limited.push(id);
+    }
+    if (!limited.length || !(await waitForLimit(c))) break;
+    left = limited;
+  }
+  return [...changes.values()];
+}
+
+const isText = (description) => description === null || typeof description === 'string';
 
 function readMerged(c, id) {
   try {
     const pr = readPr({ ...c, n: String(id) }, { draft: false });
-    return Object.hasOwn(pr, 'description') ? { ...changeOf(pr), description: pr.description } : { id };
+    return { change: isText(pr.description) ? { ...changeOf(pr), description: pr.description } : { id, error: 'twg gave no description' } };
   } catch (e) {
     if (!(e instanceof VerbError) || isAuthFailure(e)) throw e;
-    return { id };
+    return { change: { id, error: reasonOf(e, id) }, retry: isLimited(e) };
   }
+}
+
+const LIMITED = /API error: 429\b|"statusCode":\s*429\b/;
+const isLimited = (e) => LIMITED.test(e.detail.twg ?? '');
+
+// twg's own message alone: the text around it holds a feedback link with the signed-in account's email. The pull
+// request's number is left out so the same reason counts as one.
+function reasonOf(e, id) {
+  const said = twgError(e)?.message ?? /^Error: (.*)$/m.exec(e.detail.twg ?? '')?.[1];
+  return oneLine(said ?? e.message.split('\n')[0], 200).replaceAll(`#${id}`, 'it');
+}
+
+function twgError(e) {
+  try {
+    return parseTwgOutput(e.detail.twg).error ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function tally(reasons) {
+  const counts = new Map();
+  for (const reason of reasons) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([reason, n]) => `${n} x ${reason}`).join(', ');
 }
 
 const participantsOf = (run, pr) => part(run, pr.participants, `#${pr.id}'s participants are not a list`, (v) => Array.isArray(v) && v.every((p) => typeof p?.approved === 'boolean' && isObject(p.user)));
@@ -647,6 +762,102 @@ async function ciLogs(c) {
   return [`failed in ${names} in pipeline ${build}`, missing.length && `no log could be read for ${quoted(missing)}`, out && `logs in ${out}`].filter(Boolean).join('; ');
 }
 
+// The branch's head on Bitbucket. twg's --query matches any part of a name, in either case.
+function branchHead({ run, repo, branch }) {
+  run.step = 'head';
+  const rows = run.read('branches', { '--query': branch, '-n': BRANCH_LIMIT, '--repo': repo, ...AS_JSON });
+  part(run, rows, 'the branches are not a list, each with its name and head commit', (v) => Array.isArray(v) && v.every((b) => typeof b?.name === 'string' && commitOf(b.target)));
+  const found = rows.find((b) => b.name === branch);
+  if (found) return commitOf(found.target);
+  if (mayBeCut(rows, BRANCH_LIMIT)) run.twgFailed(`can't tell whether ${branch} exists: ${count(rows.length, 'branch name')} hold that text, and twg may have left some out`);
+  return run.refuse(`Bitbucket has no branch named ${branch}: push it first`);
+}
+
+function buildNumber(printed) {
+  try {
+    const n = parseTwgOutput(printed).build_number;
+    return Number.isInteger(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+// twg can repeat a variable's value, in an error or in a pipeline it shows. The mask is for twg's own text alone: a
+// short value would also match this script's words.
+function masker(variables) {
+  const values = variables.map((v) => v.slice(v.indexOf('=') + 1));
+  const forms = values.flatMap((v) => [v, JSON.stringify(v).slice(1, -1)]).filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!forms.length) return (text) => text;
+  const any = new RegExp(forms.map((f) => f.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g');
+  return (text) => text.replace(any, '<value>');
+}
+
+// A twg call whose failure, message and all, is twg's text. `reword` gets twg's message, masked, and the error itself.
+function maskedCall(mask, call, reword) {
+  try {
+    return call();
+  } catch (e) {
+    if (!(e instanceof VerbError) || isAuthFailure(e)) throw e;
+    const error = twgError(e);
+    e.message = reword(mask(e.message), e, error && mask([error.message, error.detail].filter(Boolean).join(': ')), error?.statusCode);
+    if (e.detail.twg) e.detail.twg = mask(e.detail.twg);
+    throw e;
+  }
+}
+
+function sendStart({ run, repo, branch, custom, variables }, what, commit, mask) {
+  const flags = { '--branch': branch, '--commit': commit, '--custom': custom, '--variable': variables, '--repo': repo, ...AS_JSON };
+  return maskedCall(mask, () => run.write('runPipeline', flags, { sent: `a start of ${what} on ${branch}` }), (text, e, said, status) => {
+    // Only a 4xx says that nothing started.
+    if (e.exit === EXIT.refused && said && status >= 400 && status < 500) return `${what} was not started: ${said}`;
+    if (e.exit === EXIT.refused || e.detail.mayHaveWritten) return `it may have started all the same, so look on Bitbucket's Pipelines page before you start it again: ${text}`;
+    return text;
+  });
+}
+
+async function runPipeline(c) {
+  const { run, repo, branch, head, custom, variables = [] } = c;
+  await checkFlags(c);
+  const commit = branchHead(c);
+  if (!sameCommit(commit, head)) run.refuse(`the head of ${branch} is ${commit}, not ${head}: check the new head, then pass it`, { head: commit });
+
+  const mask = masker(variables);
+  const what = custom ? `custom pipeline "${custom}"` : "the branch's own pipeline";
+  if (variables.length) run.detail.variables = variables.map((v) => v.split('=')[0]);
+  run.step = 'start';
+  // --commit pins the run, so a push after the look above can't change what it checks.
+  const printed = sendStart(c, what, commit, mask);
+  run.step = 'number';
+  const build = buildNumber(printed);
+  if (!build) run.twgFailed(`it started, but twg's answer has no build number: find it on Bitbucket's Pipelines page, and don't start it again`, mask(printed));
+  run.detail.key = `pipeline ${build}`;
+  run.detail.pipeline = build;
+  const wait = `wait for it in the background: node ~/.claude/swf/bin/swf-wait-bitbucket.mjs --repo ${repo} --pipeline ${build}`;
+  confirmStarted(c, { build, commit, mask, wait });
+  return `started ${what} on ${branch} at ${commit}; ${wait}`;
+}
+
+function confirmStarted({ run, repo, branch, custom }, { build, commit, mask, wait }) {
+  run.step = 'read-back';
+  const pipeline = maskedCall(
+    mask,
+    () => {
+      const read = run.read('pipeline', { '--pipeline': build, '--repo': repo, ...AS_JSON });
+      return part(run, read, `pipeline ${build} came back without its state, commit or selector`, (v) => Number(v?.build_number) === build && typeof v.state?.name === 'string' && commitOf(v.target?.commit) && typeof v.target.selector?.type === 'string');
+    },
+    (text) => `it could not be read back, so check its commit and branch on Bitbucket's Pipelines page, and don't start it again; ${wait}. ${text}`,
+  );
+  const { ref_name: ref = null, selector } = pipeline.target;
+  const now = { commit: commitOf(pipeline.target.commit), branch: ref, selector: { type: selector.type, pattern: selector.pattern ?? null } };
+  Object.assign(run.detail, { to: stateLabel(pipeline), url: pipelineUrl(repo, build), readBack: now });
+  const wrong = [
+    !sameCommit(now.commit, commit) && `its commit is ${now.commit}, not ${commit}`,
+    ref !== branch && `its branch is ${ref}, not ${branch}`,
+    (custom ? selector.type !== 'custom' || selector.pattern !== custom : selector.type === 'custom') && `it runs ${selector.type} "${selector.pattern}"`,
+  ].filter(Boolean);
+  if (wrong.length) run.refuse(`it started, but not as asked: ${wrong.join('; ')}. Don't start it again; tell the human, who can stop it in Bitbucket`);
+}
+
 const wholeNumber = (name, value) => (value === undefined || /^[1-9]\d*$/.test(value) ? value && Number(value) : usage(`--${name} takes a whole number above 0, not "${value}"`));
 const oneOf = (name, value, allowed) => (value === undefined || allowed.includes(value) ? value : usage(`--${name} takes ${allowed.join(', ')}, not "${value}"`));
 
@@ -660,6 +871,8 @@ function readArgs(run, argv) {
   const { verb, values, positionals } = parseVerbArgs(argv, VERBS, { repo: string });
   const { id, required = [] } = VERBS[verb];
   const [given, ...rest] = id ? positionals : [undefined, ...positionals];
+  // It can hold a variable's value.
+  if (rest.length && verb === 'run-pipeline') usage('unexpected text beside the options: give each variable its own --variable');
   if (rest.length) usage(`unexpected "${rest[0]}"`);
   const n = ID.exec(given ?? '')?.[1];
   if (given !== undefined && !n) usage(`"${given}" is not a pull request number`);
@@ -676,6 +889,7 @@ function readArgs(run, argv) {
   if (since !== undefined && (!DATE.test(since) || !Number.isFinite(Date.parse(since)))) usage(`--merged-since takes a date like 2026-01-31, not "${since}"`);
   const state = oneOf('state', values.state?.toUpperCase(), STATES) ?? (since ? 'MERGED' : 'OPEN');
   if (since && state !== 'MERGED') usage(`--merged-since lists merged pull requests, not ${state} ones`);
+  if (values.variable?.some((v) => !VARIABLE.test(v))) usage('--variable takes KEY=VALUE, the key in letters, digits and _');
   if (/[\r\n]/.test(values.title ?? '')) usage('a title is one line');
   if (values.draft && values.ready) usage('pass --draft or --ready, not both');
   if (verb === 'update-change' && !Object.keys(values).some((k) => k !== 'repo')) usage('nothing to update: pass at least one of its options');
@@ -702,6 +916,9 @@ function readArgs(run, argv) {
     limit: wholeNumber('limit', values.limit),
     lines: wholeNumber('lines', values.lines),
     pipeline: wholeNumber('pipeline', values.pipeline),
+    branch: values.branch,
+    custom: values.custom,
+    variables: values.variable,
   };
 }
 
@@ -715,12 +932,15 @@ function bitbucketProfile(run, dir) {
   return read;
 }
 
+// SWF_LIMIT_WAITS, seconds such as `0,0,0`, is for tests.
+const limitWaits = (env) => (env.SWF_LIMIT_WAITS ? env.SWF_LIMIT_WAITS.split(',').map(Number) : [...LIMIT_WAITS]);
+
 async function act(run, argv) {
   const { dir, ...args } = readArgs(run, argv);
   const { root, profile } = bitbucketProfile(run, dir);
   const repo = profile.host.repo;
   run.detail.key ??= args.pipeline ? `pipeline ${args.pipeline}` : repo;
-  return VERBS[args.verb].act({ ...args, run, root, repo, profile, project: profile.tracker.project });
+  return VERBS[args.verb].act({ ...args, run, root, repo, waits: limitWaits(run.env), profile, project: profile.tracker.project });
 }
 
 export const main = (argv, env = process.env) => runVerb({ argv, usage: USAGE, act, calls: CALLS, product: 'bitbucket', unwrap: true, env });
