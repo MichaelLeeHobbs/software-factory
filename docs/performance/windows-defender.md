@@ -87,8 +87,8 @@ Don't add exclusions for `node_modules`, worktrees, `.git`, `~/.claude`, Temp, t
 
 ## What didn't help
 
-- **Path exclusions for the Git and nodejs install folders** gave no improvement on the unmanaged Windows 10 machine. That is all the test covered: broad dev-folder path exclusions were already on, before and during it.
-- **Path exclusions for dev folders** haven't been shown to help or not: their effect per launch is unmeasured. Removing them later went with a rise of about 0.1 core in `MsMpEng`, under ordinary work rather than a controlled load. Path and extension exclusions for dev folders hide the tree from on-access scanning, so avoid both on security grounds.
+- **Path exclusions for the Git and nodejs install folders** gave no improvement on the unmanaged Windows 10 machine. That is all the test covered: broad dev-folder path exclusions and the node, git and bash process exclusions were already on.
+- **Path exclusions for dev folders** haven't been shown to help or not: their effect per launch is unmeasured. Removing them later, with the process exclusions on, went with a rise of about 0.1 core in `MsMpEng` once settled, under ordinary work rather than a controlled load. Path and extension exclusions for dev folders hide the tree from on-access scanning, so avoid both on security grounds.
 - **Antivirus exclusions of any kind, for the sensor.** They don't affect `MsSense`. Only fewer launches, or a sensor-side setting by the endpoint admin, would.
 - **Dev Drive performance mode, for launch cost.** It speeds up file I/O only.
 - **Looking at cloud protection.** On the managed Windows 11 machine every cloud lookup in about 36 h was for Defender's own signature data, none for dev files, so it added no build latency.
@@ -113,7 +113,7 @@ Don't add exclusions for `node_modules`, worktrees, `.git`, `~/.claude`, Temp, t
 | Exclusions, on top of the dev-folder path exclusions | `MsMpEng` CPU per launch |
 |---|---|
 | None added | 21–33 ms |
-| Paths: the Git and nodejs install folders only | No improvement |
+| Paths: the Git and nodejs install folders only, with the node, git and bash process exclusions already on | No improvement |
 | Processes: node, git, bash | 8–9 ms |
 | Processes: node, git, bash, `conhost.exe` | 2.5–5 ms |
 

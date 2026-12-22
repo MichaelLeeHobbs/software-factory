@@ -376,9 +376,8 @@ async function scanTranscripts(files, since) {
 const DEFAULT_CEILING = { tokens: 200_000, source: 'the default' };
 const isTokens = (n) => Number.isFinite(n) && n > 0;
 
-// The context size a session shouldn't pass, and where it came from: the swf config, else the auto-compact window in the
-// Claude Code settings beside the projects folder. `/autocompact` saves that window per model, so the largest one set
-// counts: no session is flagged before the point it was set to compact at.
+// `/autocompact` saves the window per model, so the largest number in the settings file counts. A window set as "auto",
+// by flag, by environment or in the desktop app's Context menu isn't visible here.
 export function contextCeiling(projectsDir, config = {}) {
   const tokens = config.maintenance?.contextCeiling;
   if (tokens !== undefined) {

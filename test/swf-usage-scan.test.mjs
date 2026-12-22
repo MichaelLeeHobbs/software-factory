@@ -27,6 +27,7 @@ const assistant = (id, usage, { model = 'claude-opus-5-5', content = [], at = ag
   cwd: 'C:/work/acme/app',
   message: { id, model, usage, content },
 });
+const noConfig = () => ({ ...process.env, SWF_CONFIG: join(work, 'no-config.json') });
 const toolUse = (id, name, input) => ({ type: 'tool_use', id, name, input });
 const toolResult = (id, text, isError = false) => ({
   type: 'user',
@@ -294,7 +295,7 @@ test('a missing projects folder gives an empty scan, not a crash', async () => {
 test('the CLI writes <local date>.json into --out and prints the table', async () => {
   transcript('work-a/s1.jsonl', [assistant('m1', { input_tokens: 5000 })]);
   const out = join(work, 'out');
-  const run = runScript(SCRIPT, ['--projects', projects, '--out', out, '--hours', '12']);
+  const run = runScript(SCRIPT, ['--projects', projects, '--out', out, '--hours', '12'], { env: noConfig() });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /last 12h: 1 sessions/);
   const file = join(out, `${localDate(new Date())}.json`);
@@ -609,7 +610,7 @@ test('the ceiling is the config key, else the largest auto-compact window set, e
   assert.throws(() => ceiling({ maintenance: { contextCeiling: '300k' } }), /contextCeiling must be a positive number of tokens, not "300k"/);
 });
 
-test('the CLI takes the ceiling from the config', () => {
+test('the CLI takes the ceiling from the config, else from the settings beside the projects folder', () => {
   peakAt('s1', 267_000);
   const config = join(work, 'config.json');
   const line = (contextCeiling) => {
@@ -617,6 +618,8 @@ test('the CLI takes the ceiling from the config', () => {
     return runScript(SCRIPT, ['--projects', projects, '--out', join(work, 'out')], { env: { ...process.env, SWF_CONFIG: config } }).stdout;
   };
   assert.match(line(300_000), /ceiling of 300k \(maintenance\.contextCeiling\): 0 sessions\./);
+  writeFileSync(join(work, 'settings.json'), JSON.stringify({ modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 260_000 } } }));
+  assert.match(line(undefined), /ceiling of 260k \(autoCompactWindow in the Claude Code settings\): 1 session: s1 \(267k\)\./);
   assert.match(line(250_000), /ceiling of 250k \(maintenance\.contextCeiling\): 1 session: s1 \(267k\)\./);
 });
 
@@ -638,7 +641,7 @@ test('the CLI compares the floor with the saved scans in --out and flags a jump'
   mkdirSync(out);
   const yesterday = localDate(new Date(Date.now() - 86_400_000 * 2));
   writeFileSync(join(out, `${yesterday}.json`), JSON.stringify(floorOf(90_000, { 'system prompt': 10_000 })));
-  const run = runScript(SCRIPT, ['--projects', projects, '--out', out]);
+  const run = runScript(SCRIPT, ['--projects', projects, '--out', out], { env: noConfig() });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /\*\*Floor up:\*\* \+10\.0k against the previous 1 days' median \(90k\)\. Grew: skill listing \+\d+\.\dk, tools: built-in \+\d+\.\dk, system prompt \+\d+\.\dk\./);
   const saved = JSON.parse(readFileSync(join(out, `${localDate(new Date())}.json`), 'utf8'));
