@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { VERBS } from '../bin/swf-change.mjs';
+import { parseArgs as parseWaiterArgs } from '../bin/swf-wait-bitbucket-logic.mjs';
 import { commitAll, cloneWithOrigin, fromTemplate, git, isolateGit, pointOrigin } from './fixtures/git-sandbox.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 import { fakeTwgEnv } from './fixtures/twg-env.mjs';
@@ -56,7 +57,7 @@ function run(...args) {
 }
 
 const log = () => (ctx.state().log ?? []).map((a) => a.slice(1).join(' '));
-const writes = () => log().filter((a) => /^pull-requests (?:create|update|merge|approve|comment create) /.test(a)).map((a) => a.slice('pull-requests '.length));
+const writes = () => log().filter((a) => /^(?:pull-requests (?:create|update|merge|approve|comment create)|pipeline run) /.test(a)).map((a) => a.replace(/^pull-requests /, ''));
 const prNow = (id = 7) => ctx.state().bb.prs[id];
 const textFile = (text = TEXT) => {
   const file = join(ctx.dir, 'body.md');
@@ -104,6 +105,10 @@ describe('usage and profile errors exit 2 before any twg call', () => {
     [['update-change', '7', '--draft', '--ready'], /--draft or --ready, not both/],
     [['ci-logs'], /no pull request number given/],
     [['ci-logs', '7', '--pipeline', '101'], /not both/],
+    [['run-pipeline', '--head', HEAD], /--branch is required/],
+    [['run-pipeline', '--branch', 'feature'], /--head is required/],
+    [['run-pipeline', '--branch', 'feature', '--head', HEAD, '--variable', 'hunter2'], /--variable takes KEY=VALUE, the key in letters/],
+    [['run-pipeline', '--branch', 'feature', '--head', HEAD, '--variable', 'A=1', 'B=hunter2'], /give each variable its own --variable/],
   ]) {
     it(args.join(' '), () => {
       host();
@@ -596,6 +601,90 @@ describe('comment-change', () => {
     refuses(post(), 4, 'comment', /no text or no date/);
     assert.deepEqual(writes(), []);
   });
+});
+
+describe('run-pipeline', () => {
+  const START = ['run-pipeline', '--branch', 'feature', '--head', HEAD.slice(0, 12)];
+  const branches = { feature: HEAD, 'feature-2': OTHER, Feature: OTHER };
+  const SECRET = 'hun"ter\\2';
+  const start = ({ args = [], bb = {}, ...state } = {}) => {
+    host({ bb: { branches, custom: ['checks'], pipelines: [pipeline('SUCCESSFUL')], ...bb }, ...state });
+    return run(...START, ...args);
+  };
+
+  it('starts a custom pipeline pinned to the head, and gives a build number the waiter takes', () => {
+    const r = start({ args: ['--custom', 'checks'] });
+    holds(r, /^OK run-pipeline pipeline 102 started custom pipeline "checks" on feature at a{40}; wait for it in the background: node \S+swf-wait-bitbucket\.mjs --repo acme\/app --pipeline 102$/);
+    assert.deepEqual(writes(), [`pipeline run --branch feature --commit ${HEAD} --custom checks ${REPO} -o json --output-summary none`]);
+    assert.equal(r.json.pipeline, 102);
+    assert.deepEqual(r.json.readBack, { commit: HEAD, branch: 'feature', selector: { type: 'custom', pattern: 'checks' } });
+    const target = parseWaiterArgs(/--repo.*$/.exec(r.line)[0].split(' '));
+    assert.deepEqual([target.repo, target.pipeline], ['acme/app', 102]);
+  });
+  it("without --custom it starts the branch's own pipeline", () => {
+    holds(start(), /started the branch's own pipeline on feature at a{40}/);
+    assert.deepEqual(writes(), [`pipeline run --branch feature --commit ${HEAD} ${REPO} -o json --output-summary none`]);
+  });
+  it('passes each variable on and prints only its name', () => {
+    const r = start({ args: ['--variable', `TOKEN=${SECRET}`, '--variable', 'EMPTY='] });
+    holds(r, /started/);
+    assert.ok(ctx.state().log.some((a) => a.includes(`TOKEN=${SECRET}`) && a.includes('EMPTY=')));
+    assert.deepEqual(r.json.variables, ['TOKEN', 'EMPTY']);
+    assert.doesNotMatch(JSON.stringify(r), /hun/);
+  });
+  for (const [what, stderr] of [
+    ['plain text', `Error: bad variable ${SECRET}`],
+    ['JSON', JSON.stringify({ ok: false, error: { message: `bad variable ${SECRET}` } })],
+  ]) {
+    it(`hides a variable's value that twg's ${what} error repeats`, () => {
+      const r = start({ args: ['--variable', `TOKEN=${SECRET}`], refuse: [{ call: 'bb pipeline run', stderr }] });
+      refuses(r, 1, 'start', /bad variable <value>/);
+      assert.match(r.json.twg, /bad variable <value>/);
+      assert.doesNotMatch(JSON.stringify(r), /hun/);
+    });
+  }
+
+  it('refuses a head that has moved, starting nothing', () => {
+    const r = start({ bb: { branches: { feature: OTHER } } });
+    refuses(r, 1, 'head', /the head of feature is b{40}, not a{12}: check the new head/);
+    assert.equal(r.json.head, OTHER);
+    assert.deepEqual(writes(), []);
+  });
+  it('refuses a branch Bitbucket has only a longer or differently cased name for', () => {
+    refuses(start({ bb: { branches: { 'feature-2': HEAD, Feature: HEAD } } }), 1, 'head', /no branch named feature: push it first/);
+    assert.deepEqual(writes(), []);
+  });
+  it("can't tell when the list of matching branches may be cut", () => {
+    const many = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`feature-${i}`, OTHER]));
+    refuses(start({ bb: { branches: many } }), 4, 'head', /can't tell whether feature exists/);
+    assert.deepEqual(writes(), []);
+  });
+  it("a custom pipeline the repo doesn't have is not started, in Bitbucket's words", () => {
+    const r = start({ args: ['--custom', 'nope'] });
+    refuses(r, 1, 'start', /custom pipeline "nope" was not started: Bad request: Requested selector is not found in bitbucket-pipelines\.yml\.$/);
+    assert.deepEqual(r.json.writes, []);
+  });
+  it('a start that fails after it may have gone through says to look before starting again', () => {
+    const r = start({ failAfter: [{ call: 'bb pipeline run', stderr: JSON.stringify({ ok: false, error: { message: 'Bad gateway', statusCode: 502 } }) }] });
+    refuses(r, 1, 'start', /it may have started all the same, so look on Bitbucket's Pipelines page before you start it again: .*Bad gateway/);
+    assert.equal(ctx.state().bb.pipelines.length, 2);
+  });
+  it('a start with no build number in its answer says not to start it again', () => {
+    const r = start({ bb: { prints: { 'bb pipeline run': 'Started.' } } });
+    refuses(r, 4, 'number', /already sent: a start of .*no build number.*don't start it again/);
+  });
+  for (const [what, started, why] of [
+    ['another commit', { commit: { hash: OTHER } }, /its commit is b{40}, not a{40}/],
+    ['another branch', { ref_name: 'main' }, /its branch is main, not feature/],
+    ['another pipeline', { selector: { type: 'custom', pattern: 'deploy' } }, /it runs custom "deploy"/],
+  ]) {
+    it(`refuses when the run reads back on ${what}`, () => {
+      const r = start({ args: ['--custom', 'checks'], bb: { started } });
+      refuses(r, 1, 'read-back', why);
+      assert.equal(r.json.pipeline, 102);
+      assert.match(r.line, /^FAIL run-pipeline step=read-back pipeline 102 already sent: .*Don't start it again/);
+    });
+  }
 });
 
 describe('ci-logs', () => {

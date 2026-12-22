@@ -56,6 +56,7 @@ const COMMANDS = [
   ['swf-card close APP-1 done', ['card']],
   ['swf-card read APP-1', []],
   ['swf-change merge-change 9 --head abc', ['merge']],
+  ['swf-change run-pipeline --branch main --head abc', ['release']],
   ['npm publish', ['release']],
   ['npm publish --dry-run', []],
   ['npm install zod', []],
