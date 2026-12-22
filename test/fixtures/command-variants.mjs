@@ -73,6 +73,7 @@ export const POWERSHELL_BLOCK_FORMS = {
   'in an if block, no spaces (#406)': (c) => `if(Test-Path x){${c}}`,
   'in an else block (#406)': (c) => `if ((Test-Path x) -and (Test-Path y)) { $true } else { ${c} }`,
   'in a foreach block (#406)': (c) => `foreach ($b in $list) { ${c} }`,
+  'in a for block (#406)': (c) => `for ($i=0; $i -lt 3; $i++) { ${c} }`,
   'in a try block (#406)': (c) => `try { ${c} } catch { $true }`,
   'in a catch block (#406)': (c) => `try { $true } catch [Exception] { ${c} }`,
   'in a ForEach-Object block (#406)': (c) => `1..3 | ForEach-Object { ${c} }`,

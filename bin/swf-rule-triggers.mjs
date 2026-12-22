@@ -51,19 +51,19 @@ function pastPrefix(tokens) {
 const TOKEN = /"(?:[^"\\]|\\.)*"?|'[^']*'?|&&|\|\||;;&?|;&(?!&)|[;|\n(){}]|(?:\\[(){}]|[^\s"';|&(){}]|&(?!&))+/g;
 const OPERATOR = /^(?:&&|\|\||;;?&?|\||\n)$/;
 const FUNCTION_NAME = /^[\w.:-]+$/;
-// PowerShell: what takes a block after its parentheses, what takes one directly, and a cmdlet given a script block.
+// PowerShell: what takes a block after its parentheses, what takes one directly, and a cmdlet that runs a script block.
 const TAKES_PARENS = /^(?:if|elseif|for|foreach|while|until|switch|function)(?=\(|$)/i;
 const TAKES_BLOCK = /^(?:try|catch|finally|function|filter|trap|begin|process|end|%|\?)$/i;
 // Enough tokens to tell a command's program; reading them all at each parenthesis is quadratic.
 const HEAD = 20;
-const CMDLET = /^[A-Za-z]+-[A-Za-z]+$/;
+const CMDLET = /^(?!Write-)[A-Za-z]+-[A-Za-z]+$/i;
 
-// The tokens of each simple command, and the subshells, function bodies and case arms around it (`scopes`: a `cd`
+// The tokens of each simple command, and the innermost subshell around it (`scope`, linked to its `parent`: a `cd`
 // inside one ends with it). Quotes are honoured, so an operator inside a quoted string doesn't split it, and
 // redirects (`2>&1`, `> out.txt`) are dropped so they never read as arguments. A parenthesis or brace splits only where
 // the shell would run what it holds; in `$(...)`, `((i++))`, `stash@{0}` or `{a,b}` it stays part of the word.
-function commandSegments(command) {
-  const segments = [{ tokens: [], scopes: [] }];
+function commandSegments(command, outer) {
+  const segments = [{ tokens: [], scope: outer }];
   const open = [];
   let tokens = segments[0].tokens;
   let word = '';
@@ -72,10 +72,11 @@ function commandSegments(command) {
   let blockNext = false; // a brace here opens a block
   let definesFunction = false;
 
+  const innermost = () => open.findLast((o) => o.scope)?.scope ?? outer;
   const split = () => {
     tokens = [];
     isTarget = false;
-    segments.push({ tokens, scopes: open.flatMap((o) => (o.scope ? [o.scope] : [])) });
+    segments.push({ tokens, scope: innermost() });
   };
   const add = (tok) => {
     if (isTarget) isTarget = false;
@@ -110,7 +111,6 @@ function commandSegments(command) {
       split();
     } else if (tok === ')' && !pattern.depth) {
       arm.pattern = null;
-      arm.scope = {};
       split();
     } else {
       if (tok === ')') pattern.depth--;
@@ -129,8 +129,8 @@ function commandSegments(command) {
     split();
   };
   const keep = (tok) => {
+    if (tok === '(' || tok === '{') open.push({ type: tok, beforeBlock: TAKES_PARENS.test(tokens[0] ?? word) });
     word += tok;
-    if (tok === '(' || tok === '{') open.push({ type: tok });
   };
   const opensBlock = (at, expected) => {
     const rest = command.slice(at, at + 200);
@@ -166,7 +166,7 @@ function commandSegments(command) {
         word = '';
         tokens.length = 0;
         definesFunction = true;
-      } else if (atStart() && command[end] !== '(') openGroup('(', { scope: {} });
+      } else if (atStart() && command[end] !== '(') openGroup('(', { scope: { parent: innermost() } });
       else {
         if (atStart()) flush();
         keep(tok);
@@ -174,7 +174,7 @@ function commandSegments(command) {
     } else if (tok === ')' && definesFunction) blockNext = true;
     else if (tok === '{' && opensBlock(index, expected)) {
       const head = (tokens[0] ?? word).toLowerCase();
-      openGroup('{', { arms: head.startsWith('switch'), ...(definesFunction || head === 'function' ? { scope: {} } : {}) });
+      openGroup('{', { arms: head.startsWith('switch') });
       definesFunction = false;
     } else if (tok === ')' || tok === '}') {
       const at = lastOpen(tok === ')' ? '(' : '{');
@@ -185,8 +185,8 @@ function commandSegments(command) {
         blockNext = tok === ')';
       } else {
         keep(tok);
+        blockNext = tok === ')' && Boolean(open[at]?.beforeBlock);
         if (at >= 0) open.length = at;
-        blockNext = tok === ')' && TAKES_PARENS.test(tokens[0] ?? word);
       }
     } else keep(tok);
     if (tok !== '(' && tok !== ')' && tok !== '\n') definesFunction = false;
@@ -232,14 +232,15 @@ function changesDependencies([tool, ...args]) {
 // Each simple command as unquoted words, the program's bare name first, past env settings and wrappers
 // (`timeout 60 pnpm add`, `node .../pnpm.cjs add`, `& pnpm add`) and into `bash -c "..."`. The shell keywords
 // before it (`then`, `do`, `!`) are kept apart; a keyword with no command after it has empty `words`.
-export function keywordCommands(command) {
+// `scope` is the subshell it runs in, for `commandsWithDir`.
+export function keywordCommands(command, outer = null) {
   const out = [];
-  for (const { tokens, scopes } of commandSegments(command)) {
+  for (const { tokens, scope } of commandSegments(command, outer)) {
     let { keywords, words } = pastPrefix(tokens);
     if (words.length) words = [toolName(words[0]), ...words.slice(1)];
     if (['bash', 'sh', 'zsh'].includes(words[0]) && words[1] === '-c' && words[2]) {
-      out.push({ keywords, words: [], scopes }, ...keywordCommands(words[2]).map((c) => ({ ...c, scopes: [...scopes, ...c.scopes] })));
-    } else out.push({ keywords, words, scopes });
+      out.push({ keywords, words: [], scope }, ...keywordCommands(words[2], scope));
+    } else out.push({ keywords, words, scope });
   }
   return out.filter((c) => c.keywords.length || c.words.length);
 }
@@ -261,17 +262,24 @@ const cdTarget = ([, ...args]) => {
   return named >= 0 ? args[named + 1] : args.find((a) => !a.startsWith('-'));
 };
 
-// Each simple command with the directory it runs in, following `cd`/`Set-Location` from `cwd`. One inside a subshell, a
-// function body or a case arm doesn't move what comes after it.
+const PUSH = new Set(['pushd', 'Push-Location']);
+const POP = new Set(['popd', 'Pop-Location']);
+
+// Each simple command with the directory it runs in, following `cd`/`Set-Location` from `cwd`. One inside a subshell
+// doesn't move what comes after it.
 export function commandsWithDir(command, cwd) {
-  let dirs = [{ dir: cwd }];
-  return keywordCommands(withoutHeredocs(command)).flatMap(({ words, scopes }) => {
-    dirs = dirs.filter(({ scope }) => !scope || scopes.includes(scope));
-    for (const scope of scopes.slice(dirs.length - 1)) dirs.push({ scope, dir: dirs.at(-1).dir });
+  const dirs = new Map([[null, cwd]]);
+  const pushed = [];
+  return keywordCommands(withoutHeredocs(command)).flatMap(({ words, scope }) => {
+    const entered = [];
+    let known = scope;
+    for (; !dirs.has(known); known = known.parent) entered.push(known);
+    for (const s of entered) dirs.set(s, dirs.get(known));
     if (!words.length) return [];
-    const here = dirs.at(-1);
-    if (CD.has(words[0]) && cdTarget(words)) here.dir = within(here.dir, cdTarget(words));
-    return [{ words, dir: here.dir }];
+    if (PUSH.has(words[0])) pushed.push(dirs.get(scope));
+    if (CD.has(words[0]) && cdTarget(words)) dirs.set(scope, within(dirs.get(scope), cdTarget(words)));
+    else if (POP.has(words[0]) && pushed.length) dirs.set(scope, pushed.pop());
+    return [{ words, dir: dirs.get(scope) }];
   });
 }
 

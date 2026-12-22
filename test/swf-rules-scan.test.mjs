@@ -414,20 +414,27 @@ test('a parenthesis or brace that opens no command stays in its word (#406)', ()
     ['find . \\( -name a \\) -exec rm {} +', [['find', '.', '\\(', '-name', 'a', '\\)', '-exec', 'rm', '{}', '+']]],
     ['apt-get install {a,b}', [['apt-get', 'install', '{a,b}']]],
     ['echo ${x} { git switch main }', [['echo', '${x}', '{', 'git', 'switch', 'main', '}']]],
+    ['Write-Output {git switch main}', [['Write-Output', '{git', 'switch', 'main}']]],
     ['echo case in main) git switch main', [['echo', 'case', 'in', 'main)', 'git', 'switch', 'main']]],
   ]) assert.deepEqual(simpleCommands(command), want, command);
 });
 
-test('a cd inside a subshell, function body or case arm does not move what follows it (#406)', () => {
+test('a cd inside a subshell does not move what follows it; one in a case arm, function or block does (#406)', () => {
   const dirs = (command) => commandsWithDir(command, '/r').filter(({ words }) => words[0] === 'ls').map(({ dir }) => slash(dir).replace(/^.*\/r(?=\/|$)/, ''));
   for (const [command, want] of [
     ['(cd a && ls); ls', ['/a', '']],
     ['(cd a; (cd b; ls); ls); ls', ['/a/b', '/a', '']],
-    ['f() { cd a; ls; }; ls', ['/a', '']],
-    ['case $x in p) cd a; ls;; q) cd b; ls;; esac; ls', ['/a', '/b', '']],
+    ['bash -c "(cd a; ls); ls"; ls', ['/a', '', '']],
+    ['f() {\n  cd a\n}\nf\nls', ['/a']],
+    ['case "$x" in\n  msys*)\n    cd a\n    ;;\nesac\nls', ['/a']],
+    ['try { Push-Location a; ls } finally { Pop-Location }; ls', ['/a', '']],
     ['{ cd a; ls; }; ls', ['/a', '/a']],
     ['if (Test-Path x) { cd a; ls }; ls', ['/a', '/a']],
   ]) assert.deepEqual(dirs(command), want, command);
+});
+
+test('thousands of unclosed subshells parse without a copy of the nesting per command (#406)', () => {
+  assert.equal(commandsWithDir(`${'( '.repeat(20_000)}${'ls;'.repeat(20_000)}`, '/r').length, 20_000);
 });
 
 test('a dependency or card command in a heredoc is text, after a keyword or not (#398)', () => {
