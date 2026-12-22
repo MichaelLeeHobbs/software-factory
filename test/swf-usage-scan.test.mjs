@@ -254,6 +254,9 @@ test('a call pattern names the habit: whole or part reads, wide or narrow Greps,
     [shell('S="C:/my notes"; git fetch && git -C ../app diff main'), 'shell: git diff'],
     [shell('sed -n 1,900p a.ts'), 'shell: sed, head, tail'],
     [shell('pnpm test 2>&1 | tail -400'), 'shell: pnpm'],
+    [shell('if [ -f a ]; then pnpm test; fi'), 'shell: pnpm'],
+    [shell('while true; do cat a; done'), 'shell: cat'],
+    ...['while true; do sleep 1; done', 'if test -f a; then echo hi; fi', '{ [[ -f a ]]; }', 'cd a; esac'].map((c) => [shell(c), 'shell: other']),
     [{ name: 'mcp__ccd_session_mgmt__list_sessions', input: {} }, 'list_sessions'],
   ]) assert.equal(callPattern(call), expected, JSON.stringify(call));
 });

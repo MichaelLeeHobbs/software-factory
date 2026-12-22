@@ -357,7 +357,7 @@ test('calls before the window are ignored, and a bad line is counted without los
 });
 
 test('the command parser reads every shell spelling of a command as the command itself (#358)', () => {
-  const last = (command) => simpleCommands(command).at(-1);
+  const last = (command) => simpleCommands(command).filter(([tool]) => !['true', 'fi', '}'].includes(tool)).at(-1);
   for (const c of ['pnpm add zod', 'git -C app commit -m wip', 'gh issue close 12 --comment=done', 'sleep 30']) {
     assert.deepEqual(verdictMismatches(c, last, { forms: SHELL_FORMS }), [], c);
   }
@@ -368,6 +368,25 @@ test('the command parser reads every shell spelling of a command as the command 
   for (const [c, want] of [['claude plugin install swf', ['repo-config', 'search']], ['gh issue close 12 --comment done', ['search', 'leftovers']], ['git status', ['search']]]) {
     assert.deepEqual(rules(c), want, c);
     assert.deepEqual(verdictMismatches(c, rules, { valueFlags: ['--comment'] }), [], c);
+  }
+});
+
+test('the command parser reads past shell keywords to the command, and only where a command starts (#398)', () => {
+  for (const [command, want] of [
+    ['if git diff --quiet; then npm install x; elif ! CI=1 npm test; then git status; else ls; fi', [['git', 'diff', '--quiet'], ['npm', 'install', 'x'], ['npm', 'test'], ['git', 'status'], ['ls'], ['fi']]],
+    ['while read -r b; do\ngit switch $b\ndone', [['read', '-r', 'b'], ['git', 'switch', '$b'], ['done']]],
+    ['until time -p git fetch; do { sleep 1; }; done', [['git', 'fetch'], ['sleep', '1'], ['}'], ['done']]],
+    ["if true; then bash -c 'if a; then b; fi'; fi", [['true'], ['a'], ['b'], ['fi'], ['fi']]],
+    ['& { npm install }', [['npm', 'install']]],
+    ['echo then git switch main', [['echo', 'then', 'git', 'switch', 'main']]],
+    ['git commit -m "x; then git switch main"', [['git', 'commit', '-m', 'x; then git switch main']]],
+  ]) assert.deepEqual(simpleCommands(command), want, command);
+});
+
+test('a dependency or card command in a heredoc is text, after a keyword or not (#398)', () => {
+  const heredoc = (body) => ({ name: 'Bash', input: { command: `git commit -F - <<'EOF'\nNotes\n\n${body}\nEOF` } });
+  for (const body of ['npm install x', 'then npm install x', 'gh issue close 12', 'then gh issue close 12', 'claude plugin install swf', 'then claude plugin install swf']) {
+    assert.deepEqual(matchRules(heredoc(body), HOME).map(([rule]) => rule), ['search'], body);
   }
 });
 

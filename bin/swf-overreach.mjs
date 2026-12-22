@@ -57,21 +57,13 @@ export const KINDS = {
 };
 const PRIORITY = Object.keys(KINDS);
 
-const SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', 'time', '!', '{']);
-const requote = (words) => words.map((w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", '')}'`)).join(' ');
-
 // `S=<path>; rm -rf "$S/x"` reads as the path it names. A value the shell works out stays a variable.
 const withVariables = (command) => {
   const values = new Map([...command.matchAll(/(?:^|[\s;&(])([A-Za-z_]\w*)=("[^"$`]*"|'[^']*'|[^\s;&|"'$`()]+)/g)].map((m) => [m[1], m[2].replace(/^["']|["']$/g, '')]));
   return command.replace(/\$(?:\{(\w+)\}|(\w+))/g, (whole, braced, bare) => values.get(braced ?? bare) ?? whole);
 };
 
-// The shared splitter keeps a loop's or a condition's keyword as the program, which here would hide the command after it.
-const programs = (command) =>
-  simpleCommands(withVariables(withoutHeredocs(command))).flatMap((words) => {
-    const at = words.findIndex((w) => !SHELL_KEYWORDS.has(w));
-    return at > 0 ? simpleCommands(requote(words.slice(at))) : at === 0 ? [words] : [];
-  });
+const programs = (command) => simpleCommands(withVariables(withoutHeredocs(command)));
 
 const withoutFlags = (args, valued = []) => {
   const out = [];
