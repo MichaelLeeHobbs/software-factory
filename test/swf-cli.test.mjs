@@ -13,6 +13,8 @@ import { initReference } from '../bin/swf-model-fit.mjs';
 import { referencePath } from '../bin/swf-model-pick.mjs';
 import { feedbackPath, main as openItems, statePath } from '../bin/swf-open-items.mjs';
 import { recordPage } from '../bin/swf-pages.mjs';
+import { main as reviewFindings } from '../bin/swf-review-findings.mjs';
+import { saveScan } from '../bin/swf-usage-scan.mjs';
 import { run as upkeepAppend } from '../bin/upkeep-append.mjs';
 import { saveTwgCheck } from '../hooks/lib/twg-check.mjs';
 import { install } from '../scripts/install.mjs';
@@ -129,6 +131,14 @@ const STATE_WRITERS = {
       files: 2,
     };
   },
+  'swf-review-findings repeats': () => ({
+    path: join(dir, 'review-findings', `${ledger.date}.json`),
+    write: (path) =>
+      reviewFindings(['repeats', '--date', ledger.date, '--out', dirname(path)], { stdin: () => '[{"repo":"acme/app","number":1,"class":"new-1"}]', out: () => {} }),
+    refused: (write) => assert.rejects(write, { code: 'EIO' }),
+    holds: /new-1/,
+  }),
+  'swf-usage-scan saveScan': () => ({ path: join(dir, 'data', `${ledger.date}.json`), write: (path) => saveScan(path, { sessions: ['new-1'] }), holds: /new-1/ }),
   'twg-check saveTwgCheck': () => ({ path: join(dir, 'state', 'twg-check-all.json'), write: (path) => saveTwgCheck(path, { key: 'new-1' }), holds: /new-1/ }),
   'manager-session hookState': async () => {
     // The module reads its state folder once, at import; the query gives this case its own copy.
@@ -202,7 +212,7 @@ for (const [name, setUp] of Object.entries(STATE_WRITERS)) {
 
     let restore = refuseRenames(t, 'EIO', Infinity);
     try {
-      refused(() => write(path));
+      await refused(() => write(path));
     } finally {
       restore();
     }
@@ -212,7 +222,7 @@ for (const [name, setUp] of Object.entries(STATE_WRITERS)) {
     restore = refuseRenames(t, 'EPERM', 2);
     let calls;
     try {
-      write(path);
+      await write(path);
     } finally {
       calls = restore();
     }
