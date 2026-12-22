@@ -54,6 +54,8 @@ const FUNCTION_NAME = /^[\w.:-]+$/;
 // PowerShell: what takes a block after its parentheses, what takes one directly, and a cmdlet given a script block.
 const TAKES_PARENS = /^(?:if|elseif|for|foreach|while|until|switch|function)(?=\(|$)/i;
 const TAKES_BLOCK = /^(?:try|catch|finally|function|filter|trap|begin|process|end|%|\?)$/i;
+// Enough tokens to tell a command's program; reading them all at each parenthesis is quadratic.
+const HEAD = 20;
 const CMDLET = /^[A-Za-z]+-[A-Za-z]+$/;
 
 // The tokens of each simple command, and the subshells, function bodies and case arms around it (`scopes`: a `cd`
@@ -91,7 +93,7 @@ function commandSegments(command) {
       segments.pop();
       split();
     } else if (tok === 'in' && tokens.includes('case')) {
-      const { words } = pastPrefix(tokens);
+      const { words } = pastPrefix(tokens.slice(0, HEAD));
       if (words[0] !== 'case' || words.length < 3) return;
       open.push({ type: 'case', pattern: { depth: 0, begun: false, comment: false } });
       split();
@@ -116,7 +118,10 @@ function commandSegments(command) {
       pattern.begun = true;
     }
   };
-  const words = () => pastPrefix(word ? [...tokens, word] : tokens).words;
+  const words = () => {
+    const head = tokens.slice(0, HEAD);
+    return pastPrefix(word ? [...head, word] : head).words;
+  };
   const atStart = () => (!word || SHELL_KEYWORDS.has(word)) && !isTarget && !words().length;
   const openGroup = (type, more) => {
     flush();
