@@ -212,7 +212,7 @@ CHANGELOG.md       one section per release, each with a By hand: line
 scheduled-tasks/   scheduled-task prompts and schedules.json
 scripts/           install.mjs
 test/              node:test tests (npm test)
-evals/             model-scored checks run by hand, each with its own README (end-of-turn: the closing-message rules; corrections: what a manager counts as a correction; planning: which wording of the planning rules gives the better plans)
+evals/             model-scored checks run by hand; its README says how to test whether a rule earns its place (section-tests), and each eval has its own (end-of-turn: the closing-message rules; corrections: what a manager counts as a correction; planning: which wording of the planning rules gives the better plans)
 ```
 
 ## License

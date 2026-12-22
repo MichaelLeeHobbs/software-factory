@@ -24,7 +24,7 @@ It costs model calls on your sign-in, so nothing runs it for you: `npm test` onl
 
    *History:* until 2026-12-11 the mark was absolute: a mean of 8 or more and no criterion under 6, set under the judge of 2026-12-08. The judge moved: 0.37.0's saved rewrites, judged again on 2026-12-10 from the same prompts, fell from 7.99 to 6.46, and every case fell, by 0.6 to 2.6. Since the offset differs by case, no fixed number replaces 8; a same-day base run cancels it.
 
-`--ref <rev>` scores the rules as they were at a commit, `--as-written` scores the real reports with no rewrite, in one run (it takes no `--base` or `--runs`), `--rules-only` gives the writers the always-loaded section without the reference file, `--runs 1` scores one set of rewrites (with no `--base`), and `--judges 3` averages three judge passes over each run's rewrites. `node evals/end-of-turn/run.mjs` with no arguments prints the rest.
+`--ref <rev>` scores the rules as they were at a commit, `--as-written` scores the real reports with no rewrite, in one run (it takes no `--base` or `--runs`), `--rules-only` gives the writers the always-loaded section without the reference file, `--section <file>` scores the working tree with "Ending a turn" swapped for that file's text (with `--rules-only`, an empty file is no rule at all; see [does a rule earn its place?](../README.md#does-a-rule-earn-its-place)), `--runs 1` scores one set of rewrites (with no `--base`), and `--judges 3` averages three judge passes over each run's rewrites. `node evals/end-of-turn/run.mjs` with no arguments prints the rest.
 
 **The blind check** is a second reader, with no rubric. It is shown two closing messages for the same turn and asked which it would rather receive:
 

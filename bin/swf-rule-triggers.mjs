@@ -311,7 +311,7 @@ export function isRepoConfigPath(filePath, home = homedir()) {
 }
 
 export const shellCommand = (c) => (SHELL_TOOLS.has(c.name) && typeof c.input?.command === 'string' ? c.input.command : '');
-const editedPath = (c) => {
+export const editedPath = (c) => {
   const p = EDIT_TOOLS.has(c.name) ? c.input?.file_path ?? c.input?.notebook_path : '';
   return typeof p === 'string' ? p : '';
 };
@@ -330,7 +330,7 @@ function cardCall([tool, area, verb, sub, ...rest]) {
   if (sub === 'transition' && rest.some((w) => w.startsWith('--transition-id'))) return { label: 'twg jira workitem transition', transition: true };
   return null;
 }
-const firstCardCall = (c) => simpleCommands(withoutHeredocs(shellCommand(c))).map(cardCall).find(Boolean) ?? null;
+export const firstCardCall = (c) => simpleCommands(withoutHeredocs(shellCommand(c))).map(cardCall).find(Boolean) ?? null;
 
 const isSessionStart = (name) => /(^|__)start_session$/.test(String(name ?? ''));
 

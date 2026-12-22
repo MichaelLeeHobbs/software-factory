@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const ts = createRequire(import.meta.url)('typescript');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPT_DIRS = ['bin', 'hooks', 'hooks/lib', 'scripts', ...readdirSync(join(ROOT, 'evals')).map((d) => `evals/${d}`)];
+const SCRIPT_DIRS = ['bin', 'hooks', 'hooks/lib', 'scripts', 'evals', ...readdirSync(join(ROOT, 'evals'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `evals/${d.name}`)];
 const scripts = () => SCRIPT_DIRS.flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith('.mjs')).map((f) => `${d}/${f}`));
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
 
@@ -141,9 +141,9 @@ test('alternate syntax: verdictMismatches names each spelling a check that reads
   ]);
 });
 
-// A script's own tests are `test/<stem>.test.mjs` and `test/<stem>-*.test.mjs`; an eval's stem is its folder. A
+// A script's own tests are `test/<stem>.test.mjs` and `test/<stem>-*.test.mjs`; an eval's stem is its folder, or its name in `evals/` itself. A
 // mention in another script's test doesn't count: it rarely runs this script on empty input.
-const ownTestStem = (script) => (script.startsWith('evals/') ? script.split('/')[1] : script.split('/').at(-1).replace(/\.mjs$/, ''));
+const ownTestStem = (script) => (script.startsWith('evals/') ? script.split('/')[1].replace(/\.mjs$/, '') : script.split('/').at(-1).replace(/\.mjs$/, ''));
 
 const entryPoints = () => scripts().filter((f) => /isMain\(import\.meta\.url\)/.test(read(f)));
 
