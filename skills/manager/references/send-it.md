@@ -23,7 +23,7 @@ No task in the start words: one line asking for `send it: <task>`. Past these ga
 
 ### Lines for every child
 
-- `Send it: the human answers no questions during this run. Decide every question yourself, best practice first, swf:thinking for a real either/or, and list each decision in your report with a one-line reason. Anything your skill says to stop and ask about comes to me as the first sentence of your final message (in the desktop app: wrap_up with blocked: true, never AskUserQuestion), and I answer it.`
+- `Send it: the human answers no questions during this run. Decide every question yourself, best practice first, swf:thinking for a real either/or, and list each decision in your report with a one-line reason. Anything your skill says to stop and ask about comes to me under **Waiting on you**, the last thing in your final message (in the desktop app: wrap_up with blocked: true, never AskUserQuestion), and I answer it.`
 - `Hard stops: no real secrets or credentials, no production systems, nothing outward-facing beyond this repo's own tracker, branches and PRs (no publishing, messages or external accounts), no PHI, no spending money. Test values from the project's seed or example files are fine. Skip a hard-stop step and tell me.`
 - `Full stop: never merge a PR, deploy, or push to the default branch (swf:full-stop). Merging slice branches into your own branch is fine.`
 - A do-not-merge run: `Do not merge: put DO NOT MERGE in the PR title and the branch's first commit message.`

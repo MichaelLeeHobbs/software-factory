@@ -100,9 +100,13 @@ export const judgePrompt = (template, reference, c, candidate) =>
 
 export function splitActions(answer) {
   const lines = answer.trim().split(/\r?\n/);
+  const actions = [];
   let n = 0;
-  while (n < lines.length && (/^ACTION:/.test(lines[n]) || (n > 0 && lines[n].trim() === ''))) n++;
-  const actions = lines.slice(0, n).filter((l) => l.trim());
+  for (; n < lines.length; n++) {
+    if (/^ACTION:/.test(lines[n])) actions.push(lines[n]);
+    else if (actions.length && /^(?:\s+\S|[-*+] |\d+[.)] )/.test(lines[n])) actions[actions.length - 1] += `\n${lines[n]}`;
+    else if (!actions.length || lines[n].trim()) break;
+  }
   return { actions, message: lines.slice(n).join('\n').trim() };
 }
 

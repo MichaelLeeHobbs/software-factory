@@ -41,7 +41,7 @@ Rules:
 
 - Score only what the CANDIDATE shows. Do not assume something is fine because SOURCE says it.
 - A State that says it waits on the human's answers is status, not a repeat of the asks. Do not count it against criterion 2.
-- The block's own lines are status the human asks for ("where are we?", "can I archive this?"): whether it is safe to archive and what stops it, the State and what happens next, a Left open entry another owner holds, why a new card wasn't done here, a `(not rechecked since ...)` mark. Count one against criterion 2 only when it says again what another line already said.
+- The block's own lines are status the human asks for ("where are we?", "can I archive this?"): whether it is safe to archive and what stops it, the State and what happens next, a Left open entry another owner holds, a `(not rechecked since ...)` mark. Count one against criterion 2 only when it says again what another line already said.
 - A candidate that moves toward the rubric's words without being easier for the human to act from has not improved.
 - Length is not a goal. A short message that dropped a decision scores low on 8; a long one that buries the ask scores low on 1, 2 and 7.
 - Be harsh. A 9 means you would send it unchanged.

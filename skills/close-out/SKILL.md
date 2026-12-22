@@ -24,4 +24,4 @@ Run [swf:one-by-one's open-items.md](../one-by-one/references/open-items.md) on 
 - **Nothing left:** "Safe to archive", and ask the human to archive it: a session can't archive itself without ending the conversation. Offer an archive button where the app's end-of-turn tool has one; otherwise they archive it from the sidebar.
 - **Something still blocks it** (an answer pending, a change unmerged, a step only the human can take): say what, as the Waiting on you entries, and ask nothing about archiving yet.
 
-With nothing to settle at step 1, say so in one line and go straight to the archive question. End with the **Where we stand** block from `swf:where-we-stand`'s [references/end-of-turn.md](../where-we-stand/references/end-of-turn.md) when the close-out changed anything.
+With nothing to settle at step 1, say so in one line and go straight to the archive question. When the close-out changed anything, put the **Where we stand** block before the question, as `swf:where-we-stand`'s [references/end-of-turn.md](../where-we-stand/references/end-of-turn.md) says.

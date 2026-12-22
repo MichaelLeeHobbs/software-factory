@@ -54,7 +54,7 @@ const youEntries = (leftOpen) => {
 // The State waits on the human when it opens with it: "Waiting on your answers", "Waiting on you: the merge".
 // "Waiting on your teammate's review" and "merged without waiting on you" wait on someone else or on nothing.
 const WAITING_ON_YOU =
-  /^[^\p{L}]*waiting (?:on|for) (?:you\b|your (?:(?:\d+|one|two|three|four|five) )?(?:yes|answers?|calls?|decisions?|go-ahead|repl(?:y|ies)|picks?|choices?|ok|okay|approvals?|merge|review|sign-off|input)\b)/iu;
+  /^[^\p{L}]*waiting (?:on|for) (?:you\b|your (?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) )?(?:yes|answers?|calls?|decisions?|go-ahead|repl(?:y|ies)|picks?|choices?|ok|okay|approvals?|merge|review|sign-off|input)\b)/iu;
 
 // The label a line opens with: its first bold run, its heading, or "Label:" at its start.
 const LEAD = /^\s*(?:>\s*)*(?:[-*+]\s+|\d{1,2}[.)]\s+)?/;
@@ -65,14 +65,16 @@ const titleOf = (text) => {
   return bold?.[1] ?? heading?.[1] ?? null;
 };
 const labelOf = (text) => titleOf(text) ?? /^[^\p{L}\p{N}]{0,8}(\p{L}[^:.?!\n]{0,40}):(?:\s|$)/u.exec(text.replace(LEAD, ''))?.[1] ?? null;
-const bareLabel = (label) => (label ?? '').replace(/[\s:.!?]+$/, '').replace(/\s*\([^()]*\)$/, '');
+const bareLabel = (label) => (label ?? '').replace(/[^\p{L}\p{N})]+$/u, '').replace(/\s*\([^()]*\)$/, '');
 // Where a report puts its asks: end-of-turn.md's label, the two it replaced (Needs you, Decide), and the headings
 // the factory's skills use for the same thing (a plan's Questions, a triage's Options, a digest's Ready to merge,
 // shape-plan's "Decision 4 of 16"). The label ends with the words, so a personal style's prefix passes. "Decisions"
 // is not one: real reports head the calls they made with it.
 const ASK_WORDS = /(?:^|[^\p{L}])(?:waiting on you|needs? you(?:r \p{L}+)?|decide|questions?(?: for you)?|options?|choices?|your (?:call|picks?)|ready to merge|(?:decision|question) \d+ of \d+)$/iu;
 const SHAPE_WORDS = new RegExp(`${ASK_WORDS.source}|(?:^|[^\\p{L}])(?:done|new cards|heads up)$`, 'iu');
-const SECTION_WORDS = new RegExp(`${SHAPE_WORDS.source}|(?:^|[^\\p{L}])(?:where we stand|safe to archive|state|left open|parked)$`, 'iu');
+// The whole label, since an ask's own title can end in one of these words ("Mark APP-12 done?").
+const OTHER_SECTION = /^[^\p{L}\p{N}]*(?:done|new cards|heads up|where we stand|safe to archive|state|left open|parked)$/iu;
+const ASK_SECTION = /^[^\p{L}\p{N}]*(?:waiting on you|needs you|decide|questions(?: for you)?)$/iu;
 const NOTHING_WAITS = /\b(?:nothing|no one|not|no longer)\b.{0,20}\b(?:needs? you|waiting on you)$/i;
 const hasShapeLabel = (lines) => lines.some((l) => l.kind !== 'code' && SHAPE_WORDS.test(bareLabel(labelOf(l.text))));
 
@@ -86,7 +88,7 @@ const namesAsk = (lines) =>
     if (!ASK_WORDS.test(name) || NOTHING_WAITS.test(name)) return false;
     if (SAYS.test(l.text.slice(l.text.indexOf(label) + label.length).replace(/<[^>]*>/g, ''))) return true;
     const next = lines.slice(i + 1).find((n) => n.kind === 'code' || SAYS.test(n.text));
-    return !!next && (next.kind === 'code' || !SECTION_WORDS.test(bareLabel(labelOf(next.text))));
+    return !!next && (next.kind === 'code' || !OTHER_SECTION.test(bareLabel(labelOf(next.text))));
   });
 
 // The text of one field of the block: its own line and the lines under it, up to the next field at its level, the
@@ -112,7 +114,7 @@ const fieldText = (lines, name) => {
 };
 
 // A pile of asks is saved and counted on one linked line, which may stand without the label.
-const SAVED_LIST = /\b(?:decisions?|asks?|questions?)\b[^\n]*\bwaiting\b[^\n]*\]\((?:<[^>\n]+>|[^)\s]+)\)/i;
+const SAVED_LIST = /\b\d+ (?:[\p{L}-]+ ){0,2}(?:decisions?|asks?|questions?)\b[^\n]*\bwaiting\b(?! (?:on|for) (?!you\b))[^\n]*\]\((?:<[^>\n]+>|[^)\s]+)\)/iu;
 // A manager keeps its asks on the asks page or its ledger and links them on one line ("**14 open asks:** [asks page](…)",
 // swf:manager runs.md section 5), so that line stands in for the label. A ledger path with a space is written <…>.
 export const OPEN_ASKS = /\b\d+ open asks?\b[^\n]*?\[[^\]\n]*\b(?:asks|ledger)\b[^\]\n]*\]\((?:<[^>\n]+>|[^)\s]+)\)/i;
@@ -223,9 +225,20 @@ const uncarried = (all) => {
   });
 };
 
+// An ask says what each answer does ("No: it stays off until the next release"), which leaves no step behind.
+const outsideAsks = (all) => {
+  let inAsks = false;
+  return all.filter((text) => {
+    const name = bareLabel(labelOf(text.split('\n')[0]));
+    if (ASK_SECTION.test(name)) inAsks = true;
+    else if (OTHER_SECTION.test(name)) inAsks = false;
+    return !inAsks;
+  });
+};
+
 // The deferrals in a message whose item names no card outside their conditions: [{ check: 'deferral', hits, fix }] or [].
 export const deferralProblems = (message) => {
-  const hits = uncarried(items(message)).flatMap((text) => {
+  const hits = uncarried(outsideAsks(items(message))).flatMap((text) => {
     const spans = DEFERRALS.flatMap((re) => {
       const m = re.exec(text);
       if (!m) return [];

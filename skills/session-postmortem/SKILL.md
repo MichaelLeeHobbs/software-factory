@@ -84,7 +84,7 @@ Prefer a tool or a check to prose ("Corrections become checks" in `~/.claude/swf
 
 Run `node ~/.claude/swf/bin/swf-session-extract.mjs --check-out ~/.claude/swf/postmortems` before writing. Exit 2 means the folder is in a git repo: stop and ask the human where to put the file, and check that place too. Then write `~/.claude/swf/postmortems/<date>-<slug>.md` from [the template](references/findings.md).
 
-Report the bottom line first: the root cause in one or two sentences, a link to the findings file, then each proposal as a numbered yes/no, in the form `swf:where-we-stand`'s [end-of-turn reference](../where-we-stand/references/end-of-turn.md) gives.
+Report the bottom line first: the root cause in one or two sentences, a link to the findings file, then the proposals under **Waiting on you**, in the form `swf:where-we-stand`'s [end-of-turn reference](../where-we-stand/references/end-of-turn.md) gives for how many are open (the findings file is the saved list).
 
 **Done when** the human has the report. Every fix waits for their yes.
 

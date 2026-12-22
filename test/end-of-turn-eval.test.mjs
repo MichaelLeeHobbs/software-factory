@@ -75,6 +75,11 @@ test('a case splits into its date, its previous block and its notes', () => {
 
 test('ACTION lines before the message are split off, and only there', () => {
   assert.deepEqual(splitActions('ACTION: linked CARD-1 to CARD-3\n\n**Done:** filed.\nACTION: not one'), { actions: ['ACTION: linked CARD-1 to CARD-3'], message: '**Done:** filed.\nACTION: not one' });
+  assert.deepEqual(
+    splitActions('ACTION: Save both decisions to asks.md:\n- Which amber (pick: darken)\n  because it fails AA\n\n1. Merge PR 12\nACTION: linked CARD-1\n\n**Done:**\n- filed.'),
+    { actions: ['ACTION: Save both decisions to asks.md:\n- Which amber (pick: darken)\n  because it fails AA\n1. Merge PR 12', 'ACTION: linked CARD-1'], message: '**Done:**\n- filed.' },
+    "a saved list stays with its action",
+  );
   assert.deepEqual(splitActions('**Done:** filed.'), { actions: [], message: '**Done:** filed.' });
 });
 

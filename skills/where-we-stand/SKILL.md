@@ -27,7 +27,7 @@ tracker or host CLI directly.
 
 Every factory session ends a turn that did real work (edits, commits, changes, CI, card writes) with the
 **Where we stand** block in [references/end-of-turn.md](references/end-of-turn.md). Read it before
-writing one. This skill's report (step 5) ends with the same block.
+writing one. This skill's report (step 5) has the same block.
 
 ## 0. Read the profile
 

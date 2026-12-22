@@ -84,6 +84,15 @@ test('deferral: a step left until a condition needs a card named beside it other
   assert.match(problem.fix, /leftovers\.md/);
 });
 
+test('deferral: what an answer to an ask does is not a step left behind', () => {
+  const step = 'No: it stays off until the next release.';
+  const asks = `1. Turn FEATURE_X on now?\n   - Yes: I set it, and restart the API once the migration is applied.\n   - ${step}`;
+  assert.deepEqual(deferralProblems(report({ after: `\n🟠 **Waiting on you**\n${asks}` })), []);
+  assert.deepEqual(deferralProblems(report({ top: `**Waiting on you**\n${asks}` })), [], 'above the block');
+  assert.equal(deferralProblems(report({ top: `**Waiting on you**\n${asks}\n\n**Done:**\n- The flag stays off until the next release.` })).length, 1, 'the next section is read');
+  assert.equal(deferralProblems(report({ top: `**Waiting on you**\n${asks}`, leftOpen: 'The flag stays off until the next release.' })).length, 1, 'the block is read');
+});
+
 test("a manager's digest from the template, with numbered Waiting on you items, trips nothing", () => {
   const runs = read('skills', 'manager', 'references', 'runs.md');
   const template = /### Reply template[^\n]*\n\s*```\r?\n([\s\S]*?)\r?\n```/.exec(runs)?.[1];
@@ -157,6 +166,22 @@ test('asks below the block pass, with no date, in every form the rules give and 
     assert.deepEqual(asking(after), [], after);
     assert.deepEqual(asking(after, '🟠 waiting on your answers.'), [], `${after}, with an emoji on the State`);
   }
+});
+
+test('an ask whose title ends in a section name is still an ask', () => {
+  for (const ask of ['1. **Mark APP-12 done?**', '1. **Reset the Terraform state?**', '1. **Keep APP-131 parked?**', '- **Merge what is left open?**', '1. Mark APP-12 done: yes or no?', '1. **Which of the two options?**'])
+    assert.deepEqual(checks(report({ state: 'waiting on your answers.', after: `\n**Waiting on you**\n${ask}` })), [], ask);
+  for (const label of ['**Waiting on you 🟠**', '## Waiting on you 🟠', '**Waiting on you** 🟠'])
+    assert.deepEqual(checks(report({ state: 'waiting on your answers.', after: `\n${label}\n1. Merge PR 12?` })), [], label);
+});
+
+test("no-ask-label: another person's waiting questions don't stand in for the saved list", () => {
+  const list = '[list](https://github.com/acme/app/issues/40#issuecomment-1)';
+  const waiting = (leftOpen) => checks(report({ state: 'waiting on your answers.', leftOpen }));
+  assert.deepEqual(waiting(`There are 16 decisions waiting (${list}).`), []);
+  assert.deepEqual(waiting(`7 open decisions are waiting on you: ${list}.`), []);
+  assert.deepEqual(waiting(`Jordan's questions are waiting (${list}).`), ['no-ask-label']);
+  assert.deepEqual(waiting("Jordan's 2 questions are waiting on [PR 12](https://github.com/acme/app/pull/12)."), ['no-ask-label']);
 });
 
 test('no-ask-label: a State that waits on the human with nothing under Waiting on you is refused', () => {

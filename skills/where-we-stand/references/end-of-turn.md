@@ -47,7 +47,7 @@ A personal style (the human's own `~/.claude/CLAUDE.md`) may say how the label, 
 
 ### Saving a pile
 
-- **Where:** one comment on the card or PR the decisions belong to (the epic, when they span its children). With no such place, or when that place is public and the list isn't fit for it, a notes file outside any repo, worktree or temp folder: `~/.claude/swf/asks/<session id>.md`, linked by its absolute path. Never a new card: a card is work, and this is a list of questions.
+- **Where:** one comment on the card or PR the decisions belong to (the epic, when they span its children). With no such place, or when that place is public and the list isn't fit for it, a notes file outside any repo, worktree or temp folder: `~/.claude/swf/asks/<session id>.md`, linked by its absolute path. A file the work already wrote with every decision in it (an upkeep report, a postmortem) is the saved list: link that. Never a new card: a card is work, and this is a list of questions.
 - **What:** every open decision, each with its question, what each answer does, your pick and why, and `(not rechecked since <date>)` where that's true. The message no longer holds them, so whatever the list leaves out is lost.
 - **Keep it current:** later turns edit that same list, strike what was answered, and link it again. Never start a second one.
 - **Whoever reads your messages for open asks follows the link:** a count is not the list.
@@ -56,7 +56,7 @@ A personal style (the human's own `~/.claude/CLAUDE.md`) may say how the label, 
 
 Answer buttons come only from the app's own call (the desktop app: `wrap_up`'s `ask` and `actions`), never from the message's last line. So make the call whenever something waits, with one question of about 100 characters and a button per answer: the one ask; of two, the one the other waits on; for three to five, "One by one, or not now?"; for more, "Start the one-by-one?".
 
-The box has no room for reasons, so the entry stays in the message with what each answer does, your pick and why. An entry that would add nothing to the box may be left out.
+The box has no room for reasons, so the entry stays in the message with what each answer does, your pick and why.
 
 In the turn that puts up a `start_session` proposal card, the card is the ask for its step: no `wrap_up` question or button for that step and no Waiting on you entry. Left open names it once ("APP-124 Order desk filters build: proposal card above, starts on your click"), and waiting on that click can be the State. Failing: a card, then a `wrap_up` "Start the APP-124 build now?" with Start it and Not now, so the human sees two sets of start buttons for one run. A later turn carries it like any other ask, without a button.
 
@@ -147,7 +147,7 @@ Passing: the same turn.
 
 After Done and New cards, and before Waiting on you. Never skipped. One line each for Safe to archive, State and Parked; Left open has one entry per item.
 
-- **Safe to archive:** Yes, or No and what stops it ("No, PR 12 isn't merged"). Yes means nothing would be lost: everything is merged or closed, the cards are in their final state (the profile's `finish`), no worktrees, test stacks, background tasks or temp files are left behind, no ask is open, and no leftover is only noted somewhere. Check this before you say it, and don't list the checks. It is about the session, not whether the request was fully delivered; the Done line covers that.
+- **Safe to archive:** Yes, or No and what stops it ("No, PR 12 isn't merged"). Yes means nothing would be lost: everything is merged or closed, the cards are in their final state (the profile's `finish`), no worktrees, test stacks, background tasks or temp files are left behind, no ask is open but the archive itself, and no leftover is only noted somewhere. Check this before you say it, and don't list the checks. It is about the session, not whether the request was fully delivered; the Done line covers that.
 - **State:** one plain sentence that names the thing itself and means one of these four. No fixed label: "**Waiting on CI for change 46.** My 11:47 check-in reads the diff and offers you the merge.", not "Waiting on something else: CI on change 46".
   - **Done.**
   - **In progress:** what you're doing next.
