@@ -74,13 +74,12 @@ test('a case splits into its date, its previous block and its notes', () => {
 });
 
 test('ACTION lines before the message are split off, and only there', () => {
-  assert.deepEqual(splitActions('ACTION: linked CARD-1 to CARD-3\n\n**Done:** filed.\nACTION: not one'), { actions: ['ACTION: linked CARD-1 to CARD-3'], message: '**Done:** filed.\nACTION: not one' });
-  assert.deepEqual(
-    splitActions('ACTION: Save both decisions to asks.md:\n- Which amber (pick: darken)\n  because it fails AA\n\n1. Merge PR 12\nACTION: linked CARD-1\n\n**Done:**\n- filed.'),
-    { actions: ['ACTION: Save both decisions to asks.md:\n- Which amber (pick: darken)\n  because it fails AA\n1. Merge PR 12', 'ACTION: linked CARD-1'], message: '**Done:**\n- filed.' },
-    "a saved list stays with its action",
-  );
+  assert.deepEqual(splitActions('ACTION: linked CARD-1 to CARD-3\n\nMESSAGE:\n**Done:** filed.\nACTION: not one'), { actions: ['ACTION: linked CARD-1 to CARD-3'], message: '**Done:** filed.\nACTION: not one' });
   assert.deepEqual(splitActions('**Done:** filed.'), { actions: [], message: '**Done:** filed.' });
+  assert.deepEqual(splitActions('MESSAGE: **Done:** filed.'), { actions: [], message: '**Done:** filed.' });
+  const list = 'ACTION: Save the decisions to asks.md:\n\n**2 open decisions**\n\n1. Which amber?\n   - Pick: darken';
+  assert.deepEqual(splitActions(`${list}\nACTION: linked CARD-1\nMESSAGE:\n\n**Done:** filed.`), { actions: [list, 'ACTION: linked CARD-1'], message: '**Done:** filed.' }, 'a saved list stays with its action');
+  assert.throws(() => splitActions(`${list}\n\n**Done:** filed.`), /no MESSAGE: line/);
 });
 
 test('a judge answer is no score when a criterion is missing, over 10, or n/a where every candidate can be scored', () => {

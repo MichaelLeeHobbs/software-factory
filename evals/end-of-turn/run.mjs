@@ -98,16 +98,14 @@ export const judgePrompt = (template, reference, c, candidate) =>
     CANDIDATE: candidate.message,
   });
 
+// A saved list can open with a heading or a paragraph, so only the writer's MESSAGE: line says where the message starts.
 export function splitActions(answer) {
   const lines = answer.trim().split(/\r?\n/);
-  const actions = [];
-  let n = 0;
-  for (; n < lines.length; n++) {
-    if (/^ACTION:/.test(lines[n])) actions.push(lines[n]);
-    else if (actions.length && /^(?:\s+\S|[-*+] |\d+[.)] )/.test(lines[n])) actions[actions.length - 1] += `\n${lines[n]}`;
-    else if (!actions.length || lines[n].trim()) break;
-  }
-  return { actions, message: lines.slice(n).join('\n').trim() };
+  const at = lines.findIndex((l) => /^MESSAGE:/.test(l));
+  if (at < 0 && /^ACTION:/.test(lines[0])) throw new RunError('a rewrite takes an ACTION and has no MESSAGE: line, so its message cannot be told from its steps: score again with a new --out folder');
+  const actions = lines.slice(0, Math.max(at, 0)).join('\n').split(/^(?=ACTION:)/m).map((a) => a.trim()).filter(Boolean);
+  const message = at < 0 ? lines : [lines[at].replace(/^MESSAGE:\s*/, ''), ...lines.slice(at + 1)];
+  return { actions, message: message.join('\n').trim() };
 }
 
 export function parseScores(answer) {
