@@ -113,6 +113,7 @@ card, and mentioned the second in its notes. No open card held it, so nothing br
 | `stop-auto-merge <change>` | Turn off auto-merge and take the change out of any merge queue, so nothing merges it without a person. Where the host has neither, say so | `read-change` shows no auto-merge armed and the change not queued |
 | `ci-wait <change>` | Wait for the change's checks with the base profile's `ci wait` command ([Merging](#merging)), `<n>` replaced by the change number, run on its own as one background command: no `cd`, redirect, `echo $?` or polling loop. The exit notification is the result. With `ci wait: none`, there is no CI: say so and skip; the gate's local run on the head stands in ([the gate](../full-send/references/merge-gate.md#the-gate), item 2) | You hold the final state of every check (pass, fail, stopped) at the head commit you meant |
 | `ci-logs <change>` | Get the logs of the failed steps or jobs of the change's latest run | You hold each failed step's name and the log lines around its failure |
+| `run-pipeline <branch>` | Start a pipeline by hand on a pushed branch, at the head commit you name, for a check no push starts. Read the pipeline's config first: one that deploys or publishes needs the human's go-ahead for that run, as a merge does. Refuse when the branch's head is another commit | You hold the run's number, and it reads back on that commit, branch and pipeline |
 
 ## Merging
 
@@ -130,7 +131,8 @@ fetches the target from `origin` and reads the profile there. Its `gate` holds `
 `riskGate`, `mainDeploys`, `ciWait` and `review`; every rule below, `ci-wait` and
 [the merge gate](../full-send/references/merge-gate.md#the-gate) use those values, never Step 0's. The
 change's own profile can only make `merge`, `pace`, `risk gate` and `main deploys` stricter. Each entry
-in `changed` is a gating line the change edits: list it under **Heads up**; it takes effect once merged.
+in `changed` is a gating line the change edits: say so beside the change in the report; it takes effect once
+merged.
 Exit 1: the base couldn't be read (no `origin`, no such branch, the change's own branch, a broken profile
 there), so `gate` falls closed: `merge: gated`, `risk gate: ask` and `main deploys: prod`, whatever the
 change says. Ask for a yes for that change, giving `errors` as the reason; `prod` there means "may

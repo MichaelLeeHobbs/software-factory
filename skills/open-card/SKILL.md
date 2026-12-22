@@ -138,12 +138,12 @@ it (`~/.claude/swf/on-demand/sessions.md`, Start refusals).
 
 Short, in the order `swf:where-we-stand`'s `references/end-of-turn.md` gives:
 
+- **New cards:** the card as a link with its key and title, its state and assignee, and the link to the
+  originating card. When nothing was filed, **Done** says why (a duplicate, the size gate).
+- The Where we stand block.
 - **Waiting on you:** the start-the-build question from step 7, when it is still open.
-- **Done:** the card as a link with its key and title, its state and assignee, and the link to the
-  originating card. Or why nothing was filed (a duplicate, the size gate).
 
-Leave out how it was researched and what it was grounded on: the card holds both. End with the Where
-we stand block.
+Leave out how it was researched and what it was grounded on: the card holds both.
 
 ## Check
 

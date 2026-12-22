@@ -2,8 +2,8 @@
 // Carries out swf:verbs' tracker verbs on a Jira card: every check that can refuse runs before the first write, and what
 // was written is read back.
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { changeSession, findField, CALLS as SESSION_CALLS, START_DATE_FIELD_NAME } from './jira-claude-session.mjs';
 import { CALLS as CHANGE_CALLS } from './swf-change.mjs';
 import { isMain, localDate } from './swf-cli.mjs';
@@ -44,6 +44,10 @@ export const USAGE = `Usage: swf-card.mjs <verb> ... [--repo <dir>]
   link <KEY> relates|blocks <OTHER>                  relate two cards; blocks reads "<KEY> blocks <OTHER>"
   nest <PARENT> <CHILD> [--replace]                  make CHILD a child of PARENT; --replace moves it from another
   tie <KEY> --change <url> [--title <text>]          link the change on the card
+  attach <KEY> --file <path> [--file <path>]...
+                                                     attach files, which everyone who can see the card can open; one
+                                                     already there with the same name and size is left alone, and one
+                                                     there with the same name and another size refuses the call
   file --title <text> --body-file <file> [--assignee me|<person>] [--labels <a,b>] [--parent <KEY>]
        [--priority <name>] [--type <name>]           create a card on the profile's board, assigned to you, as a Task
   edit <KEY> [--title <text>] [--body-file <file>]   replace the title, the body or both
@@ -110,6 +114,8 @@ export const CALLS = {
   parent: { command: 'jira workitem update', flags: ['--id', '--parent'] },
   plan: { command: 'jira workitem update', flags: ['--id', '--due-date', '--sprint', '--story-points', '--add-components', '--remove-components'] },
   tie: { command: 'jira workitem link pr', flags: ['--id', '--target', '--title'] },
+  attachments: { command: 'jira workitem attachment query', flags: ['--issue-id', '-o'] },
+  attach: { command: 'jira workitem attachment upload', flags: ['--issue-id', '--file'] },
   move: { command: 'jira workitem transition', flags: ['--id', '--transition-id', '--field'] },
   setField: { command: 'jira workitem update', flags: ['--id', '--field'] },
   comment: { command: 'jira workitem comment create', flags: ['--issue-id', '--body', '--body-format'] },
@@ -146,6 +152,7 @@ export const VERBS = {
   link: { act: link, calls: [...WRITES, 'link'] },
   nest: { act: nest, calls: [...WRITES, 'parent'], options: { replace: { type: 'boolean' } } },
   tie: { act: tie, calls: [...WRITES, 'remoteLinks', 'tie'], options: { change: string, title: string } },
+  attach: { act: attach, calls: ['editFields', 'attachments', 'attach'], options: { file: strings } },
   doctor: { act: doctor, calls: [], options: { 'flags-only': { type: 'boolean' }, all: { type: 'boolean' } } },
   file: { act: file, calls: ['person', 'editFields', 'create', 'priority', 'card'], options: { ...TEXT, assignee: string, labels: string, parent: string, priority: string, type: string } },
   edit: { act: edit, calls: ['editFields', 'edit', 'card'], options: TEXT },
@@ -1383,6 +1390,66 @@ async function tie(c) {
   return `links ${change}. ${SEEN_BY_KEY}`;
 }
 
+function attachmentsOf({ run, key }) {
+  const value = run.read('attachments', { '--issue-id': key, '-o': 'json' });
+  const list = part(run, value?.data, `${key}'s attachments are not a list with names and sizes`, (v) => Array.isArray(v) && v.every((a) => typeof a?.filename === 'string' && Number.isFinite(a.size)));
+  return list.map((a) => ({ id: a.id ?? null, name: a.filename, size: a.size }));
+}
+
+const sameName = (a, b) => a.normalize('NFC') === b.normalize('NFC');
+
+async function attach(c) {
+  const { run, key, files } = c;
+  await checkWritable(c);
+  const on = (list, file) => list.find((a) => sameName(a.name, file.name) && a.size === file.size);
+  const show = (list) => list.map((f) => `"${f.name}" (${count(f.size, 'byte')})`).join(', ');
+
+  run.step = 'read';
+  const before = attachmentsOf(c);
+  const there = files.filter((f) => on(before, f));
+  const sending = files.filter((f) => !there.includes(f));
+  // Jira may rename the newcomer (JRACLOUD-67750), so the read-back and a rerun would miss it.
+  const clash = sending.filter((f) => before.some((a) => sameName(a.name, f.name)));
+  if (clash.length) run.refuse(`the card already has ${quoted(clash.map((f) => f.name))} with another size, so nothing was sent: rename your file and attach it under the new name`);
+
+  // One call per file, so a refused one doesn't stop the rest and the error names its file.
+  const failed = new Map();
+  for (const file of sending) {
+    run.step = 'attach';
+    try {
+      run.write('attach', { '--issue-id': key, '--file': file.path }, { sent: `"${file.name}"`, file: file.name, size: file.size });
+    } catch (e) {
+      if (!(e instanceof VerbError) || !(e.exit === EXIT.refused || e.detail.mayHaveWritten)) throw e;
+      failed.set(file, e.message);
+      (run.detail.failed ??= []).push({ file: file.name, error: e.message, ...e.detail });
+    }
+  }
+
+  let after = before;
+  if (sending.length) {
+    run.step = 'read-back';
+    try {
+      after = attachmentsOf(c);
+    } catch (e) {
+      if (failed.size) e.lead = `twg reported a failure for ${quoted([...failed.keys()].map((f) => f.name))}`;
+      throw e;
+    }
+  }
+  run.detail.readBack.attachments = after.filter((a) => files.some((f) => sameName(a.name, f.name)));
+  const missing = sending.filter((f) => !on(after, f));
+  if (missing.length) {
+    if (missing.every((f) => failed.has(f))) run.step = 'attach';
+    const why = missing.map((f) => {
+      const other = after.find((a) => sameName(a.name, f.name));
+      return `"${f.name}": ${failed.has(f) ? oneLine(failed.get(f), 250) : (other ? `it is there with ${count(other.size, 'byte')}, not ${f.size}` : 'it is not on the card')}`;
+    });
+    run.refuse(why.join('; '), {}, `${missing.length} of ${count(files.length, 'file')} not attached: ${quoted(missing.map((f) => f.name))}`);
+  }
+  for (const f of failed.keys()) run.note(`twg reported a failure for "${f.name}", but it is on the card`);
+  const left = there.length ? `${show(there)} already there with the same name and size, so left alone (the contents were not compared)` : '';
+  return [sending.length ? `has ${show(sending)}` : '', left].filter(Boolean).join('; ');
+}
+
 // The scripts whose twg calls doctor checks, by the product they reach, each with its CALLS.
 const CHECKED = {
   jira: { 'swf-card.mjs': CALLS, 'jira-claude-session.mjs': SESSION_CALLS },
@@ -1564,7 +1631,7 @@ async function doctor(c) {
 // What the gap log keeps of a raw command: the words and flags of the scripts' own calls and these others, from twg's
 // --help. Any other word is `<value>` and any other flag `--<flag>`, so a value or a site's field never reaches the log.
 const MORE_TWG_WORDS = [
-  'confluence', 'jsm', 'assets', 'trello', 'loom', 'rovo', 'search-code', 'goals', 'projects', 'teams', 'docs', 'work', 'pull-requests', 'prs',
+  'bitbucket', 'confluence', 'jsm', 'assets', 'trello', 'loom', 'rovo', 'search-code', 'goals', 'projects', 'teams', 'docs', 'work', 'pull-requests', 'prs',
   'board', 'dashboard', 'field', 'filter', 'sprint', 'project', 'content', 'page', 'space', 'tree', 'templates', 'group', 'remix', 'approvals',
   'repo', 'pr', 'branch', 'commit', 'pipeline', 'deployment', 'workspace', 'inbox', 'task', 'activity', 'diffstat', 'mergeability', 'reviewer',
   'default-reviewer', 'attachment', 'attachments', 'changelog', 'create-metadata', 'instructions', 'watcher', 'worklog', 'vote', 'property',
@@ -1573,17 +1640,20 @@ const MORE_TWG_WORDS = [
   'view', 'list', 'search', 'export', 'upload', 'download', 'set', 'add', 'remove', 'edit', 'delete', 'assign', 'decline', 'unapprove', 'clone',
   'create-bulk', 'bulk-get', 'bulk-transition', 'archive', 'unarchive', 'trash', 'untrash', 'purge', 'publish', 'move', 'copy', 'start',
   'complete', 'snapshot', 'watch', 'unwatch', 'star', 'unstar', 'resolve', 'reopen', 'run', 'rerun-failed', 'request-changes',
-  'remove-request-changes', 'restore',
+  'remove-request-changes', 'restore', 'trigger', 'weblink', 'artifact',
 ];
 const TWG_WORDS = new Set([...Object.values(CALLS), ...Object.values(CHANGE_CALLS)].flatMap((c) => c.command.split(' ')).concat(MORE_TWG_WORDS));
 const MORE_TWG_FLAGS = [
   '-h', '--help', '--version', '--id', '--key', '--jql', '--limit', '--space-id', '--parent-id', '--content-type', '--format', '--body', '--body-file',
   '--board-id', '--status', '--text', '--workspace', '-w', '-r', '--file', '--branch', '--from', '--dry-run', '--edits', '--edits-file',
   '--snapshot-token', '--ack-body-formats', '--input-json', '--detail', '--target', '--depth', '--message', '-m', '--name', '--goal',
-  '--start-date', '--end-date', '--comments', '--fields',
+  '--start-date', '--end-date', '--comments', '--fields', '--fields-json', '--comment', '--components', '--resolution', '--team', '--transition-comment',
 ];
 const TWG_FLAGS = new Set([...Object.values(CALLS), ...Object.values(CHANGE_CALLS)].flatMap((c) => [...c.flags, ...(c.optional ?? [])]).concat(ROOT_FLAGS, MORE_TWG_FLAGS));
 const VALUE = '<value>';
+// `twg bb` takes these before its subcommand too.
+const GROUP_FLAGS = ['--repo', '-r', '--workspace', '-w'];
+const groupFlag = (word) => GROUP_FLAGS.find((f) => word === f || word?.startsWith(`${f}=`));
 const isTwg = (word) => toolName(word).toLowerCase() === 'twg';
 
 // A twg call's placeholder form from its words after `twg`.
@@ -1600,7 +1670,15 @@ function twgForm(args) {
       i++;
     }
   }
-  while (i < args.length && TWG_WORDS.has(args[i])) form.push(args[i++]);
+  while (i < args.length) {
+    const name = groupFlag(args[i]);
+    const next = i + (args[i] === name ? 2 : 1);
+    if (TWG_WORDS.has(args[i])) form.push(args[i++]);
+    else if (name && (TWG_WORDS.has(args[next]) || groupFlag(args[next]))) {
+      form.push(name, VALUE);
+      i = next;
+    } else break;
+  }
   for (; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--') {
@@ -1648,15 +1726,19 @@ const WRITE_WORDS = new Set([
   'create', 'update', 'delete', 'add', 'remove', 'edit', 'transition', 'link', 'unlink', 'assign', 'merge', 'approve', 'unapprove', 'decline',
   'set', 'upload', 'clone', 'create-bulk', 'bulk-transition', 'archive', 'unarchive', 'trash', 'untrash', 'purge', 'publish', 'move', 'copy',
   'start', 'complete', 'watch', 'unwatch', 'star', 'unstar', 'vote', 'reopen', 'run', 'rerun-failed', 'request-changes',
-  'remove-request-changes', 'restore',
+  'remove-request-changes', 'restore', 'trigger', 'resolve',
 ]);
+const READ_WORDS = new Set(['query', 'get', 'list']);
 // The placeholder form of a simple command (its words, the program's bare name first) that writes through twg, else
-// null. `transition` without a transition id only lists the moves.
+// null. `transition` without a transition id only lists the moves, `link query` only lists the links, and `twg
+// resolve`, unlike a Bitbucket thread's, looks names up.
 export function rawTwgWrite(words) {
-  if (!isTwg(words[0] ?? '') || words.some((w) => ['--help', '-h', '--version'].includes(w))) return null;
+  if (!isTwg(words[0] ?? '') || words.some((w) => ['--help', '-h', '--version', '--dry-run'].includes(w))) return null;
   const form = twgForm(words.slice(1));
   const moves = words.some((w) => /^--transition-id(?:=|$)/.test(w));
-  return form.split(' ').some((w) => WRITE_WORDS.has(w) && (w !== 'transition' || moves)) ? form : null;
+  const named = form.split(' ').filter((w) => TWG_WORDS.has(w));
+  if (READ_WORDS.has(named.at(-1))) return null;
+  return named.some((w) => WRITE_WORDS.has(w) && (w !== 'transition' || moves) && (w !== 'resolve' || named.length > 1)) ? form : null;
 }
 
 // The gap log's entries, and how many lines were not one. A missing log is an empty one.
@@ -1857,7 +1939,28 @@ const KEYED = {
     if (!/^https?:\/\/\S+$/.test(v.change ?? '')) usage(`tie needs --change <url>, the change's address, not ${v.change ? `"${v.change}"` : 'nothing'}`);
     return { change: v.change, title: v.title?.trim() || undefined };
   },
+  attach: (key, rest, v) => ({ files: readFiles(v.file) }),
 };
+
+// The files `attach` sends. Two with one name are refused: the read-back couldn't tell them apart.
+function readFiles(paths = []) {
+  if (!paths.length) usage('attach needs a --file');
+  const files = paths.map((given) => {
+    let stat;
+    try {
+      stat = statSync(given);
+    } catch (e) {
+      throw new VerbError(`can't read --file: ${e.message}`, EXIT.usage);
+    }
+    if (!stat.isFile()) usage(`--file "${given}" is not a file`);
+    if (!stat.size) usage(`--file "${given}" is empty`);
+    const path = resolve(given);
+    return { path, name: basename(path), size: stat.size };
+  });
+  const twice = files.find((f, i) => files.findIndex((g) => sameName(g.name, f.name)) !== i);
+  if (twice) usage(`two files are named "${twice.name}": rename one, or attach it once`);
+  return files;
+}
 
 function readReason({ reason, 'reason-file': file }) {
   if (reason !== undefined && file !== undefined) throw new VerbError('pass --reason or --reason-file, not both', EXIT.usage);

@@ -31,8 +31,10 @@ export const marketplaceVersion = (claudeDir) => pluginVersion(join(claudeDir, '
 // unmerged checkout, whose version says nothing about what to install.
 export const isInstalledCopy = (root) => `${resolve(root)}${sep}`.toLowerCase().includes(`${sep}plugins${sep}cache${sep}`);
 
-// `claude -p` and the Agent SDK: output a program reads, and no person to tell.
-export const headless = (env = process.env) => /^sdk/.test(env.CLAUDE_CODE_ENTRYPOINT ?? '');
+// `claude -p` and the Agent SDK: output a program reads, and no person to tell. Claude Code documents neither variable.
+// The first is 0 in a `claude -p` run and 1 in a session someone can answer; an older version sets only the second, which
+// is inherited, so a run a desktop session starts reads as the desktop app.
+export const headless = ({ CLAUDE_CODE_SESSION_ATTENDED: attended, CLAUDE_CODE_ENTRYPOINT: entrypoint } = process.env) => (attended ? attended === '0' : /^sdk/.test(entrypoint ?? ''));
 
 // `owner/repo` from plugin.json's repository URL: the repo `claude plugin update` pulls from.
 export const pluginRepo = (root) => {

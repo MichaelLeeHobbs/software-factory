@@ -21,7 +21,7 @@ export const isUiPath = (p) => Boolean(p) && UI_EXT.test(p) && !isTestPath(p);
 const unquote = (w) => w.replace(/^(["'])([\s\S]*)\1?$/, '$2').replace(/^["']|["']$/g, '');
 
 const SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', 'time', '!']);
-const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec']);
+const WRAPPERS = new Set(['sudo', '&', 'npx', 'corepack', 'command', 'exec', 'env']);
 const CLI_SCRIPTS = { 'pnpm.cjs': 'pnpm', 'pnpm.mjs': 'pnpm', 'npm-cli.js': 'npm', 'yarn.js': 'yarn', 'yarn.cjs': 'yarn', 'twg-json.mjs': 'twg', 'swf-card.mjs': 'swf-card', 'swf-change.mjs': 'swf-change' };
 export const toolName = (word) => basename(slash(word)).replace(/\.(exe|cmd|ps1)$/i, '');
 
@@ -341,12 +341,31 @@ const FIXES_A_REVIEW = /^\W*(?:re-?)?(?:fix|build|apply|address|implement|plan|w
 // "diff" anywhere, or "review one commit"; a bare "commit" would match every brief that says "do not commit".
 const REVIEWS_A_CHANGE = /\bdiff\b|\breview(?:ing)? (?:\w+ )?commits?\b/i;
 
-// A subagent started to review a change whose brief lacks the checks (issue #257).
+// A headless brief has no description, so its opening must give the reader the review as its own job: the role ("You are
+// a fresh-context reviewer"), or a sentence that asks for one ("Review the diff", "Do an adversarial review of ..."). A
+// review only mentioned is someone else's, or one that already happened. Past the first sentence, what is reviewed must be
+// a change, so a builder told to review the helpers first stays a builder.
+const OPENING = 300;
+const NOT_THE_JOB = "(?!['’]?\\s+(?:findings?|comments?|feedback|notes|results?|fix(?:es)?|follow-?ups?|is|has|came|found|passed)\\b)";
+const KIND = '(?:(?:[a-z]+-[a-z-]+|adversarial|independent|defensive|security|correctness|code|fresh|full|careful|thorough|quick|final),? (?:and )?){0,6}';
+const ASKS = `(?:please )?(?:(?:do|run|perform) an? )?${KIND}review\\b${NOT_THE_JOB}`;
+const ASSIGNS_A_REVIEW = [
+  new RegExp(`\\byou(?:['’]re| are) (?:an? |the )?(?:(?!(?:an?|the|who|builder|writer|judge|fix\\w*)\\b)[\\w-]+,? ){0,6}review(?:er|ing)?\\b${NOT_THE_JOB}`, 'i'),
+  new RegExp(`^\\W*${ASKS}`, 'i'),
+  new RegExp(`(?:[.:!?)]\\s+|\\n)[\\s#*>-]*${ASKS}(?: [\\w'’-]+){0,5} (?:diff|branch|commits?|change|pr|pull request)\\b`, 'i'),
+];
+const opensAReview = (prompt) => ASSIGNS_A_REVIEW.some((re) => re.test(prompt.trimStart().slice(0, OPENING)));
+
+// What starts a review of a change with a brief that lacks the checks: an agent call (issue #257), or the prompt a
+// headless `claude -p` run was given, which its own UserPromptSubmit hook passes here (issue #413). Else null.
 function bareReviewBrief({ name, input }) {
-  if (name !== 'Agent' && name !== 'Task') return false;
+  const isPrompt = name === 'UserPromptSubmit';
+  if (!isPrompt && name !== 'Agent' && name !== 'Task') return null;
   const description = String(input?.description ?? '');
   const prompt = String(input?.prompt ?? '');
-  return /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description) && REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) && !prompt.includes(REVIEW_CHECKS);
+  const isReview = isPrompt ? opensAReview(prompt) : /\breview\b/i.test(description) && !FIXES_A_REVIEW.test(description);
+  if (!isReview || !REVIEWS_A_CHANGE.test(`${description}\n${prompt}`) || prompt.includes(REVIEW_CHECKS)) return null;
+  return isPrompt ? 'claude -p review' : `${name} review`;
 }
 
 // An agent or session start that leaves out its model or its effort, so it would run at whatever its parent does (#390).
@@ -509,7 +528,7 @@ export const RULES = {
     refuse: true,
   },
   'tool-facts': { call: cantClaim },
-  review: { call: (c) => (bareReviewBrief(c) ? `${c.name} review` : null), refuse: true },
+  review: { call: bareReviewBrief, refuse: true },
   'machine-load': {
     call: (c) => {
       const text = c.name === 'Write' ? c.input?.content : shellCommand(c);

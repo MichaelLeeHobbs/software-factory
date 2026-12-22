@@ -79,6 +79,7 @@ const WRITE_ARGS = {
   link: [KEY, 'relates', OTHER],
   nest: [KEY, OTHER],
   tie: [KEY, '--change', 'https://github.com/acme/app/pull/1'],
+  attach: [KEY, '--file', 'BODY'],
   file: ['--title', 'T', '--body-file', 'BODY'],
   edit: [KEY, '--title', 'T'],
   comment: [KEY, '--body-file', 'BODY'],

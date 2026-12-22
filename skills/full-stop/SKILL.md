@@ -25,4 +25,4 @@ Run [the gate](../full-send/references/merge-gate.md#the-gate) as the readiness 
 
 A card stays in progress with its claim; the report says it waits on the human's merge.
 
-End with the Where we stand block, the verdict as its State.
+End as `swf:where-we-stand`'s [references/end-of-turn.md](../where-we-stand/references/end-of-turn.md) says: the block with the verdict as its State, then the merge under **Waiting on you**.

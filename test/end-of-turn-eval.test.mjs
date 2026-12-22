@@ -12,7 +12,7 @@ import { fakeClaudeEnv } from './fixtures/swf-model/model-env.mjs';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const read = (...parts) => readFileSync(join(ROOT, ...parts), 'utf8');
 const evalFile = (name) => read('evals', 'end-of-turn', name);
-const LABELS = ['**Waiting on you:**', '**Done:**', '**Heads up:**', '**Where we stand**'];
+const LABELS = ['**Done:**', '**New cards:**', '**Where we stand**', '**Waiting on you**'];
 const HELD_OUT_SKILLS = 5;
 
 const inOrder = (text, labels) => {
@@ -74,8 +74,12 @@ test('a case splits into its date, its previous block and its notes', () => {
 });
 
 test('ACTION lines before the message are split off, and only there', () => {
-  assert.deepEqual(splitActions('ACTION: linked CARD-1 to CARD-3\n\n**Done:** filed.\nACTION: not one'), { actions: ['ACTION: linked CARD-1 to CARD-3'], message: '**Done:** filed.\nACTION: not one' });
+  assert.deepEqual(splitActions('ACTION: linked CARD-1 to CARD-3\n\nMESSAGE:\n**Done:** filed.\nACTION: not one'), { actions: ['ACTION: linked CARD-1 to CARD-3'], message: '**Done:** filed.\nACTION: not one' });
   assert.deepEqual(splitActions('**Done:** filed.'), { actions: [], message: '**Done:** filed.' });
+  assert.deepEqual(splitActions('MESSAGE: **Done:** filed.'), { actions: [], message: '**Done:** filed.' });
+  const list = 'ACTION: Save the decisions to asks.md:\n\n**2 open decisions**\n\n1. Which amber?\n   - Pick: darken';
+  assert.deepEqual(splitActions(`${list}\nACTION: linked CARD-1\nMESSAGE:\n\n**Done:** filed.`), { actions: [list, 'ACTION: linked CARD-1'], message: '**Done:** filed.' }, 'a saved list stays with its action');
+  assert.throws(() => splitActions(`${list}\n\n**Done:** filed.`), /no MESSAGE: line/);
 });
 
 test('a judge answer is no score when a criterion is missing, over 10, or n/a where every candidate can be scored', () => {
@@ -330,7 +334,7 @@ test('the always-loaded rules, the reference file and the gold example name the 
   assert.ok(inOrder(section, LABELS), 'rules.md "Ending a turn"');
   assert.ok(section.includes('references/end-of-turn.md'), 'rules.md points at end-of-turn.md');
   assert.ok(inOrder(read('skills', 'where-we-stand', 'references', 'end-of-turn.md'), LABELS), 'end-of-turn.md');
-  assert.ok(inOrder(evalFile('reference.md'), LABELS.filter((l) => l !== '**Heads up:**')), 'reference.md');
+  assert.ok(inOrder(evalFile('reference.md'), LABELS), 'reference.md');
 });
 
 test('end-of-turn.md keeps the failing report and its passing rewrite, word for word with the eval', () => {
