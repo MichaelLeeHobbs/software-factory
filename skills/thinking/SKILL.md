@@ -20,6 +20,8 @@ Two modes. Pick one from the request, say which in one line, then load its refer
 
 If it fits neither cleanly, ask once, with your pick. A brainstorm that narrows to two rival answers can switch to steelman; a steelman whose question turns out to have many answers switches to brainstorm. Say so when you switch.
 
+Both modes first read the repo's vision ([swf:vision's reading.md](../vision/references/reading.md)), unless the skill that called this one has.
+
 Both modes **build nothing**: no edits, commits or cards until the user says go. Agents you spawn get a scratch folder of their own (`<scratchpad>/thinking/<agent>/`).
 
 An idea nobody has defined yet, across systems and several sittings, is the big version of brainstorm mode: `swf:form-idea` forms it, and calls this skill as a tool.

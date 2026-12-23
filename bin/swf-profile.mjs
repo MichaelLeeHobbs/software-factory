@@ -614,12 +614,13 @@ const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
 // Fetches origin's `branch` into refs/remotes/origin/<branch>, never prompting for credentials. False when it couldn't.
 export const fetchBranch = (root, branch) => git(root, ['fetch', '--quiet', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { timeout: 60_000, env: NO_PROMPT }) !== null;
 
-class Unreadable extends Error {}
+export class Unreadable extends Error {}
 
 // A root file at a commit, or null when absent. Anything but a regular file (a symlink) may not hold what
 // the working tree shows, so it throws, as does a read that fails.
-function fileAt(root, rev, name) {
+export function fileAt(root, rev, name) {
   const entry = git(root, ['ls-tree', rev, '--', name]);
+  if (entry === null) throw new Unreadable(`couldn't list ${name} on ${rev}`);
   if (!entry) return null;
   if (!/^1006[0-7]{2} blob /.test(entry)) throw new Unreadable(`${name} on ${rev} is not a regular file`);
   const text = git(root, ['cat-file', 'blob', `${rev}:${name}`]);
