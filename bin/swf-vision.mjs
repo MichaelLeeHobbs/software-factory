@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { daysBefore, exitTable, isMain, localDate } from './swf-cli.mjs';
 import { configPath } from './swf-config.mjs';
 import { readStore, repoIdentity, writeStore } from './swf-load.mjs';
-import { baseBranch, fetchBranch, git, readOriginProfile } from './swf-profile.mjs';
+import { fetchBranch, fileAt, git, originDefault, readOriginProfile, Unreadable } from './swf-profile.mjs';
 
 const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
@@ -23,19 +23,29 @@ function fromTree(root) {
   }
 }
 
-// `git` returns '' for a path the commit doesn't have and null for a read that failed.
-function fromCommit(root, commit, where) {
-  const entry = git(root, ['ls-tree', commit, '--', VISION]);
-  if (entry === '') return { text: null };
-  const text = entry && /^1006[0-7]{2} blob /.test(entry) ? git(root, ['cat-file', 'blob', `${commit}:${VISION}`]) : null;
-  return text === null ? { error: `couldn't read ${VISION} as a regular file on ${where}` } : { text };
+function fromCommit(root, commit) {
+  try {
+    return { text: fileAt(root, commit, VISION) };
+  } catch (err) {
+    if (!(err instanceof Unreadable)) throw err;
+    return { error: err.message };
+  }
+}
+
+const topOf = (dir) => git(resolve(dir), ['rev-parse', '--show-toplevel']);
+const NO_REPO = 'git finds no repo here';
+
+// When origin can't be read now, the profile it had at the last fetch outranks the checkout's own, which may be older.
+function baseOf(root) {
+  const now = readOriginProfile(root);
+  const read = now.from === 'origin' ? now : readOriginProfile(root, { fetch: false });
+  return (read.ok && read.profile.baseBranch) || read.branch || originDefault(root);
 }
 
 function readSource(root) {
   const inTree = (why) => ({ source: `working tree (${why})`, ...fromTree(root) });
   if (!git(root, ['config', '--get', 'remote.origin.url'])) return inTree('the repo has no `origin`');
-  // baseBranch knows no default branch in a checkout with no origin/HEAD, such as one made with `git init`.
-  const base = baseBranch(root, { origin: true, fetch: true }) ?? readOriginProfile(root).branch;
+  const base = baseOf(root);
   const fetched = Boolean(base) && fetchBranch(root, base);
   const commit = base && git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}^{commit}`]);
   if (!commit) {
@@ -44,7 +54,7 @@ function readSource(root) {
     return read.text === null ? { source: read.source, error: `${why}, and the working tree has no ${VISION}` } : read;
   }
   const where = `origin/${base}`;
-  const read = { source: `${where} at ${commit.slice(0, 12)}`, ...fromCommit(root, commit, where), notes: [] };
+  const read = { source: `${where} at ${commit.slice(0, 12)}`, ...fromCommit(root, commit), notes: [] };
   if (!fetched) read.notes.push(`couldn't fetch ${where}: this is the last fetched copy and may be stale`);
   if (read.text === null && existsSync(join(root, VISION))) {
     read.unmerged = true;
@@ -67,8 +77,8 @@ function stateOf({ text, error }, reviewed, today) {
 
 /** The repo's vision as its base branch has it: `{ state, offer, source, reviewed, text, notes }`. */
 export function readVision(repoDir, { today = localDate(), env = process.env } = {}) {
-  const root = git(resolve(repoDir), ['rev-parse', '--show-toplevel']);
-  const read = root ? readSource(root) : { source: resolve(repoDir), error: 'git finds no repo here' };
+  const root = topOf(repoDir);
+  const read = root ? readSource(root) : { source: resolve(repoDir), error: NO_REPO };
   const notes = [...(read.notes ?? [])];
   if (read.error) notes.push(read.error);
   const found = read.text ? reviewedOn(read.text) : null;
@@ -92,6 +102,7 @@ export function readVision(repoDir, { today = localDate(), env = process.env } =
 
 /** Quiets offers for the repo and returns the first date they may come back. */
 export function quietRepo(repoDir, { today = localDate(), env = process.env } = {}) {
+  if (!topOf(repoDir)) throw new Error(NO_REPO);
   const path = laterPath(env);
   const { key, name } = repoIdentity(repoDir);
   const until = daysBefore(today, -QUIET_DAYS);

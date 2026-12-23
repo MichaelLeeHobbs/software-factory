@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -99,6 +99,23 @@ test("the base branch's newest vision wins over a stale checkout and an unmerged
   assert.deepEqual(got.notes, []);
 });
 
+test("a checkout older than the profile's base branch line still reads the base origin names, online and offline", () => {
+  const { origin, wt } = cloneWithOrigin(work);
+  git(wt, 'remote', 'set-head', 'origin', 'main');
+  const up = join(work, 'up');
+  git(work, 'clone', '--quiet', origin, up);
+  writeFileSync(join(up, 'CLAUDE.md'), PROFILE);
+  push(up, 'profile');
+  put(up, page(TODAY));
+  push(up, 'vision', 'next');
+  const online = read(wt);
+  assert.deepEqual({ ...brief(online), source: online.source.slice(0, 11), notes: online.notes }, { state: 'current', offer: false, source: 'origin/next', notes: [] });
+  rmSync(origin, { recursive: true, force: true });
+  const offline = read(wt);
+  assert.deepEqual({ ...brief(offline), source: offline.source.slice(0, 11) }, { state: 'current', offer: false, source: 'origin/next' });
+  assert.match(offline.notes.join('\n'), /may be stale/);
+});
+
 test('a vision only the working tree has reads as none, names that copy and offers nothing', () => {
   const { wt } = cloneWithOrigin(work);
   assert.deepEqual(brief(read(wt)), { state: 'none', offer: true }, 'the base was read and has none');
@@ -163,6 +180,19 @@ test('--later quiets one repo for 30 days, then the offer comes back', () => {
   assert.deepEqual(brief(read(repo, '2027-01-21')), { state: 'none', offer: true });
   assert.equal(read(other, '2026-12-30').offer, false, "the other repo's entry is kept");
   assert.equal(read(plainRepo('third')).offer, true);
+});
+
+test('--later where git finds no repo, or on a file, writes nothing, says why and exits 1', () => {
+  const outside = join(work, 'outside');
+  mkdirSync(outside);
+  const file = join(work, 'a-file');
+  writeFileSync(file, 'x');
+  for (const target of [outside, file]) {
+    const run = runScript(SCRIPT, ['--repo', target, '--later']);
+    assert.deepEqual([run.status, run.stdout], [1, ''], target);
+    assert.match(run.stderr, /git finds no repo here/);
+    assert.equal(existsSync(laterPath()), false);
+  }
 });
 
 test('a damaged later file means no offer, and --later leaves it alone and exits 1', () => {
