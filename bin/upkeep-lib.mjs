@@ -62,7 +62,13 @@ export function mainCheckout(root) {
 
 // `configDir: null` is an agent with no project configuration folder. `shared` is the main checkout's catalog
 // used from a linked worktree (CATALOG.md "Where").
-export function catalogHome(root, { configDir = '.claude' } = {}) {
+export function catalogHome(root, options) {
+  const { home, exists, shared } = lookUp(root, options);
+  return { home, exists, shared };
+}
+
+// catalogHome, and the main checkout of a shared one, which it has to find anyway.
+function lookUp(root, { configDir = '.claude' } = {}) {
   const local = homeAt(root, configDir);
   const main = mainCheckout(root);
   if (!main) return { ...local, shared: false };
@@ -70,13 +76,20 @@ export function catalogHome(root, { configDir = '.claude' } = {}) {
   const rel = there?.exists ? relative(main, there.home) : relative(root, local.home);
   if (!isIgnored(root, rel)) return { ...local, shared: false };
   const home = join(main, rel);
-  return { home, exists: isDir(home), shared: true };
+  return { home, exists: isDir(home), shared: true, main };
+}
+
+// The catalog home, and the checkout its repo paths are read from. In a linked worktree each ask spawns git, so a
+// command asks once and hands the answer on.
+export function catalogAt(root) {
+  const { home, shared, main = root } = lookUp(root);
+  return { home, shared, repo: main };
 }
 
 // An entry's catalog folder for a package: `pkg` is its repo path with `/` separators, `.` for the whole repo.
-export function entryFolder(root, entry, pkg = '.', options) {
+export function entryFolder(root, entry, pkg = '.', { catalog, ...options } = {}) {
   const parts = pkg === '.' ? [] : pkg.split('/').filter(Boolean);
-  return join(catalogHome(root, options).home, entry, ...parts);
+  return join(catalog?.home ?? catalogHome(root, options).home, entry, ...parts);
 }
 
 // skills/upkeep/references/survey.md's "Scope unit" column; test/upkeep-scope.test.mjs fails when they differ.
