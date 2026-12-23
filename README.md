@@ -138,7 +138,7 @@ Claude Code doesn't auto-update plugins from a marketplace outside Anthropic's o
 ### Unattended runs in auto mode
 
 In auto mode the permission check trusts your own words in the chat it is judging, not a copy another session quoted. So a manager's children may be refused `gh pr merge` under a full send, and a manager may be refused `archive_session` or `start_session`. The skills route around none of these. Instead:
-- A child hands its green PR back with its head commit. The manager merges it if your full send is in the manager's own chat; a relayed full send doesn't count.
+- A child hands its green PR back with its head commit. The manager merges it if your full send is in the manager's own chat; a relayed full send, or the repo's `pace: fast` alone, doesn't count, and the manager asks you.
 - The manager archives its finished children itself, without asking. If the permission check refuses that in a turn you didn't start, it archives them at the start of your next turn and says so in one line.
 - When you name a queue, every card gets its session in your turn. Cards that can't run yet start parked at the gate and get a "Go" message later.
 - Before each start the manager checks the machine has room (`swf-capacity.mjs`: CPU, free memory, working sessions, and how many sessions work in heavy repos, learned from each repo's measured suite runs). Starts that don't fit begin queued at the gate, like parked ones, wait in its ledger's Queue, and get "Go" one at a time as the machine frees up, on one background `swf-capacity.mjs --wait`. The first time anything queues, the manager tells you in one line what's queued and why.
