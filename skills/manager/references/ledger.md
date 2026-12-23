@@ -107,7 +107,7 @@ Every row carries both, set when the child starts and kept current in the same w
 
 "Anything need me?" is the rows where Who is `human` and Notes hold no `snoozed`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
 
-- A question waits in the child or under Decisions pending, the run is green and waiting on a merge, or it needs a sign-in or approval: `human`.
+- A question waits in the child or under Decisions pending, the run is green and its merge needs the human's yes, or it needs a sign-in or approval: `human`.
 - The answer is relayed, the brief answers the question, or the merge is done: `claude`.
 - Only an outside party can move it next: `outside`. When they do, or the human asks you to chase it, `claude` or `human` again.
 
@@ -143,7 +143,7 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 | `running` | Started, no verified report waiting on anyone. Who is `claude`. |
 | `waiting outside` | Nothing to do until someone outside the factory answers; Notes say who and when. Who is `outside`. |
 | `blocked` | Stopped on a question that's the human's: in the child (Notes `answer in child: <topic>`), or yours under Decisions pending (Notes `decision <n>`). Who is `human`. |
-| `green, waiting on merge` | PR open, green and passed the merge checks, verified live. Who is `human`. |
+| `green, waiting on merge` | PR open, green and passed the merge checks, verified live, and its merge needs the human's yes (runs.md section 7). Who is `human`. |
 | `merged, deploy pending` | PR merged, verified live; the deploy isn't verified yet (repos whose profile says `main deploys: prod` or `staging`). |
 | `merged` | PR merged and deployed where that applies; cards may not be final yet. |
 | `failed` | The run ended without a PR it can stand behind; Notes say why. |

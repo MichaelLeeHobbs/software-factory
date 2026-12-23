@@ -141,8 +141,9 @@ deploy", not a known deploy.
   belongs to (`swf:full-send`), or a standing yes the task's brief grants in so many words (for example
   "merge each slice's change when it's green"). A general go-ahead to build is not one, and a yes for one
   change is not a yes for the next. "Full stop" (`swf:full-stop`) means never merge.
-- With `pace: fast` in the base profile, the line is a standing yes for every change a run-plan or full-send
-  task opens, except a merge that is a production deploy (`main deploys: prod`) and never under a full stop.
+- With `pace: fast` in the base profile, the line is a standing yes for every change opened by a run-plan or
+  full-send task, or by a manager's child whose brief carries the
+  [pace line](../manager/references/runs.md#every-child-brief-carries), except a merge that is a production deploy (`main deploys: prod`) and never under a full stop.
 - With `merge: gated` in the base profile, only a yes for that change counts (a land request naming that one
   change is one; a queue request isn't): a full send or a standing yes stops at
   [the merge gate](../full-send/references/merge-gate.md#the-handoff-when-you-dont-merge) with a handoff.

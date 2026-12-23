@@ -166,6 +166,20 @@ test('each of the seven skills that think about what to build links the one page
   assert.ok(existsSync(reading));
 });
 
+test("a manager briefs a child to merge under `pace: fast`, read from origin's base branch, and never lists that merge as an ask (#443)", () => {
+  const runs = doc('skills/manager/references/runs.md');
+  const line = runs.split('\n').find((l) => l.startsWith('- **The pace line**')) ?? '';
+  assert.match(line, /when the human asked for a change[^`]*`pr`[^`]*`node ~\/\.claude\/swf\/bin\/swf-profile\.mjs --origin --repo <dir>` prints `ok: true`, `from: origin` and `pace: fast`/);
+  assert.match(line, /Before each merge, read the base profile again and follow swf:verbs "Merging"/);
+  for (const stillAsks of ['pace no longer fast', 'merge: gated', 'a risk flag under risk gate: ask', 'a production deploy']) assert.ok(line.includes(stillAsks), stillAsks);
+  assert.match(line, /Leave both out when the human said "full stop" or not to merge, asked only to investigate/);
+  const section = (from, to) => runs.slice(runs.indexOf(from), runs.indexOf(to));
+  assert.match(section('## 1. Start runs', '## 2.'), /`prompt` only `Run \/swf:run-plan <KEY>`[^\n]*the pace line where it applies/);
+  assert.match(section("## 3. Work that isn't a card", '## 4.'), /the pace line where it applies/);
+  assert.match(section('### Merges under `pace: fast`', '### Prod merges'), /list it under \*\*Merged \/ done\*\*\. It is never an ask/);
+  assert.match(section('## 7. Merge and close out', '### Merges under'), /neither does `pace: fast` alone: list the PR under \*\*Ready to merge\*\*/);
+});
+
 test('start and help stay human-invoked, so no agent runs the tour or the list on its own', () => {
   assert.ok(humanOnly('start'));
   assert.ok(humanOnly('help'));

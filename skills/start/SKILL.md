@@ -38,7 +38,7 @@ One table:
 | Session | Start it by saying | In this folder | What it's for |
 |---|---|---|---|
 | Global manager | `global manager` | `~/.claude/swf/global/` | Your one place to ask anything: questions, second opinions, research, passing messages between sessions. Never does work. Only one runs |
-| General manager | `manager` | the ledger home, `~/.claude/swf/manager/` unless `manager.ledgerHome` says otherwise | Day-to-day cards: starts working sessions, checks their reports against live PRs and cards, holds questions for one short digest, merges on your yes |
+| General manager | `manager` | the ledger home, `~/.claude/swf/manager/` unless `manager.ledgerHome` says otherwise | Day-to-day cards: starts working sessions, checks their reports against live PRs and cards, holds questions for one short digest, merges on your yes (in a `pace: fast` repo the sessions merge their own) |
 | Scoped manager | `manager: <topic>` | the ledger home | The same, for one big project or subject; work outside it goes to the general manager |
 | Send-it manager | `send it: <task>`, the task naming its card or repo | the ledger home | One task where nothing is in production: runs with no questions and never merges, ending in a PR and two journals for you to review |
 | Working sessions | a manager starts them, or you run a skill such as `/swf:run-plan <KEY>` | their repo, in a worktree of their own | One card or task each; they report to the session that started them |
@@ -65,7 +65,7 @@ One line each:
 
 - **"full send":** take the task to a merged change once the merge gate passes, unattended, asking only for a short fixed list of reasons. It doesn't cover a production deploy unless your words say deploy, and a repo whose profile says `merge: gated` still asks before each merge, as any repo does for a diff that hits one of [the risk flags](../full-send/references/merge-gate.md#risk-flags) unless its profile says `risk gate: note`.
 - **"full stop":** the same work, but never merge: it hands off ready to merge, waiting on approval only, or blocked.
-- **Neither:** a session stops at the open PR and you merge.
+- **Neither:** a session stops at the open PR and you merge, unless the repo's profile says `pace: fast`.
 - Say the words yourself in the chat of whichever session will merge: a session you drive, or your manager, which quotes them into the working session's start and merges for it if the permission check refuses the merge there. A full send relayed by any other session doesn't count.
 - `send it` isn't a merge word: it's the manager role that never merges.
 
