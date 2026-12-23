@@ -142,12 +142,20 @@ test('with threadChildren, the fake twg answers a script as its command would', 
 });
 
 // Answering in the script's thread, a kill would take the test run with it.
-test('with threadChildren, a fake twg told to die by a signal fails the script and asks for a real process', () => {
+test('with threadChildren, a fake twg told to die by a signal ends the script, which cannot catch it, and asks for a real process', () => {
   const ctx = fakeTwgEnv({ refuse: [{ call: 'user get', kill: true }] });
-  const parent = twgCaller('twg-killer.mjs', [['user', 'get']]);
+  const parent = scriptFile(
+    'twg-killer.mjs',
+    `import { spawnSync } from 'node:child_process';
+try {
+  spawnSync(process.execPath, [process.env.SWF_TWG, 'user', 'get']);
+} catch {}
+console.log('went on');
+`,
+  );
   try {
     const result = threaded(parent, [], { threadChildren: true, env: ctx.env });
-    assert.equal(result.status, 1);
+    assert.deepEqual([result.status, result.stdout], [70, '']);
     assert.match(result.stderr, /fake twg user get: dying by a signal needs a real process/);
   } finally {
     ctx.cleanup();

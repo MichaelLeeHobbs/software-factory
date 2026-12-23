@@ -25,8 +25,9 @@ function startThread(script, args, { env = process.env, input = '', threadChildr
 // spawnSync(process.execPath, [script, ...args], { env, cwd, input, encoding: 'utf8' }) without the process: the script
 // runs whole, its isMain block included, in a worker thread. On Windows the virus scanner inspects every process
 // launch, and the suite made thousands (#271). With `threadChildren`, node scripts this script starts run in threads
-// too, without the cwd and timeout it gives them. A thread can't show signals, a child that inherits stdio, TZ from
-// `env`, process.chdir() or fs.writeSync(1): spawn those for real.
+// too, without the cwd and timeout it gives them. The fake twg gets no thread: it answers in the script's own, one
+// call at a time in the order they were started. A thread can't show signals, a child that inherits stdio, TZ from
+// `env`, process.chdir(), fs.writeSync(1), or twg calls that overlap or finish out of order: spawn those for real.
 //
 // The first run of each script in a test file is a real process, so every script is still proven as one. A test that
 // passes alone and fails in its file, or the reverse, may have found a difference between the two: SWF_TEST_SPAWN=1

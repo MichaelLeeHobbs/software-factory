@@ -157,9 +157,8 @@ test('check and apply look the catalog home up once, however many steps were sta
     assert.equal(r.exit, 0, r.stderr);
     const started = readFileSync(trace, 'utf8').split('\n').filter((l) => l.includes(' start '));
     const times = (part) => started.filter((l) => l.includes(part)).length;
-    // One lookup is one check-ignore; the main checkout may be asked for once more, for repo paths.
-    assert.equal(times('check-ignore'), 1, args[0]);
-    assert.ok(times('--git-dir --git-common-dir') <= 2, args[0]);
+    // A lookup asks git for the main checkout once, and whether the home is ignored once.
+    assert.deepEqual([times('--git-dir --git-common-dir'), times('check-ignore')], [1, 1], args[0]);
     return r.out;
   };
   assert.match(counted(['check', ...at])[0].due, /report .*gone\.md is missing/);

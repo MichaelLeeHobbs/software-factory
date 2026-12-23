@@ -46,7 +46,11 @@ if (threadChildren) {
   const { fakeTwg } = await import('./fake-twg-call.mjs');
   const answer = (args, env = process.env) => {
     const result = fakeTwg(args, env);
-    if (result.signal) throw new Error(`fake twg ${args.join(' ')}: dying by a signal needs a real process`);
+    if (result.signal) {
+      // Ends the thread, since a script that catches a tool's error would report a throw as it does a real kill.
+      process.stderr.write(`fake twg ${args.join(' ')}: dying by a signal needs a real process\n`);
+      process.exit(70);
+    }
     return result;
   };
   const inThread = (real, threaded, twg) => (cmd, args, options) => {
