@@ -339,9 +339,9 @@ for (const [label, answer] of [
 
 test('a first answer that stalls partway is given up after 20 seconds and falls back to gh', async (t) => {
   const raw = await rawGithub(t, { body: RELEASED, stall: true });
-  // Only a 20-second limit is cut short, so any other one, or none, runs into the test's own.
-  const nodeArgs = preload('short-timeout.mjs', 'const timeout = AbortSignal.timeout;\nAbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms === 20000 ? 300 : ms);\n');
-  const r = spawnSync(process.execPath, [...nodeArgs, FETCH, dataDir, 'acme/factory'], { encoding: 'utf8', env: env(raw.env), timeout: 15000 });
+  // Only a 20-second limit is cut short: any other becomes longer than this run is allowed.
+  const nodeArgs = preload('short-timeout.mjs', 'const timeout = AbortSignal.timeout;\nAbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms === 20000 ? 2000 : 60000);\n');
+  const r = spawnSync(process.execPath, [...nodeArgs, FETCH, dataDir, 'acme/factory'], { encoding: 'utf8', env: env(raw.env), timeout: 30000 });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(raw.requests().length, 1);
   assert.deepEqual([state().latest, state().error], ['9.9.9', null]);
