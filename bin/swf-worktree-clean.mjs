@@ -58,7 +58,13 @@ export function classify(entries, extra = []) {
 }
 
 // Git lists an ignored link to a folder with a trailing slash on Windows and without one elsewhere.
-const isFolderLink = (path) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() && statSync(path, { throwIfNoEntry: false })?.isDirectory();
+function isFolderLink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink() && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
 const asFolder = (dir) => (e) => (e.xy === '!!' && !e.path.endsWith('/') && isFolderLink(join(dir, e.path)) ? { ...e, path: `${e.path}/` } : e);
 
 export function worktreeClean(dir, { extra = [], timeout = 60000 } = {}) {

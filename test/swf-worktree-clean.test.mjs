@@ -59,7 +59,7 @@ test('a folder named disposable in the config is disposable', () => {
   assert.equal(run([wt], { ...process.env, SWF_CONFIG: config }).code, 0);
 });
 
-test('an ignored link to a folder counts as that folder, on every platform', () => {
+test('an ignored link to a folder that exists counts as that folder', () => {
   writeFileSync(join(repo, '.git', 'info', 'exclude'), 'node_modules\ntmp\n');
   const outside = join(dir, 'outside');
   mkdirSync(outside);
@@ -69,6 +69,20 @@ test('an ignored link to a folder counts as that folder, on every platform', () 
   const r = run([wt]);
   assert.equal(r.code, 2);
   assert.deepEqual(r.json.otherIgnored, ['tmp/']);
+});
+
+test('a link under a folder-only pattern is ignored on Windows alone; elsewhere git calls it untracked, which keeps the worktree', () => {
+  symlinkSync(dir, join(wt, 'node_modules'), 'junction');
+  const { disposable, untracked } = run([wt]).json;
+  assert.deepEqual({ disposable, untracked }, process.platform === 'win32' ? { disposable: ['node_modules/'], untracked: [] } : { disposable: [], untracked: ['node_modules'] });
+});
+
+test('an ignored link that loops back to itself is judged, not a failed check', () => {
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), 'loop\n');
+  symlinkSync(join(wt, 'loop'), join(wt, 'loop'), 'junction');
+  const r = run([wt]);
+  assert.equal(r.code, 2);
+  assert.deepEqual(r.json.otherIgnored.map((p) => p.replace(/\/$/, '')), ['loop']);
 });
 
 test('an ignored file named like an output folder keeps the worktree', () => {
