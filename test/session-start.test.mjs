@@ -299,8 +299,11 @@ test('with no gh, a due check finds the release on main, and the next session st
   const raw = await rawGithub(t, { body: RELEASED });
   assert.equal(runAsProcess({ ...NO_GH(), ...raw.env }), null);
   // Only the fetch writes `error`, null included, and it writes once, last.
-  while (!('error' in state())) {
+  for (;;) {
     t.signal.throwIfAborted();
+    try {
+      if ('error' in state()) break;
+    } catch {}
     await new Promise((r) => setTimeout(r, 50));
   }
   assert.deepEqual([state().latest, state().error], ['8.8.8', null]);
