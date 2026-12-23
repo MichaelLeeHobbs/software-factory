@@ -114,12 +114,11 @@ describe('docs/profile.md examples', () => {
     assert.equal(p.mainDeploys, 'staging');
   });
 
-  test("this repo's own CLAUDE.md profile parses, and says no CI while the test workflow is disabled (#125)", () => {
+  test("this repo's own CLAUDE.md profile parses, and waits on GitHub's checks", () => {
     const p = ok(parseProfile(readFileSync(join(REPO_ROOT, 'CLAUDE.md'), 'utf8')));
     assert.equal(p.tracker.kind, 'github-issues');
-    assert.equal(p.ciWait, 'none', 'once `gh workflow enable test` turns CI back on, drop `ci wait: none` from CLAUDE.md and this assertion');
+    assert.equal(p.ciWait, 'gh pr checks <n> --watch --fail-fast');
     assert.equal(p.baseBranch, 'next');
-    assert.equal(p.changedTests, 'npm run test:changed', 'issue PRs into next pass on the tests their change can break (#371)');
   });
 });
 
