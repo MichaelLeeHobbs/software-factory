@@ -2,6 +2,13 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **This repo's tests run on GitHub again.** The `test` workflow runs the full suite on every PR, on Ubuntu and Windows with Node 22 and 24, and its four green jobs are the merge gate, in place of a local run. It has a read-only token and a time limit. `CLAUDE.md` drops `ci wait: none` and `changed tests`, which only counts where a repo has no CI; `npm run test:changed` stays as the quick check before a push.
+- **Outside Windows, a worktree whose `node_modules` is an ignored link can be cleaned up.** Git there lists an ignored link to a folder as a file, so `swf-worktree-clean.mjs` counted it as something to keep and `swf-worktree-remove.mjs` left the worktree. It now counts as the folder it links to, as on Windows. That needs the ignore pattern `node_modules`: `node_modules/` doesn't match a link there, so git calls it untracked and the worktree is still kept. Removing the worktree still drops only the link, never what it points at.
+
+By hand: nothing.
+
 ## 0.90.0 (2026-12-23)
 
 - **The install steps no longer assume an invite.** The README drops the invite step and the token note, so Install is five steps instead of six, and says the daily check for a new release needs a `gh` login. `CLAUDE.md` and a comment in `hooks/update-fetch.mjs` no longer call the repo private or invite-only, and the Windows Defender doc loses two machine-specific notes.

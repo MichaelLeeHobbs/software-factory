@@ -15,7 +15,9 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'swf-worktree-remove-'));
   let commit;
   ({ wt: repo, commit } = cloneWithOrigin(dir));
-  commit('.gitignore', 'node_modules/\ndist/\ntmp/\n.claude/worktrees/\n', 'ignores');
+  // node_modules and tmp have no trailing slash because these tests make them links, which outside Windows git ignores
+  // only without one.
+  commit('.gitignore', 'node_modules\ndist/\ntmp\n.claude/worktrees/\n', 'ignores');
   wt = join(repo, '.claude', 'worktrees', 'feat');
   git(repo, 'worktree', 'add', '--quiet', '-b', 'feat', wt);
   outside = join(dir, 'other-checkout');

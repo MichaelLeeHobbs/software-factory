@@ -49,9 +49,9 @@ function env(extra = {}) {
 }
 
 // The text the person sees, or null when the hook printed nothing.
-function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), nodeArgs = []) {
+function run(extra = {}, stdin = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), { nodeArgs = [], ownProcess = nodeArgs.length > 0 } = {}) {
   // A thread can't take node flags such as --import.
-  const r = nodeArgs.length
+  const r = ownProcess
     ? spawnSync(process.execPath, [...nodeArgs, HOOK], { input: stdin, encoding: 'utf8', env: env(extra) })
     : runScript(HOOK, [], { input: stdin, env: env(extra) });
   assert.equal(r.status, 0, r.stderr);
@@ -198,6 +198,10 @@ const alive = (pid) => {
   }
 };
 
+// The hook that starts the fetch needs a process of its own (`runAsProcess`): outside Windows a child started from a
+// thread stays a zombie once it ends, which `alive` still sees.
+const runAsProcess = () => run({}, undefined, { ownProcess: true });
+
 // Waits for the detached fetch to exit, then reads what it left. No deadline of its own: a busy machine only
 // makes the fetch later (#99), and the test's timeout catches one that never ends. `signal` stops the loop then.
 async function fetchResult(signal) {
@@ -216,7 +220,7 @@ const FETCH_WAIT = { timeout: 120000 };
 test('a due check runs gh in the background once, and the next session start tells of the release it found', FETCH_WAIT, async (t) => {
   stamp('1.0.0');
   setState({ checkedAt: '2000-01-01T00:00:00Z' });
-  assert.equal(run(), null);
+  assert.equal(runAsProcess(), null);
   const s = await fetchResult(t.signal);
   assert.equal(s.latest, '9.9.9', JSON.stringify(s));
   assert.equal(s.error, null);
@@ -233,7 +237,7 @@ test('the background check starts only once the session start has saved, so it n
     preload,
     `import cp from 'node:child_process';\nimport { copyFileSync } from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst spawn = cp.spawn;\ncp.spawn = (...args) => {\n  copyFileSync(${JSON.stringify(join(dataDir, 'update-check.json'))}, ${JSON.stringify(seen)});\n  return spawn(...args);\n};\nsyncBuiltinESMExports();\n`,
   );
-  assert.match(run({}, undefined, ['--import', pathToFileURL(preload).href]), /^swf 2\.0\.0 is out/);
+  assert.match(run({}, undefined, { nodeArgs: ['--import', pathToFileURL(preload).href] }), /^swf 2\.0\.0 is out/);
   const s = await fetchResult(t.signal);
   const before = JSON.parse(readFileSync(seen, 'utf8'));
   assert.notEqual(before.checkedAt, '2000-01-01T00:00:00Z', 'the fetch started before the claim was saved');
@@ -270,7 +274,7 @@ test('bad input, a broken state file or a broken config says nothing beyond what
   assert.equal(run({}, 'not json'), null);
   writeFileSync(join(dataDir, 'update-check.json'), '{broken');
   writeFileSync(join(work, 'config.json'), '{broken');
-  assert.equal(run(), null);
+  assert.equal(runAsProcess(), null);
   assert.equal((await fetchResult(t.signal)).latest, '9.9.9');
   stamp('0.9.0');
   assert.match(run(), /shared files/);

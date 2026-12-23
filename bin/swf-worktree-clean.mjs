@@ -9,7 +9,7 @@
 // Exit 64: bad arguments.
 // Extra disposable patterns come from `maintenance.disposableIgnored` in the swf config.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { exitTable, globToRegExp, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
@@ -57,11 +57,21 @@ export function classify(entries, extra = []) {
   return r;
 }
 
+// Git lists an ignored link to a folder with a trailing slash on Windows and without one elsewhere.
+function isFolderLink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink() && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+const asFolder = (dir) => (e) => (e.xy === '!!' && !e.path.endsWith('/') && isFolderLink(join(dir, e.path)) ? { ...e, path: `${e.path}/` } : e);
+
 export function worktreeClean(dir, { extra = [], timeout = 60000 } = {}) {
   if (!existsSync(dir)) throw new CleanError(`${dir} does not exist.`);
   const r = spawnSync('git', ['-C', dir, 'status', '--porcelain=v1', '--ignored=matching', '--untracked-files=normal', '-z'], { encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
   if (r.error || r.status !== 0) throw new CleanError(`git status failed in ${dir}: ${(r.error?.message ?? r.stderr ?? '').trim().split('\n')[0]}`);
-  const found = classify(parseStatus(r.stdout), extra);
+  const found = classify(parseStatus(r.stdout).map(asFolder(dir)), extra);
   // git refuses to remove a worktree that holds submodules, so it is never a candidate.
   const submodules = existsSync(join(dir, '.gitmodules'));
   const clean = !submodules && !found.changes.length && !found.untracked.length && !found.otherIgnored.length;
