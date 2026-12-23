@@ -152,6 +152,20 @@ test('another session starts form-idea only on the human\'s own ask, and it rese
   assert.match(body, /Research first:[^\n]*wait for the human to write in this session: no questions, idea folder or files before that/);
 });
 
+test("another session starts vision only on the owner's own ask, and it asks nothing until the owner writes there (#211)", () => {
+  assert.match(description('vision').text, /when the owner asked in their own words/);
+  assert.match(doc('skills/vision/SKILL.md'), /\*\*Started by another session\?\*\* Go on only when its prompt quotes the owner asking[^\n]*ask nothing until the owner writes in this session/);
+  assert.match(doc('rules/on-demand/sessions.md'), /`\/swf:vision`: only on the ask of the person who decides the app's direction/);
+});
+
+test('each of the seven skills that think about what to build links the one page on reading the vision (#211)', () => {
+  const reading = join(skills, 'vision', 'references', 'reading.md');
+  const links = (path) => [...prose(doc(path)).matchAll(/\]\(([^)\s#]+)[^)\s]*\)/g)].map(([, target]) => resolve(root, dirname(path), target));
+  const readers = [...['form-idea', 'thinking', 'shape-plan', 'debate-plan', 'explore', 'triage-card'].map((s) => `skills/${s}/SKILL.md`), 'skills/manager/references/runs.md'];
+  assert.deepEqual(readers.filter((path) => !links(path).includes(reading)), []);
+  assert.ok(existsSync(reading));
+});
+
 test('start and help stay human-invoked, so no agent runs the tour or the list on its own', () => {
   assert.ok(humanOnly('start'));
   assert.ok(humanOnly('help'));

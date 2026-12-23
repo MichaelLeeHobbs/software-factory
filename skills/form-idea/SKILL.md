@@ -39,7 +39,8 @@ You call `swf:thinking` as a tool. You don't call `swf:debate-plan`: its output 
 4. **New:** create both files from [references/files.md](references/files.md), commit and push them. Give the human a link to the folder once, and how to come back: `/swf:form-idea <slug>`.
 5. **Research already done:** when this conversation already holds research for the idea (researched before the human opened it, as started by another session), it is read: put it in `brainstorming.md`'s **Research** with its sources and play it back instead of redoing it.
 6. **Systems map:** load it ([references/systems-map.md](references/systems-map.md)). It seeds your questions; it doesn't answer them.
-7. **Repos you read:** in each, read its `CLAUDE.md` and the project skills it names, so your pushback uses its conventions, and note its `git status --porcelain` before you start, as the baseline for the check.
+7. **Vision:** read the vision of each repo the idea touches ([swf:vision's reading.md](../vision/references/reading.md)): it settles the questions it directly answers.
+8. **Repos you read:** in each, read its `CLAUDE.md` and the project skills it names, so your pushback uses its conventions, and note its `git status --porcelain` before you start, as the baseline for the check.
 
 ## 1. Listen, then ask about systems
 

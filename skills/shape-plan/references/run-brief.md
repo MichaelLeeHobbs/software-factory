@@ -20,7 +20,7 @@ Write it so that a fresh session with no memory of the planning can build the wo
 **Ambition:** minimal change. (Or "exploratory, be bold" where the human asked for it. Absent means minimal change.)
 
 ### Decided, don't reopen
-- One line per decision the human made, in their terms. Where the repo keeps `docs/srs/`, each line ends with its rows (`SRS: AUTH-07, AUTH-08`), the drafted rows, or `SRS: none` (see the conventions pass, section 6).
+- One line per decision the human made, in their terms, or the vision settled, with the quoted line ([when to leave the quote out](../../vision/references/reading.md#settle-what-it-directly-answers)). Where the repo keeps `docs/srs/`, each line ends with its rows (`SRS: AUTH-07, AUTH-08`), the drafted rows, or `SRS: none` (see the conventions pass, section 6).
 
 ### Out of scope
 - What this plan will not build, and the card that holds it, if there is one.
