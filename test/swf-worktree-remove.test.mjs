@@ -15,7 +15,8 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'swf-worktree-remove-'));
   let commit;
   ({ wt: repo, commit } = cloneWithOrigin(dir));
-  commit('.gitignore', 'node_modules/\ndist/\ntmp/\n.claude/worktrees/\n', 'ignores');
+  // `tmp/` would not ignore a link named tmp outside Windows, where git sees a link as a file.
+  commit('.gitignore', 'node_modules\ndist/\ntmp\n.claude/worktrees/\n', 'ignores');
   wt = join(repo, '.claude', 'worktrees', 'feat');
   git(repo, 'worktree', 'add', '--quiet', '-b', 'feat', wt);
   outside = join(dir, 'other-checkout');

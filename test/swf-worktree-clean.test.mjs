@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -57,6 +57,26 @@ test('a folder named disposable in the config is disposable', () => {
   const config = join(dir, 'cfg.json');
   writeFileSync(config, JSON.stringify({ maintenance: { disposableIgnored: ['tmp/'] } }));
   assert.equal(run([wt], { ...process.env, SWF_CONFIG: config }).code, 0);
+});
+
+test('an ignored link to a folder counts as that folder, on every platform', () => {
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), 'node_modules\ntmp\n');
+  const outside = join(dir, 'outside');
+  mkdirSync(outside);
+  symlinkSync(outside, join(wt, 'node_modules'), 'junction');
+  assert.deepEqual(run([wt]).json.disposable, ['node_modules/']);
+  symlinkSync(outside, join(wt, 'tmp'), 'junction');
+  const r = run([wt]);
+  assert.equal(r.code, 2);
+  assert.deepEqual(r.json.otherIgnored, ['tmp/']);
+});
+
+test('an ignored file named like an output folder keeps the worktree', () => {
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), 'build\n');
+  put('build', 'the human wrote this\n');
+  const r = run([wt]);
+  assert.equal(r.code, 2);
+  assert.deepEqual(r.json.otherIgnored, ['build']);
 });
 
 test('untracked files and tracked changes keep the worktree', () => {
