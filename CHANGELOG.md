@@ -4,6 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
+- **You hear of a new release without a GitHub login** (#444). The daily check now reads `main`'s version straight from GitHub, with no token and no `gh` installed. It uses `gh` with your login only when that request fails, as on a private copy of the repo or behind some proxies. How often it runs and how to turn it off (`updateCheck`) stay the same.
 - **This repo's tests run on GitHub again.** The `test` workflow runs the full suite on every PR, on Ubuntu and Windows with Node 22 and 24, and its four green jobs are the merge gate, in place of a local run. It has a read-only token and a time limit. `CLAUDE.md` drops `ci wait: none` and `changed tests`, which only counts where a repo has no CI; `npm run test:changed` stays as the quick check before a push.
 - **Outside Windows, a worktree whose `node_modules` is an ignored link can be cleaned up.** Git there lists an ignored link to a folder as a file, so `swf-worktree-clean.mjs` counted it as something to keep and `swf-worktree-remove.mjs` left the worktree. It now counts as the folder it links to, as on Windows. That needs the ignore pattern `node_modules`: `node_modules/` doesn't match a link there, so git calls it untracked and the worktree is still kept. Removing the worktree still drops only the link, never what it points at.
 

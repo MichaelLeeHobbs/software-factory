@@ -116,7 +116,7 @@ You need Claude Code, Node 22 or later, and git. The repo is public, so installi
 
 swf tells you at session start when to do this: the CLI shows it on screen, and Claude passes it on at the end of its first reply, since the desktop app doesn't show hook messages (a session another session started puts it in its report). `claude -p` and SDK runs stay quiet.
 
-- **A newer release is out:** once a day, in the background, swf asks GitHub for `main`'s version through the GitHub CLI with your own login (`gh auth login`), and also looks at the marketplace copy. It says so in up to 3 new sessions a day and never installs anything. Without a `gh` login it learns of a release only once the marketplace copy has it. Turn it off in [Configuration](#configuration) (`updateCheck`).
+- **A newer release is out:** once a day, in the background, swf reads `main`'s version from GitHub, with no login and no GitHub CLI, and also looks at the marketplace copy. If that request fails, it tries again through the GitHub CLI (`gh`) with your own login, when you have one. It says so in up to 3 new sessions a day and never installs anything. Turn it off in [Configuration](#configuration) (`updateCheck`).
 - **The shared files lag the plugin:** after a plugin update, every new session prints the exact install command for step 2, with the `By hand:` steps from [CHANGELOG.md](CHANGELOG.md) since your last install, until you run it.
 
 On every machine that has swf, whenever a new version lands on `main`:

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { byHandSince, compareVersions, mayTell, pluginRepo } from '../hooks/lib/update-check.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
@@ -44,6 +46,8 @@ function env(extra = {}) {
     SWF_CONFIG: join(work, 'config.json'),
     SWF_HOOK_STATE_DIR: join(work, 'hook-logs'),
     SWF_GH: join(work, 'fake-gh.mjs'),
+    // Port 1 is on fetch's blocked list, so a test that starts no server fails at once and falls back to the fake gh.
+    SWF_RAW_GITHUB: 'http://127.0.0.1:1',
     ...extra,
   };
 }
@@ -69,6 +73,48 @@ function fakeGh(body, status = 0) {
     `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(work, 'fetch.pid'))}, String(process.ppid));\nprocess.stdout.write(${JSON.stringify(body)}); process.stderr.write('gh: bad'); process.exit(${status});\n`,
   );
 }
+
+const ghStarted = () => existsSync(join(work, 'fetch.pid'));
+const NO_GH = () => ({ SWF_GH: join(work, 'no-such-gh.exe') });
+
+// Stands in for raw.githubusercontent.com, in a thread of its own because runScript blocks this one. `stall` sends the
+// headers and half the body, then nothing.
+async function rawGithub(t, { status = 200, body = '', stall = false }) {
+  const log = join(work, 'raw-requests.jsonl');
+  writeFileSync(log, '');
+  const worker = new Worker(
+    `const { workerData: w, parentPort } = require('node:worker_threads');
+    const { appendFileSync } = require('node:fs');
+    const server = require('node:http').createServer((req, res) => {
+      appendFileSync(w.log, JSON.stringify({ method: req.method, url: req.url, headers: req.headers }) + '\\n');
+      res.writeHead(w.status);
+      if (w.stall) res.write(w.body.slice(0, w.body.length / 2));
+      else res.end(w.body);
+    });
+    server.listen(0, '127.0.0.1', () => parentPort.postMessage(server.address().port));`,
+    { eval: true, workerData: { log, status, body, stall } },
+  );
+  t.after(() => worker.terminate());
+  const [port] = await once(worker, 'message');
+  return {
+    env: { SWF_RAW_GITHUB: `http://127.0.0.1:${port}` },
+    requests: () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)),
+  };
+}
+
+// Node flags that run `code` before the script.
+function preload(name, code) {
+  const file = join(work, name);
+  writeFileSync(file, code);
+  return ['--import', pathToFileURL(file).href];
+}
+
+// `onSpawn` is code run at the instant the hook starts a child, with the spawn's arguments in `args`.
+const watchSpawn = (onSpawn) =>
+  preload(
+    'watch-spawn.mjs',
+    `import cp from 'node:child_process';\nimport { appendFileSync, copyFileSync } from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst spawn = cp.spawn;\ncp.spawn = (...args) => {\n  ${onSpawn}\n  return spawn(...args);\n};\nsyncBuiltinESMExports();\n`,
+  );
 
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), 'swf-session-start-'));
@@ -182,7 +228,11 @@ for (const [label, extra, config] of [
     writeJson(join(work, 'config.json'), config);
     setState({ latest: '1.1.0', checkedAt: '2000-01-01T00:00:00Z' });
     stamp('1.0.0');
-    assert.equal(run(extra), null);
+    const spawns = join(work, 'spawns.txt');
+    writeFileSync(spawns, '');
+    const nodeArgs = watchSpawn(`appendFileSync(${JSON.stringify(spawns)}, JSON.stringify(args[1]) + '\\n');`);
+    assert.equal(run(extra, undefined, { nodeArgs }), null);
+    assert.doesNotMatch(readFileSync(spawns, 'utf8'), /update-fetch/);
     assert.equal(state().checkedAt, '2000-01-01T00:00:00Z');
     stamp('0.9.0');
     assert.match(run(extra), /shared files/);
@@ -200,7 +250,7 @@ const alive = (pid) => {
 
 // The hook that starts the fetch needs a process of its own (`runAsProcess`): outside Windows a child started from a
 // thread stays a zombie once it ends, which `alive` still sees.
-const runAsProcess = () => run({}, undefined, { ownProcess: true });
+const runAsProcess = (extra = {}) => run(extra, undefined, { ownProcess: true });
 
 // Waits for the detached fetch to exit, then reads what it left. No deadline of its own: a busy machine only
 // makes the fetch later (#99), and the test's timeout catches one that never ends. `signal` stops the loop then.
@@ -217,7 +267,7 @@ async function fetchResult(signal) {
 }
 const FETCH_WAIT = { timeout: 120000 };
 
-test('a due check runs gh in the background once, and the next session start tells of the release it found', FETCH_WAIT, async (t) => {
+test('a due check whose first request fails runs gh in the background once, and the next session start tells of the release it found', FETCH_WAIT, async (t) => {
   stamp('1.0.0');
   setState({ checkedAt: '2000-01-01T00:00:00Z' });
   assert.equal(runAsProcess(), null);
@@ -232,12 +282,8 @@ test('the background check starts only once the session start has saved, so it n
   setState({ latest: '2.0.0', checkedAt: '2000-01-01T00:00:00Z' });
   // Copies the state file at the instant the hook spawns the fetch, so the order is checked, not the timing.
   const seen = join(work, 'seen.json');
-  const preload = join(work, 'snapshot-at-spawn.mjs');
-  writeFileSync(
-    preload,
-    `import cp from 'node:child_process';\nimport { copyFileSync } from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst spawn = cp.spawn;\ncp.spawn = (...args) => {\n  copyFileSync(${JSON.stringify(join(dataDir, 'update-check.json'))}, ${JSON.stringify(seen)});\n  return spawn(...args);\n};\nsyncBuiltinESMExports();\n`,
-  );
-  assert.match(run({}, undefined, { nodeArgs: ['--import', pathToFileURL(preload).href] }), /^swf 2\.0\.0 is out/);
+  const nodeArgs = watchSpawn(`copyFileSync(${JSON.stringify(join(dataDir, 'update-check.json'))}, ${JSON.stringify(seen)});`);
+  assert.match(run({}, undefined, { nodeArgs }), /^swf 2\.0\.0 is out/);
   const s = await fetchResult(t.signal);
   const before = JSON.parse(readFileSync(seen, 'utf8'));
   assert.notEqual(before.checkedAt, '2000-01-01T00:00:00Z', 'the fetch started before the claim was saved');
@@ -245,21 +291,74 @@ test('the background check starts only once the session start has saved, so it n
   assert.deepEqual([s.latest, s.error, s.toldVersion, s.toldCount], ['9.9.9', null, '2.0.0', 1]);
 });
 
-test('a failed check keeps the last version found, saves the error, and is not retried until tomorrow', () => {
+const RELEASED = JSON.stringify({ version: '8.8.8' });
+
+test('with no gh, a due check finds the release on main, and the next session start tells of it', FETCH_WAIT, async (t) => {
+  stamp('1.0.0');
+  setState({ checkedAt: '2000-01-01T00:00:00Z' });
+  const raw = await rawGithub(t, { body: RELEASED });
+  assert.equal(runAsProcess({ ...NO_GH(), ...raw.env }), null);
+  // Only the fetch writes `error`, null included, and it writes once, last.
+  while (!('error' in state())) {
+    t.signal.throwIfAborted();
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.deepEqual([state().latest, state().error], ['8.8.8', null]);
+  assert.match(run(), /^swf 8\.8\.8 is out \(you have 1\.0\.0\)/);
+});
+
+test('the first request asks only for the file, with no login, and gh is not started when it works', async (t) => {
+  const raw = await rawGithub(t, { body: RELEASED });
+  const r = runScript(FETCH, [dataDir, 'acme/factory'], { env: env({ GH_TOKEN: 'not-a-real-token', ...raw.env }) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([state().latest, state().error], ['8.8.8', null]);
+  assert.equal(ghStarted(), false);
+  const [request, ...more] = raw.requests();
+  assert.deepEqual([request.method, request.url, more], ['GET', '/acme/factory/main/.claude-plugin/plugin.json', []]);
+  assert.equal(request.headers.authorization, undefined);
+  assert.doesNotMatch(JSON.stringify(request), /not-a-real-token/);
+});
+
+for (const [label, answer] of [
+  ['that is not JSON', { body: '<html>' }],
+  ['that is JSON null', { body: 'null' }],
+  ['with no version', { body: '{"name":"swf"}' }],
+  ['with an error status', { status: 500, body: RELEASED }],
+]) {
+  test(`a first answer ${label} falls back to gh`, async (t) => {
+    const raw = await rawGithub(t, answer);
+    const r = runScript(FETCH, [dataDir, 'acme/factory'], { env: env(raw.env) });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(raw.requests().length, 1);
+    assert.deepEqual([state().latest, state().error], ['9.9.9', null]);
+  });
+}
+
+test('a first answer that stalls partway is given up after 20 seconds and falls back to gh', async (t) => {
+  const raw = await rawGithub(t, { body: RELEASED, stall: true });
+  // Only a 20-second limit is cut short, so any other one, or none, runs into the test's own.
+  const nodeArgs = preload('short-timeout.mjs', 'const timeout = AbortSignal.timeout;\nAbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms === 20000 ? 300 : ms);\n');
+  const r = spawnSync(process.execPath, [...nodeArgs, FETCH, dataDir, 'acme/factory'], { encoding: 'utf8', env: env(raw.env), timeout: 15000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(raw.requests().length, 1);
+  assert.deepEqual([state().latest, state().error], ['9.9.9', null]);
+});
+
+test('when both ways fail, a check keeps the last version found, saves one error for both, and is not retried until tomorrow', () => {
   setState({ latest: '1.1.0', checkedAt: '2000-01-01T00:00:00Z' });
   fakeGh('', 1);
   const r = runScript(FETCH, [dataDir, 'acme/factory'], { env: env() });
   assert.equal(r.status, 0, r.stderr);
   const s = state();
   assert.equal(s.latest, '1.1.0');
-  assert.match(s.error, /gh exited 1: gh: bad/);
+  assert.match(s.error, /^without a login: .+; with gh: gh exited 1: gh: bad$/);
   assert.ok(Date.now() - Date.parse(s.checkedAt) < 60000);
 
   fakeGh('not json');
   runScript(FETCH, [dataDir, 'acme/factory'], { env: env() });
   assert.match(state().error, /JSON/);
 
-  runScript(FETCH, [dataDir, 'acme/factory'], { env: env({ SWF_GH: join(work, 'no-such-gh.exe') }) });
+  runScript(FETCH, [dataDir, 'acme/factory'], { env: env(NO_GH()) });
   assert.match(state().error, /ENOENT/);
   assert.equal(state().latest, '1.1.0');
 });
