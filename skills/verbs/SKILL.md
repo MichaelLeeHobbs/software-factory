@@ -1,9 +1,8 @@
 ---
 name: verbs
 description: >-
-  The verb contract factory skills write card and PR steps in: what each tracker and host verb must
-  leave behind, and which adapter the profile picks. Read it when a skill says "with the verbs" or
-  when writing an adapter. NOT a task on its own.
+  The card and PR verbs, and which adapter the profile picks. Read it first when a skill says
+  "with the verbs".
 metadata:
   group: "Adapters"
   summary: "The verb contract every skill uses for cards and PRs"

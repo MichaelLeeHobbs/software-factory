@@ -1,9 +1,8 @@
 ---
 name: github
 description: >-
-  The GitHub host adapter: maps the factory's host verbs (PRs, CI waits, merges) onto gh. Use when a
-  skill does a PR or CI step "with the verbs" and the profile says `host: github`. NOT for issues
-  (swf:github-issues) or a Bitbucket repo (swf:bitbucket).
+  GitHub PR and CI adapter, for a step "with the verbs" when the profile says `host: github`. NOT
+  for issues.
 metadata:
   group: "Adapters"
   summary: "Host adapter for GitHub"
