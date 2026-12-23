@@ -44,7 +44,6 @@ This is the method that found the cause on the unmanaged Windows 10 machine:
 
 None of these is a CPU cause, but the same look turns them up:
 
-- **Conflicting policy sources.** Tamper protection logs each write it ignores as event 5013. The same setting toggling every few hours points to an old GPO or management agent conflicting with the MDM policy. Tamper protection holds it, but the setting would take effect if tamper protection were ever turned off. Report it to whoever manages the machine.
 - **Malformed exclusion entries**, such as one with a stray trailing quote, match nothing and are clutter.
 - **Network protection** can block an agent's connectors. That is a policy choice, not a performance issue, but it explains connector failures.
 
@@ -137,5 +136,4 @@ Ordinary work, not a controlled load, and launches weren't counted, so this give
 
 - Two samples, machine 43–55% busy: `MsSense` 0.86–0.92 core, `MsMpEng` 0.52–0.61 core.
 - Cloud lookups (event 2010) over about 36 h: all for Defender's own signature data.
-- Ignored policy writes (event 5013): about 42 in 36 h, toggling one protection setting every 3–4 hours.
 - Network protection blocked an agent's cloud-storage connector.
