@@ -1,7 +1,8 @@
 ---
 name: verbs
 description: >-
-  The card and PR verbs factory skills write steps in. Read it when a skill says "with the verbs".
+  The card and PR verbs, and which adapter the profile picks. Read it first when a skill says
+  "with the verbs".
 metadata:
   group: "Adapters"
   summary: "The verb contract every skill uses for cards and PRs"
