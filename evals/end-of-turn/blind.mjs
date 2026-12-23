@@ -41,7 +41,7 @@ export function parsePick(answer, id) {
   return { new: named.has('A') === newIsFirst(id), why: line('WHY'), missing: line('MISSING') };
 }
 
-const messages = (dir) => {
+export const messages = (dir) => {
   const file = join(dir, 'candidates.jsonl');
   if (!existsSync(file)) {
     throw new Error(

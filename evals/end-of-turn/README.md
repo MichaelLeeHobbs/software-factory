@@ -17,14 +17,14 @@ It costs model calls on your sign-in, so nothing runs it for you: `npm test` onl
 ## How it works
 
 1. **Cases** ([cases/](cases/)): eight closing messages real sessions wrote, with names changed, from run-plan (three), open-card, shape-plan, full-send, upkeep and a manager digest. Two carry the previous turn's block, so carried asks can be checked.
-2. **Writer** ([writer.md](writer.md)): a fresh model call per case gets the rules and the case's report as its notes, and writes the closing message again. It may take a step the rules call for (link two cards, post a question on an issue) and says so on an `ACTION:` line.
-3. **Judge** ([judge.md](judge.md)): a fresh call per rewrite scores eight criteria from 0 to 10 against the notes, with [reference.md](reference.md) as the gold example: ordered by what the human must do; every line passes "so what"; a decision carries its reason; resolve, don't relay; questions go to whoever can answer; open items accumulate; the human can act within 10 seconds; nothing the human needs was lost. The last one is the guard against a rewrite that scores well by dropping things.
+2. **Writer** ([writer.md](writer.md)): a fresh model call per case gets the rules and the case's report as its notes, and writes the closing message again. It may take a step the rules call for (link two cards, post a question on an issue) and says so on an `ACTION:` line, with the whole text of a list or comment it saves under it; a `MESSAGE:` line then starts the message, so the saved text is never scored as part of it.
+3. **Judge** ([judge.md](judge.md)): a fresh call per rewrite scores eight criteria from 0 to 10 against the notes, with [reference.md](reference.md) as the gold example: the labels in order with the asks last, each asked once; every line passes "so what"; a decision carries its reason; resolve, don't relay; questions go to whoever can answer; open items accumulate; the human can act within 10 seconds; nothing the human needs was lost. The last one is the guard against a rewrite that scores well by dropping things.
 4. **Runs** (since #192): every run rewrites and scores each case three times (`--runs`, `RUNS` in `run.mjs`), each time with fresh rewrites in its own `run-<k>` folder, and a case's mean is the mean of its three runs. A criterion a judge left n/a in one run averages over the runs that scored it, so a row's printed criteria can average to more or less than its mean. One case's mean moves by up to 1.5 between fresh rewrites, so a single run per side fails main against itself; three cut that noise by about the square root of three. `--base` needs at least three runs, the same number on both sides.
 5. **Pass** (since 2026-12-11): a case passes when its mean under the rules being tested is no more than 0.4 below the same case's mean under the base rules (`--ref origin/main`), and the run passes when every case passes. A case missing from either run fails. Deltas are decided on the two decimals the table prints. `run.mjs` takes the base as a saved run, `--base <its --out folder>`, and refuses it before any model call (exit 2) unless it is another folder, was scored the same way (mode, models, eval files, number of runs) and its judging began within 24 hours. Once this run is judged, it gives no pass mark (exit 3) if the two runs' judge answers span more than 24 hours, so a base near the limit can cost a run for nothing. It prints each case's criteria, mean, base mean and delta, then the worst delta, and warns when the base scored the same rules. `--margin` changes the 0.4 (`MARGIN` in `run.mjs`). A run without `--base` prints scores and no mark, and exits 0.
 
    *History:* until 2026-12-11 the mark was absolute: a mean of 8 or more and no criterion under 6, set under the judge of 2026-12-08. The judge moved: 0.37.0's saved rewrites, judged again on 2026-12-10 from the same prompts, fell from 7.99 to 6.46, and every case fell, by 0.6 to 2.6. Since the offset differs by case, no fixed number replaces 8; a same-day base run cancels it.
 
-`--ref <rev>` scores the rules as they were at a commit, `--as-written` scores the real reports with no rewrite, in one run (it takes no `--base` or `--runs`), `--rules-only` gives the writers the always-loaded section without the reference file, `--runs 1` scores one set of rewrites (with no `--base`), and `--judges 3` averages three judge passes over each run's rewrites. `node evals/end-of-turn/run.mjs` with no arguments prints the rest.
+`--ref <rev>` scores the rules as they were at a commit, `--as-written` scores the real reports with no rewrite, in one run (it takes no `--base` or `--runs`), `--rules-only` gives the writers the always-loaded section without the reference file, `--section <file>` scores the working tree with "Ending a turn" swapped for that file's text (with `--rules-only`, an empty file is no rule at all; see [does a rule earn its place?](../README.md#does-a-rule-earn-its-place)), `--runs 1` scores one set of rewrites (with no `--base`), and `--judges 3` averages three judge passes over each run's rewrites. `node evals/end-of-turn/run.mjs` with no arguments prints the rest.
 
 **The blind check** is a second reader, with no rubric. It is shown two closing messages for the same turn and asked which it would rather receive:
 
@@ -50,6 +50,37 @@ What a score does not show:
 - **The judge scores what issue #123 asked for**, which is one reader's stated taste. A second reader with no rubric disagrees in places: see the blind check below.
 
 ## Scores
+
+### Asks go last (#420, 2026-12-22)
+
+#420 put the asks at the end of the message, turned three to five into titles and more than five into a count that links a saved list, and dropped Heads up, the asks' dates and the closing question. Judge criteria 1, 3, 6 and 7 named the old order and form, so they were reworded first, and 8 says a saved and linked pile is kept, not lost. Both sides were scored with that judge, so these numbers don't compare with the history below. Three runs a side on `sonnet`; every case passes.
+
+| Case | Base (next at 9070533) | #420 | Delta |
+|---|---|---|---|
+| full-send-two-prs | 7.38 | 8.52 | 1.14 |
+| manager-digest | 6.52 | 7.61 | 1.09 |
+| open-card-lint-rule | 7.08 | 8.46 | 1.38 |
+| run-plan-dropped-asks | 6.33 | 8.71 | 2.38 |
+| run-plan-finished | 7.70 | 7.83 | 0.13 |
+| run-plan-merge-ask | 7.07 | 7.86 | 0.79 |
+| shape-plan-filed | 7.62 | 8.36 | 0.74 |
+| upkeep-marathon | 6.81 | 8.46 | 1.65 |
+| **Mean** | **7.07** | **8.23** | **1.16** |
+
+| Criterion | Base | #420 |
+|---|---|---|
+| 1 order | 5.50 | 8.89 |
+| 2 "so what" | 6.56 | 6.60 |
+| 3 a decision carries its reason | 6.77 | 8.69 |
+| 4 resolve, don't relay | 8.48 | 8.21 |
+| 5 who can answer | 8.42 | 8.77 |
+| 6 open items accumulate | 8.27 | 8.81 |
+| 7 act within 10 seconds | 5.67 | 8.52 |
+| 8 nothing lost | 7.77 | 7.81 |
+
+Criteria 1, 3, 6 and 7 now describe the new order, so part of their rise is by construction. Criteria 2, 4 and 5 are unchanged and 8 nearly so: they moved by -0.27 to 0.35, inside the noise. So the run shows that the new order is followed and that nothing else got worse, not that a reader prefers it. manager-digest loses facts a title can't hold (why to start a build later), and gets them back when the human takes the asks one by one.
+
+Two earlier comparisons the same day also passed (8.17 against 7.04, 7.90 against 7.03). They are not the score: the writer wasn't told to show a saved list in full, and then the runner took part of a list for the message. The `MESSAGE:` line fixed that.
 
 ### One Waiting on you section (#255, 2026-12-16)
 

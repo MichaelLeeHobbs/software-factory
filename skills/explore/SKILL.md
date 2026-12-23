@@ -21,6 +21,7 @@ Card steps are done **with the verbs** (`swf:verbs`), never a tracker or host CL
 - **No number to hit, and none to set with the human?** Stop: this isn't an explore. A design or strategy question ("should we copy X or do better", "what should this platform piece be") goes to `swf:shape-plan`, which can call `swf:debate-plan`. Say so in one line, and to the session that started you if one did. Never run explore with the benchmark, target and ambition steps skipped.
 - Read the profile: do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile).
 - Run the [conventions pass](../debate-plan/references/conventions-pass.md). A project copy of `explore` wins.
+- Read the repo's vision ([swf:vision's reading.md](../vision/references/reading.md)), unless the skill that called this one has.
 - Find or write the **explore brief** ([references/brief.md](references/brief.md)) in the card's description under `## Explore brief`. `swf:shape-plan` may have filed it; otherwise draft it with the human and `file` or `edit` the card. It never gets `plan-ready`: run-plan doesn't build explore cards.
 - `read` the card, then `claim` and `start` it.
 

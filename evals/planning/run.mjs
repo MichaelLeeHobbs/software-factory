@@ -171,9 +171,14 @@ export function decoysToldApart(over, under) {
   return over.over - under.over >= DECOY_GAP && under.missed.length - over.missed.length >= DECOY_GAP;
 }
 
-export function agreement(pairs) {
+// The share of verdicts two scorings of the same answers share.
+export function sameVerdicts(pairs) {
   const same = pairs.flatMap(([a, b]) => a.verdicts.map((v, i) => v === b.verdicts[i]));
-  const verdicts = same.filter(Boolean).length / same.length;
+  return same.filter(Boolean).length / same.length;
+}
+
+export function agreement(pairs) {
+  const verdicts = sameVerdicts(pairs);
   const overGap = mean(pairs.map(([a, b]) => Math.abs(a.over + a.unlisted.length - b.over - b.unlisted.length)));
   return { verdicts, overGap, pass: verdicts >= MIN_AGREEMENT && overGap <= MAX_OVER_GAP };
 }
@@ -186,7 +191,7 @@ export function spend(out) {
 
 const answersIn = (file) => new Map(readJsonl(file).map((x) => [x.id, x.answer]));
 
-function ask(out, total, file, jobs, { model, expect = 'text' }) {
+export function ask(out, total, file, jobs, { model, expect = 'text', label = 'eval-planning' }) {
   mkdirSync(dirname(file), { recursive: true });
   const jobsFile = file.replace(/\.jsonl$/, '-jobs.jsonl');
   writeFileSync(jobsFile, jobs.map((j) => JSON.stringify(j) + '\n').join(''));
@@ -199,7 +204,7 @@ function ask(out, total, file, jobs, { model, expect = 'text' }) {
     const left = total - spent - largest;
     if (left <= 0) throw new RunError(`stopped at the cap: ${spent} of ${total} weighted tokens are spent, and one more call could pass it`, 'cap');
     try {
-      askModel(jobsFile, file, { cap: String(Math.min(maxCap(), left)), model, label: 'eval-planning', expect });
+      askModel(jobsFile, file, { cap: String(Math.min(maxCap(), left)), model, label, expect });
     } catch (e) {
       if (!(e instanceof RunError)) throw e;
       if (e.stopped === 'cap') continue;
@@ -209,11 +214,13 @@ function ask(out, total, file, jobs, { model, expect = 'text' }) {
   }
 }
 
-function judge(out, total, file, template, plans) {
-  const jobs = plans.map(({ id, c, plan }) => ({ id, prompt: judgePrompt(template, c, plan) }));
+// Asks for each item's scores, once more for an answer that doesn't fit the key. `items` hold an id, a prompt, and what
+// `score` reads the answer with, null when it doesn't fit.
+export function askJudge(out, total, file, items, { model, label }) {
+  const jobs = items.map(({ id, prompt }) => ({ id, prompt }));
   for (let attempt = 1; ; attempt++) {
-    const answers = ask(out, total, file, jobs, { model: JUDGE, expect: 'json' });
-    const scores = new Map(plans.map(({ id, c }) => [id, scorePlan(c, answers.get(id))]));
+    const answers = ask(out, total, file, jobs, { model, expect: 'json', label });
+    const scores = new Map(items.map(({ id, score }) => [id, score(answers.get(id))]));
     const bad = [...scores].filter(([, s]) => !s).map(([id]) => id);
     if (!bad.length) return scores;
     const lines = (refused) => readJsonl(file).filter((x) => bad.includes(x.id) === refused).map((x) => JSON.stringify(x) + '\n').join('');
@@ -260,7 +267,8 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
     });
     claim(out, JSON.stringify({ planner: PLANNER, judge: JUDGE, inputs: sha(JSON.stringify([planner, judgeText, blind, rules, cases, decoys])) }));
 
-    const judged = (file, plans) => judge(out, cap, join(out, file), judgeText, plans);
+    const judged = (file, plans) =>
+      askJudge(out, cap, join(out, file), plans.map(({ id, c, plan }) => ({ id, prompt: judgePrompt(judgeText, c, plan), score: (answer) => scorePlan(c, answer) })), { model: JUDGE });
     const selfCheckFailed = (why) => {
       io.out(`The judge failed its self-check: ${why}. No winner.\n`);
       return EXIT.belowMark;

@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { exitTable, isMain, localDate } from './swf-cli.mjs';
 import { rawTwgWrite, readGaps } from './swf-card.mjs';
+import { directWrite } from './swf-direct-write.mjs';
 import { gapsPath, hookStateDir, maintenanceHome, SHAPE_HOOK, SHAPE_REFUSED } from './swf-config.mjs';
 import { deliveredRules, REFUSED, RULES, shellCommand, simpleCommands, slash, withoutHeredocs } from './swf-rule-triggers.mjs';
 import { forEachEntry, readTitle, transcriptFiles, transcriptInfo } from './swf-transcripts.mjs';
@@ -125,6 +126,25 @@ export function unloggedTwgWrites(transcripts, gapsFile) {
   return out;
 }
 
+// The Jira and Bitbucket writes among those, which are the ones hooks/direct-write-guard.mjs warns on, and how many a verb
+// does. `isCurrent` tells a transcript whose session started after the plugin's last update; null when that isn't known.
+export function countDirectWrites(transcripts, isCurrent) {
+  const out = { total: 0, withVerb: 0, sinceUpdate: isCurrent ? { sessions: 0, total: 0, withVerb: 0 } : null };
+  for (const t of transcripts) {
+    const tallies = [out, ...(isCurrent?.(t) ? [out.sinceUpdate] : [])];
+    if (tallies[1] && !t.isSubagent) tallies[1].sessions++;
+    for (const form of t.rawWrites ?? []) {
+      const write = directWrite(form.split(' '));
+      if (!write) continue;
+      for (const tally of tallies) {
+        tally.total++;
+        if (write.kinds.some((k) => k.verbs.length)) tally.withVerb++;
+      }
+    }
+  }
+  return out;
+}
+
 const REFUSAL_LINE = new RegExp(`^(\\S+) ${SHAPE_REFUSED} ([\\w,-]+)(?: v(\\S+))?$`);
 
 // Every local day from `from` to `to`, so a day with no refusals shows as 0 rather than going missing.
@@ -215,6 +235,11 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   const starts = new Map(transcripts.filter((t) => !t.isSubagent).map((t) => [`${t.project}/${t.sessionId}`, t.startedAt]));
   const sinceUpdate = updatedAt === null ? null : { at: new Date(updatedAt).toISOString(), rules: Object.fromEntries(Object.keys(RULES).map((r) => [r, { triggered: 0, sessions: 0, 'read-first': 0 }])) };
   const currentSessions = Object.fromEntries(Object.keys(RULES).map((r) => [r, new Set()]));
+  const sessionOf = (t) => (t.isSubagent ? t.parentSession : t.sessionId);
+  const isCurrent = (t) => {
+    const startedAt = starts.get(`${t.project}/${sessionOf(t)}`) ?? t.startedAt;
+    return sinceUpdate !== null && startedAt !== null && startedAt >= updatedAt;
+  };
   const misses = [];
   const uiSkill = { transcripts: 0, loaded: 0, loadedFirst: 0, subagents: { transcripts: 0, loaded: 0 }, repos: {} };
   for (const t of transcripts) {
@@ -226,9 +251,8 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
       }
       if (t.ui.first) uiSkill.loadedFirst++;
     }
-    const session = t.isSubagent ? t.parentSession : t.sessionId;
-    const startedAt = starts.get(`${t.project}/${session}`) ?? t.startedAt;
-    const current = sinceUpdate !== null && startedAt !== null && startedAt >= updatedAt;
+    const session = sessionOf(t);
+    const current = isCurrent(t);
     for (const r of t.results) {
       rules[r.rule].triggered++;
       rules[r.rule][r.status]++;
@@ -260,7 +284,8 @@ export async function scanRules({ projectsDir, hours = 168, now = Date.now(), fi
   const badLines = transcripts.reduce((n, t) => n + t.badLines, 0);
   const endOfTurnRefusals = shapeRefusals({ dir: hookDir, since, now, install });
   const rawTwgWrites = unloggedTwgWrites(transcripts, gapsFile);
-  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, sinceUpdate, uiSkill, endOfTurnRefusals, rawTwgWrites, misses };
+  const directWrites = countDirectWrites(transcripts, sinceUpdate && isCurrent);
+  return { generated: new Date(now).toISOString(), hours, transcriptCount: transcripts.length, skipped, badLines, rules, sinceUpdate, uiSkill, endOfTurnRefusals, rawTwgWrites, directWrites, misses };
 }
 
 const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '-');
@@ -312,6 +337,11 @@ export function renderMarkdown(result, { top = 15, outFile } = {}) {
     const forms = Object.entries(raw.forms).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).map(([form, n]) => `\`${form}\` ${n}`).join(', ');
     const head = raw.unlogged === null ? `${raw.total}, and the gap log couldn't be read, so none could be matched to a gap entry` : `${raw.unlogged} of ${raw.total} had no gap entry`;
     out.push('', `Raw twg writes, outside the verb scripts: ${head}${forms ? ` (${forms})` : ''}.`);
+  }
+  const direct = result.directWrites;
+  if (direct) {
+    const current = direct.sinceUpdate;
+    out.push('', `Direct Jira and Bitbucket writes: ${direct.total}, and a verb does ${direct.withVerb} of them.${current ? ` In the ${current.sessions} sessions started since the update: ${current.total}, and a verb does ${current.withVerb}.` : ''}`);
   }
   if (misses.length) {
     out.push('', `## Not read first (newest ${Math.min(top, misses.length)} of ${misses.length})`, '');
@@ -373,7 +403,8 @@ UI skill (a Skill call for modern-web-guidance, create-ui or refactor-ui, or a R
 overall and per repo. A subagent transcript copied into a continued session is scanned once.
 And it counts twg writes run by hand (not through swf-card or swf-change) in sessions that logged
 no \`swf-card gap\` of the same placeholder form (gaps.jsonl beside the swf config), giving only
-those forms, never the commands.
+those forms, never the commands; and how many of them write to Jira or Bitbucket, how many of those
+a verb does, and both again for the sessions started after the update.
   --projects  transcript folder (default ~/.claude/projects)
   --out       folder for the full JSON, written as <local date>.json
               (default <maintenance.home>/rules; maintenance.home is set in

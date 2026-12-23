@@ -23,7 +23,7 @@ This needs the Claude desktop app's session tools (`list_sessions`, `get_session
 
 ## 2. Read what it set out to do
 
-`list_events` with a small limit (6-40) gives its last report: the goal, its own Where we stand, what it deferred. Page back with `before_uuid` only if the goal isn't clear. For the human's own words in a long session, extract the user turns from its `.jsonl` with a scratch script rather than paging hundreds of events.
+`list_events` with a small limit (6-40) gives its last report: the goal, its own Where we stand, what it deferred, what waits on the human (when the report gives only a count, read the list it links). Page back with `before_uuid` only if the goal isn't clear. For the human's own words in a long session, extract the user turns from its `.jsonl` with a scratch script rather than paging hundreds of events.
 
 ## 3. Check it live: its report is a claim, not proof
 
@@ -64,4 +64,4 @@ Each archive needs the human's ask in this chat, per session. "It can go" or "ar
 
 ## 6. Report
 
-In a few lines: the verdict, the archive question as a **Waiting on you:** entry, then what was delivered (card keys with titles), what was deferred and where it lives, and what you rescued. Keep a running count of sessions archived this sweep. End a turn that changed something with a short Where we stand block.
+In a few lines: the verdict, what was delivered (card keys with titles), what was deferred and where it lives, and what you rescued. Keep a running count of sessions archived this sweep. After a turn that changed something, a short Where we stand block. The archive question comes last, under **Waiting on you**.

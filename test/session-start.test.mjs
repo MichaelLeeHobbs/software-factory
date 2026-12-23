@@ -35,7 +35,7 @@ const setState = (s) => writeJson(join(dataDir, 'update-check.json'), { checkedA
 
 function env(extra = {}) {
   const e = { ...process.env };
-  for (const k of ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'SWF_NO_UPDATE_CHECK', 'SWF_GH', 'CLAUDE_CODE_ENTRYPOINT']) delete e[k];
+  for (const k of ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'SWF_NO_UPDATE_CHECK', 'SWF_GH', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ATTENDED']) delete e[k];
   return {
     ...e,
     CLAUDE_PLUGIN_ROOT: root,
@@ -116,7 +116,9 @@ test('claude -p and SDK runs say nothing', () => {
   stamp('0.9.0');
   setState({ latest: '1.1.0' });
   assert.equal(run({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }), null);
+  assert.equal(run({ CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_SESSION_ATTENDED: '0' }), null, 'claude -p started by a desktop session');
   assert.match(run({ CLAUDE_CODE_ENTRYPOINT: 'cli' }), /shared files/);
+  assert.match(run({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDE_CODE_SESSION_ATTENDED: '1' }), /shared files/);
 });
 
 test('the stale notice lists each release\'s step by hand since the stamp, and leaves out "nothing"', () => {

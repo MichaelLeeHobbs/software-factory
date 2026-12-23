@@ -10,6 +10,8 @@ Before presenting any, write every open decision in `<scratchpad>/shape/draft.md
 - the options, lettered, with your pick and its why in a clause;
 - **Rests on:** each fact the decision depends on (a setting's value, what a function does, who calls an endpoint, a rule that must hold).
 
+A decision the [vision](../../vision/references/reading.md#settle-what-it-directly-answers) directly answers isn't presented: list it in the draft as a `Settled by the vision:` line.
+
 ## Verify each premise
 
 Before presenting a decision, re-check each fact under its **Rests on** against the code, config or card it comes from, and note where (`path:line`, a config key, a card) and `checked`. A fact about who does a job, or what they may do, is `checked` only against the human or a doc, never code alone ([Premises](../SKILL.md#1-listen-then-play-it-back)). A fact you can't check (another team's system, production state you can't read) is marked `not verified` with why. A premise that turns out wrong changes the decision: rewrite it, or drop it when it no longer is one.

@@ -95,9 +95,8 @@ Draft the doc in `<work>` from the agreed rules only, with [references/architect
 Save the full report as `<work>/report.md`: commit and scope, verdict, agreed rules and where each came from, `open` rules, findings, the practices table, risks, checks with their proof, doc drift, what was not read, limits. Then close in the order `swf:where-we-stand`'s [references/end-of-turn.md](../where-we-stand/references/end-of-turn.md) gives:
 
 - **The verdict** first, with its reason, then how many findings there are and the ones that matter most, each with its `path:line` and fix.
-- **Waiting on you:** open the doc as a docs-only PR? File the cards? One line each, with what they would hold. Then each rule still `open`, and each check that needs a new dependency.
-- **Done:** links to the report and the drafted doc.
-- **Heads up:** what was not read, and any limit that could hide a break.
+- **Done:** links to the report and the drafted doc, then a line for what was not read and any limit that could hide a break.
+- **Waiting on you**, last: open the doc as a docs-only PR? File the cards? Each with what they would hold. Then each rule still `open`, and each check that needs a new dependency.
 
 On a yes, and only for what the yes covers:
 

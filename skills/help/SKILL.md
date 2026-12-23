@@ -25,6 +25,7 @@ A skill started by "you or Claude" also runs when you ask for it in plain words;
 | `swf:publish-pages` | Start here | you or Claude | Publish your Quick Reference and asks page to your claude.ai account, or republish them after an upgrade |
 | `swf:manager` | Managers | you or Claude | Run your day as a manager session: general (`manager`), scoped (`manager: <topic>`), send-it (`send it: <task>`) or Global (`global manager`) |
 | `swf:form-idea` | Planning | you or Claude | Partner with you to take a vague idea to a well-formed `idea.md`; never builds |
+| `swf:vision` | Planning | you or Claude | Interview you for the repo's one-page vision, which every planning skill then reads |
 | `swf:thinking` | Planning | you or Claude | Brainstorm a problem, or steelman both sides of an either/or |
 | `swf:shape-plan` | Planning | you or Claude | Work an idea into an agreed plan, then file the card or epic with a run brief |
 | `swf:debate-plan` | Planning | you or Claude | A panel of agents argues a design out in rounds (costly) |

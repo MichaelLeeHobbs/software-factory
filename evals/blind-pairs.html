@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Which would you rather get?</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f6f7f9, #15181d);
+  --card: light-dark(#ffffff, #1e2229);
+  --line: light-dark(#d5dae1, #39404b);
+  --text: light-dark(#1b2027, #e6e9ee);
+  --quiet: light-dark(#566070, #a3acba);
+  --accent: light-dark(#0b62b8, #6cb2ff);
+  accent-color: var(--accent);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.55 system-ui, sans-serif; }
+main { max-inline-size: 76rem; margin-inline: auto; padding: 1.5rem 1rem 4rem; }
+h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 .25rem; text-wrap: balance; }
+h2 { font-size: 1.15rem; margin: 0; }
+h3 { font-size: .9rem; margin: 0 0 .5rem; color: var(--quiet); }
+.quiet { color: var(--quiet); }
+[hidden] { display: none !important; }
+.pair { margin-block: 2rem 3rem; }
+.situation { max-inline-size: 70ch; margin-block: .5rem 1rem; }
+.sides { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+.side { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: 1rem; overflow-wrap: anywhere; }
+.side > :last-child { margin-block-end: 0; }
+.side p, .side ul, .side ol, .side pre, .situation p { margin-block: 0 .75rem; }
+.side ul, .side ol { padding-inline-start: 1.4rem; }
+code, pre { font: .9em/1.5 ui-monospace, Consolas, monospace; background: color-mix(in srgb, var(--quiet) 14%, transparent); border-radius: .25rem; }
+code { padding: .1em .3em; }
+pre { padding: .75rem; overflow-x: auto; }
+pre code { padding: 0; background: none; }
+fieldset { border: 0; margin: 1rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
+legend { font-weight: 600; padding: 0; margin-block-end: .25rem; }
+fieldset label { display: inline-flex; gap: .5rem; align-items: center; min-block-size: 2.25rem; cursor: pointer; }
+.note { display: block; margin-block-start: .5rem; }
+textarea { display: block; inline-size: 100%; margin-block-start: .25rem; padding: .5rem .6rem; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: .375rem; resize: vertical; }
+button { font: inherit; min-block-size: 2.5rem; padding: .4rem 1rem; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: .375rem; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+nav { display: flex; gap: .75rem; align-items: center; margin-block-end: 2rem; }
+.answers { border-block-start: 1px solid var(--line); padding-block-start: 1.5rem; }
+.answers textarea { font: .9rem/1.5 ui-monospace, Consolas, monospace; margin-block-end: .75rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Which would you rather get?</h1>
+<p class="quiet">{{COUNT}} pairs, {{GROUP}} at a time. Each pair answers the same situation in two ways. Pick one, or neither, and say why in a few words: the notes matter more than the picks. You can stop after any group.</p>
+<div id="pairs">
+{{PAIRS}}
+</div>
+<nav aria-label="Pairs">
+<button type="button" id="back">Back</button>
+<button type="button" id="next">Next</button>
+<span id="where" class="quiet" role="status"></span>
+</nav>
+<section class="answers">
+<h2>Your answers so far</h2>
+<p class="quiet">Copy these into the session that gave you this page.</p>
+<textarea id="answers" rows="5" readonly aria-label="Your answers so far"></textarea>
+<button type="button" id="copy">Copy answers</button>
+<span id="copied" class="quiet" role="status"></span>
+</section>
+</main>
+<script>
+const page = '{{ID}}';
+const group = {{GROUP}};
+const pairs = [...document.querySelectorAll('.pair')];
+const $ = (id) => document.getElementById(id);
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(page)) ?? {}; } catch {}
+let at = 0;
+
+function show() {
+  pairs.forEach((p, i) => (p.hidden = i < at || i >= at + group));
+  $('back').disabled = at === 0;
+  $('next').disabled = at + group >= pairs.length;
+  $('where').textContent = `Pairs ${at + 1} to ${Math.min(at + group, pairs.length)} of ${pairs.length}`;
+}
+
+function collect() {
+  const lines = [`page ${page}`];
+  for (const p of pairs) {
+    const pick = p.querySelector('input:checked')?.value ?? '';
+    const note = p.querySelector('textarea').value;
+    saved[p.dataset.n] = { pick, note };
+    if (pick) lines.push(`${p.dataset.n} ${pick} | ${note.replace(/\s+/g, ' ').trim()}`);
+  }
+  $('answers').value = lines.join('\n');
+  try { localStorage.setItem(page, JSON.stringify(saved)); } catch {}
+}
+
+for (const p of pairs) {
+  const was = saved[p.dataset.n];
+  if (!was) continue;
+  p.querySelector('textarea').value = was.note ?? '';
+  const radio = [...p.querySelectorAll('input')].find((r) => r.value === was.pick);
+  if (radio) radio.checked = true;
+}
+const move = (by) => { at += by * group; show(); scrollTo(0, 0); };
+$('back').addEventListener('click', () => move(-1));
+$('next').addEventListener('click', () => move(1));
+$('pairs').addEventListener('input', collect);
+$('copy').addEventListener('click', async () => {
+  $('copied').textContent = '';
+  try {
+    await navigator.clipboard.writeText($('answers').value);
+    $('copied').textContent = 'Copied';
+  } catch {
+    $('answers').select();
+    $('copied').textContent = 'Copy failed. The text is selected: press Ctrl+C.';
+  }
+});
+show();
+collect();
+</script>
+</body>
+</html>

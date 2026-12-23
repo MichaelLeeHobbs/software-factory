@@ -21,7 +21,9 @@ In the chat, short, in this order. Leave a section out only when it is empty, an
 7. **Options:** two or three, your pick first. Each says what it costs and what it leaves undone, and
    each build option names the pattern it follows. Typical options: do it now (alone or batched), fold
    into another card, close as `OBE` or `DUPLICATE`, re-scope, send to planning.
-8. **Questions:** only genuine product or ownership calls. Number them, and give each a recommended
+8. **Settled by the vision:** one line per question the vision answered
+   ([the form](../../vision/references/reading.md#settle-what-it-directly-answers)).
+9. **Questions:** only genuine product or ownership calls. Number them, and give each a recommended
    default.
 
 State the pinned revision once near the top, with "may be stale" if the fetch failed.
@@ -59,6 +61,7 @@ Give each parallel researcher everything it needs, because it sees nothing else:
 - Steps 2 to 6 of the skill, the verdict table, and the claim labels.
 - The list of owning patterns from step 0 for the areas its cards touch; for UI work, the UI line from
   `~/.claude/swf/on-demand/ui.md`, word for word.
+- The vision's text, word for word with its header comment, when the repo has one.
 - What to return, per card: verdict, size, restatement, each claim with label and `path:line`,
   hypotheses marked unverified, related cards, conflicts, and anything it could not check and why.
 

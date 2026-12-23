@@ -1,9 +1,7 @@
 ---
 name: jira
 description: >-
-  The Jira tracker adapter: maps the factory's card verbs onto swf-card.mjs, which runs twg with
-  read-back, checked status changes and claims. Use when a skill does a card step "with the
-  verbs" and the profile says `tracker: jira`. NOT for PRs or CI.
+  Jira card adapter, for a step "with the verbs" when the profile says `tracker: jira`. NOT for PRs.
 metadata:
   group: "Adapters"
   summary: "Tracker adapter for Jira"
@@ -24,11 +22,12 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
 | Verb | Command |
 | --- | --- |
 | `search` | `CARD search [<words>] [--label a,b] [--state open\|done\|all] [--assignee me\|<person>] [--limit <n>]`: by default the open cards and those finished in the last 26 weeks. Neighbours of a card: `--similar <KEY>`; the cards a session claimed: `--claimed-by <session id>` |
-| `read` | `CARD read <KEY>... [--out <file>]`: body, comments, labels, state, assignee, links, parent, children, session marks, remote links, archived. Use `--out` for long cards and read the file |
+| `read` | `CARD read <KEY>... [--out <file>]`: body, comments, labels, state, assignee, links, parent, children, session marks, remote links, archived, and the name and size of each attachment when it has any (`attachments: null`: Jira didn't say, so never read it as none). Use `--out` for long cards and read the file |
 | `file` | `CARD file --title "<title>" --body-file <f> [--labels a,b] [--parent <KEY>] [--priority <name>] [--type <name>] [--assignee <person>]`: a Task assigned to the human unless you say otherwise. The verdict has the new key |
 | `edit` | `CARD edit <KEY> [--title "<title>"] [--body-file <f>]`: each replaces the whole text |
 | `set` | `CARD set <KEY> <field> <value>`: `priority`, `due` (YYYY-MM-DD), `sprint`, `estimate`, `component` (`+name` adds, `-name` removes) or `size` (written where the profile's `size` line says); `none` clears `due` and `sprint`. Jira has no milestone here |
 | `comment` | `CARD comment <KEY> --body-file <f> [--mention <person>]...`: write `@<person>` in the body where the mention goes, else it goes on top |
+| `attach` | Jira only, not in `swf:verbs`. `CARD attach <KEY> --file <path> [--file <path>]...`. Look at each file first: everyone who can see the card can open it, and an image or a log can hold private data. A file already there with the same name and size is left alone, so a rerun is safe. The contents aren't compared, and the same name with another size is refused, so rename a changed file first |
 | `label` / `unlabel` | `CARD label <KEY> a,b` / `CARD unlabel <KEY> a,b`: the other labels stay |
 | `assign` | `CARD assign <KEY> me\|<person>` |
 | `claim` / `release` | [Claims](#claims) |
@@ -56,7 +55,7 @@ The verbs, their "done when" checks and the claim rules are in `swf:verbs`; this
   - A field the edit screen lacks, a size field that can't hold the size, or no `size` line: tell the human. Without a `size` line the size goes in the triage note or the run brief.
   - `step=body`, a text too long for one call: shorten it, or split a comment in two.
   - Archived: put the note on the card you're working, naming the refused key.
-  - A refused write or a read-back that doesn't match: quote the error and say what was already sent (`writes`) and what the card holds. Once the cause is fixed, run the same command again. Not `file`: once the verdict has a key the card exists, so finish it with the other verbs. Not `comment` when the verdict says it was posted: tell the human what reads differently.
+  - A refused write or a read-back that doesn't match: quote the error and say what was already sent (`writes`) and what the card holds. Once the cause is fixed, run the same command again. Not `file`: once the verdict has a key the card exists, so finish it with the other verbs. `attach` tries every file and the verdict names the ones that didn't arrive, with twg's errors in `failed`. Not `comment` when the verdict says it was posted: tell the human what reads differently.
   - A comment that is there without its notification: don't post it again; tell the human who wasn't notified.
 - **2:** fix the arguments, the profile or the config it names.
 - **4:** a twg read failed, or twg changed (a missing flag or command, output it can't read). Quote it, and don't do the step by hand. At `step=read-back` the writes were sent, but a value couldn't be compared: tell the human what to check on the card. At `step=create` the card may exist: `search` for its title before you file it again. From `read`: the parts the verdict names weren't read; never treat them as empty.

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const ts = createRequire(import.meta.url)('typescript');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPT_DIRS = ['bin', 'hooks', 'hooks/lib', 'scripts', ...readdirSync(join(ROOT, 'evals')).map((d) => `evals/${d}`)];
+const SCRIPT_DIRS = ['bin', 'hooks', 'hooks/lib', 'scripts', 'evals', ...readdirSync(join(ROOT, 'evals'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `evals/${d.name}`)];
 const scripts = () => SCRIPT_DIRS.flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith('.mjs')).map((f) => `${d}/${f}`));
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
 
@@ -109,7 +109,7 @@ const caseNames = (source) => [...source.matchAll(CASE_NAME)].map((m) => m[2]);
 
 // A check that matches commands is tested on other spellings of them (command-variants.mjs). The on-demand hook's
 // matching lives wholly in swf-rule-triggers.mjs, so that module's tests stand for it.
-const MATCHER_OF = { 'swf-on-demand': 'bin/swf-rule-triggers.mjs' };
+const MATCHER_OF = { 'direct-write-guard': 'bin/swf-direct-write.mjs', 'swf-on-demand': 'bin/swf-rule-triggers.mjs' };
 
 test('alternate syntax: every guard on shell commands is tested on other spellings of them', async () => {
   const { GUARDS } = await import('../hooks/pre-tool-use.mjs');
@@ -129,7 +129,7 @@ test('alternate syntax: verdictMismatches names each spelling a check that reads
   const plainOnly = (c) => /^pnpm add /.test(c);
   assert.deepEqual(
     verdictMismatches('pnpm add zod', plainOnly).map((m) => m.form),
-    ['env setting', 'quoted env setting', 'quoted env setting after another (#288)', 'timeout wrapper', 'after cd', 'after another command', 'program with .exe', 'program by path', 'inside bash -c', 'after a condition (#398)', 'as a condition (#398)', 'in a brace group (#398)', 'negated (#398)', 'timed (#398)', 'in a subshell (#406)', 'in a subshell after cd (#406)', 'in a case arm (#406)', 'in a later case arm (#406)', 'in a function body (#406)', 'in a function keyword body (#406)', 'extra spaces'],
+    ['env setting', 'quoted env setting', 'quoted env setting after another (#288)', 'env wrapper (#410)', 'timeout wrapper', 'after cd', 'after another command', 'program with .exe', 'program by path', 'inside bash -c', 'after a condition (#398)', 'as a condition (#398)', 'in a brace group (#398)', 'negated (#398)', 'timed (#398)', 'in a subshell (#406)', 'in a subshell after cd (#406)', 'in a case arm (#406)', 'in a later case arm (#406)', 'in a function body (#406)', 'in a function keyword body (#406)', 'extra spaces'],
   );
   const joined = (c) => c.includes('--comment=');
   assert.deepEqual(verdictMismatches('gh issue close 12 --comment=done', joined, { valueFlags: ['--comment'] }).map((m) => m.form), ['--flag=value as --flag value']);
@@ -141,9 +141,9 @@ test('alternate syntax: verdictMismatches names each spelling a check that reads
   ]);
 });
 
-// A script's own tests are `test/<stem>.test.mjs` and `test/<stem>-*.test.mjs`; an eval's stem is its folder. A
+// A script's own tests are `test/<stem>.test.mjs` and `test/<stem>-*.test.mjs`; an eval's stem is its folder, or its name in `evals/` itself. A
 // mention in another script's test doesn't count: it rarely runs this script on empty input.
-const ownTestStem = (script) => (script.startsWith('evals/') ? script.split('/')[1] : script.split('/').at(-1).replace(/\.mjs$/, ''));
+const ownTestStem = (script) => (script.startsWith('evals/') ? script.split('/')[1].replace(/\.mjs$/, '') : script.split('/').at(-1).replace(/\.mjs$/, ''));
 
 const entryPoints = () => scripts().filter((f) => /isMain\(import\.meta\.url\)/.test(read(f)));
 

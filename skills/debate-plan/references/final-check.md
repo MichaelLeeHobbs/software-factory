@@ -24,6 +24,7 @@ failing rows at the top under "Check failures". Never send a report whose check 
 - <item>. Returns when: <trigger>.
 
 ## Decisions
+Settled by the vision: <choice> ("<the line>")
 1. <question> Default: <answer>. Rests on: <fact> (<where>, checked | not verified: <why>).
 ```
 
@@ -48,7 +49,9 @@ R2 skeptic rebuttal -> maintainer: bulk action has no undo, a misclick clears 20
 3. **Every decision has a default and its premises.** Each numbered decision has a "Default:" with a
    concrete answer, and a "Rests on:" whose every fact is marked checked (with where) or not verified.
    "It depends" or "your call" fails, and so does a fact about who does a job or what they may do
-   marked checked against code alone, with no human or doc cited.
+   marked checked against code alone, with no human or doc cited. A `Settled by the vision:` line comes
+   before the numbered decisions, has no number and is left out of their count; it needs only its choice
+   and the quoted line.
 4. **Every convention break is a decision.** For each slice, compare what it builds with the pattern in
    its sheet row. Any departure (a new component where the sheet names one, a route that skips the named
    auth pattern, a new table where the sheet says extend) must appear as a numbered decision. A departure
@@ -64,7 +67,8 @@ R2 skeptic rebuttal -> maintainer: bulk action has no undo, a misclick clears 20
    is a screen.
 8. **The depth was honoured.** The log has the review rounds the chosen depth requires, or a line saying
    a loop was cut short because the previous round raised nothing new.
-9. **The request survives word for word.** The user's request appears verbatim in the shared brief, and
+9. **The request survives word for word.** The user's request appears verbatim in the shared brief, with
+   the repo's vision, when there is one, verbatim under its own heading and never under **Request**, and
    every need it states is either in a slice or in a numbered decision proposing to drop it. Every opening,
    rebuttal and review in the log has its `Smaller plan:` answer, and when the
    design took none of the smaller plans named, the smallest is decision 1. A missing answer fails.

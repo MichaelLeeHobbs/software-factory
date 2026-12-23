@@ -1,20 +1,25 @@
 # Checks for repeated findings
 
-The finding classes that already have a check (rules.md, "Corrections become checks"). Lint owns the part a tool can decide; the pre-PR review owns the rest, through the block in `~/.claude/swf/on-demand/review.md`, which the on-demand rules hook hands an agent whose reviewer's brief lacks it.
+The finding classes that already have a check (rules.md, "Corrections become checks"). Lint owns the part a tool can decide; the pre-PR review owns the rest, through the block in `~/.claude/swf/on-demand/review.md`, which the on-demand rules hook hands an agent whose reviewer's brief lacks it, and a `claude -p` reviewer directly.
 
-| Class | Since | Lint, where the repo has a linter | Judgment |
-|---|---|---|---|
-| `stale doc or comment after a change` | 2026-12-16 | None. A search of the factory repo's last 90 merges (2026-12-16) for names a change removed that docs still use found one, a false match: these findings are sentences the new behaviour made wrong, not dead names | Review block, "Stale docs" |
-| `duplicate of an existing shared helper` | 2026-12-16 | A guard rule per canonical function (`swf-guard.mjs add`, which needs no linter) and the lint entry below | Review block, "Duplicate helper"; rules.md "Reuse before you write" at build time; `find-reinvention` for copies already there |
-| `weak test assertion` | 2026-12-16 | The rules in `swf:write-tests` "What lint should catch"; `swf:upkeep` guardrails adds them to a repo | Review block, "Weak test"; `swf:write-tests` |
-| `limit hard-coded outside shared config` | 2026-12-16 | The lint entry below | Review block, "Hard-coded limit" |
-| `check evaded by alternate syntax or spelling` | 2026-12-21 | In the factory repo, `test/finding-checks.test.mjs`: every guard on shell commands runs its cases through `test/fixtures/command-variants.mjs` (env settings, wrappers, program paths, `--flag=value`, quoting, PowerShell case). Another repo copies the helper for its own matchers | None |
-| `unhandled empty or boundary input` | 2026-12-21 | In the factory repo, `test/finding-checks.test.mjs`: every script entry point's own test file has a case named for empty or missing input, against a gap list that only shrinks | None |
-| `error reported under the wrong category` | 2026-12-21 | In the factory repo, `test/finding-checks.test.mjs`: every script's exit codes come from `exitTable()` in `bin/swf-cli.mjs` (one name per code; `usage` is 2 or 64, never shared), no exit code is a bare number, and no test asserts only a non-zero exit | None |
-| `instructions contradict each other` | 2026-12-21 | None: no rule file states a value a tool could compare | Review block, "Contradicting instructions" |
-| `failure reported as success` | 2026-12-21 | The lint entry below, for its one decidable slice: a handler that turns a failure into an empty or OK result, or exits 0 | Review block, "Failure reported as success" |
+| Class | Was named | Since | Acts on | Lint, where the repo has a linter | Judgment |
+|---|---|---|---|---|---|
+| `stale doc or comment after a change` | | 2026-12-16 | reviewer | None. A search of the factory repo's last 90 merges (2026-12-16) for names a change removed that docs still use found one, a false match: these findings are sentences the new behaviour made wrong, not dead names | Review block, "Stale docs" |
+| `duplicate of an existing shared helper` | | 2026-12-16 | reviewer | A guard rule per canonical function (`swf-guard.mjs add`, which needs no linter) and the lint entry below | Review block, "Duplicate helper"; rules.md "Reuse before you write" at build time; `find-reinvention` for copies already there |
+| `weak test assertion` | `weak or missing test assertion` | 2026-12-16 | reviewer | The rules in `swf:write-tests` "What lint should catch"; `swf:upkeep` guardrails adds them to a repo | Review block, "Weak test"; `swf:write-tests` |
+| `limit hard-coded outside shared config` | `limit or constant outside the shared config` | 2026-12-16 | reviewer | The lint entry below | Review block, "Hard-coded limit" |
+| `check evaded by alternate syntax or spelling` | | 2026-12-21 | builder in `MichaelLeeHobbs/software-factory` | In the factory repo, `test/finding-checks.test.mjs`: every guard on shell commands runs its cases through `test/fixtures/command-variants.mjs` (env settings, wrappers, program paths, `--flag=value`, quoting, PowerShell case). Another repo copies the helper for its own matchers | None |
+| `unhandled empty or boundary input` | | 2026-12-21 | builder in `MichaelLeeHobbs/software-factory` | In the factory repo, `test/finding-checks.test.mjs`: every script entry point's own test file has a case named for empty or missing input, against a gap list that only shrinks | None |
+| `error reported under the wrong category` | | 2026-12-21 | builder in `MichaelLeeHobbs/software-factory` | In the factory repo, `test/finding-checks.test.mjs`: every script's exit codes come from `exitTable()` in `bin/swf-cli.mjs` (one name per code; `usage` is 2 or 64, never shared), no exit code is a bare number, and no test asserts only a non-zero exit | None |
+| `instructions contradict each other` | | 2026-12-21 | reviewer | None: no rule file states a value a tool could compare | Review block, "Contradicting instructions" |
+| `failure reported as success` | | 2026-12-21 | reviewer | The lint entry below, for its one decidable slice: a handler that turns a failure into an empty or OK result, or exits 0 | Review block, "Failure reported as success" |
 
-A repo whose shared lint config already ships a rule for a class turns that rule on instead of copying an entry. A class with no row here has no check yet; when it gets one, add its row, with the class name the nightly already stored (the trend is counted by name) and the date the check landed.
+A repo whose shared lint config already ships a rule for a class turns that rule on instead of copying an entry. A class with no row here has no check yet; when it gets one, add its row, with the date the check landed.
+
+The nightly's script reads the first four columns (`parseChecks` in `bin/swf-review-findings.mjs`):
+
+- **Class** is the name the nightly already stored. To rename a class, put the new name here and the old one in **Was named**: stored PRs keep the old name and count under the new one, so its history carries over.
+- **Acts on** is `builder` when the check stops the mistake before the review, and `reviewer` when the review looks harder for it. Only a `builder` check should make a class fall, so only one can raise "check not working". A row with both is `reviewer`, because the review's half can raise the count. Add `in` and the repos when only some have the check, so the others' PRs don't hide its effect.
 
 ## Lint entries to copy
 

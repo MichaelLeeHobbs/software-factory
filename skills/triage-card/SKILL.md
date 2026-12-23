@@ -32,6 +32,8 @@ them.
 - **Run the conventions pass** (`references/conventions-pass.md` in `swf:debate-plan`) for the areas the
   card touches: for each, the pattern a fix must follow and one real file that follows it. Step 4 checks
   every proposed fix against it, and researchers get a copy.
+- **Read the repo's vision** ([swf:vision's reading.md](../vision/references/reading.md)): it settles the
+  questions it directly answers, and a card can go against it.
 - **Card conventions:** labels, link types, what a comment looks like, how cards are closed.
 - **Where decisions are recorded:** a decision log, ADRs, planning docs, and whether the repo keeps a
   Software Requirements Specification (`docs/srs/`).
@@ -173,7 +175,7 @@ project's usual docs change. Handed to `swf:shape-plan`, the rows go with its pl
   `close <key> duplicate-of <canonical>`, then `release`. **Wait:** `comment` what it waits on, then
   `release`. `close` moves the card to the profile's `finish` state.
 
-End with the Where we stand block (`swf:where-we-stand`, `references/end-of-turn.md`).
+End with the Where we stand block, then **Waiting on you** when something is (`swf:where-we-stand`, `references/end-of-turn.md`).
 
 ## 10. Check your work
 

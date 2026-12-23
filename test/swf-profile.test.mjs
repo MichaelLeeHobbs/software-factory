@@ -718,6 +718,17 @@ describe('readGate: the merge gate comes from the base branch', () => {
     assertClosed(readGate(work, { base: 'main' }), /not a regular file/);
   });
 
+  test('a base whose files git can\'t list: the gate is closed and readProfileAt is not ok, never "no profile"', () => {
+    base(`${PROFILE}\nmerge: gated`);
+    commit('a.txt', 'the change has a tree of its own\n');
+    const tree = sandboxGit(work, 'rev-parse', 'origin/main^{tree}');
+    rmSync(join(work, '.git', 'objects', tree.slice(0, 2), tree.slice(2)), { force: true });
+    assertClosed(readGate(work, { base: 'main' }), /couldn't list CLAUDE\.md/);
+    const at = readProfileAt(work, 'origin/main');
+    assert.equal(at.ok, false);
+    assert.match(at.errors[0].message, /couldn't list CLAUDE\.md/);
+  });
+
   test('a base that is the change\'s own branch: the gate is closed', () => {
     base(PROFILE);
     commit('CLAUDE.md', doc(`${PROFILE}\npace: fast`));

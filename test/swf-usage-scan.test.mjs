@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { localDate } from '../bin/swf-cli.mjs';
-import { callPattern, defaultOutDir, FLOOR_JUMP, floorTrend, PRICES, previousScans, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
+import { callPattern, contextCeiling, defaultOutDir, FLOOR_JUMP, floorTrend, PRICES, previousScans, priceCall, renderMarkdown, scanUsage } from '../bin/swf-usage-scan.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'swf-usage-scan.mjs');
@@ -27,6 +27,7 @@ const assistant = (id, usage, { model = 'claude-opus-5-5', content = [], at = ag
   cwd: 'C:/work/acme/app',
   message: { id, model, usage, content },
 });
+const noConfig = () => ({ ...process.env, SWF_CONFIG: join(work, 'no-config.json') });
 const toolUse = (id, name, input) => ({ type: 'tool_use', id, name, input });
 const toolResult = (id, text, isError = false) => ({
   type: 'user',
@@ -90,11 +91,13 @@ const PINNED = {
   'claude-mythos-5-1': 92.75,
   'claude-fable-5': 93.5,
   'claude-mythos-5': 93.5,
+  'claude-opus-5-6': 37.2,
   'claude-opus-5-5': 37.2,
   'claude-opus-5': 46.75,
   'claude-opus-4-8': 46.75,
   'claude-opus-4-7': 46.75,
   'claude-opus-4-6': 46.75,
+  'claude-sonnet-5-6': 18.6,
   'claude-sonnet-5-5': 18.6,
   'claude-sonnet-5': 18.7,
   'claude-sonnet-4-6': 28.05,
@@ -163,6 +166,20 @@ test('a model with no price is reported as unpriced, and a zero-token placeholde
   assert.deepEqual(result.unpriced, { 'claude-future-9': 1 });
   assert.equal(result.dollars, 4);
   assert.match(renderMarkdown(result), /Not priced \(no row in PRICES in swf-usage-scan\.mjs\): claude-future-9 1 calls\./);
+});
+
+test('the headline names each unpriced model with its share of weighted tokens, the largest first', async () => {
+  transcript('work-a/s1.jsonl', [
+    assistant('m1', { input_tokens: 1000 }, { model: 'claude-future-8' }),
+    assistant('m2', { input_tokens: 300_000 }, { model: 'claude-future-9' }),
+    assistant('m3', { input_tokens: 699_000 }, { model: 'claude-opus-5-6' }),
+  ]);
+  const result = await scanUsage({ projectsDir: projects, hours: 24 });
+  assert.equal(result.dollars, 2.796);
+  assert.match(
+    renderMarkdown(result).split('\n')[0],
+    /\(1\.0M weighted tokens\); no price for claude-future-9 \(30% of weighted tokens\), claude-future-8 \(<1% of weighted tokens\)$/,
+  );
 });
 
 test('a session with unpriced calls stays in the table and its waste signals below the top rows', async () => {
@@ -278,7 +295,7 @@ test('a missing projects folder gives an empty scan, not a crash', async () => {
 test('the CLI writes <local date>.json into --out and prints the table', async () => {
   transcript('work-a/s1.jsonl', [assistant('m1', { input_tokens: 5000 })]);
   const out = join(work, 'out');
-  const run = runScript(SCRIPT, ['--projects', projects, '--out', out, '--hours', '12']);
+  const run = runScript(SCRIPT, ['--projects', projects, '--out', out, '--hours', '12'], { env: noConfig() });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /last 12h: 1 sessions/);
   const file = join(out, `${localDate(new Date())}.json`);
@@ -297,6 +314,98 @@ test('a main transcript joins its subagents by file name, whatever session id it
   transcript('work-a/s1/subagents/agent-1.jsonl', [assistant('a1', { input_tokens: 1000 }, { session: 'starter-session' })]);
   const { groups } = await scanUsage({ projectsDir: projects, hours: 24 });
   assert.deepEqual(groups.map((g) => [g.key, g.subagentCount, g.weighted]), [['work-a/s1', 1, 2000]]);
+});
+
+const counted = ({ groups }) => Object.fromEntries(groups.map((g) => [g.sessionId, g.calls]));
+// Both read orders: which transcript keeps a shared call must not depend on it.
+async function scanBothWays(...rels) {
+  const files = rels.map((rel) => join(projects, rel));
+  const [result, reversed] = [
+    await scanUsage({ projectsDir: projects, hours: 24, files }),
+    await scanUsage({ projectsDir: projects, hours: 24, files: files.toReversed() }),
+  ];
+  assert.deepEqual(counted(reversed), counted(result));
+  assert.equal(reversed.total, result.total);
+  assert.equal(reversed.dollars, result.dollars);
+  assert.deepEqual(reversed.bigOutputs, result.bigOutputs);
+  return result;
+}
+
+const K100 = { input_tokens: 100_000 };
+
+test('a call a fork copied from its parent counts once, under the parent', async () => {
+  const read = { content: [toolUse('t1', 'Read', { file_path: 'a' })] };
+  const history = [assistant('p1', K100, { session: 'parent', ...read }), toolResult('t1', 'x'.repeat(40_000), true), assistant('p2', K100, { session: 'parent' })];
+  transcript('work-a/fork.jsonl', [...history, assistant('f1', K100, { session: 'fork' })]);
+  transcript('work-a/parent.jsonl', [...history, assistant('p3', K100, { session: 'parent' })]);
+
+  const result = await scanBothWays('work-a/fork.jsonl', 'work-a/parent.jsonl');
+  assert.deepEqual(counted(result), { parent: 3, fork: 1 });
+  assert.equal(result.total, 400_000);
+  assert.equal(result.dollars, 1.6);
+  assert.equal(result.models['claude-opus-5-5'].calls, 4);
+  const fork = result.groups.find((g) => g.sessionId === 'fork');
+  assert.equal(fork.toolErrors, 0);
+  assert.deepEqual(fork.main.toolCalls, {});
+  assert.deepEqual(fork.main.bigResults, []);
+  assert.equal(fork.main.floor, null);
+  // One result: written to the cache once by p2, then read back by p3 and by f1, whose context still holds it.
+  assert.deepEqual(result.bigOutputs.patterns, [{ pattern: 'Read, whole file', results: 1, chars: 40_000, dollars: 0.054 }]);
+});
+
+test("a fork whose entries carry its own session id is told by the parent's id in requestSessionId", async () => {
+  transcript('work-a/a-fork.jsonl', [{ ...assistant('p1', K100, { session: 'a-fork' }), requestSessionId: 'parent' }, assistant('f1', K100, { session: 'a-fork' })]);
+  transcript('work-a/parent.jsonl', [assistant('p1', K100, { session: 'parent' })]);
+  assert.deepEqual(counted(await scanBothWays('work-a/a-fork.jsonl', 'work-a/parent.jsonl')), { parent: 1, 'a-fork': 1 });
+});
+
+test('a fork that names no parent is told by its younger file', async () => {
+  transcript('work-a/parent.jsonl', [assistant('p1', K100, { session: 'parent' })]);
+  await new Promise((done) => setTimeout(done, 50));
+  transcript('work-a/a-fork.jsonl', [assistant('p1', K100, { session: 'a-fork' }), assistant('f1', K100, { session: 'a-fork' })]);
+  assert.deepEqual(counted(await scanBothWays('work-a/a-fork.jsonl', 'work-a/parent.jsonl')), { parent: 1, 'a-fork': 1 });
+});
+
+test("a fork's copies of its parent's subagents count once, in the parent; a session left with no call of its own is not listed", async () => {
+  const agent = [assistant('a1', K100, { session: 'parent' })];
+  const main = [assistant('p1', K100, { session: 'parent' })];
+  transcript('work-a/fork.jsonl', main);
+  transcript('work-a/fork/subagents/agent-1.jsonl', agent);
+  transcript('work-a/parent.jsonl', main);
+  transcript('work-a/parent/subagents/agent-1.jsonl', agent);
+  const result = await scanBothWays('work-a/fork.jsonl', 'work-a/fork/subagents/agent-1.jsonl', 'work-a/parent.jsonl', 'work-a/parent/subagents/agent-1.jsonl');
+  assert.deepEqual(result.groups.map((g) => [g.sessionId, g.calls, g.subagentCount]), [['parent', 2, 1]]);
+});
+
+test("a forked subagent's copies count once, in the main transcript, or in one agent when that holds none", async () => {
+  transcript('work-a/s1/subagents/agent-1.jsonl', [assistant('m1', K100), assistant('x1', K100), assistant('a1', K100)]);
+  transcript('work-a/s1/subagents/agent-2.jsonl', [assistant('m1', K100), assistant('x1', K100), assistant('a2', K100)]);
+  transcript('work-a/s1.jsonl', [assistant('m1', K100)]);
+  const { groups } = await scanBothWays('work-a/s1/subagents/agent-1.jsonl', 'work-a/s1/subagents/agent-2.jsonl', 'work-a/s1.jsonl');
+  assert.deepEqual(groups.map((g) => [g.calls, g.main.calls, g.subagentWeighted]), [[4, 1, 300_000]]);
+});
+
+test("two forks of a parent whose transcript is gone keep one copy of its calls between them", async () => {
+  transcript('work-a/f1.jsonl', [assistant('p1', K100, { session: 'parent' }), assistant('a1', K100, { session: 'f1' })]);
+  transcript('work-a/f2.jsonl', [assistant('p1', K100, { session: 'parent' }), assistant('b1', K100, { session: 'f2' })]);
+  const result = await scanBothWays('work-a/f1.jsonl', 'work-a/f2.jsonl');
+  assert.equal(result.total, 300_000);
+});
+
+test("with the parent's transcript gone, a copy whose usage was zeroed gives way to one that kept it", async () => {
+  const zeroed = { input_tokens: 0, output_tokens: 0 };
+  transcript('work-a/f1.jsonl', [assistant('p1', zeroed, { session: 'parent' }), assistant('a1', K100, { session: 'f1' })]);
+  await new Promise((done) => setTimeout(done, 50));
+  transcript('work-a/f2.jsonl', [assistant('p1', K100, { session: 'parent' }), assistant('b1', K100, { session: 'f2' })]);
+  const result = await scanBothWays('work-a/f1.jsonl', 'work-a/f2.jsonl');
+  assert.deepEqual(counted(result), { f1: 1, f2: 2 });
+  assert.equal(result.total, 300_000);
+});
+
+test("a parent's calls from before the window stay out of its fork too", async () => {
+  transcript('work-a/fork.jsonl', [assistant('p1', K100, { session: 'parent', at: ago(30) }), assistant('f1', K100, { session: 'fork' })]);
+  const result = await scanUsage({ projectsDir: projects, hours: 24 });
+  assert.deepEqual(counted(result), { fork: 1 });
 });
 
 test('a transcript that vanishes before it is read is counted as skipped, and the rest still scan', async () => {
@@ -465,8 +574,53 @@ test('with no earlier breakdown by source, the trend names no source as grown', 
   const trend = floorTrend(now, [floorOf(90_000)]);
   assert.equal(trend.flagged, true);
   assert.equal(trend.grew, null);
-  const md = renderMarkdown({ hours: 24, dollars: 0, total: 0, unpriced: {}, groups: [], transcriptCount: 0, models: {}, startupFloor: { ...now, sessions: 1, byDay: [], trend }, bigOutputs: { atLeastChars: 10_000, dollars: 0, patterns: [] } });
+  const md = renderMarkdown({ hours: 24, dollars: 0, total: 0, unpriced: {}, groups: [], transcriptCount: 0, models: {}, startupFloor: { ...now, sessions: 1, byDay: [], trend }, bigOutputs: { atLeastChars: 10_000, dollars: 0, patterns: [] }, overCeiling: { tokens: 200_000, source: 'the default', count: 0, sessions: [] } });
   assert.match(md, /\*\*Floor up:\*\* \+7\.0k against the previous 1 days' median \(90k\)\. No earlier breakdown by source to compare\./);
+});
+
+const peakAt = (session, tokens) => transcript(`work-a/${session}.jsonl`, [assistant(`peak-${session}`, { cache_read_input_tokens: tokens }, { session })]);
+
+test('only main sessions that peak above the ceiling are counted, the highest first', async () => {
+  peakAt('at', 300_000);
+  peakAt('over', 300_001);
+  peakAt('far-over', 410_000);
+  transcript('work-a/at/subagents/agent-1.jsonl', [assistant('a1', { cache_read_input_tokens: 500_000 }, { session: 'at' })]);
+
+  const result = await scanUsage({ projectsDir: projects, ceiling: { tokens: 300_000, source: 'maintenance.contextCeiling' } });
+  assert.deepEqual([result.overCeiling.count, result.overCeiling.sessions.map((s) => s.title)], [2, ['far-over', 'over']]);
+  assert.match(renderMarkdown(result), /^Over the context ceiling of 300k \(maintenance\.contextCeiling\): 2 sessions: far-over \(410k\), over \(300k\)\.$/m);
+});
+
+test('the report names the 5 highest sessions over the ceiling and counts the rest', async () => {
+  for (let i = 1; i <= 7; i++) peakAt(`s${i}`, 200_000 + i * 10_000);
+  assert.match(renderMarkdown(await scanUsage({ projectsDir: projects })), /\(the default\): 7 sessions: s7 \(270k\), .*s3 \(230k\), 2 more in the JSON\.$/m);
+});
+
+test('the ceiling is the config key, else the largest auto-compact window set, else 200k', () => {
+  const settings = (value) => writeFileSync(join(work, 'settings.json'), typeof value === 'string' ? value : JSON.stringify(value));
+  const ceiling = (config) => contextCeiling(projects, config).tokens;
+  assert.equal(ceiling(), 200_000);
+  settings({ autoCompactWindow: 250_000 });
+  assert.equal(ceiling(), 250_000);
+  settings({ autoCompactWindow: 250_000, modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 300_000 }, 'claude-haiku-5-5': { effortLevel: 'low' } } });
+  assert.equal(ceiling(), 300_000);
+  assert.equal(ceiling({ maintenance: { contextCeiling: 220_000 } }), 220_000);
+  settings('{ not json');
+  assert.deepEqual(contextCeiling(projects), { tokens: 200_000, source: "the default, since the Claude Code settings couldn't be read" });
+  assert.throws(() => ceiling({ maintenance: { contextCeiling: '300k' } }), /contextCeiling must be a positive number of tokens, not "300k"/);
+});
+
+test('the CLI takes the ceiling from the config, else from the settings beside the projects folder', () => {
+  peakAt('s1', 267_000);
+  const config = join(work, 'config.json');
+  const line = (contextCeiling) => {
+    writeFileSync(config, JSON.stringify({ maintenance: { contextCeiling } }));
+    return runScript(SCRIPT, ['--projects', projects, '--out', join(work, 'out')], { env: { ...process.env, SWF_CONFIG: config } }).stdout;
+  };
+  assert.match(line(300_000), /ceiling of 300k \(maintenance\.contextCeiling\): 0 sessions\./);
+  writeFileSync(join(work, 'settings.json'), JSON.stringify({ modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 260_000 } } }));
+  assert.match(line(undefined), /ceiling of 260k \(autoCompactWindow in the Claude Code settings\): 1 session: s1 \(267k\)\./);
+  assert.match(line(250_000), /ceiling of 250k \(maintenance\.contextCeiling\): 1 session: s1 \(267k\)\./);
 });
 
 test('previous scans are the dated files from the 7 days before today, unreadable ones left out', () => {
@@ -487,7 +641,7 @@ test('the CLI compares the floor with the saved scans in --out and flags a jump'
   mkdirSync(out);
   const yesterday = localDate(new Date(Date.now() - 86_400_000 * 2));
   writeFileSync(join(out, `${yesterday}.json`), JSON.stringify(floorOf(90_000, { 'system prompt': 10_000 })));
-  const run = runScript(SCRIPT, ['--projects', projects, '--out', out]);
+  const run = runScript(SCRIPT, ['--projects', projects, '--out', out], { env: noConfig() });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /\*\*Floor up:\*\* \+10\.0k against the previous 1 days' median \(90k\)\. Grew: skill listing \+\d+\.\dk, tools: built-in \+\d+\.\dk, system prompt \+\d+\.\dk\./);
   const saved = JSON.parse(readFileSync(join(out, `${localDate(new Date())}.json`), 'utf8'));

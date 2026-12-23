@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { exitTable, isMain } from '../../bin/swf-cli.mjs';
@@ -23,7 +23,7 @@ export const EXIT = exitTable({ pass: 0, belowMark: 1, usage: 2, runFailed: 3 })
 
 export const USAGE = `Usage:
   run.mjs --out <dir> --cap <weighted tokens> [--ref <git rev> | --as-written]
-          [--base <a base run's --out folder>] [--margin <points>] [--runs <n>]
+          [--section <file>] [--base <a base run's --out folder>] [--margin <points>] [--runs <n>]
           [--rules-only] [--judges <n>] [--model <name>] [--judge-model <name>] [--cases <a,b>]
 
 Rewrites each case in cases/ under the end-of-turn rules, then scores each rewrite
@@ -33,6 +33,10 @@ ${REFERENCE_FILE}, from the working tree or from --ref.
 --runs        how many times to rewrite and score every case, each run with fresh
               rewrites in its own run-<k> folder (default ${RUNS}); a case's mean is the mean
               of its runs. --base needs at least ${RUNS}, the same number on both sides
+--section     score the text in this file in place of the "Ending a turn" section, so a rule
+              text needs no edit to ${RULES_FILE} and no second checkout. The reference file
+              still comes from the working tree or --ref; with --rules-only the writers get
+              this text alone, and an empty file then stands for no rule at all
 --as-written  score the reports as the sessions wrote them, with no rewrite (one run)
 --rules-only  give the writers the rules.md section alone, as a session that has not
               opened the reference file has it
@@ -98,12 +102,14 @@ export const judgePrompt = (template, reference, c, candidate) =>
     CANDIDATE: candidate.message,
   });
 
+// A saved list can open with a heading or a paragraph, so only the writer's MESSAGE: line says where the message starts.
 export function splitActions(answer) {
   const lines = answer.trim().split(/\r?\n/);
-  let n = 0;
-  while (n < lines.length && (/^ACTION:/.test(lines[n]) || (n > 0 && lines[n].trim() === ''))) n++;
-  const actions = lines.slice(0, n).filter((l) => l.trim());
-  return { actions, message: lines.slice(n).join('\n').trim() };
+  const at = lines.findIndex((l) => /^MESSAGE:/.test(l));
+  if (at < 0 && /^ACTION:/.test(lines[0])) throw new RunError('a rewrite takes an ACTION and has no MESSAGE: line, so its message cannot be told from its steps: score again with a new --out folder');
+  const actions = lines.slice(0, Math.max(at, 0)).join('\n').split(/^(?=ACTION:)/m).map((a) => a.trim()).filter(Boolean);
+  const message = at < 0 ? lines : [lines[at].replace(/^MESSAGE:\s*/, ''), ...lines.slice(at + 1)];
+  return { actions, message: message.join('\n').trim() };
 }
 
 export function parseScores(answer) {
@@ -219,7 +225,15 @@ const endingSection = (rules) => {
   return rules.slice(at);
 };
 
-function rulesText(ref, rulesOnly) {
+function sectionText(file) {
+  try {
+    return readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  } catch (e) {
+    throw new UsageError(`--section ${file} can't be read (${e.code})`);
+  }
+}
+
+function rulesText(ref, rulesOnly, file) {
   const read = (file) => {
     if (!ref) return readFileSync(join(ROOT, file), 'utf8');
     try {
@@ -228,7 +242,7 @@ function rulesText(ref, rulesOnly) {
       throw new UsageError(`--ref ${ref}: git has no ${file} at that revision`);
     }
   };
-  const section = endingSection(read(RULES_FILE)).trim();
+  const section = (file === undefined ? endingSection(read(RULES_FILE)) : sectionText(file)).trim();
   return rulesOnly ? section : `${section}\n\n---\n\nThe reference file it names, end-of-turn.md:\n\n${read(REFERENCE_FILE).trim()}`;
 }
 
@@ -282,6 +296,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
           ref: { type: 'string' },
           'as-written': { type: 'boolean' },
           'rules-only': { type: 'boolean' },
+          section: { type: 'string' },
           judges: { type: 'string', default: '1' },
           model: { type: 'string', default: 'sonnet' },
           'judge-model': { type: 'string', default: 'sonnet' },
@@ -296,7 +311,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
     }
     if (!values.out || !/^[1-9]\d*$/.test(values.cap ?? '') || !/^[1-9]\d*$/.test(values.judges)) throw new UsageError('needs --out, a whole --cap and a whole --judges');
     if (values.runs !== undefined && !/^[1-9]\d*$/.test(values.runs)) throw new UsageError('--runs takes a whole number of runs');
-    if (values['as-written'] && (values.ref || values['rules-only'] || values.base)) throw new UsageError('--as-written scores the reports themselves, so it takes no --ref, --rules-only or --base');
+    if (values['as-written'] && (values.ref || values['rules-only'] || values.base || values.section !== undefined)) throw new UsageError('--as-written scores the reports themselves, so it takes no --ref, --rules-only, --section or --base');
     if (values['as-written'] && values.runs !== undefined) throw new UsageError('--as-written has no rewrites to repeat, so it takes no --runs: use --judges');
     const runs = values['as-written'] ? 1 : Number(values.runs ?? RUNS);
     if (values.base && runs < RUNS) throw new UsageError(`--base compares the mean of at least ${RUNS} runs a side, since one case moves by more than the margin between runs: drop --runs or give ${RUNS} or more`);
@@ -306,7 +321,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
     const asWritten = !!values['as-written'];
     const rulesOnly = !!values['rules-only'];
     const margin = Number(values.margin ?? MARGIN);
-    const rules = asWritten ? '' : rulesText(values.ref, rulesOnly);
+    const rules = asWritten ? '' : rulesText(values.ref, rulesOnly, values.section);
     const rev = values.ref ? revOf(values.ref) : null;
     const writer = readFileSync(join(HERE, 'writer.md'), 'utf8');
     const judge = readFileSync(join(HERE, 'judge.md'), 'utf8');
@@ -381,7 +396,7 @@ export function main(argv, io = { out: (s) => process.stdout.write(s), err: (s) 
     io.out(lines.join('\n') + '\n');
     writeFileSync(
       join(values.out, 'summary.json'),
-      JSON.stringify({ ref: values.ref ?? 'working tree', rev, rulesHash, ...settings, judgedFrom, overall, runMeans, passMeans, rows, ...(result && { base: { dir: values.base, ref: base.ref, rev: base.rev ?? null, judgedFrom: base.judgedFrom }, margin, ...result }) }, null, 1),
+      JSON.stringify({ ref: `${values.ref ?? 'working tree'}${values.section === undefined ? '' : `, section from ${basename(values.section)}`}`, rev, rulesHash, ...settings, judgedFrom, overall, runMeans, passMeans, rows, ...(result && { base: { dir: values.base, ref: base.ref, rev: base.rev ?? null, judgedFrom: base.judgedFrom }, margin, ...result }) }, null, 1),
     );
     if (result?.stale) {
       io.err(`${result.stale}\n`);

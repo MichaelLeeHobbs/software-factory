@@ -44,19 +44,18 @@ This is the method that found the cause on the unmanaged Windows 10 machine:
 
 None of these is a CPU cause, but the same look turns them up:
 
-- **Conflicting policy sources.** Tamper protection logs each write it ignores as event 5013. The same setting toggling every few hours points to an old GPO or management agent conflicting with the MDM policy. Tamper protection holds it, but the setting would take effect if tamper protection were ever turned off. Report it to whoever manages the machine.
 - **Malformed exclusion entries**, such as one with a stray trailing quote, match nothing and are clutter.
 - **Network protection** can block an agent's connectors. That is a policy choice, not a performance issue, but it explains connector failures.
 
 ## Root cause
 
-**`MsMpEng` pays for process launches, not file scans.** On the unmanaged Windows 10 machine a 90 s performance trace attributed about 1.5 s to file scans while `MsMpEng` used about 37 CPU-seconds. Its CPU tracked launches, at 21–33 ms each. The launches were mostly `node`, `conhost`, `bash` and `git`: 66–92 a second during `node --test`, with `conhost` alone about 40% of them.
+**`MsMpEng` pays for process launches, not file scans.** On the unmanaged Windows 10 machine a 90 s performance trace attributed about 1.5 s to file scans while `MsMpEng` used about 37 CPU-seconds. Its CPU tracked launches, at 21–33 ms each. The launches were mostly `node`, `conhost`, `bash` and `git`: 66–92 a second during `node --test`, with `conhost` alone about 40% of them. Dev-folder path exclusions were on at the time, so the file-scan share could be higher on a machine without them.
 
 **On a Defender for Endpoint machine the sensor adds its own cost.** `MsSense` and `SenseNDR` record every process start. On the managed Windows 11 machine, in two samples with the machine 43–55% busy, the sensor used 0.86–0.92 core against 0.52–0.61 core for `MsMpEng`. CPU per launch wasn't measured there.
 
 ## Levers
 
-Start with the narrow ones: fewer launches, then a Dev Drive. They leave every file scanned. A process exclusion is the only lever measured to cut `MsMpEng`'s cost per launch, but it widens exposure the most, so it comes last and is a decision for whoever owns the machine's security.
+Start with the narrow ones: fewer launches, then a Dev Drive. They leave every file scanned. A process exclusion is the only lever measured to cut `MsMpEng`'s cost per launch (with dev-folder path exclusions already on), but it widens exposure the most, so it comes last and is a decision for whoever owns the machine's security.
 
 | Lever | Effect | Security trade-off | Verified |
 |---|---|---|---|
@@ -64,7 +63,7 @@ Start with the narrow ones: fewer launches, then a Dev Drive. They leave every f
 | Dev Drive in performance mode | The main lever for file I/O; nothing per process launch | Low: files are still scanned, just not blocking | In use on the managed Windows 11 machine; no before and after recorded |
 | Load caps (the capacity gate) and stray-process cleanup | Keep Defender's share from stacking onto a saturated machine; orphaned node trees stop churning files | None | Not tested |
 | For scheduled scans: a CPU cap (`AvgCPULoadFactor`), low CPU priority, idle-only at night | Keeps them out of working hours | Low | Not tested |
-| Process exclusions for `node.exe`, `git`, `bash` and `conhost.exe` | Cut `MsMpEng`'s cost per launch; nothing for the sensor | **Highest**: see below | On the unmanaged Windows 10 machine: 21–33 ms per launch down to 8–9 ms with node, git and bash, and to 2.5–5 ms with `conhost.exe` added |
+| Process exclusions for `node.exe`, `git`, `bash` and `conhost.exe` | Cut `MsMpEng`'s cost per launch; nothing for the sensor | **Highest**: see below | On the unmanaged Windows 10 machine: 21–33 ms per launch down to 8–9 ms with node, git and bash, and to 2.5–5 ms with `conhost.exe` added. Dev-folder path exclusions were on throughout |
 
 ### What a process exclusion gives up
 
@@ -87,13 +86,16 @@ Don't add exclusions for `node_modules`, worktrees, `.git`, `~/.claude`, Temp, t
 
 ## What didn't help
 
-- **Path exclusions** didn't cut the cost on the unmanaged Windows 10 machine: the cost is per launch, not per file. Path and extension exclusions for dev folders also hide the tree from on-access scanning, so avoid both.
+- **Path exclusions for the Git and nodejs install folders** gave no improvement on the unmanaged Windows 10 machine. That is all the test covered: broad dev-folder path exclusions and the node, git and bash process exclusions were already on.
+- **Path exclusions for dev folders** haven't been shown to help or not: their effect per launch is unmeasured. Removing them later, with the process exclusions on, went with a rise of about 0.1 core in `MsMpEng` once settled, under ordinary work rather than a controlled load. Path and extension exclusions for dev folders hide the tree from on-access scanning, so avoid both on security grounds.
 - **Antivirus exclusions of any kind, for the sensor.** They don't affect `MsSense`. Only fewer launches, or a sensor-side setting by the endpoint admin, would.
 - **Dev Drive performance mode, for launch cost.** It speeds up file I/O only.
 - **Looking at cloud protection.** On the managed Windows 11 machine every cloud lookup in about 36 h was for Defender's own signature data, none for dev files, so it added no build latency.
 
 ## Open questions
 
+- What does a launch cost with no exclusions at all? A true no-exclusions baseline was never measured: the 21–33 ms figure had dev-folder path exclusions on.
+- What do dev-folder path exclusions save under a controlled load?
 - Does Defender match a process exclusion through an nvm symlink? Node often runs through the link while the exclusion names the target path. Unverified; a performance recording settles it.
 - What do the remaining 2.5–5 ms or so per launch consist of?
 - Do the results hold on other Defender versions?
@@ -107,12 +109,26 @@ Don't add exclusions for `node_modules`, worktrees, `.git`, `~/.claude`, Temp, t
 - 90 s performance trace: about 1.5 s of file scans, about 37 CPU-seconds used by `MsMpEng`.
 - Launches: 66–92 a second during `node --test`, mostly `node`, `conhost`, `bash` and `git`; `conhost` alone about 40%.
 
-| Exclusions | `MsMpEng` CPU per launch |
+| Exclusions, on top of the dev-folder path exclusions | `MsMpEng` CPU per launch |
 |---|---|
-| None | 21–33 ms |
-| Paths | No improvement |
+| None added | 21–33 ms |
+| Paths: the Git and nodejs install folders only, with the node, git and bash process exclusions already on | No improvement |
 | Processes: node, git, bash | 8–9 ms |
 | Processes: node, git, bash, `conhost.exe` | 2.5–5 ms |
+
+Corrected 2026-12-22: the first two rows read "None" and "Paths". Defender's change log (event 5007) shows path exclusions for the folder holding the repos, the Claude temp folder, `~/.claude` and the nvm folder added months earlier and none removed. It also shows the install-folder paths going in about 6 minutes after the node, git and bash process exclusions and coming out about 2 minutes later. So no row is a no-exclusions baseline, and the install-folder paths were tried with those process exclusions already on ([#387](https://github.com/MichaelLeeHobbs/software-factory/issues/387)).
+
+### 2026-12-21: unmanaged Windows 10, dev-folder path exclusions removed
+
+The same machine. The live list, read as admin, still held the broad dev-folder path exclusions, 43 of them. They were removed; the node, git, bash and conhost process exclusions stayed.
+
+| When | `MsMpEng`, % of one core | Machine busy |
+|---|---|---|
+| Before (3 samples of 5 s) | 6.5–13.4, mean 9.8 | about 85% |
+| First minute after (6 samples of 10 s) | 13.6–145.4 | 86–91% |
+| 5–8 minutes after (18 samples of 10 s) | 6.9–30.6, mean 19.3 | mean 73% |
+
+Ordinary work, not a controlled load, and launches weren't counted, so this gives no per-launch figure.
 
 ### 2026-12-16: managed Windows 11
 
@@ -120,5 +136,4 @@ Don't add exclusions for `node_modules`, worktrees, `.git`, `~/.claude`, Temp, t
 
 - Two samples, machine 43–55% busy: `MsSense` 0.86–0.92 core, `MsMpEng` 0.52–0.61 core.
 - Cloud lookups (event 2010) over about 36 h: all for Defender's own signature data.
-- Ignored policy writes (event 5013): about 42 in 36 h, toggling one protection setting every 3–4 hours.
 - Network protection blocked an agent's cloud-storage connector.

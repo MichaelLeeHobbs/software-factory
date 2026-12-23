@@ -25,8 +25,9 @@ function startThread(script, args, { env = process.env, input = '', threadChildr
 // spawnSync(process.execPath, [script, ...args], { env, cwd, input, encoding: 'utf8' }) without the process: the script
 // runs whole, its isMain block included, in a worker thread. On Windows the virus scanner inspects every process
 // launch, and the suite made thousands (#271). With `threadChildren`, node scripts this script starts run in threads
-// too, without the cwd and timeout it gives them. A thread can't show signals, a child that inherits stdio, TZ from
-// `env`, process.chdir() or fs.writeSync(1): spawn those for real.
+// too, without the cwd and timeout it gives them. The fake twg gets no thread: it answers in the script's own, one
+// call at a time in the order they were started. A thread can't show signals, a child that inherits stdio, TZ from
+// `env`, process.chdir(), fs.writeSync(1), or twg calls that overlap or finish out of order: spawn those for real.
 //
 // The first run of each script in a test file is a real process, so every script is still proven as one. A test that
 // passes alone and fails in its file, or the reverse, may have found a difference between the two: SWF_TEST_SPAWN=1
@@ -60,8 +61,21 @@ export function runScript(script, args = [], { cwd, timeout = 120_000, ...option
   }
 }
 
-// The same for spawn(): a ChildProcess's streams, `close` and kill(), for a script that reads all its input first.
+// The same for spawn(): a script in a thread of its own.
 export function spawnScript(script, args, options) {
+  return standInChild(async (input, onKill) => {
+    const { worker, port } = startThread(script, args, { ...options, input, child: true });
+    onKill(() => worker.terminate());
+    await once(worker, 'exit');
+    const result = receiveMessageOnPort(port)?.message ?? { status: null, stdout: '', stderr: '' };
+    port.close();
+    return result;
+  });
+}
+
+// A ChildProcess's streams, `close` and kill(), for something that reads all its input first. `run` gives the answer,
+// and may say through `onKill` how to stop early.
+export function standInChild(run) {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
   let killed = false;
   let stop = () => {};
@@ -82,12 +96,7 @@ export function spawnScript(script, args, options) {
   };
   buffer(child.stdin).then(async (input) => {
     if (killed) return finish({ status: null, stdout: '', stderr: '' });
-    const { worker, port } = startThread(script, args, { ...options, input, child: true });
-    stop = () => worker.terminate();
-    await once(worker, 'exit');
-    const result = receiveMessageOnPort(port)?.message ?? { status: null, stdout: '', stderr: '' };
-    port.close();
-    finish(result);
+    finish(await run(input, (how) => (stop = how)));
   });
   return child;
 }

@@ -22,6 +22,7 @@ Card steps are done **with the verbs** (`swf:verbs`): never call a tracker CLI o
 - If the work belongs to a repo the session isn't in, move to it first.
 - Read the profile: do Step 0 in [swf:verbs](../verbs/SKILL.md#step-0-read-the-profile).
 - Run the [conventions pass](../debate-plan/references/conventions-pass.md) for every repo the idea touches. A project copy of `shape-plan` wins over this file.
+- Read the [vision](../vision/references/reading.md) of each of those repos: it settles what it directly answers.
 
 ## 1. Listen, then play it back
 
@@ -37,9 +38,9 @@ Before proposing anything, read what exists in the code and say back, in a few l
 - **Its homework is done.** Read `idea.md` and the `brainstorming.md` beside it first, and treat the cards, code and research they cite as read. Re-fetch only what changed since its last commit (`git log --since=<that date> -- <paths it cites>`, a card's updated date). Its problem, goal, scope, systems and "must stay true" are agreed: build on them, and reopen one only with a reason the human hears. Its "for shape-plan" questions and the brainstorming's **For shape-plan** notes are where you start.
 - Once the cards are filed, set its status line to `handed off <date> to <card key>`, commit and push.
 
-The human's vision drives the design. When they explain how they see it ("the worker handles the parsing, the app only gets JSON"), restate it as rules and check every later idea against them.
+The human's own picture of it drives the design. When they explain how they see it ("the worker handles the parsing, the app only gets JSON"), restate it as rules and check every later idea against them.
 
-**Horizon.** Before scoping, say in two lines who will use this in a year or two and where that comes from: a formed idea's `idea.md`, the card's context, the product direction (the [systems map](../form-idea/references/systems-map.md), when there is one), or what it replaces. The example or customer that started the request is the first case, not the boundary, unless the human says so. Unknown: ask, as your first question.
+**Horizon.** Before scoping, say in two lines who will use this in a year or two and where that comes from: a formed idea's `idea.md`, the card's context, the product direction (the [vision](../vision/references/reading.md), then the [systems map](../form-idea/references/systems-map.md), when there is one), or what it replaces. The example or customer that started the request is the first case, not the boundary, unless the human says so. Unknown: ask, as your first question.
 
 **Premises.** Ask for them with the Horizon, before round 1's draft and before any debate-plan panel runs: the real actors (who holds each job, what they may and must never do), the product direction, and what this replaces. Tag each by where it came from: `from the human (<date>)`, `from docs`, `from code`, or `assumed`. Who does a job is a fact about people: a `checked` claim about it cites the human or a doc (a user story, a runbook), never code alone, since seeded roles and permission names show what the code allows, not who does the work. A premise the human doesn't know becomes a question on the plan, not a blocker. They are the overview page's [premises](../plan-overview/SKILL.md#what-each-section-holds).
 
@@ -62,7 +63,7 @@ Once the plan needs more than one card, end each round that changed it by runnin
 ## 3. Bring in other skills when they earn it
 
 - **`swf:thinking`** when the option space is open (brainstorm mode) or one either/or is expensive to get wrong (steelman mode).
-- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the draft's **Request** and the vision rules, the Horizon lines, the premises with their tags and the conventions sheet word for word, and the overview page's link, or say there is none yet. Bring its report back in the short-loop shape; the full report stays in the draft, with the page's link it hands back.
+- **`swf:debate-plan`** for large or risky work: a new system, a major overhaul, permissions or sensitive data, data integrity, a screen people work in all day. Say in one line that you're sending it to debate and at which depth: `standard` or `critical`, its only two. Hand it the draft's **Request** and the rules you restated from the human's picture, the repo's vision, the Horizon lines, the premises with their tags and the conventions sheet word for word, and the overview page's link, or say there is none yet. Bring its report back in the short-loop shape; the full report stays in the draft, with the page's link it hands back.
 - **`swf:explore`** when the goal is a number and the path to it is unknown ("cut load time 80%", "halve the test suite"): the plan becomes an explore card, and the distill cards come later. Steps 5 to 7 then take the [explore branch](#explore-card-instead).
 - **Project skills for grounding:** the UI, route, schema or worker skill tells you what is cheap and what is expensive here. Read them before sizing.
 - **`swf:triage-card`** for existing cards the idea touches: fold them in, supersede them or leave them, and say which.
@@ -73,7 +74,7 @@ Research subagents that make no edits run as `Explore` or on the `triage` job's 
 
 Loop until:
 
-- every decision has an answer (the human's, or an accepted default), asked one per reply from a prewritten list whose premises you checked ([references/decisions.md](references/decisions.md)); debate-plan's decisions join that list;
+- every decision has an answer (the human's, an accepted default, or settled by the vision), the open ones asked one per reply from a prewritten list whose premises you checked ([references/decisions.md](references/decisions.md)); debate-plan's decisions join that list;
 - each slice has a clear owner area, so slices in the same wave don't touch the same files;
 - you've re-checked the plan's key facts against the code;
 - a plan with a screen has a **sign-off list** the human agrees to: the tasks they'll do by hand to accept it, in their words, with click counts where they matter. For a replacement it covers every job in the inventory. There is no late "parity" slice.
@@ -95,6 +96,8 @@ Then update the [overview page](../plan-overview/SKILL.md), when there is one.
 ## 5. Confirm the cards before filing
 
 Show the pre-mortem's reasons first, one line each with its change or check. When reason one is size, show the smaller version beside the plan: the cards of each, what the smaller one leaves out, and your pick with its why. The human picks; "use defaults" takes your pick. If they pick the smaller one, cut the draft and the page to it before filing.
+
+Then list what the vision settled, one `Settled by the vision:` line each ([the form](../vision/references/reading.md#settle-what-it-directly-answers)).
 
 Show the card plan in one short block: **one card** when the work fits one branch, otherwise **an epic plus child cards** in build order, with waves, each naming its repo and what it owns; plus any follow-up cards the human asked to keep, with where they sit. File on the human's yes; "use defaults" is a yes.
 
@@ -119,7 +122,7 @@ When the plan is an explore (step 3), file **one card** and no children. Its des
 
 ## Report
 
-Under **Done** (`swf:where-we-stand`'s `references/end-of-turn.md`; an ask the build waits on goes above it, under **Waiting on you**): the plan in two or three lines; the epic as a link with its key and title, and how many children it lists in build order; the overview page as a link, when there is one; where the decisions are recorded. A single card is its own link. Leave out the children's titles, how the plan was researched and how it was filed.
+Under **Done** (`swf:where-we-stand`'s `references/end-of-turn.md`; an ask the build waits on goes last, under **Waiting on you**): the plan in two or three lines; the epic as a link with its key and title, and how many children it lists in build order; the overview page as a link, when there is one; where the decisions are recorded. A single card is its own link. Leave out the children's titles, how the plan was researched and how it was filed.
 
 ## Check
 
