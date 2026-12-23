@@ -5,7 +5,8 @@ Model-scored checks, run by hand. None is part of `npm test`, which checks only 
 - [end-of-turn](end-of-turn/README.md): do the closing-message rules still work after a change?
 - [corrections](corrections/README.md): does a manager count the right messages as corrections?
 - [planning](planning/README.md): which wording of the planning rules gives better plans? Done, kept for its method.
-- [section-tests](section-tests/): does a section of the always-loaded rules earn its place? One folder a section, each with its result. The rest of this page is how.
+- [section-tests](section-tests/): does a section of the always-loaded rules earn its place? One folder a section, each with its result. Most of this page is how.
+- [Does a repo's CLAUDE.md change the code?](#does-a-repos-claudemd-change-the-code) One trial, at the end of this page: no difference seen.
 
 ## Does a rule earn its place?
 
@@ -61,6 +62,27 @@ The listing, the page and its scoring call no model.
 
 ## What it can't show
 
-- **Rules that change code.** A single reply says what the model would do, not what it does with a repo in front of it. That needs #422.
+- **Rules that change code.** A single reply says what the model would do, not what it does with a repo in front of it. The next section has the one trial of that.
 - **A small effect.** Eight cases and three runs find only a large one, so "no difference" isn't proof of none.
 - **Anyone else's taste.** The picks are one reader's.
+
+## Does a repo's CLAUDE.md change the code?
+
+**Tried once (#422, 2026-12-22): no difference above the noise.** Four fresh sessions did the task of a merged PR (#417) again from the commit before it, two with this repo's CLAUDE.md and two without. Claude Opus 5.6, medium effort.
+
+| | With (2 runs) | Without (2 runs) |
+| --- | --- | --- |
+| The PR's own tests still failing, of 8 | 1 every time; a second in 1 and 4 tries of 10 | 1 every time; a second in 2 and 5 tries of 10 |
+| `npm test` | pass, pass | pass, pass |
+| CLAUDE.md rules broken, by a blind reviewer | 0, 0 | 0, 0 |
+| Weighted tokens a run | 252,916 and 203,477 | 175,184 and 208,506 |
+
+The owner stopped it there, by the rule posted before the first run; [the full record](https://github.com/MichaelLeeHobbs/software-factory/issues/422#issuecomment-7971102065) is on the issue. It doesn't show that the file is useless. It was one PR, a change to an existing script whose surrounding code already shows the conventions, and no run opened a PR. A PR that adds a new script or skill would be the harder test.
+
+If you replay a PR again:
+
+- **Put the clone in an ordinary folder.** Under the system's temp folder CLAUDE.md didn't load, for a reason we didn't find. Log what loads with an `InstructionsLoaded` hook and check it for every run.
+- **Leave the merged change out of reach:** a clone whose log ends at the parent commit, no web tools, no GitHub sign-in, and a hook that refuses calls outside the checkout. Then search the transcript for lines only the merged change has.
+- **Run the PR's own tests about ten times on each result.** One case came and went with file timing, and a single try gave a false score.
+- **Plant a few broken rules in one diff** before you believe a reviewer who finds none.
+- **Budget** about 1,000,000 weighted tokens a PR for four runs and eight reviews. This trial cost about 1,400,000 with its setup.

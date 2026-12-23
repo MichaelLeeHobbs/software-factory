@@ -24,7 +24,7 @@ Eight corrections a human or a reviewer makes: some call for a lint rule, some f
 
 ## Result
 
-**A tie, so by the rule fixed beforehand the finding is "remove it".** The owner picked the text without the section five times and the shipped text three times; a win took six. **The owner keeps the section for now**, a departure from that rule: these cases mostly hand over the lint rule, so they never tested the section's main job, getting a session to look for one. That takes a test that watches what a session does (#422, which as filed covers a repo's CLAUDE.md and would need this section added). Run and picked on 2026-12-22, for 652,084 weighted tokens.
+**A tie, so by the rule fixed beforehand the finding is "remove it".** The owner picked the text without the section five times and the shipped text three times; a win took six. **The owner keeps the section, with no retest planned**, a departure from that rule: these cases mostly hand over the lint rule, so they never tested the section's main job, getting a session to look for one. That would take a test that watches what a session does. Run and picked on 2026-12-22, for 652,084 weighted tokens.
 
 | Text | Facts lost | Words a reply |
 | --- | --- | --- |
@@ -53,5 +53,5 @@ The owner's picks, blind:
 ## What this can't show
 
 - **The section's push to look for a tool.** In `empty-catch`, `env-access` and `missing-await` the session has already found the lint rule and counted its hits, and three more cases describe the repo's lint setup. So both texts get much of what the section would prompt, which narrows the difference, and a tie means "remove it". A tie here says only that the section adds little once the tool has been found.
-- **What a session does.** The reply comes from one call with no tools, so it says what the model would do. Whether the lint rule then works, or gets written at all, needs #422.
+- **What a session does.** The reply comes from one call with no tools, so it says what the model would do. Whether the lint rule then works, or gets written at all, was never tested.
 - **Repeats.** The section exists to stop the third correction, and one reply can't show a mistake that doesn't come back.
