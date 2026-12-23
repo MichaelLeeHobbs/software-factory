@@ -11,7 +11,7 @@ import { git } from './swf-profile.mjs';
 import { longPath } from './swf-worktree-owners.mjs';
 import { runsLogPath } from './upkeep-plan.mjs';
 import { suiteCases } from './swf-test-delta.mjs';
-import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogHome, entryFolder, mainCheckout, mergeLines, readJsonl, readLines, runTool, scopeUnitProblem, suiteGrowth, suiteGrowthText } from './upkeep-lib.mjs';
+import { CATALOG_KINDS, CatalogHomeError, DUE, SCOPE_UNITS, ToolError, catalogAt, entryFolder, mergeLines, readJsonl, readLines, runTool, scopeUnitProblem, suiteGrowth, suiteGrowthText } from './upkeep-lib.mjs';
 import { checkRecords, recordProblems } from './upkeep-records.mjs';
 
 // 2 is a refusal: a bad argument (runTool's ToolError) or a scope, decision or staged record it won't act on.
@@ -249,20 +249,25 @@ function fileOf(bytes, name, empty) {
   return body;
 }
 
-function home(root, run) {
+// Each command asks this once: see catalogAt.
+function catalogOf(root) {
   try {
-    const { home: dir, shared } = catalogHome(root);
-    if (run.kind === 'ledger') return { path: join(dir, 'ledger.jsonl'), shared };
-    const folder = run.entry ? entryFolder(root, run.entry, run.pkg) : dir;
-    const path = join(folder, run.kind === 'settled' ? 'settled.jsonl' : run.file);
-    const inHome = relative(dir, path);
-    if (!inHome || inHome === '..' || inHome.startsWith(`..${sep}`) || isAbsolute(inHome)) throw new ToolError(0, 'usage');
-    return { path, shared };
+    return catalogAt(root);
   } catch (e) {
     if (!(e instanceof CatalogHomeError)) throw e;
     process.stderr.write(`${e.message}\n`);
     throw new ToolError(0, 'two_homes');
   }
+}
+
+function home(run, catalog) {
+  const { home: dir, shared } = catalog;
+  if (run.kind === 'ledger') return { path: join(dir, 'ledger.jsonl'), shared };
+  const folder = run.entry ? entryFolder(run.root, run.entry, run.pkg, { catalog }) : dir;
+  const path = join(folder, run.kind === 'settled' ? 'settled.jsonl' : run.file);
+  const inHome = relative(dir, path);
+  if (!inHome || inHome === '..' || inHome.startsWith(`..${sep}`) || isAbsolute(inHome)) throw new ToolError(0, 'usage');
+  return { path, shared };
 }
 
 const newlines = (bytes) => bytes.reduce((n, b) => n + (b === 0x0a ? 1 : 0), 0);
@@ -289,9 +294,9 @@ function lineFor(parsed, stdin) {
   return text;
 }
 
-function append(parsed, stdin) {
+function append(parsed, stdin, catalog) {
   const text = lineFor(parsed, stdin);
-  const { path, shared } = home(parsed.root, parsed);
+  const { path, shared } = home(parsed, catalog ?? catalogOf(parsed.root));
   mkdirSync(dirname(path), { recursive: true });
   const before = existsSync(path) ? readFileSync(path) : Buffer.alloc(0);
   const add = Buffer.from(`${before.length && before.at(-1) !== 0x0a ? '\n' : ''}${text}\n`);
@@ -340,9 +345,9 @@ function logRun(root, rec) {
   }
 }
 
-function write(parsed, stdin) {
+function write(parsed, stdin, catalog) {
   const input = fileOf(stdin, parsed.file, parsed.empty);
-  const { path, shared } = home(parsed.root, parsed);
+  const { path, shared } = home(parsed, catalog ?? catalogOf(parsed.root));
   const body = parsed.merge ? Buffer.from(mergeLines(path, input.toString('utf8').split('\n')).map((l) => `${l}\n`).join('')) : input;
   mkdirSync(dirname(path), { recursive: true });
   replaceFile(path, body);
@@ -364,7 +369,7 @@ const hasSetting = (rec) => ['rule', 'lint', 'reason'].some((k) => typeof rec[k]
 
 // Whether the unit is due again: LEDGER.md "Due", read from the latest ledger line for the entry and scope.
 // Null when the gate does not apply (evidence `none`, or an entry survey.md doesn't list).
-export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.now() }) {
+export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.now(), catalog }) {
   const rule = DUE[entry];
   if (!rule || rule.evidence === 'none') return null;
   const threshold = dueOverride ?? rule.due;
@@ -381,7 +386,7 @@ export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.no
   const commit = typeof last.commit === 'string' ? last.commit : 'none';
   if (commit === 'none' || commit.endsWith('+dirty')) return { due: true, why: `the last run's commit is ${commit}` };
   if (typeof last.report === 'string') {
-    const repo = catalogHome(root).shared ? (mainCheckout(root) ?? root) : root;
+    const { repo } = catalog ?? catalogAt(root);
     if (!existsSync(resolve(repo, last.report))) return { due: true, why: `the last run's report ${last.report} is missing` };
   }
   if (git(root, ['merge-base', '--is-ancestor', commit, 'HEAD'], { timeout: 10000 }) === null) return { due: true, why: `the last run's commit ${commit.slice(0, 7)} is not an ancestor of HEAD` };
@@ -403,21 +408,14 @@ export function dueReason({ root, entry, pkg, ledger, dueOverride, now = Date.no
 }
 
 function check({ root, entry, pkg, notDue, dueOverride }) {
-  const folder = (() => {
-    try {
-      return entryFolder(root, entry, pkg);
-    } catch (e) {
-      if (!(e instanceof CatalogHomeError)) throw e;
-      process.stderr.write(`${e.message}\n`);
-      throw new ToolError(0, 'two_homes');
-    }
-  })();
+  const catalog = catalogOf(root);
+  const folder = entryFolder(root, entry, pkg, { catalog });
   const open = openDecisions(readObjects(join(folder, 'settled.jsonl')));
   if (open.length) {
     process.stderr.write(`${open.length} open decision${open.length === 1 ? '' : 's'} in ${join(folder, 'settled.jsonl')}: settle each before the next run (SKILL.md R12 step 4):\n${open.map((d) => `  ${d}\n`).join('')}`);
     throw new ToolError(0, 'unsettled');
   }
-  const gate = dueReason({ root, entry, pkg, ledger: readObjects(join(catalogHome(root).home, 'ledger.jsonl')), dueOverride });
+  const gate = dueReason({ root, entry, pkg, ledger: readObjects(join(catalog.home, 'ledger.jsonl')), dueOverride, catalog });
   if (gate && !gate.due && !notDue) {
     process.stderr.write(`${entry} at ${pkg} is not due: ${gate.why}. Run it anyway only on the owner's yes, with --not-due.\n`);
     throw new ToolError(0, 'not_due');
@@ -494,7 +492,7 @@ function readStaged(root, dirs) {
   return { steps, canaries };
 }
 
-const repoPath = (root, path, shared) => relative(shared ? (mainCheckout(root) ?? root) : root, path).split(sep).join('/');
+const repoPath = (path, { repo }) => relative(repo, path).split(sep).join('/');
 
 const numberedLines = (path) =>
   existsSync(path)
@@ -515,19 +513,19 @@ function landedLines(path, texts) {
 }
 
 // One staged step, unless an earlier try landed it. `landed` holds, by path, what gives a staged line's number if it did.
-function replay(parsed, input, landed) {
-  const { path, shared } = home(parsed.root, parsed);
+function replay(parsed, input, landed, catalog) {
+  const { path, shared } = home(parsed, catalog);
   if (parsed.kind === 'write') {
     // A merge keeps what an earlier try appended but sorts it, so the file's end no longer shows it. Any other write
     // replaces it, so the lines staged after must land again.
     const kept = new Set(parsed.merge ? numberedLines(path).map((l) => l.text) : []);
     landed.set(path, (text) => (kept.has(text) ? numberOf(path, text) : undefined));
-    return write(parsed, input);
+    return write(parsed, input, catalog);
   }
   const text = lineFor(parsed, input);
   // A run's ledger line carries its `at`, so the same text is the same run, wherever it stands in a shared ledger.
   const line = parsed.kind === 'ledger' ? numberOf(path, text) : landed.get(path)?.(text);
-  if (line === undefined) return append(parsed, input);
+  if (line === undefined) return append(parsed, input, catalog);
   // The earlier try may have died between the ledger line and the run log.
   const logged = parsed.kind === 'ledger' ? logRun(parsed.root, JSON.parse(text)) : [];
   return { records: [{ t: 'already_there', path, line, shared }, ...logged], exit: EXIT.ok };
@@ -535,12 +533,13 @@ function replay(parsed, input, landed) {
 
 function apply({ root, from }) {
   const { steps, canaries } = readStaged(root, from);
+  const catalog = catalogOf(root);
   const staged = new Map();
   const appends = new Map();
   const lines = [];
   for (const { parsed, input } of steps) {
-    const { path, shared } = home(root, parsed);
-    const at = repoPath(root, path, shared);
+    const { path } = home(parsed, catalog);
+    const at = repoPath(path, catalog);
     if (parsed.kind === 'ledger') lines.push(lineFor(parsed, input));
     else if (parsed.kind === 'write') staged.set(at, `${parsed.merge ? (staged.get(at) ?? '') : ''}${fileOf(input, parsed.file, parsed.empty).toString('utf8')}`);
     else {
@@ -551,12 +550,10 @@ function apply({ root, from }) {
   }
   const readFile = (path) => {
     if (staged.has(path)) return staged.get(path);
-    const { shared } = catalogHome(root);
-    const full = resolve(shared ? (mainCheckout(root) ?? root) : root, path);
+    const full = resolve(catalog.repo, path);
     return existsSync(full) ? readFileSync(full, 'utf8') : null;
   };
-  const ledger = home(root, { kind: 'ledger' });
-  const rel = posix.dirname(repoPath(root, ledger.path, ledger.shared));
+  const rel = posix.dirname(repoPath(home({ kind: 'ledger' }, catalog).path, catalog));
   const before = recordProblems({ lines, home: rel, readFile, files: [...staged].map(([path, text]) => ({ path, text })), canaries });
   if (before.length) return { records: [{ t: 'records', base: null, staged: steps.length, problems: before }], exit: EXIT.refused };
   const landed = new Map();
@@ -567,12 +564,12 @@ function apply({ root, from }) {
   const records = [];
   let exit = 0;
   for (const { parsed, input } of steps) {
-    const done = replay(parsed, input, landed);
+    const done = replay(parsed, input, landed, catalog);
     records.push(...done.records);
     exit = Math.max(exit, done.exit);
   }
   // An uncommitted home holds the records with no PR to check (LEDGER.md "Staged, then applied").
-  const after = checkRecords({ root, base: 'HEAD', canaries });
+  const after = checkRecords({ root, base: 'HEAD', canaries, catalog });
   if (after) {
     records.push(after);
     if (after.committable && after.problems.length) exit = 1;

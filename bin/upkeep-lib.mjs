@@ -73,10 +73,17 @@ export function catalogHome(root, { configDir = '.claude' } = {}) {
   return { home, exists: isDir(home), shared: true };
 }
 
+// The catalog home, and the checkout its repo paths are read from. In a linked worktree each ask spawns git, so a
+// command asks once and hands the answer on.
+export function catalogAt(root) {
+  const { home, shared } = catalogHome(root);
+  return { home, shared, repo: shared ? (mainCheckout(root) ?? root) : root };
+}
+
 // An entry's catalog folder for a package: `pkg` is its repo path with `/` separators, `.` for the whole repo.
-export function entryFolder(root, entry, pkg = '.', options) {
+export function entryFolder(root, entry, pkg = '.', { catalog, ...options } = {}) {
   const parts = pkg === '.' ? [] : pkg.split('/').filter(Boolean);
-  return join(catalogHome(root, options).home, entry, ...parts);
+  return join(catalog?.home ?? catalogHome(root, options).home, entry, ...parts);
 }
 
 // skills/upkeep/references/survey.md's "Scope unit" column; test/upkeep-scope.test.mjs fails when they differ.

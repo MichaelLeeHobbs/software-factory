@@ -10,8 +10,8 @@ import { runScript } from './fixtures/run-script.mjs';
 import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
 
 const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'upkeep-append.mjs');
-const cli = (args, input = '') => {
-  const r = runScript(tool, args, { input, env: { ...process.env, SWF_CONFIG: join(dir, 'swf', 'config.json') } });
+const cli = (args, input = '', env = {}) => {
+  const r = runScript(tool, args, { input, env: { ...process.env, SWF_CONFIG: join(dir, 'swf', 'config.json'), ...env } });
   return { exit: r.status, out: r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), stderr: r.stderr };
 };
 
@@ -137,6 +137,35 @@ test('applying the same records in a fresh worktree writes its ledger line and d
     assert.equal(kinds(applied).includes('run_logged'), name === 'first', name);
     assert.equal(runsLogged(), 1, name);
   }
+});
+
+// In a linked worktree each catalog home lookup spawns git, and apply asked again for every staged step (#436).
+test('check and apply look the catalog home up once, however many steps were staged', () => {
+  const main = join(dir, 'ignoring');
+  mkdirSync(join(main, HOME), { recursive: true });
+  writeFileSync(join(main, '.gitignore'), '.claude/\n');
+  initRepo(main);
+  commitAll(main, 'base');
+  // A report that is gone makes check read the checkout as well as the ledger.
+  writeFileSync(join(main, HOME, 'ledger.jsonl'), `${ledgerLine(commit, { report: `${HOME}/gone.md` })}\n`);
+  const wt = join(dir, 'wt');
+  git(main, 'worktree', 'add', '--quiet', wt, '-b', 'wt');
+  stageRun();
+  const counted = (args) => {
+    const trace = join(dir, `git-trace-${args[0]}.txt`);
+    const r = cli([...args, '--root', wt], '', { GIT_TRACE2: trace });
+    assert.equal(r.exit, 0, r.stderr);
+    const started = readFileSync(trace, 'utf8').split('\n').filter((l) => l.includes(' start '));
+    const times = (part) => started.filter((l) => l.includes(part)).length;
+    // One lookup is one check-ignore; the main checkout may be asked for once more, for repo paths.
+    assert.equal(times('check-ignore'), 1, args[0]);
+    assert.ok(times('--git-dir --git-common-dir') <= 2, args[0]);
+    return r.out;
+  };
+  assert.match(counted(['check', ...at])[0].due, /report .*gone\.md is missing/);
+  const applied = counted(['apply', '--from', join(work, 'records')]);
+  assert.deepEqual(applied.map((r) => r.t), ['written', 'written', 'appended', 'appended', 'appended', 'run_logged', 'records']);
+  assert.equal(readFileSync(inEntry(main, 'report.md'), 'utf8'), report({ commit }), 'the records landed in the main checkout');
 });
 
 test('a retry finishes a try that died before logging the run, though another run has appended to the ledger since (#286)', () => {

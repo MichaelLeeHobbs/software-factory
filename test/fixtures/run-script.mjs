@@ -60,8 +60,21 @@ export function runScript(script, args = [], { cwd, timeout = 120_000, ...option
   }
 }
 
-// The same for spawn(): a ChildProcess's streams, `close` and kill(), for a script that reads all its input first.
+// The same for spawn(): a script in a thread of its own.
 export function spawnScript(script, args, options) {
+  return standInChild(async (input, onKill) => {
+    const { worker, port } = startThread(script, args, { ...options, input, child: true });
+    onKill(() => worker.terminate());
+    await once(worker, 'exit');
+    const result = receiveMessageOnPort(port)?.message ?? { status: null, stdout: '', stderr: '' };
+    port.close();
+    return result;
+  });
+}
+
+// A ChildProcess's streams, `close` and kill(), for something that reads all its input first. `run` gives the answer,
+// and may say through `onKill` how to stop early.
+export function standInChild(run) {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
   let killed = false;
   let stop = () => {};
@@ -82,12 +95,7 @@ export function spawnScript(script, args, options) {
   };
   buffer(child.stdin).then(async (input) => {
     if (killed) return finish({ status: null, stdout: '', stderr: '' });
-    const { worker, port } = startThread(script, args, { ...options, input, child: true });
-    stop = () => worker.terminate();
-    await once(worker, 'exit');
-    const result = receiveMessageOnPort(port)?.message ?? { status: null, stdout: '', stderr: '' };
-    port.close();
-    finish(result);
+    finish(await run(input, (how) => (stop = how)));
   });
   return child;
 }

@@ -7,7 +7,8 @@ import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { inspect } from 'node:util';
 import { threadId, workerData } from 'node:worker_threads';
-import { runScript, spawnScript } from './run-script.mjs';
+import { runScript, spawnScript, standInChild } from './run-script.mjs';
+import { FAKE_TWG } from './twg-env.mjs';
 
 const { script, port, done, threadChildren, child } = workerData;
 const input = Buffer.from(workerData.input);
@@ -40,10 +41,21 @@ fs.readFileSync = (path, options) => {
 if (threadChildren) {
   const isScript = (cmd, args) => cmd === process.execPath && /\.mjs$/.test(args?.[0] ?? '');
   const { spawn, spawnSync } = cp;
-  const inThread = (real, threaded) => (cmd, args, options) =>
-    isScript(cmd, args) ? threaded(args[0], args.slice(1), { env: options?.env, input: options?.input, threadChildren }) : real(cmd, args, options);
-  cp.spawn = inThread(spawn, spawnScript);
-  cp.spawnSync = inThread(spawnSync, runScript);
+  // The fake twg answers in this thread, with none of its own: that start was most of what a card or change case cost
+  // (#436).
+  const { fakeTwg } = await import('./fake-twg-call.mjs');
+  const answer = (args, env = process.env) => {
+    const result = fakeTwg(args, env);
+    if (result.signal) throw new Error(`fake twg ${args.join(' ')}: dying by a signal needs a real process`);
+    return result;
+  };
+  const inThread = (real, threaded, twg) => (cmd, args, options) => {
+    if (!isScript(cmd, args)) return real(cmd, args, options);
+    if (args[0] === FAKE_TWG) return twg(args.slice(1), options?.env);
+    return threaded(args[0], args.slice(1), { env: options?.env, input: options?.input, threadChildren });
+  };
+  cp.spawn = inThread(spawn, spawnScript, (args, env) => standInChild(async () => answer(args, env)));
+  cp.spawnSync = inThread(spawnSync, runScript, answer);
 }
 // The real one reads the whole process's environment, not this thread's: a test's temp home would be ignored and the
 // script would work on the developer's own ~/.claude.
