@@ -2,9 +2,9 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## Unreleased
+## 0.90.0 (2026-12-23)
 
-- **The install steps are written for a public repo.** The README drops the invite step and the token note, so Install is five steps instead of six, and says the daily check for a new release needs a `gh` login. `CLAUDE.md` and a comment in `hooks/update-fetch.mjs` no longer call the repo private or invite-only, and the Windows Defender doc loses two machine-specific notes.
+- **The install steps no longer assume an invite.** The README drops the invite step and the token note, so Install is five steps instead of six, and says the daily check for a new release needs a `gh` login. `CLAUDE.md` and a comment in `hooks/update-fetch.mjs` no longer call the repo private or invite-only, and the Windows Defender doc loses two machine-specific notes.
 - **A repo can hold its owner's vision, and every planning skill reads it** (#211). `/swf:vision` interviews the person who decides the app's direction, one question per message, and writes `docs/vision.md` from their answers only: what the app is, what it is not, where it is going. It opens as a docs-only change with one pointer line in the repo's `CLAUDE.md`. Run on a repo that has a vision, it reviews it line by line.
   - `swf:form-idea`, `swf:thinking`, `swf:shape-plan`, `swf:debate-plan`, `swf:explore`, `swf:triage-card` and a manager's brief for planning work read it first. They settle what a line directly answers and list it as `Settled by the vision:`, and ask when a request goes against a line. It never adds work or stands in for a yes.
   - `swf-vision.mjs` prints the page as origin's base branch has it, and whether it is due. With no vision, or one last reviewed over 90 days ago, the skill offers the interview or a review once a session; "not now" quiets that repo for 30 days.
