@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { git } from './swf-profile.mjs';
-import { CATALOG_KINDS, catalogHome, isIgnored, mainCheckout } from './upkeep-lib.mjs';
+import { CATALOG_KINDS, catalogAt, isIgnored } from './upkeep-lib.mjs';
 
 const slash = (p) => p.split(sep).join('/');
 const BOM = String.fromCharCode(0xfeff);
@@ -119,10 +119,9 @@ function lineDiff(before, now) {
 // The record check on a repo, from git: every change since the merge base of `base` and HEAD (commits, the index,
 // the work tree and untracked files) is a record or state file in the ledger home, no record lost a line, and the
 // new ledger lines agree with their reports. Null when `base` is not a commit.
-export function checkRecords({ root, base, canaries = [] }) {
+export function checkRecords({ root, base, canaries = [], catalog }) {
   if (git(root, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`], { timeout: 10000 }) === null) return null;
-  const { home, shared } = catalogHome(root);
-  const repo = shared ? (mainCheckout(root) ?? root) : root;
+  const { home, shared, repo } = catalog ?? catalogAt(root);
   const rel = slash(relative(repo, home));
   const result = (committable, extra) => ({ t: 'records', base, home: rel, committable, lines: 0, files: 0, problems: [], ...extra });
   if (shared || isIgnored(root, rel)) return result(false, { problems: [{ problem: 'not_committable', path: rel, detail: shared ? 'the ledger home is the main checkout\'s' : 'git ignores the ledger home' }] });

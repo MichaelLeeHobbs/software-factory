@@ -1,4 +1,4 @@
-// fake-twg.mjs's `bb` commands, over `state.bb`. Shapes not recorded in the bitbucket skill's notes are written by hand.
+// fake-twg-call.mjs's `bb` commands, over `state.bb`. Shapes not recorded in the bitbucket skill's notes are written by hand.
 //   prs: { <n>: <Bitbucket pull request> }   conflicts: { <n>: <what the command answers> }   comments: { <n>: [comment] }
 //   pipelines: [pipeline]   logs, diff: '<text>'   me: <user>   mergeCommit: <sha>
 //   prints: { '<command words>': '<text>' }   a write's answer, instead of the usual one
@@ -14,13 +14,14 @@
 // A query's --source matches part of a branch name, so a caller must check the whole name itself.
 //   before / after: [{ call: '<command words>', nth, pr, set }]   pull request fields set just before that command runs,
 //     or just after, to stand for another person's push or for a value Bitbucket changed; each nth call, or every one
-// `refuse`, `drop` and `hideFlags` work as in fake-twg.mjs, and `failAfter`, shaped like `refuse`, fails a call whose
+// `refuse`, `drop` and `hideFlags` work as in fake-twg-call.mjs, and `failAfter`, shaped like `refuse`, fails a call whose
 // write went through.
 import { readFileSync } from 'node:fs';
 
-const REPO = ['-w, --workspace <slug>', '-r, --repo <slug>'];
-export const BB_OPTIONS = Object.fromEntries(
-  Object.entries({
+// Built for each call: the caller may add to a command's flags.
+export function bbOptions() {
+  const REPO = ['-w, --workspace <slug>', '-r, --repo <slug>'];
+  const options = {
     'pull-requests get': ['--batch-concurrency <n>', '--strict', '--statuses', '--diff', '--comments', '--full'],
     'pull-requests query': ['--scope <scope>', '--state <state>', '--author <user>', '--reviewer <user>', '--source <branch>', '--dest <branch>', '--query <text>', '--created-since <date>', '--created-before <date>', '--updated-since <date>', '--updated-before <date>', '--merged-before <date>', '--merged-since <date>', '--role <role>', '-n, --limit <count>', '--page <number>'],
     'pull-requests conflicts': ['-n, --limit <count>'],
@@ -35,15 +36,16 @@ export const BB_OPTIONS = Object.fromEntries(
     'pipeline run': ['--branch <branch>', '--tag <tag>', '--commit <sha>', '--custom <pattern>', '--selector <pattern>', '--variable <KEY=VALUE...>', '--secured-variable <KEY...>', '--open'],
     'branch query': ['-q, --query <search>', '--author <name-or-account-id>', '--sort <field>', '-n, --limit <count>'],
     'pipeline query': ['--state <state>', '--status <status>', '--branch <branch>', '-n, --limit <count>'],
-  }).map(([command, options]) => [`bb ${command}`, [...options, ...REPO]]),
-);
+  };
+  return Object.fromEntries(Object.entries(options).map(([command, flags]) => [`bb ${command}`, [...flags, ...REPO]]));
+}
 
 const user = (name) => ({ nickname: name, account_id: `id-${name}` });
 
 const undatedNow = (bb) => (!Array.isArray(bb.undated?.[0]) ? bb.undated : bb.undated.length > 1 ? bb.undated.shift() : bb.undated[0]);
 const createdAt = (p) => Date.parse(p.created_on ?? p.updated_on);
 
-export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, fail }) {
+export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, fail, write, partial }) {
   const { bb } = state;
   const call = cmd.slice('bb '.length);
   const id = /^\d+$/.test(args[cmd.split(' ').length] ?? '') ? args[cmd.split(' ').length] : opt('--pull-request');
@@ -59,8 +61,8 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
   inject(bb.before);
   save();
 
-  const json = (value) => process.stdout.write(JSON.stringify(value));
-  const said = (text) => process.stdout.write(`${bb.prints?.[cmd] ?? text}\n`);
+  const json = (value) => write(JSON.stringify(value));
+  const said = (text) => write(`${bb.prints?.[cmd] ?? text}\n`);
   const pr = () => bb.prs[id] ?? fail(1, '{"ok":false,"error":{"message":"no such pull request","statusCode":404}}');
   const wrote = () => {
     inject(bb.after);
@@ -75,7 +77,7 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
     const { _statuses, ...rest } = pr();
     const shown = used.has('--statuses') ? { ...rest, _statuses: _statuses ?? [] } : rest;
     if (asJson) json(shown);
-    else process.stdout.write(`Loaded 1 pull request\nPR #${id}\n${JSON.stringify(shown, null, 2)}\n`);
+    else write(`Loaded 1 pull request\nPR #${id}\n${JSON.stringify(shown, null, 2)}\n`);
   } else if (call === 'pull-requests query') {
     const keep = { '--state': (p) => p.state, '--author': (p) => p.author.nickname, '--dest': (p) => p.destination.branch.name };
     const rows = Object.values(bb.prs)
@@ -107,11 +109,10 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
           : { code: 'merge_date_unavailable', pullRequestId: n, message: 'Bitbucket API error: 429 ' },
       );
       json({ values, returned: values.length, hasMore: values.length < rows.length, ...(undated && { partial: true, failures }) });
-      // Real twg exits 3 on a partial page.
-      if (undated) process.exitCode = 3;
+      if (undated) partial();
     }
   } else if (call === 'pull-requests conflicts') json(bb.conflicts?.[id] ?? []);
-  else if (call === 'pull-requests diff') process.stdout.write(bb.diff ?? '');
+  else if (call === 'pull-requests diff') write(bb.diff ?? '');
   else if (call === 'pull-requests create') {
     const n = Math.max(0, ...Object.keys(bb.prs).map(Number)) + 1;
     if (!dropped) {
@@ -165,6 +166,6 @@ export function runBb({ cmd, args, state, save, opt, opts, used, hits, dropped, 
     wrote();
     said(JSON.stringify(started));
   } else if (call === 'pipeline query') json((bb.pipelines ?? []).map(({ steps, ...p }) => p));
-  else if (used.has('--logs')) process.stdout.write(bb.logs ?? '');
+  else if (used.has('--logs')) write(bb.logs ?? '');
   else json((bb.pipelines ?? []).find((p) => String(p.build_number) === opt('--pipeline')) ?? fail(1, '{"ok":false,"error":{"message":"no such pipeline","statusCode":404}}'));
 }

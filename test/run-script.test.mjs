@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { fakeTwg } from './fixtures/fake-twg-call.mjs';
 import { runScript } from './fixtures/run-script.mjs';
+import { fakeTwgEnv } from './fixtures/twg-env.mjs';
 
 // These tests are about the threads that switch turns off.
 delete process.env.SWF_TEST_SPAWN;
@@ -100,6 +102,77 @@ c.on('close', (code) => console.log(JSON.stringify([sync.status, sync.stdout, co
   assert.deepEqual(JSON.parse(result.stdout), [5, 'sync in child\n', 5, 'async in child\n']);
   const inThread = JSON.parse(runScript(parent, [], { threadChildren: true, env: { ...process.env, SHOW_PPID: '1' } }).stdout);
   assert.deepEqual([inThread[1], inThread[3]].map((s) => Number(s.split('\n')[1])), [process.ppid, process.ppid], 'both children ran inside this process');
+});
+
+// A script that calls the fake twg each way and prints what it got back.
+const twgCaller = (name, calls) =>
+  scriptFile(
+    name,
+    `import { spawn, spawnSync } from 'node:child_process';
+const twg = (args) => spawnSync(process.execPath, [process.env.SWF_TWG, ...args], { encoding: 'utf8' });
+const got = ${JSON.stringify(calls)}.map((args) => {
+  const r = twg(args);
+  return [r.status, r.stdout, r.stderr];
+});
+const c = spawn(process.execPath, [process.env.SWF_TWG, '--version']);
+let out = '';
+c.stdout.setEncoding('utf8');
+c.stdout.on('data', (d) => (out += d));
+c.stdin.end();
+c.on('close', (status) => console.log(JSON.stringify([...got, [status, out]])));
+`,
+  );
+
+test('with threadChildren, the fake twg answers a script as its command would', () => {
+  const ctx = fakeTwgEnv({ version: '9.9.9', fields: { 'APP-1': { summary: 'Title' } } });
+  const parent = twgCaller('twg-caller.mjs', [
+    ['jira', 'workitem', 'get', 'APP-1', '--field', 'summary'],
+    ['jira', 'workitem', 'get', '--help'],
+    ['jira', 'workitem', 'get', '--nope'],
+    ['no', 'such', 'command'],
+  ]);
+  try {
+    const result = threaded(parent, [], { threadChildren: true, env: ctx.env });
+    assert.deepEqual(result, spawned(parent, [], { env: ctx.env }));
+    const [get, help, unknownFlag, unknownCommand, version] = JSON.parse(result.stdout);
+    assert.deepEqual([get[0], JSON.parse(get[1]).data, help[0], unknownFlag[0], unknownCommand[0], version], [0, [{ key: 'APP-1', summary: 'Title' }], 0, 1, 9, [0, '9.9.9\n']]);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+// Answering in the script's thread, a kill would take the test run with it.
+test('with threadChildren, a fake twg told to die by a signal ends the script, which cannot catch it, and asks for a real process', () => {
+  const ctx = fakeTwgEnv({ refuse: [{ call: 'user get', kill: true }] });
+  const parent = scriptFile(
+    'twg-killer.mjs',
+    `import { spawnSync } from 'node:child_process';
+try {
+  spawnSync(process.execPath, [process.env.SWF_TWG, 'user', 'get']);
+} catch {}
+console.log('went on');
+`,
+  );
+  try {
+    const result = threaded(parent, [], { threadChildren: true, env: ctx.env });
+    assert.deepEqual([result.status, result.stdout], [70, '']);
+    assert.match(result.stderr, /fake twg user get: dying by a signal needs a real process/);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test('a fake twg call keeps nothing for the next one', () => {
+  const help = (state) => {
+    const ctx = fakeTwgEnv(state);
+    try {
+      return fakeTwg(['jira', 'workitem', 'create', '--help'], ctx.env).stdout;
+    } finally {
+      ctx.cleanup();
+    }
+  };
+  assert.match(help({ descriptionFile: true }), /--description-file/);
+  assert.doesNotMatch(help({}), /--description-file/);
 });
 
 test('a script that never ends fails the test that ran it', () => {
