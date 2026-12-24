@@ -15,7 +15,7 @@ const UNNAMED_EFFORT = 'high';
 
 export const JOBS = {
   cleanup: 'housekeeping: worktree, branch, process and session cleanup',
-  mechanical: 'lint fixes and mechanical edits: codemods, renames, version bumps; small changes with nothing to decide',
+  mechanical: 'lint fixes, docs fixes and mechanical edits: codemods, renames, version bumps; small changes with nothing to decide',
   triage: 'sweeps, triage and read-only research',
   feature: 'feature or fix build',
   review: 'code or plan review',

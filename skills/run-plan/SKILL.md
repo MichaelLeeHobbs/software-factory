@@ -29,7 +29,7 @@ One card: one branch, one PR. An epic: each slice on its own branch, merged loca
 - A project copy of `run-plan` (`.claude/skills/` or `.agents/skills/`) wins over this file; check every time. Move the session to the project repo if it isn't there. A **Repos** path that doesn't exist here: find the repo by its remote, and ask once if it isn't cloned.
 - Run the [conventions pass](../debate-plan/references/conventions-pass.md) per repo. If an owning skill changed since the plan was written, the skill wins: `edit` the brief with a dated line under `### Changes during the run`.
 - Commit any drafted SRS rows the brief carries on the build branch, as your own docs commit, before wave 1.
-- The coordinator is this session. If it runs below the `coordination` pick (`node ~/.claude/swf/bin/swf-model-pick.mjs coordination`), say so before wave 1.
+- The coordinator is this session. If it runs below the run-plan session's pick for this brief (`~/.claude/swf/on-demand/dispatch.md`), say so before wave 1.
 
 ## 3. Claim and set up
 

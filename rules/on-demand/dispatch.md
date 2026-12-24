@@ -4,6 +4,9 @@ Read before starting a subagent, a session or a headless `claude -p` run.
 
 - **Name both, every time.** A dispatch that names neither runs at whatever its parent runs at. Ask the owner's table: `node ~/.claude/swf/bin/swf-model-pick.mjs <job>`, the job one of `cleanup`, `mechanical`, `triage` (sweeps and read-only research), `feature`, `review`, `security-data`, `ci-cd`, `exploration`, `design`, `coordination`, `other`. It prints the model, the effort, the brief style that worked, the owner's note for the job (follow it: it wins over the pick) and any limit you have to keep yourself. Never pick from memory, and never a model or effort the limits rule out.
 - **The human's own words win** for the dispatch they name, inside the limits. A run brief's Model cell wins over the row: `swf-model-pick.mjs <job> --cell "<cell>"`.
+- **A `/swf:run-plan` session's pick** (this is the rule's one home; elsewhere cite it) comes from the **Slices** table in the card's run brief:
+  - One row: that slice's own pick, `swf-model-pick.mjs <job> --cell "<the row's Model cell>"`, or without `--cell` when the brief has none. The job is `security-data`, `ci-cd` or `mechanical` when the row's title and files and the card's goal say so, else `feature`.
+  - More rows, or no card yet: the `coordination` job's pick.
 - **How each tool takes them:**
   - Agent: `model` (the short name the pick prints) and `effort`. Its own text says to set an effort only when told to: this rule tells you to. A `fork` ignores both.
   - `start_session`: `effort`, and `model` as a full model id, not the short name: your own id when the pick is your model, otherwise the newest id of that model you know. Only for `context: "fresh"`. The app ignores a stronger model than yours and takes an effort at or below yours, so when the pick is above you, say so in your report. A cloud session takes neither.
