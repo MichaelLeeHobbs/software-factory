@@ -162,10 +162,11 @@ test('a model with no list price is named, and the partial total is a floor, nev
 
 test('--brief finds the coordinator that noted --since after it was started, not a worker repeating its line or an earlier run (#452)', async () => {
   const brief = { ...prompt('Run upkeep find-token-drift on apps/web.'), timestamp: '2026-12-08T09:59:00Z' };
+  const attachment = { type: 'attachment', timestamp: '2026-12-08T09:58:59Z', attachment: { type: 'queued_command', prompt: 'note' } };
   const dir = projects({
     agents: {
       old: { entries: [{ ...brief, timestamp: '2026-12-08T08:00:00Z' }, call('o1', '2026-12-08T08:05:00Z', SMALL)] },
-      coord: { entries: [brief, call('c0', '2026-12-08T09:59:30Z', SMALL), call('c1', '2026-12-08T10:05:00Z', SMALL)] },
+      coord: { entries: [attachment, brief, call('c0', '2026-12-08T09:59:30Z', SMALL), call('c1', '2026-12-08T10:05:00Z', SMALL)] },
       worker: { parent: 'coord', entries: [prompt('Judge slice 3 of: Run upkeep find-token-drift on apps/web.'), call('w1', '2026-12-08T10:07:00Z', SMALL)] },
       helper: { parent: 'coord', entries: [prompt('Check one'), call('h1', '2026-12-08T10:08:00Z', SMALL)] },
     },

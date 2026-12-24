@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -43,34 +43,6 @@ export const modelName = (model) => ALIASES[model] ?? model ?? 'unknown';
 export function tokensOfUsage(u) {
   const oneHour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
   return { input: u.input_tokens ?? 0, cacheWrite5m: (u.cache_creation_input_tokens ?? 0) - oneHour, cacheWrite1h: oneHour, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 };
-}
-
-function firstLine(file) {
-  const fd = openSync(file, 'r');
-  try {
-    const chunks = [];
-    const buf = Buffer.alloc(65536);
-    for (let pos = 0; ; pos += buf.length) {
-      const n = readSync(fd, buf, 0, buf.length, pos);
-      const nl = buf.subarray(0, n).indexOf(0x0a);
-      chunks.push(Buffer.from(buf.subarray(0, nl === -1 ? n : nl)));
-      if (nl !== -1 || n < buf.length) break;
-    }
-    return Buffer.concat(chunks).toString('utf8');
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function firstPrompt(file) {
-  try {
-    const entry = JSON.parse(firstLine(file));
-    const content = entry.message?.content;
-    const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => c?.text ?? '').join('\n') : '';
-    return text.replace(/\r\n/g, '\n');
-  } catch {
-    return '';
-  }
 }
 
 export class SpendError extends Error {}
@@ -123,7 +95,7 @@ export function descendants(agents, root) {
 export async function agentByBrief(agents, brief, since, until) {
   const want = brief.replace(/\r\n/g, '\n').trim();
   const hits = [];
-  for (const [id, a] of agents) if (firstPrompt(a.file).includes(want) && (await calledInWindow(a.file, since, until))) hits.push(id);
+  for (const [id, a] of agents) if (await workedFrom(a.file, want, since, until)) hits.push(id);
   if (hits.length === 0) return null;
   const outer = hits.filter((id) => !hits.some((other) => other !== id && descendants(agents, other).has(id)));
   if (outer.length === 1) return outer[0];
@@ -135,13 +107,18 @@ const inWindow = (ts, since, until) => {
   return Number.isFinite(t) && t >= since && t <= until;
 };
 
-async function calledInWindow(file, since, until) {
+const promptText = (content) => (Array.isArray(content) ? content.map((c) => c?.text ?? '').join('\n') : String(content ?? '')).replace(/\r\n/g, '\n');
+
+// The brief is the first user entry, not the first line: Claude Code can write attachments before it (seen in 2.1.347).
+async function workedFrom(file, want, since, until) {
   const seen = new Set();
+  let brief = null;
   let called = false;
   await forEachEntry(file, (e) => {
+    if (e.type === 'user') brief ??= promptText(e.message?.content);
     if (inWindow(e.timestamp, since, until) && newCall(e, seen)) called = true;
   });
-  return called;
+  return called && brief !== null && brief.includes(want);
 }
 
 const inside = (folder, path) => {
