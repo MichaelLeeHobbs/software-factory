@@ -118,7 +118,7 @@ When the plan is an explore (step 3), file **one card** and no children. Its des
 
 ## 7. Hand off
 
-`release` any card this session claimed. Ask whether to start the build now. On a yes, start it here, in that turn, even when a manager started this session: a fresh session in the repo with only `/swf:run-plan <KEY>` (`/swf:explore <KEY>` for an explore card), since the brief is the whole hand-off, its `model` and `effort` from the `coordination` job's pick (the `exploration` job's pick for an explore card; `~/.claude/swf/on-demand/dispatch.md`). Never relay the yes to a manager to start: the app refuses that start. Without `start_session`, give the human that line.
+`release` any card this session claimed. Ask whether to start the build now. On a yes, start it here, in that turn, even when a manager started this session: a fresh session in the repo with only `/swf:run-plan <KEY>` (`/swf:explore <KEY>` for an explore card), since the brief is the whole hand-off, its `model` and `effort` from the run-plan session's pick (`~/.claude/swf/on-demand/dispatch.md`; for an explore card, the `exploration` job's pick). Never relay the yes to a manager to start: the app refuses that start. Without `start_session`, give the human that line.
 
 ## Report
 

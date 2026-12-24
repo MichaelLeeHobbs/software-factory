@@ -35,7 +35,7 @@ Write it so that a fresh session with no memory of the planning can build the wo
 | 1 | APP-102 Order contract | app | `packages/contracts/order/*` | route skill | opus (high effort) | none |
 | 2 | APP-103 Intake and storage | app | `src/orders/intake/*`, migration | migration doc | opus (high effort) | APP-102 |
 
-Each child card holds its own acceptance criteria. Size each slice so one builder finishes in about 80 tool calls; split anything bigger. Slices in the same wave must not own the same files. When a screen is replaced, each screen slice's acceptance names the inventory jobs it carries.
+Each child card holds its own acceptance criteria. A slice is one outcome that can be built, tested and reviewed on its own. Split it when parts can run in parallel without sharing files, when one part carries its own risk (a migration, auth, an outside system), or when its acceptance criteria describe separate outcomes. Don't split for size alone. Slices in the same wave must not own the same files. When a screen is replaced, each screen slice's acceptance names the inventory jobs it carries.
 
 ### Sign-off
 - **Screen:** its name, the slices that build it, and the first wave after which it can be used end to end. One line per screen. "None: no screen" when the plan has none.
@@ -53,7 +53,7 @@ Each child card holds its own acceptance criteria. Size each slice so one builde
 
 The **Model** cell holds the model and the effort the builder runs at: `opus (high effort)`. Both come from the owner's table: name the slice's job and copy what `node ~/.claude/swf/bin/swf-model-pick.mjs <job>` prints on its first line, unless the owner's note it prints says otherwise for this slice. The jobs a slice can be:
 
-- `mechanical`: lint fixes, codemods, renames and type tightening by pattern, however many files they touch, and a small change to a few files with nothing to decide.
+- `mechanical`: lint fixes, docs fixes, codemods, renames and type tightening by pattern, however many files they touch, and a small change to a few files with nothing to decide.
 - `security-data`: security, data integrity, migrations or database work.
 - `ci-cd`: CI/CD.
 - `feature`: any other build or fix.
