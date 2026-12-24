@@ -5,7 +5,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig, usageLogPath } from './swf-config.mjs';
-import { forEachEntry, newCall } from './swf-transcripts.mjs';
+import { forEachEntry, newCall, userTexts } from './swf-transcripts.mjs';
 import { priceCall, WEIGHTS } from './swf-usage-scan.mjs';
 
 const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
@@ -107,15 +107,14 @@ const inWindow = (ts, since, until) => {
   return Number.isFinite(t) && t >= since && t <= until;
 };
 
-const promptText = (content) => (Array.isArray(content) ? content.map((c) => c?.text ?? '').join('\n') : String(content ?? '')).replace(/\r\n/g, '\n');
-
-// The brief is the first user entry, not the first line: Claude Code can write attachments before it (seen in 2.1.347).
+// The brief is the first user entry that isn't meta, not the first line: Claude Code can write attachments (seen in
+// 2.1.347) and, in a scheduled session, a meta copy of the schedule's prompt (2.1.341) before it.
 async function workedFrom(file, want, since, until) {
   const seen = new Set();
   let brief = null;
   let called = false;
   await forEachEntry(file, (e) => {
-    if (e.type === 'user') brief ??= promptText(e.message?.content);
+    if (e.type === 'user' && !e.isMeta) brief ??= userTexts(e).join('\n').replace(/\r\n/g, '\n');
     if (inWindow(e.timestamp, since, until) && newCall(e, seen)) called = true;
   });
   return called && brief !== null && brief.includes(want);
