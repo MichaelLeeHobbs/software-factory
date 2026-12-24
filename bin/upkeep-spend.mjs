@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig, usageLogPath } from './swf-config.mjs';
-import { forEachEntry, newCall } from './swf-transcripts.mjs';
+import { forEachEntry, newCall, userTexts } from './swf-transcripts.mjs';
 import { priceCall, WEIGHTS } from './swf-usage-scan.mjs';
 
 const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
@@ -22,10 +22,10 @@ It counts every assistant call between --since and --until (default now), times 
 Z or an offset, in:
   - each session's transcripts: the main one and every subagent, nested ones included;
     with --brief or --agent, only those subagents and the subagents they started, at any depth.
-    --brief picks the subagent started in the window whose first prompt contains the text: a
-    coordinator that is itself a subagent passes a line of its own brief, and a run resumed by
-    a second coordinator passes one --brief for each. When several match and all sit on one
-    chain of agents, the outermost is taken.
+    --brief picks the subagent that made a call in the window and whose first prompt, given then
+    or before, contains the text: a coordinator that is itself a subagent passes a line of its
+    own brief, and a run resumed by a second coordinator passes one --brief for each. When
+    several match and all sit on one chain of agents, the outermost is taken.
   - with --work, the lean stages' model calls whose answers went into that work folder (repeat
     it to cover several runs), from
     swf-model.mjs's usage log (or each --usage file).
@@ -43,35 +43,6 @@ export const modelName = (model) => ALIASES[model] ?? model ?? 'unknown';
 export function tokensOfUsage(u) {
   const oneHour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
   return { input: u.input_tokens ?? 0, cacheWrite5m: (u.cache_creation_input_tokens ?? 0) - oneHour, cacheWrite1h: oneHour, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 };
-}
-
-function firstLine(file) {
-  const fd = openSync(file, 'r');
-  try {
-    const chunks = [];
-    const buf = Buffer.alloc(65536);
-    for (let pos = 0; ; pos += buf.length) {
-      const n = readSync(fd, buf, 0, buf.length, pos);
-      const nl = buf.subarray(0, n).indexOf(0x0a);
-      chunks.push(Buffer.from(buf.subarray(0, nl === -1 ? n : nl)));
-      if (nl !== -1 || n < buf.length) break;
-    }
-    return Buffer.concat(chunks).toString('utf8');
-  } finally {
-    closeSync(fd);
-  }
-}
-
-// The subagent's brief and when it was given.
-function firstPrompt(file) {
-  try {
-    const entry = JSON.parse(firstLine(file));
-    const content = entry.message?.content;
-    const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => c?.text ?? '').join('\n') : '';
-    return { text: text.replace(/\r\n/g, '\n'), at: entry.timestamp };
-  } catch {
-    return { text: '', at: null };
-  }
 }
 
 export class SpendError extends Error {}
@@ -117,27 +88,37 @@ export function descendants(agents, root) {
   return out;
 }
 
-// Only subagents started inside the window count, so an earlier run with the same brief is not this one. A coordinator
-// often repeats lines of its own brief in its workers' briefs, so several hits on one chain of agents resolve to the
-// outermost; hits on separate branches are ambiguous.
-export function agentByBrief(agents, brief, since, until) {
+// Only subagents that made a call inside the window count, so an earlier run with the same brief is not this one. When
+// they started can't decide it: a coordinator notes --since after it was given its brief. A coordinator often repeats
+// lines of its own brief in its workers' briefs, so several hits on one chain of agents resolve to the outermost; hits
+// on separate branches are ambiguous.
+export async function agentByBrief(agents, brief, since, until) {
   const want = brief.replace(/\r\n/g, '\n').trim();
-  const hits = [...agents]
-    .filter(([, a]) => {
-      const { text, at } = firstPrompt(a.file);
-      return inWindow(at, since, until) && text.includes(want);
-    })
-    .map(([id]) => id);
+  const hits = [];
+  for (const [id, a] of agents) if (await workedFrom(a.file, want, since, until)) hits.push(id);
   if (hits.length === 0) return null;
   const outer = hits.filter((id) => !hits.some((other) => other !== id && descendants(agents, other).has(id)));
   if (outer.length === 1) return outer[0];
-  throw new SpendError(`${outer.length} unrelated subagents were started with a prompt containing the --brief text (${outer.sort().join(', ')}): pass a longer line or --agent <id>`);
+  throw new SpendError(`${outer.length} unrelated subagents worked in the window from a prompt containing the --brief text (${outer.sort().join(', ')}): pass a longer line or --agent <id>`);
 }
 
 const inWindow = (ts, since, until) => {
   const t = Date.parse(ts ?? '');
   return Number.isFinite(t) && t >= since && t <= until;
 };
+
+// The brief is the first user entry that isn't meta, not the first line: Claude Code can write attachments (seen in
+// 2.1.347) and, in a scheduled session, a meta copy of the schedule's prompt (2.1.341) before it.
+async function workedFrom(file, want, since, until) {
+  const seen = new Set();
+  let brief = null;
+  let called = false;
+  await forEachEntry(file, (e) => {
+    if (e.type === 'user' && !e.isMeta) brief ??= userTexts(e).join('\n').replace(/\r\n/g, '\n');
+    if (inWindow(e.timestamp, since, until) && newCall(e, seen)) called = true;
+  });
+  return called && brief !== null && brief.includes(want);
+}
 
 const inside = (folder, path) => {
   if (typeof path !== 'string') return false;
@@ -275,11 +256,12 @@ export async function spendCli(argv, env = process.env) {
       files.push(main, ...[...agents.values()].map((a) => a.file));
       continue;
     }
-    const roots = [...(values.agent ?? []), ...(values.brief ?? []).map((brief) => agentByBrief(agents, brief, since, until))].filter((id) => id !== null && agents.has(id));
+    const byBrief = await Promise.all((values.brief ?? []).map((brief) => agentByBrief(agents, brief, since, until)));
+    const roots = [...(values.agent ?? []), ...byBrief].filter((id) => id !== null && agents.has(id));
     const ids = new Set(roots.flatMap((root) => [...descendants(agents, root)]));
     files.push(...[...ids].map((id) => agents.get(id).file));
   }
-  if (picked && !files.length) throw new SpendError(`no subagent named by --agent or started in the window with the --brief text, in session ${sessions.join(' or ')}`);
+  if (picked && !files.length) throw new SpendError(`no subagent named by --agent or at work in the window from a prompt with the --brief text, in session ${sessions.join(' or ')}`);
   const works = values.work ?? [];
   const usageFiles = values.usage ?? (works.length ? [usageLogPath(readConfig(configPath(env)), env)] : []);
   const spend = await measureSpend({ files, usageFiles, works, since, until, usd: values.usd === true });
