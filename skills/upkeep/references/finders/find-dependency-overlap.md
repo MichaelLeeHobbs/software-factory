@@ -93,7 +93,7 @@ reads `not measured: <reason>`.
 
 Plant these in the work folder only. Canaries 2 to 4 share one **canary job**: the job in
 [JOBS.md](find-dependency-overlap/JOBS.md) whose typical primaries match the most declared packages (a
-tie goes to the lowest ID).
+tie goes to the lowest ID; with no match, the job of any declared package).
 1. **Import forms.** A source file that imports one real declared package in every form the language has
    (INVENTORY.md lists them), with one multi-line import, one binding referenced 40 times, and decoy
    imports inside a comment and a string; plus a barrel file that re-exports it and two files that import

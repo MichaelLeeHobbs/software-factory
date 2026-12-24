@@ -19,7 +19,7 @@ Lives in the explore card's description, under `## Explore brief`. It is not a r
 
 **Target:** one number ("p95 under 300 ms", "payload down 80%").
 
-**Budget:** weighted tokens (as `upkeep-spend.mjs` counts them) or wall-clock time, and a round cap. Started <UTC time with `Z`>, session <id>. Stop at the target, the budget, or 3 rounds in a row with no gain.
+**Budget:** weighted tokens (as `upkeep-spend.mjs` counts them) or wall-clock time, and a round cap. Started <UTC time with `Z`>, session <id> (blank until the budget is frozen). Stop at the target, the budget, or 3 rounds in a row with no gain.
 
 **Guardrails:** what must still hold on the branch (named tests, behaviour the human named). Everything else may break on the way.
 

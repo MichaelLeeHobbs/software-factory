@@ -47,7 +47,7 @@ the header says `Seeds: none` and every later step runs unchanged.
 1. Run `terms` on the real sites only. Every reported count comes from this run.
 2. Pick the canaries' source term from its output and plant the three canaries (Check) as SITES.md
    "Canaries" says, one file per surface in the work folder. Write down the verdict each
-   should get, then extract them like any file (R7).
+   should get before step 3, the first pass that sees them, then extract them like any file (R7).
 3. Run `terms` again with the canary sites added. Mapping and sampling use this run.
 4. R8, with the range `upkeep-plan.mjs estimate` gives for the whole run and the first run's term count
    beside it. Candidates don't exist until step 3, so the estimate never counts them.
