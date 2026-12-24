@@ -71,7 +71,9 @@ present but not read in full fails the run.
 
 ## Canaries
 
-Build the three canaries in [vocabulary-drift.md](../vocabulary-drift.md) "Check" from the repo's own highest-ranked concept. Write one file
+Plant them between the two `terms` runs (step 1b). Their source term is the one with the most `sites` in
+the first run among terms with two or more surfaces in `by_surface`, skipping a term that names no domain
+thing (`list`, `value`). Build the three canaries in [vocabulary-drift.md](../vocabulary-drift.md) "Check" from it. Write one file
 per surface you plant on, under a plausible path in the work folder that mirrors a real folder
 (`<work>/canary/apps/tracking/consignment.ts`), with the content written the way the repo writes that
 surface. Their `path` is the mirrored path (`apps/tracking/consignment.ts`) and their context is

@@ -45,13 +45,13 @@ Write the canaries (Check) into one file in the work folder and enumerate it the
 
 R8, counting describe, judge, adapters and render; judge sends each grouped component's source about
 once, and once more if it lands in a residual (JUDGE.md). Show the estimate with the three facts
-[RENDER.md](find-component-reinvention/RENDER.md) "Before anything is built" names, and split the cap
-into one share per phase. Re-estimate after step 3, showing `residual_bound` beside the judge estimate:
+[RENDER.md](find-component-reinvention/RENDER.md) "Before anything is built" names. After
+each phase (describe, judge, adapters, render), check the total spent against the cap with R8's
+`upkeep-spend.mjs`; at the cap, the units left are BLOCKED `cap_reached`. Re-estimate after step 3, showing `residual_bound` beside the judge estimate:
 the most the one residual level can add, the judge cost of sending again every member but the anchor of
 each group (or, for a split class, of each part instead of the class), as if all came back DIFFERENT.
 Before an anchor is picked, leave out the member with the smallest source; count a group only where two
-or more members are left. Ask again only if the estimate plus `residual_bound` passes the cap. A phase that reaches its
-share marks its remaining units BLOCKED `cap_reached`.
+or more members are left. Ask again only if the estimate plus `residual_bound` passes the cap.
 
 ## 2. Describe
 
@@ -100,8 +100,8 @@ Plant four canaries in step 1b, each copied from a real component in the package
 4. **Negative.** A component that shares canary 1's source's look and vocabulary but does another job
    (for a badge: it shows a person's initials).
 
-Without a badge or an empty state, copy from members of the two largest real groups (two or more real
-members) instead, or with fewer real groups, from eligible single rows. A source must be in an eligible
+Without a badge or an empty state, copy instead from two small components (under 8,000 bytes of source)
+from the inventory whose source you have read. A source must be in an eligible
 class (no other class is grouped) and reach its states through an adapter (RENDER.md "Adapters"). If no
 row qualifies, write a hand-rolled badge and empty state in the package's framework into the canary file
 and copy from those. They are grouped and rendered with the canaries and, like them, never enter `tally`,

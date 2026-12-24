@@ -75,7 +75,7 @@ is predicted `unreachable` gets no label for that state.
 
 ## Judge brief
 
-Give each judge call one group (or about ten small groups batched in one call) and this brief:
+Give each judge call one group (or up to ten groups under 8,000 bytes of source each) and this brief:
 
 > You are given the full source of several components, shuffled, their manifest rows, the components and
 > style files they import, and the widget class's state table. Rows can be wrong; trust the source. The
