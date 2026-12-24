@@ -42,7 +42,7 @@ R5, from [ALGORITHM.md](asset-garden/ALGORITHM.md) and [CONTRACT.md](asset-garde
 
 ## 1. Ask once, snapshot, inventory
 
-Send one message with a default for each, then work without further approvals:
+Send one message with a default for each, then ask nothing more until step 4's approval:
 1. Evidence you can supply: access logs, CMS export, known external uses (default none).
 2. Private image folders to hash but never view (default: any folder named uploads, avatars, users,
    customers, screenshots, fixtures).
@@ -54,29 +54,36 @@ R6, snapshotting the tracked files into the work folder. List asset files both w
 `verify --check inventory`; it must pass. Give every file of a vendored icon library the library's name as
 its `unit`, so `refs` reports it as one line. If the catalog holds a keep list or labels, load them.
 
-## 2. Canaries and budget
+## 2. Canaries
 
 Plant the canaries for the passes in scope (Check) in the snapshot with the prefix
-`asset-garden-canary-`, and write one `expect_*` record per canary (CONTRACT.md). R8, counting icons in
-use, near pairs and loose groups.
+`asset-garden-canary-`, and write one `expect_*` record per canary (CONTRACT.md). No model
+judges anything before step 4's approval.
 
 ## 3. Measure
 
 Per asset: sha256, bytes, kind. Per raster: pixel size and a 64-bit perceptual hash from one decoder,
 named with its version, never cached across runs. Per SVG: `svgnorm`. Optional: a lossless optimiser
-already installed. [PROOF.md](asset-garden/PROOF.md) has the measurement rules.
+already installed. [PROOF.md](asset-garden/PROOF.md) has the measurement rules. Then run `dupes`: the
+estimate in step 4 needs its loose groups and near pairs.
 
 ## 4. References
 
 Write an extraction script, never a model reading every file. Follow
 [REFERENCES.md](asset-garden/REFERENCES.md) for the sources per stack, roots, aliases, patterns, logs and
-recordings. Run `refs`; fix every `bad_pattern` and re-run. Run `verify --check refcov`; it must pass. Then
+recordings.
+
+**Budget (R8), once the script has run and before a model reads its first string-built site**, the run's
+first judging. Show the counts beside the range: string-built sites, loose groups, near pairs, and icons
+in use (from those a literal reference names, up to every icon).
+
+After the approval, settle the string-built sites. Run `refs`; fix every `bad_pattern` and re-run. Run `verify --check refcov`; it must pass. Then
 audit the candidates' stems and run `verify --check audit`. A `gap` means the extraction missed a
 reference class: fix the script and repeat this step.
 
 ## 5. Duplicates and size
 
-Run `dupes` and `size`. Tiers: byte-identical, same drawing (strict key), same shape with different paint
+Run `size`, and read step 3's `dupes`. Tiers: byte-identical, same drawing (strict key), same shape with different paint
 or size (loose key), looks similar (raster near pair). Only the first two are identical.
 
 ## 6. Icon families

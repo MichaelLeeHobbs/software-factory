@@ -55,9 +55,10 @@ lane runs.
 Plant the canaries for the chosen lanes in a clone of the repo in the work folder (R1), as
 [CANARIES.md](test-garden/CANARIES.md) describes (R7).
 
-R8 from real numbers: reports to download, local runs times suite time, weak candidates times measured
-single-test time (step 5), and model tokens as weighted tokens. The cap is per lane (default 1.25
-times the estimate; `weak` defaults to 60 minutes of runs). Reaching a cap stops that lane cleanly and the
+R8 from real numbers: reports to download, local runs (at most 30 minutes, or one run of a longer suite:
+TIMINGS.md "Local runs"), and model tokens as weighted tokens. For `weak`, ask for minutes of runs
+(default 60), never an estimate from its candidates, which step 5 has yet to pick. The cap is per lane
+(default 1.25 times the estimate; for `weak`, the minutes approved). Reaching a cap stops that lane cleanly and the
 report says how far it got.
 
 ## 3. Slow lane

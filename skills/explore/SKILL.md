@@ -46,13 +46,14 @@ Treat the repo as **sensitive** unless the human confirms it holds no personal o
 
 ## 4. Set the target and the budget
 
-Freeze with the human before round 1: the **target number** (e.g. "p95 reopen under 300 ms", "payload down 80%"), the **budget** (tokens or wall-clock time, plus a round cap), the guardrails that must still hold (tests or behaviour the human named), and the stop rule: target hit, budget spent, or 3 rounds in a row with no gain.
+Freeze with the human before round 1: the **target number** (e.g. "p95 reopen under 300 ms", "payload down 80%"), the **budget** (weighted tokens or wall-clock time, plus a round cap), the guardrails that must still hold (tests or behaviour the human named), and the stop rule: target hit, budget spent, or 3 rounds in a row with no gain. Then write the start time in UTC (with `Z`) and the session id (`$CLAUDE_CODE_SESSION_ID`) on the brief's **Budget** line: spend is counted from there.
 
 ## 5. Iterate on a do-not-merge branch
 
 - Branch `explore-<key>-<slug>` from the base: the key lowercased, without `#` (`explore-app-123-reopen`, `explore-42-payload`). Keep it flat: some tools reject a slash. Push it, but open no PR for it, and put `DO NOT MERGE` in the first commit's message.
 - **Exempt here:** the pre-PR review and the leftovers rule (`~/.claude/swf/on-demand/leftovers.md`). Every other rule still applies, and nothing deploys.
 - Each round: one idea, run the bench, keep it only if it beats the best by more than the noise floor and no guardrail broke; otherwise revert. Commit each kept step as `explore r<n>: <change> (<old> -> <new>)`.
+- After each round, check the budget. For tokens, run `node ~/.claude/swf/bin/upkeep-spend.mjs --since <start>` and compare its `weighted` with the budget: it counts this session and every agent it started, builders included. When the run spans sessions, pass `--session <id>` for each; when you are a subagent, add `--brief "<one line of your own brief>"`. If the tool fails, tell the human the spend is unknown; never guess it.
 - Builder agents get the brief, the bench command, the current best and the line "The pre-PR review and leftovers rules don't apply on this branch." Parallel candidates each work in their own worktree, made by the Agent tool's `isolation: "worktree"`, never by `git worktree add` ([why](../run-plan/references/isolated-agent-rules.md#builder-worktrees)); each one's first command is `git -C <its worktree> switch -c <explore branch>-c<n> <current best's commit>`, so it starts from the current best.
 - When progress stalls, try another model or another angle before stopping. A switch doesn't reset the stop rule's count: only a round with a gain does.
 - Post the score line in chat every few rounds (`baseline 8.5 MB: 6.1, 4.0, 2.2`) so the human can stop you.

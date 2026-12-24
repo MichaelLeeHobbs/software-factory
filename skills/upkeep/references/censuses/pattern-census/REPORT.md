@@ -45,7 +45,7 @@ data fetching (fetch, closed): 6 families, 2,140 sites, at most 18 missed (95%)
 
 - The range is `low` to `high` from `census`. When `withheld` is set, print the reason instead of a
   number: "no percentage: the convention is vague", "no percentage: no site matches the rule (stale)",
-  "no percentage: range 31 points wide; reading 400 more files would narrow it".
+  "no percentage: range 31 points wide; 300 files read, 2 misses found" (from the Escape sample line).
 - For a `partial` job, write "of found sites" after the percentage.
 - Owners: the top two per family with their share of its sites. History owners say `history:` and mark
   authors with no commit in 90 days `inactive`.

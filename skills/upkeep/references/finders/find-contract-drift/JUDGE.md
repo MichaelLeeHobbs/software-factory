@@ -49,7 +49,7 @@ in front of you, the evidence is BLOCKED.
 
 ## Judge brief
 
-Give each judge call one group (or about ten small groups batched in one call) and this brief:
+Give each judge call one group (or up to ten groups under 8,000 bytes of source each) and this brief:
 
 > You are given the full source of several data shapes, the serializer and validator configuration that
 > applies to each with its `file:line`, any client interceptors and mappers on the path, and a table of

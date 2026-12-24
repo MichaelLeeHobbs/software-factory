@@ -58,8 +58,9 @@ rows stay ranked with the `ignored` flag; the report lists them apart.
 
 ## Local runs (rungs b, c, d)
 
-Run the full suite `max(1, min(5, floor(30 / suite minutes)))` times, serially, with the runner's default
-parallelism, in the work copy, each through R4's load wrapper (a full-suite run, so without
+Run the full suite once and time it. Then run it `max(0, min(5, floor(30 / <that run's minutes>)) - 1)`
+more times: five runs at most, and no more than 30 minutes in all unless the first run alone took longer.
+Run serially, with the runner's default parallelism, in the work copy, each through R4's load wrapper (a full-suite run, so without
 `--no-record`). When there are two or more runs, drop the first: it is the cold one.
 Record each run as a `run` of one job named `local`, whose `runs` is the CI run-list count of the job
 that runs the full suite (rung b) or the user's runs per day times the window days (rung c).
