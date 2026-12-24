@@ -28,8 +28,8 @@ const QUERY_TIMEOUT_MS = 4000;
 // USER_HZ, the unit of /proc/<pid>/stat's starttime; 100 on every Linux build user space sees.
 const LINUX_TICKS_PER_SECOND = 100;
 
-const spawnText = (run, cmd, args, env) => {
-  const r = run(cmd, args, { encoding: 'utf8', timeout: QUERY_TIMEOUT_MS, windowsHide: true, ...(env ? { env } : {}) });
+const spawnText = (run, timeout, cmd, args, env) => {
+  const r = run(cmd, args, { encoding: 'utf8', timeout, windowsHide: true, ...(env ? { env } : {}) });
   return typeof r.stdout === 'string' ? r.stdout : '';
 };
 
@@ -50,16 +50,16 @@ const filetimeMs = (digits) => Number(BigInt(digits) / 10000n - FILETIME_UNIX_EP
 // Each live pid's start, read in one query: { ms } since the epoch, plus `exact`, the value Claude Code itself
 // records as procStart where that is known (a Windows FILETIME, Linux starttime ticks). A pid it can't read is
 // left out, and runningSessions then counts it on its pid alone.
-export const processStarts = (pids, { platform = process.platform, run = spawnSync, readFile = readFileSync } = {}) => {
+export const processStarts = (pids, { platform = process.platform, run = spawnSync, readFile = readFileSync, timeout = QUERY_TIMEOUT_MS } = {}) => {
   if (!pids.length) return new Map();
   try {
     if (platform === 'win32') {
       const script = `Get-Process -Id ${pids.join(',')} -ErrorAction SilentlyContinue | ForEach-Object { try { '{0} {1}' -f $_.Id, $_.StartTime.ToFileTimeUtc() } catch {} }`;
-      const out = spawnText(run, 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
+      const out = spawnText(run, timeout, 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
       return pidLines(out, (s) => (/^\d+$/.test(s) ? { ms: filetimeMs(s), exact: s } : null));
     }
     if (platform === 'darwin') {
-      const out = spawnText(run, 'ps', ['-o', 'pid=,lstart=', '-p', pids.join(',')], { ...process.env, LC_ALL: 'C', LANG: 'C' });
+      const out = spawnText(run, timeout, 'ps', ['-o', 'pid=,lstart=', '-p', pids.join(',')], { ...process.env, LC_ALL: 'C', LANG: 'C' });
       return pidLines(out, (s) => {
         const ms = Date.parse(s);
         return Number.isFinite(ms) ? { ms } : null;
