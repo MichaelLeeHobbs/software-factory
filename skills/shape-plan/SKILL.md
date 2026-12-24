@@ -114,7 +114,7 @@ Follow the project's card conventions for every field, and the verbs' rules for 
 
 ### Explore card instead
 
-When the plan is an explore (step 3), file **one card** and no children. Its description holds an `## Explore brief` ([the explore brief](../explore/references/brief.md)) filled with what the loops agreed: complaint, ambition, pushback, bench, target, budget, guardrails, data, out of bounds. Leave **Baseline** for the explore run to measure. It gets no run brief and no `plan-ready`: run-plan doesn't build explore cards. `read` it back, then hand off with `/swf:explore <KEY>` instead of run-plan.
+When the plan is an explore (step 3), file **one card** and no children. Its description holds an `## Explore brief` ([the explore brief](../explore/references/brief.md)) filled with what the loops agreed: complaint, ambition, pushback, bench, target, budget, guardrails, floors (the metric names only), data, out of bounds. Leave **Baseline** and the floors' numbers for the explore run to measure. It gets no run brief and no `plan-ready`: run-plan doesn't build explore cards. `read` it back, then hand off with `/swf:explore <KEY>` instead of run-plan.
 
 ## 7. Hand off
 
