@@ -208,7 +208,8 @@ Plant four canaries at step 1, self-contained, each copied from a real function 
    null handling, say) or copy an error helper that has no fallback parameter.
 4. A negative: a function sharing a real helper's vocabulary but doing another job.
 
-If the package has no date, byte or error helper, copy from the largest groups' families instead. Plant
+If the package has no date, byte or error helper, copy instead from the helpers whose name words recur
+most across the `utility`, `method` and `framework-bound` rows of `inventory.jsonl`. Plant
 each difference where the step 6 inputs reach it, on a value the source fixes rather than takes as a
 parameter (RUN.md says why). The first three are known VARIANTs, the fourth a known DIFFERENT. `finish`
 checks each condition below. Beyond R9, **the run fails** when `tally`'s `closed` differs from the

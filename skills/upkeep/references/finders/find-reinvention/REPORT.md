@@ -136,5 +136,5 @@ Also drafted, for the user to apply:
   judged this run (cut by priority or the cap) or is no longer counted; keep the line.
 - Draft lines: one per `draft` record, as a ready-to-paste `accepted.jsonl` line with the group ID,
   `members`, `hashes`, and `bucket` and `reason` left for the user to fill.
-- Per-key unique hits: for each grouping key, how many confirmed groups only it found. A key that finds nothing unique over two runs is a candidate to drop.
+- Per-key unique hits: for each grouping key, how many confirmed groups only it found.
 - The domain mapping and its version.

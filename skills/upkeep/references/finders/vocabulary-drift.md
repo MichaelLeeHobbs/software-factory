@@ -44,10 +44,13 @@ the header says `Seeds: none` and every later step runs unchanged.
 
 ## 1b. Canaries and budget
 
-Plant the three canaries (Check) as SITES.md "Canaries" says, one file per surface in the work folder,
-and extract them like any file (R7). Run `terms` twice: once on real sites only (every reported count
-comes from this run), once with canary sites added (mapping and sampling use this one). Then R8 from the
-real term and candidate counts.
+1. Run `terms` on the real sites only. Every reported count comes from this run.
+2. Pick the canaries' source term from its output and plant the three canaries (Check) as SITES.md
+   "Canaries" says, one file per surface in the work folder. Write down the verdict each
+   should get before step 3, the first pass that sees them, then extract them like any file (R7).
+3. Run `terms` again with the canary sites added. Mapping and sampling use this run.
+4. R8, with the range `upkeep-plan.mjs estimate` gives for the whole run and the first run's term count
+   beside it. Candidates don't exist until step 3, so the estimate never counts them.
 
 ## 2. Concepts and mapping
 
@@ -86,14 +89,14 @@ Choose canonical names, then R10 with [REPORT.md](vocabulary-drift/REPORT.md).
 
 ## Check
 
-Plant three canaries in step 1b, built from the repo's own highest-ranked concept, each with sites on at
-least two surfaces and at least as many sites as the mapping floor:
-1. **Synonym**: a coined name (`consignment` for shipment) used on a type and in code, in the way the
-   real name is used.
-2. **Homonym**: an existing name of that concept used in a new folder for another concept (`delivery` for
-   a scheduling slot).
-3. **Distinct**: a child or attribute of the concept that shares its tokens and fields (`shipmentItem`
-   holding a `shipmentId`) and must not be judged SYNONYM.
+Plant three canaries in step 1b, built from the source term SITES.md "Canaries" picks (`delivery`, say),
+each with sites on at least two surfaces and at least as many sites as the mapping floor:
+1. **Synonym**: a coined name (`consignment` for delivery) used on a type and in code, in the way the
+   source term is used.
+2. **Homonym**: the source term used in a new folder for another concept (`delivery` for a scheduling
+   slot).
+3. **Distinct**: a child or attribute of the source term's concept that shares its tokens and fields
+   (`deliveryItem` holding a `deliveryId`) and must not be judged SYNONYM.
 
 Write an `expect` record per canary candidate ID: SYNONYM, HOMONYM, DISTINCT. **The run fails** only
 as R9 says.

@@ -3,7 +3,7 @@
 ## The extraction script
 
 Write one script that reads every tracked text file in the snapshot once and writes `ref`, `pattern` and
-`count` records. A model never reads every file: at 8,000 source files that costs millions of tokens and
+`count` records, plus a list in the work folder of the sites that compute a path or icon name. A model never reads every file: at 8,000 source files that costs millions of tokens and
 skips files silently. Use the language's parser where one is installed; a careful pattern per file kind
 is acceptable when it is cross-checked by `refcov`.
 

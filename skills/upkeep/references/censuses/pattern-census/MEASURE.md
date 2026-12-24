@@ -45,7 +45,8 @@ line FAILS: the same mind that wrote the scanner cannot audit it.
    missed, 95%"), widens the percentage into a range, and fails the run if a `closed` job still has an
    escape after the last round.
 
-When a percentage is withheld for `range`, say in the report how many more files the sample would need.
+When a percentage is withheld for `range`, say in the report how many files the escape sample read
+and how many misses it found.
 
 ## Canaries: does the pipeline work end to end?
 

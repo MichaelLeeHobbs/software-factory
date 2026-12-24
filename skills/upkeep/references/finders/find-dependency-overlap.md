@@ -91,22 +91,25 @@ reads `not measured: <reason>`.
 
 ## Check
 
-Plant these in the work folder only:
+Plant these in the work folder only. Canaries 2 to 4 share one **canary job**: the job in
+[JOBS.md](find-dependency-overlap/JOBS.md) whose typical primaries match the most declared packages (a
+tie goes to the lowest ID; with no match, the job of any declared package).
 1. **Import forms.** A source file that imports one real declared package in every form the language has
    (INVENTORY.md lists them), with one multi-line import, one binding referenced 40 times, and decoy
    imports inside a comment and a string; plus a barrel file that re-exports it and two files that import
    the barrel. Write the expected `sites` record before running. Extract them with the same extractor and
    run `sites` on the real setup records plus only these imports and edges. The record must match
    exactly.
-2. **Hint-free positive.** An invented package name with a description that implies the largest family's
-   job without any of that job's usual words. It must map as a primary of that job.
-3. **Vocabulary negative.** An invented package whose description shares that family's words but does
+2. **Hint-free positive.** An invented package name with a description that implies the canary job
+   without any of that job's usual words. It must map as a primary of that job.
+3. **Vocabulary negative.** An invented package whose description shares that job's words but does
    another job (a calendar widget next to date libraries). It must not map as a primary of that job.
-4. **Complement negative.** An invented add-on described as extending one primary of that family. It must
+4. **Complement negative.** An invented add-on described as extending one declared primary of that job. It must
    map as a complement or adapter extending that primary.
 
-Run `families` once more with records declaring canaries 2 to 4 in the family's runtime: 2 must appear in
-the family's primaries, 3 in no primaries of that job, 4 in its attached list.
+Run `families` once more with records declaring canaries 2 to 4 in the runtime of the primary
+canary 4 extends: 2 must appear in that family's primaries, 3 in no primaries of that job, 4 in its
+attached list.
 
 Beyond R9, **the run fails** when:
 - `families` reports a problem;

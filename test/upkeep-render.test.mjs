@@ -289,9 +289,9 @@ test('lock keeps one holder per instance, makes the next wait, and takes over fr
   const state = temp('upkeep-render-lock-');
   const env = { SWF_HOOK_STATE_DIR: state };
   const lockPath = join(state, 'render-locks', 'localhost_5173.json');
-  const first = await start(['lock', '--host', 'localhost', '--port', '5173'], env);
+  const first = await start(['lock', '--host', 'localhost', '--port', '5173', '--ttl', '1440'], env);
   try {
-    assert.deepEqual([first.first.t, first.first.pid, first.first.path], ['locked', first.child.pid, lockPath]);
+    assert.deepEqual([first.first.t, first.first.pid, first.first.path, first.first.ttl_minutes], ['locked', first.child.pid, lockPath, 1440]);
     const second = run(['lock', '--host', 'localhost', '--port', '5173', '--wait', '1'], env);
     assert.deepEqual([second.exit, second.lines.map((l) => l.t), second.out.holder], [1, ['waiting', 'busy'], first.child.pid]);
     const aliased = run(['lock', '--host', '127.0.0.1', '--port', '5173', '--wait', '0'], env);
