@@ -10,6 +10,7 @@
 **Complaint:** the human's words.
 **Bench:** the command, and how to run it on seeded data.
 **Baseline -> best:** 8.5 MB -> 1.2 MB (target 1.7 MB; noise floor 0.1 MB). Best confirmed by 3 reruns.
+**Floors:** each secondary metric, baseline -> best, and its floor (memory 210 MB -> 214 MB, floor 220 MB); name any that wasn't measured.
 **Budget:** what was set, what was spent, and why the run stopped (target, budget, plateau).
 
 ## Wins, ranked by gain against size

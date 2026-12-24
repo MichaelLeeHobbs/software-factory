@@ -23,6 +23,8 @@ Lives in the explore card's description, under `## Explore brief`. It is not a r
 
 **Guardrails:** what must still hold on the branch (named tests, behaviour the human named). Everything else may break on the way.
 
+**Floors:** each secondary metric with its baseline and the worst value allowed ("memory: 210 MB, floor 220 MB"), "<metric>: not measured" with why, or "none: nothing to trade away".
+
 **Data:** the profile's `seed data:` step, or "none needed". Seeded data on the branch only, never real records, unless the human confirmed the repo holds no personal or customer data (then say so here).
 
 **Branch:** `explore-<key>-<slug>` (key lowercased, without `#`), never merged.
