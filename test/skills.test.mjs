@@ -250,7 +250,8 @@ test("only dispatch.md says which pick a run-plan session starts on, and every p
   const files = ['skills', 'rules', 'scheduled-tasks'].flatMap((d) => markdownFiles(join(root, d)));
   const own = files.filter((f) => /`coordination` (?:job's )?pick\b|swf-model-pick\.mjs coordination/.test(readFileSync(f, 'utf8')));
   assert.deepEqual(own.map((f) => relative(root, f).split(sep).join('/')), ['rules/on-demand/dispatch.md']);
-  for (const path of ['rules/on-demand/sessions.md', 'skills/manager/references/runs.md', 'skills/manager/references/send-it.md', 'skills/run-plan/SKILL.md', 'skills/shape-plan/SKILL.md']) {
+  assert.match(doc('rules/on-demand/dispatch.md'), /^ {2}- One row: .*--cell .*\n {2}- More rows.*`coordination` job's pick/m);
+  for (const path of ['rules/on-demand/sessions.md', 'skills/manager/references/runs.md', 'skills/manager/references/send-it.md', 'skills/open-card/SKILL.md', 'skills/run-plan/SKILL.md', 'skills/shape-plan/SKILL.md']) {
     assert.ok(doc(path).split('\n').some((l) => /run-plan session's pick/.test(l) && /dispatch\.md/.test(l)), path);
   }
 });

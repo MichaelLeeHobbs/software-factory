@@ -125,8 +125,9 @@ or any other for the research, `release` it now, unless this session is still wo
 
 Unless the human only wanted it filed for later, ask whether to start the build ("Start a run-plan session
 for APP-123?"). On a yes, if your app can start sessions, start a fresh one in the fix's repository with
-only `/swf:run-plan <KEY>` as the prompt: the card is the whole hand-off. A session started on the human's
-own request can carry a working folder; an unprompted proposal often cannot, so ask first. Without that
+only `/swf:run-plan <KEY>` as the prompt: the card is the whole hand-off. Set the session's
+`model` and `effort` from the run-plan session's pick (`~/.claude/swf/on-demand/dispatch.md`). A session
+started on the human's own request can carry a working folder; an unprompted proposal often cannot, so ask first. Without that
 ability, give the human that one line to paste into a new session. "Do it here" means run `swf:run-plan`
 in this session, in that repo. Started by a manager, still start it here on the human's yes, never relay
 it (`~/.claude/swf/on-demand/sessions.md`, Start refusals).
