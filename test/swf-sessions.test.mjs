@@ -108,6 +108,26 @@ test('runningSessions counts a live pid alone when its start time cannot be read
   assert.deepEqual(names, ['old-record', 'unreadable']);
 });
 
+test('runningSessions keeps a record on its live pid alone when the start query times out, at 4 seconds unless told otherwise', () => {
+  const pid = process.pid;
+  const env = sessionsEnv([{ sessionId: 'reused', pid, procStart: filetimePlus(-86_400_000) }]);
+  const limits = [];
+  const query = (result, opts) => (pids) =>
+    processStarts(pids, {
+      platform: 'win32',
+      run: (cmd, args, { timeout }) => {
+        limits.push(timeout);
+        return result;
+      },
+      ...opts,
+    });
+  const answered = { status: 0, stdout: `${pid} ${FILETIME}\r\n` };
+  const timedOut = { error: Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null, signal: 'SIGTERM', stdout: '' };
+  assert.deepEqual(runningSessions(env, { starts: query(answered) }), []);
+  assert.deepEqual(runningSessions(env, { starts: query(timedOut, { timeout: 30_000 }) }).map((s) => s.sessionId), ['reused']);
+  assert.deepEqual(limits, [4000, 30_000]);
+});
+
 test('runningSessions trusts a mismatch in an unconfirmed format only once another record in that format matched', () => {
   const pid = process.pid;
   const live = () => new Map([[pid, { exact: '4500', ms: 1_800_000_045_000 }]]);
@@ -137,7 +157,9 @@ test('runningSessions queries start times once, only for the records `where` kee
 });
 
 test('this machine: the live start query reads this process, and a record with a later reuse of its pid is dropped', () => {
-  const own = processStarts([process.pid]).get(process.pid);
+  // The default 4 seconds likely ran out on a slow Windows CI runner (#457).
+  const starts = (pids) => processStarts(pids, { timeout: 30_000 });
+  const own = starts([process.pid]).get(process.pid);
   if (!own) {
     assert.ok(!['win32', 'darwin', 'linux'].includes(process.platform), `no start time read for this process on ${process.platform}`);
     return;
@@ -149,5 +171,5 @@ test('this machine: the live start query reads this process, and a record with a
     { sessionId: 'me', pid: process.pid, procStart },
     { sessionId: 'reused', pid: process.pid, procStart: reused },
   ]);
-  assert.deepEqual(runningSessions(env).map((s) => s.sessionId), ['me']);
+  assert.deepEqual(runningSessions(env, { starts }).map((s) => s.sessionId), ['me']);
 });
