@@ -211,7 +211,7 @@ record no metric (evidence `none` or `suite`) skip this step.
    that commit (`--since <commit> --work <work folder>`), at both commits. The probe carries (`carry`
    true) only when none is a candidate at either and its canary was found; then the last result still
    stands: carry it forward. Write a report whose header has the current commit, the last
-   value and today's date, then `Carried from <last commit>: no candidate changed (<the probe's why>).`,
+   value and today's UTC date (R10), then `Carried from <last commit>: no candidate changed (<the probe's why>).`,
    then the previous report's body; append a ledger line copying the last line's `metric`, `value`,
    `comparable`, `check`, `degraded` and `method`, with the current `commit` and `at`, `"carried":
    "<last commit>"`, `"tokens": 0` and `files` R8's file count. No model time, no canaries beyond the probe canary. The run is done there: append
@@ -221,7 +221,7 @@ record no metric (evidence `none` or `suite`) skip this step.
    the check writes into the work folder and must find. A missed canary is a `canary` shortfall (R9);
    the full run goes on.
 3. **Zero.** When the scope holds no candidate and the canary was found, the run is done: write a
-   report whose header has the commit, value 0 and the date, then `No candidates: <the check's
+   report whose header has the commit, value 0 and today's UTC date (R10), then `No candidates: <the check's
    evidence>. Probe canary: found.`, and append a ledger line with `check` `pass`, `degraded` `false`,
    `method` `ok`, `value` 0, `comparable` `mode=full`, `"tokens": 0` and `files` R8's file count. That is a real 0, shown as clean; it is not
    the empty condition (R9), so add no `empty=1`. A line with `tokens` 0 is never logged for R8's estimate.

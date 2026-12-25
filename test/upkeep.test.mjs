@@ -178,6 +178,8 @@ test("every report template's run date says UTC, the zone of the record's `at` i
     assert.equal(dated.length, 1, `${file}: expected one header line with the commit and run date`);
     assert.match(dated[0], /<UTC date>|Run \d{4}-\d{2}-\d{2} \(UTC\)/, file);
   }
+  const body = readFileSync(join(skill, 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+  for (const line of ['Carried from', 'No candidates:']) assert.match(body, new RegExp(`value (?:0 )?and today's UTC date \\(R10\\), then \`${line}`), `R0's "${line}" report`);
 });
 
 test("debt-ledger's blame command dates a second identical suppression by its own commit, and a moved one no older than it is (MichaelLeeHobbs/skills#51)", (t) => {

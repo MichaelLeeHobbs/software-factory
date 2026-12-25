@@ -71,7 +71,7 @@ new one its older copy's date. A line moved within its file dates from the move,
 bound.
 
 Keep only the committer date as `YYYY-MM-DD` in UTC; delete the rest of the blame output. A `reuse` item
-keeps its dates. `first_seen` is today for `added` items. Re-derive the date of 3 items through a different route
+keeps its dates. `first_seen` is today in UTC for `added` items. Re-derive the date of 3 items through a different route
 (the log entry of the blamed commit); a mismatch fails the run.
 
 Run `owner` with the code-owners file's lines, the folders holding a package manifest, and every item's
