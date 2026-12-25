@@ -11,7 +11,7 @@ any other model-spend figure or unit stay off it.
 ## Header
 
 ```
-Component reinvention audit: <package>  commit <hash>  <date>
+Component reinvention audit: <package>  commit <hash>  <UTC date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <reused> reused, <changed> changed, <added> added, <removed> removed | first run
 Coverage: <coverage> over <files> files, <misses> missed of <allowed> allowed (<adjusted> adjusted of <adjusted_allowed> allowed: <reasons>)   PASS | FAIL

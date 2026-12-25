@@ -211,7 +211,7 @@ record no metric (evidence `none` or `suite`) skip this step.
    that commit (`--since <commit> --work <work folder>`), at both commits. The probe carries (`carry`
    true) only when none is a candidate at either and its canary was found; then the last result still
    stands: carry it forward. Write a report whose header has the current commit, the last
-   value and today's date, then `Carried from <last commit>: no candidate changed (<the probe's why>).`,
+   value and today's UTC date (R10), then `Carried from <last commit>: no candidate changed (<the probe's why>).`,
    then the previous report's body; append a ledger line copying the last line's `metric`, `value`,
    `comparable`, `check`, `degraded` and `method`, with the current `commit` and `at`, `"carried":
    "<last commit>"`, `"tokens": 0` and `files` R8's file count. No model time, no canaries beyond the probe canary. The run is done there: append
@@ -221,7 +221,7 @@ record no metric (evidence `none` or `suite`) skip this step.
    the check writes into the work folder and must find. A missed canary is a `canary` shortfall (R9);
    the full run goes on.
 3. **Zero.** When the scope holds no candidate and the canary was found, the run is done: write a
-   report whose header has the commit, value 0 and the date, then `No candidates: <the check's
+   report whose header has the commit, value 0 and today's UTC date (R10), then `No candidates: <the check's
    evidence>. Probe canary: found.`, and append a ledger line with `check` `pass`, `degraded` `false`,
    `method` `ok`, `value` 0, `comparable` `mode=full`, `"tokens": 0` and `files` R8's file count. That is a real 0, shown as clean; it is not
    the empty condition (R9), so add no `empty=1`. A line with `tokens` 0 is never logged for R8's estimate.
@@ -441,7 +441,7 @@ and add `empty=1` to `comparable`; the scorecard shows "nothing to compare", nev
 A condition that could not be checked counts as holding. There is no skipped state.
 
 **R10. Report, catalog and run record.** Write the report as the entry's `REPORT.md` lays out, every
-number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists, each in the work folder and then staged with `upkeep-append.mjs write --stage <work folder>/records` (a `history.jsonl` line with `line`), never Edit or Write ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"; R1 says which files and how they reach the repo). Every `upkeep-append.mjs` write below takes the same `--stage`. A run that spent copies R8's Approval line into the report above the `## ` headings: from a launch block, unchanged; a run started here writes it in the same form, with this session's id, the time of the user's yes and their words. R0's carried and no-candidates reports spent nothing and need none; R1's record check refuses any other report without it. The header's first
+number from tool output, and the catalog files its `CATALOG.md` (or equivalent) lists, each in the work folder and then staged with `upkeep-append.mjs write --stage <work folder>/records` (a `history.jsonl` line with `line`), never Edit or Write ([ledger/LEDGER.md](references/ledger/LEDGER.md#writing) "Writing"; R1 says which files and how they reach the repo). Every `upkeep-append.mjs` write below takes the same `--stage`. A run that spent copies R8's Approval line into the report above the `## ` headings: from a launch block, unchanged; a run started here writes it in the same form, with this session's id, the time of the user's yes and their words. R0's carried and no-candidates reports spent nothing and need none; R1's record check refuses any other report without it. The header's run date is the UTC date of the run record's `at`, never the local date: where the two differ, the scorecard calls the run unverified. The header's first
 line is the share of each usage window the run took (find-reinvention's `finish` prints it as
 `plan_line`), when the owner gave the end reading. Its Spend line starts with the `line` that R8's
 `upkeep-spend.mjs` prints when the work is done (weighted tokens, with dollars only under `--usd`); this

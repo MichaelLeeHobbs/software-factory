@@ -10,7 +10,7 @@ the owner approved (R8); `tally`'s `spend` and any other model-spend figure or u
 ## Header
 
 ```
-Contract drift audit: <repo>  commit <hash>  <date>
+Contract drift audit: <repo>  commit <hash>  <UTC date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Routed: <situation -> tool, one per line, or none>
 Coverage: <coverage> over <files> files, <misses> missed of <allowed> allowed (<adjusted> adjusted of <adjusted_allowed> allowed: <reasons>)   PASS | FAIL

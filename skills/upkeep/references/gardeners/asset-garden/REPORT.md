@@ -6,7 +6,7 @@ output, never from memory or a worker's summary. Canary paths never enter counts
 ## Header
 
 ```
-Asset garden: <repo>  commit <hash>  <date>
+Asset garden: <repo>  commit <hash>  <UTC date>
 Catalog: <folder> (ignored | tracked by version control)   Work folder: <path>, removed
 Passes: removal build <yes|no>, recording <yes|no>, near duplicates <yes|no>, size <yes|no>, icons <yes|no>
 Inventory: <n> assets, <units> vendored units   PASS | FAIL
