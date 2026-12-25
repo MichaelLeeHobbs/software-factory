@@ -36,9 +36,9 @@ Never a candidate:
 
 1. **Scope** (Scope first): a package or a folder, and which categories (default: all). Replacing a snapshot with a narrow assertion needs the user's yes; the default is delete-only.
 2. **Baseline** (R6): make R1's local clone in the work folder at the recorded commit and install there. Run the suite in it through R4's load wrapper, and record the test count and suite time. A red baseline stops the run.
-3. **Budget** (R8), before any model spend: estimate nomination and proving together from the test-file and test counts, and get one approval and a cap.
+3. **Budget** (R8), before any model spend: get one approval and a cap on the range `upkeep-plan.mjs estimate` gives for the whole run. Say in it that at the cap proving stops, and steps 6 to 8 still deliver what was proven.
 4. **Nominate:** fan out cheap workers, one chunk of test files each, each given this file. Each returns candidates as file, test name, category and one line on why. A nomination is not a finding.
-5. **Prove each candidate** with the most capable model: read the test, the code it names and its history (blame or `git log` on the test, for the bug-fix rule), run it green on an unmodified copy, then get the proof its category names. Mutate only in a clone (R1), one per prover, restoring each mutated file before the next mutant; never in the branch agent's worktree. Every test run goes through R4's load wrapper with `--no-record`. No proof: it stays.
+5. **Prove each candidate** with the most capable model: read the test, the code it names and its history (blame or `git log` on the test, for the bug-fix rule), run it green on an unmodified copy, then get the proof its category names. Mutate only in a clone (R1), one per prover, restoring each mutated file before the next mutant; never in the branch agent's worktree. Every test run goes through R4's load wrapper with `--no-record`. No proof: it stays. Check the spend (R8) after each candidate and stop proving at the cap: the candidates left stay, and the report counts them.
 6. **Delete** through R1's branch agent, on the purge branch at the recorded commit after its frozen install: the proven tests, and fixtures and helpers left with no user. One commit per category, its message listing each test and its proof.
 7. **Verify** in the branch agent's worktree: the suite (through R4's load wrapper, a whole-suite run) and the repo's CI checks pass. Where the repo measures coverage, any drop is on lines a remaining test or the type checker still guards, or the report names it. Record the new count and suite time.
 8. **Open the change:** the pre-PR review (rules.md), its fixes made by the branch agent; Step 0 in swf:verbs, push the branch, then `open-change` with the report as its body. Tie a card only if the user names one.
@@ -46,7 +46,7 @@ Never a candidate:
 ## Report (the PR body)
 
 Tests and suite time before and after; deletions per category, each test with its one-line proof;
-candidates that stayed and why (a bug-fix guard, no proof); flaky tests filed as cards.
+candidates that stayed and why (a bug-fix guard, no proof, not reached before the cap); flaky tests filed as cards.
 
 ## Check
 
@@ -57,7 +57,7 @@ after deletion, or a test added with a bug fix was deleted.
 
 After step 8, append one line to the ledger as optimize-comments'
 [RUN-RECORD.md](optimize-comments/RUN-RECORD.md#run-record) shows, with `skill` `test-purge`, `metric`
-and `value` null, `comparable` `mode=full`, and `report` null. Add `cases`, the scope's test cases the purge left:
+and `value` null, `comparable` `mode=full`, and `report` null. `check` is `partial` when the cap left candidates unproven. Add `cases`, the scope's test cases the purge left:
 `suite.after.cases` from `node ~/.claude/swf/bin/swf-test-delta.mjs <branch agent's worktree> --base <recorded commit> --scope <scope> --json`
 once step 7 passes. The next due point counts growth from it (survey.md "Due"), so the tests a purge
 deletes never raise it.

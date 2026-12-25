@@ -113,7 +113,7 @@ test('--brief text the coordinator repeated in its workers resolves to the coord
 });
 
 test('--brief that matches two unrelated subagents is refused rather than guessed', async () => {
-  await assert.rejects(run(fanOut(), '--brief', 'Run upkeep find-token-drift'), /2 unrelated subagents were started with a prompt containing the --brief text \(coord, other\)/);
+  await assert.rejects(run(fanOut(), '--brief', 'Run upkeep find-token-drift'), /2 unrelated subagents worked in the window from a prompt containing the --brief text \(coord, other\)/);
 });
 
 test('a run resumed in another session counts both sessions', async () => {
@@ -160,15 +160,19 @@ test('a model with no list price is named, and the partial total is a floor, nev
   assert.match((await run(dir)).line, /^Spend: 10\.0M weighted tokens, measured from 2 calls in 1 transcript \([^)]*\)\.$/);
 });
 
-test('--brief ignores an earlier run with the same brief in the same session', async () => {
+test('--brief finds the coordinator that noted --since after it was started, not a worker repeating its line or an earlier run (#452)', async () => {
+  const brief = { ...prompt('Run upkeep find-token-drift on apps/web.'), timestamp: '2026-12-08T09:59:00Z' };
+  const attachment = { type: 'attachment', timestamp: '2026-12-08T09:58:59Z', attachment: { type: 'queued_command', prompt: 'note' } };
+  const meta = { ...prompt('Scheduled prompt'), isMeta: true };
   const dir = projects({
     agents: {
-      old: { entries: [{ ...prompt('Run upkeep find-token-drift on apps/web.'), timestamp: '2026-12-08T08:00:00Z' }, call('o1', '2026-12-08T08:05:00Z', SMALL)] },
-      now: { entries: [prompt('Run upkeep find-token-drift on apps/web.'), call('n1', '2026-12-08T10:05:00Z', SMALL)] },
+      old: { entries: [{ ...brief, timestamp: '2026-12-08T08:00:00Z' }, call('o1', '2026-12-08T08:05:00Z', SMALL)] },
+      coord: { entries: [attachment, meta, brief, prompt('A later message'), call('c0', '2026-12-08T09:59:30Z', SMALL), call('c1', '2026-12-08T10:05:00Z', SMALL)] },
+      worker: { parent: 'coord', entries: [prompt('Judge slice 3 of: Run upkeep find-token-drift on apps/web.'), call('w1', '2026-12-08T10:07:00Z', SMALL)] },
+      helper: { parent: 'coord', entries: [prompt('Check one'), call('h1', '2026-12-08T10:08:00Z', SMALL)] },
     },
   });
-  const s = await run(dir, '--brief', 'Run upkeep find-token-drift on apps/web.');
-  assert.equal(s.calls, 1);
+  assert.equal((await run(dir, '--brief', 'Run upkeep find-token-drift on apps/web.')).calls, 3);
 });
 
 test('a run resumed by a second coordinator counts both when each brief is passed', async () => {

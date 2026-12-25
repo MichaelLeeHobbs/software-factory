@@ -10,8 +10,6 @@ host: github
 finish: closed
 base branch: next
 main deploys: none
-ci wait: none
-changed tests: npm run test:changed
 review: default
 verify: npm ci && npm test (no app to run; the tests install into a temp dir)
 seed data: none
@@ -20,7 +18,7 @@ benches: none
 
 The format is in [docs/profile.md](docs/profile.md).
 
-CI is off while the repo is private: the `test` workflow (`.github/workflows/test.yml`) is disabled, so the merge gate is a local run on the exact head being merged: `npm run test:changed` (the tests `bin/swf-test-select.mjs` says the change can break) for an issue PR into `next`, and the full `npm test` for the release PR into `main`. If the repo goes public, `gh workflow enable test` turns it back on; then drop the `ci wait: none` line and its assertion in `test/swf-profile.test.mjs`.
+The `test` workflow (`.github/workflows/test.yml`) runs the full `npm test` on every PR, on Ubuntu and Windows with Node 22 and 24. All four jobs green on the exact head being merged is the merge gate, for an issue PR into `next` and for the release PR into `main` alike. Before you push, `npm run test:changed` runs the tests `bin/swf-test-select.mjs` says your change can break.
 
 ## Rules for this repo
 
@@ -34,7 +32,7 @@ CI is off while the repo is private: the `test` workflow (`.github/workflows/tes
 - **The end-of-turn rules are scored.** After changing `rules.md`'s "Ending a turn" or `skills/where-we-stand/references/end-of-turn.md`, run `evals/end-of-turn/run.mjs` with `--base` set to a same-day run of the PR's base branch (`origin/next` for an issue PR) ([its README](evals/end-of-turn/README.md) says how and what a score means) and put both runs' results in the PR. It spends model calls, so `npm test` never runs it.
 - **What counts as a correction is scored too.** After changing `skills/session-postmortem/references/corrections.md`, run `evals/corrections/run.mjs` ([its README](evals/corrections/README.md)) on the repo's set, and on the owner's private set when there is one, and put each run's counts in the PR, never a message.
 - **A rule's place is tested, not argued.** To find out whether a section of the always-loaded files is worth its size, follow [evals/README.md](evals/README.md): the same cases with and without it, a judge that only counts lost facts, and the owner's blind picks. The owner decides on the result; never cut a rule on a judge's score.
-- **The installed files are a contract.** `scripts/install.mjs` copies `rules/`, `bin/` and each `pages/<name>/index.html` into `~/.claude/swf/`, the Global manager's `CLAUDE.md` into `~/.claude/swf/global/`, and `scheduled-tasks/<id>/SKILL.md` prompts into `~/.claude/scheduled-tasks/` once the desktop app has registered each task. It must stay idempotent, must never overwrite a file the user edited without saying so, and must never touch anything outside those places: each plugin owns its own folder, and `~/.claude/bin` is another plugin's (the factory's scripts are in `~/.claude/swf/bin`). `test/install.test.mjs` pins all three. Run `npm ci` once (the tests need the pinned `typescript` dev dependency), then `npm test` before a PR.
+- **The installed files are a contract.** `scripts/install.mjs` copies `rules/`, `bin/` and each `pages/<name>/index.html` into `~/.claude/swf/`, the Global manager's `CLAUDE.md` into `~/.claude/swf/global/`, and `scheduled-tasks/<id>/SKILL.md` prompts into `~/.claude/scheduled-tasks/` once the desktop app has registered each task. It must stay idempotent, must never overwrite a file the user edited without saying so, and must never touch anything outside those places: each plugin owns its own folder, and `~/.claude/bin` is another plugin's (the factory's scripts are in `~/.claude/swf/bin`). `test/install.test.mjs` pins all three. Run `npm ci` once (the tests need the pinned `typescript` dev dependency), then `npm run test:changed` before a PR.
 - **A skill's frontmatter feeds the help list and the Quick Reference.** Every `skills/<name>/SKILL.md` carries `metadata:` with `group` (one of `GROUPS` in `bin/swf-quickref.mjs`), a one-line `summary`, and `cost: "high"` when it spends heavily. After adding a skill or changing a description or that block, run `node bin/swf-quickref.mjs` and commit what it rebuilds (`pages/quick-reference/index.html`, the table in `skills/help/SKILL.md`); edit the page's look in `template.html`, never `index.html`. `test/swf-quickref.test.mjs` fails until you do.
 - **Skills call adapter verbs, never `twg`, `gh` or REST directly.** The contract is `skills/verbs/SKILL.md`; tool traps for a tracker or host live only in its adapter (`skills/jira`, `github-issues`, `bitbucket`, `github`).
 - **Tests start as few processes as they can** (#271). Run a script with `runScript` from `test/fixtures/run-script.mjs` (a thread, after a first real run per test file), not `spawnSync(process.execPath, …)`; spawn for real only for what its comment says a thread can't show. Start a git repo from `test/fixtures/git-sandbox.mjs` (`initRepo`, `commitAll`, `cloneWithOrigin`, or `fromTemplate` for your own), which builds it once per file and copies it. `SWF_TEST_SPAWN=1 npm test` runs every script as a real process. `npm test` runs three files at a time, so a run leaves room for other sessions.

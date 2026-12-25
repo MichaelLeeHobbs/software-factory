@@ -9,7 +9,7 @@ A batch card needs no `plan-ready` label or run brief when its description is sp
 - **What is wrong and what should happen:** the observed behaviour and the expected one, or acceptance criteria a test or a check in the app can confirm.
 - **Where:** the screen, route, command, file or reproduction steps, and you have checked the claim against the current code (a months-old card may already be fixed, or describe code that moved).
 - **No decision inside it:** nothing like "decide whether", "investigate", "benchmark first", "pick an approach", and no product, design or contract choice left open. A question the human answered in a comment on the card (find-work does this) counts as decided.
-- **Small:** one area, one builder, about an hour or two of work, no migration or shared contract change.
+- **Small:** one area, one builder, a known pattern to copy or an obvious fix, no migration or shared contract change.
 
 And none of these, which keep a card out whatever its size:
 
@@ -17,7 +17,7 @@ And none of these, which keep a card out whatever its size:
 - deliberately deferred, or waiting on a card that hasn't shipped;
 - risky to release with others: a data migration, a security change, anything the project would roll back on its own. It ships alone, so a rollback takes nothing else with it.
 
-Keep a batch to about a day of work in one area; two unrelated areas make two batches. A batch of one (a single card that passes) still gets its own batch branch and PR. For each card that passes, write its acceptance criteria as one to three lines from its description and `comment` them on the card before building; they are what the builder works to and what the PR's Evidence lines check. A plan-ready card in a batch keeps its own brief as written.
+Keep a batch to one area, at most five cards unless the human picks more; two unrelated areas make two batches. A batch of one (a single card that passes) still gets its own batch branch and PR. For each card that passes, write its acceptance criteria as one to three lines from its description and `comment` them on the card before building; they are what the builder works to and what the PR's Evidence lines check. A plan-ready card in a batch keeps its own brief as written.
 
 ## The shape
 

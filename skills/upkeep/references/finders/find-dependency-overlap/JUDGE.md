@@ -6,10 +6,10 @@ Per family: the `families` record, each package's `sites` record, its `size` and
 installed description and its own deprecation or maintenance notice if it has one (the manifest's
 `deprecated` field, the README's opening section), and for each primary up to 10 importing files, chosen
 to cover every distinct member the extractor saw (excerpts of the importing lines and the lines that use
-the bindings, capped at about 3,000 tokens per file). Add the catalog's previous `history.jsonl` lines
+the bindings, capped at 12,000 bytes per file). Add the catalog's previous `history.jsonl` lines
 for these packages.
 
-Give one family per call, or batch about five small families in one call. Do not tell the judge which
+Give one family per call, or up to five families with under 8,000 bytes of input each. Do not tell the judge which
 package the counts favour.
 
 ## Verdicts

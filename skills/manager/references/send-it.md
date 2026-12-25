@@ -15,10 +15,10 @@ No task in the start words: one line asking for `send it: <task>`. Past these ga
 
 1. **Ledger:** `create --type send-it --scope "<the card key, or the task in a few words>" --owner <this session's id>`, then `set_session_title` to its `title`.
 2. **Usage:** `get_usage`. Weekly usage past 90%: refuse in one line with the number.
-3. **Start both children in this turn** (the app refuses `start_session` in later turns), each `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true`, `cwd` the repo, `model` and `effort` from a pick (`~/.claude/swf/on-demand/dispatch.md`): the `design` job's pick for the shaper, the `coordination` job's pick for the builder, which runs run-plan:
+3. **Start both children in this turn** (the app refuses `start_session` in later turns), each `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true`, `cwd` the repo, `model` and `effort` from a pick (`~/.claude/swf/on-demand/dispatch.md`): the `design` job's pick for the shaper, the run-plan session's pick for the builder:
    - **Shaper**, name `send-it-shape`: `Run /swf:shape-plan <the task, in the human's words>. Finish at a plan-ready card or epic with a run brief (never an explore card: this run builds with run-plan), read back, and report its key; start no build.` Skip it when the task is already a plan-ready card. Produces `doc`.
    - **Builder**, name `send-it-build`: `Parked: wait. When the manager sends "Go <KEY>", run /swf:run-plan <KEY>.` Produces `doc`. With no shaper, send `Go <KEY>` at once.
-   - Every brief carries runs.md's tracking and authority lines, the background line, and the lines below; not its ask line, since here the human answers nothing and a child's questions come to you. Who is `claude` on every row, all run.
+   - Every brief carries runs.md's tracking and authority lines, the background line, and the lines below; not its ask line or pace line, since this run never merges and here the human answers nothing and a child's questions come to you. Who is `claude` on every row, all run.
 4. One line to the human: what started, and that it reports when the run ends.
 
 ### Lines for every child
