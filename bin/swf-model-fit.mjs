@@ -296,7 +296,7 @@ export function updateRows({ rows, owned }, records) {
   const known = new Set(rows.map((r) => r.job));
   const added = [...new Set([...Object.keys(JOBS), ...Object.keys(t)])].filter((job) => !known.has(job)).map(seedRow);
   const next = [...rows.map((r) => ({ ...r })), ...added];
-  if (added.length) changes.push(`new rows: ${added.map((r) => `${r.job}, ${r.default}`).join('; ')}`);
+  if (added.length) changes.push(`new rows: ${added.map((r) => `${r.job} at ${r.default}`).join(', ')}`);
   for (const r of next) {
     r.evidence = evidenceText(byEffort[r.job]);
     const s = suggestion(family(r.default), t[r.job], retired);

@@ -231,7 +231,7 @@ test('a table from before a job existed gains its row, says so once, and keeps e
   const owned = '- Never: max\n\nAsk me before a moonshot.';
   writeFileSync(referencePath(home), renderReference(rows, owned));
   const night = { home, facts: [unitFor('s', 'opus', 1)], classified: [{ id: 's', job: 'ui', outcome: 'success' }], date: '2026-12-10' };
-  assert.deepEqual(record(night).changes, ['new rows: ui, opus (high effort); writing, sonnet (high effort); documents, opus (xhigh effort)']);
+  assert.deepEqual(record(night).changes, ['new rows: ui at opus (high effort), writing at sonnet (high effort), documents at opus (xhigh effort)']);
   const seeds = seedRows().filter((r) => added.includes(r.job)).map((r) => (r.job === 'ui' ? { ...r, evidence: 'opus 1 ok (12-10 to 12-10)' } : r));
   assert.deepEqual(parseReference(readFileSync(referencePath(home), 'utf8')), { rows: [...rows, ...seeds], owned });
   assert.deepEqual(record(night).changes, []);
