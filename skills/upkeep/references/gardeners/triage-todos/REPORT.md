@@ -14,7 +14,7 @@ the user approves in step 7, write nothing in the repo, and never commit. Write 
 ```
 # TODO triage: <scope>
 
-Commit <full hash> (dirty: no). Run 2026-11-18. Trackers: Jira (ABC-), GitHub issues (#n).
+Commit <full hash> (dirty: no). Run 2026-11-18 (UTC). Trackers: Jira (ABC-), GitHub issues (#n).
 Version control: yes. Tracker access: yes. Unmarked pass: on.
 
 ## Headline

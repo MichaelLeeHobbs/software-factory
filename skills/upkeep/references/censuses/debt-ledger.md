@@ -59,10 +59,19 @@ Get the paths renamed since the last run's commit, with rename detection unlimit
 reports that it skipped rename detection, that is a `process` shortfall (Check). Run `reuse` with the ledger's items as `old`,
 this run's items as `new`, and the renames.
 
-Blame every `redate` and `added` item: one call per file with one line range per item, ignoring
-whitespace, following moved lines, and using the repo's ignore-revs file if it has one. Keep only the
-committer date as `YYYY-MM-DD` in UTC; delete the rest of the blame output. A `reuse` item keeps its
-dates. `first_seen` is today for `added` items. Re-derive the date of 3 items through a different route
+Blame every `redate` and `added` item: one call per file with one `-L` range per item, ignoring
+whitespace and using the repo's ignore-revs file if it has one (`--ignore-revs-file <file>`). With git:
+
+```
+git blame -w --line-porcelain -L <line>,<line> <commit> -- <path>
+```
+
+Never follow moved or copied lines (`-M`, `-C`): suppressions are often identical, and git then gives a
+new one its older copy's date. A line moved within its file dates from the move, so an age stays a lower
+bound.
+
+Keep only the committer date as `YYYY-MM-DD` in UTC; delete the rest of the blame output. A `reuse` item
+keeps its dates. `first_seen` is today for `added` items. Re-derive the date of 3 items through a different route
 (the log entry of the blamed commit); a mismatch fails the run.
 
 Run `owner` with the code-owners file's lines, the folders holding a package manifest, and every item's

@@ -8,7 +8,7 @@ count but the Canaries line.
 ## Header
 
 ```
-Token drift audit: <package>  commit <hash>  <date>
+Token drift audit: <package>  commit <hash>  <UTC date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <added> added, <removed> removed, <anchor> re-anchored | first run
 Syntaxes: <parsed list>; lexed: <list or none>   Root: <n>px (<found in file | assumed>)
