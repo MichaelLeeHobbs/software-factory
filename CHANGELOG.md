@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **Writing, office documents and screens have their own model picks** (#460). `swf-model-pick.mjs` knows three more jobs: `writing` (short writing and explanations) starts on Sonnet at high effort, `documents` (reports, decks and spreadsheets) on Opus at extra high, and `ui` (building screens and front end) on Opus at high. Before, they fell under `other` or `feature`. The nightly model fit review sorts work into them, and adds the rows to your `model-fit.md` on its next run, saying so in its report. Your own rows, notes and limits stay as they are; until then the picker answers with these starting picks. A row you deleted for a job swf knows comes back the same way. A note or cheaper model you set on `feature` doesn't carry over to `ui`: set it there too. One side effect: a stuck worker steps up as far as the strongest model and highest effort in your table, so the new rows can raise that ceiling. On swf's own defaults, a worker stuck on Opus at high now steps up to extra high where it used to stop and ask you. To keep your old ceiling, lower the Default of each new row above it, or add a `- Never:` or `- Retired:` line under Limits.
+
+By hand: nothing.
+
 ## 0.91.0 (2026-12-25)
 
 - **You hear of a new release without a GitHub login** (#444). The daily check now reads `main`'s version straight from GitHub, with no token and no `gh` installed. It uses `gh` with your login only when that request fails, as on a private copy of the repo or behind some proxies. How often it runs and how to turn it off (`updateCheck`) stay the same.

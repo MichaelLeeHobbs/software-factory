@@ -56,6 +56,9 @@ The **Model** cell holds the model and the effort the builder runs at: `opus (hi
 - `mechanical`: lint fixes, docs fixes, codemods, renames and type tightening by pattern, however many files they touch, and a small change to a few files with nothing to decide.
 - `security-data`: security, data integrity, migrations or database work.
 - `ci-cd`: CI/CD.
+- `ui`: mostly building or restyling screens or front end.
+- `writing`: new prose, such as a README or a guide.
+- `documents`: a report, deck or spreadsheet.
 - `feature`: any other build or fix.
 
 File count alone never makes a slice `feature`; a stuck builder steps up (`run-plan` step 5). The builder starts inside the owner's limits as they stand that day, whatever the cell says (`~/.claude/swf/on-demand/dispatch.md`).
