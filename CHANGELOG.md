@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-- **The hill-climb harness copes with a busy machine** (https://github.com/MichaelLeeHobbs/skills/issues/73, https://github.com/MichaelLeeHobbs/skills/issues/76). Tests that drive a real browser failed when other work was using the processor. The screen driver now waits up to 30 seconds for the browser to start, not 10, so a walk on a loaded machine no longer gives up there. Its `close` command also finishes taking the screen down before it answers, so an `open` that follows in the same folder can't be undone by the one before. A walk on a quiet machine takes as long as it did.
+- **The hill-climb harness copes with a busy machine** (https://github.com/MichaelLeeHobbs/skills/issues/73, https://github.com/MichaelLeeHobbs/skills/issues/76). Tests that drive a real browser failed when other work was using the processor. The screen driver now waits up to 30 seconds for the browser to start, not 10. Its `close` command now removes the screen's listing before it answers, so an `open` that follows in the same folder can't be undone by the one before; the browser still finishes closing just after. A walk on a quiet machine takes as long as it did.
 
 By hand: nothing.
 

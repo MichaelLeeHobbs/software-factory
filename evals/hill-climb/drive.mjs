@@ -301,7 +301,10 @@ async function serve(config) {
   const state = { n: 0, shots: 0, events: [], seenStates: new Map(), typed: new Map(), phone: !!phone, size };
   let stopping = false, listed = true;
   // Only once, and before close answers: a later removal could take the next open's drive.json.
-  const unlist = () => { if (listed) rmSync(join(session, 'drive.json'), { force: true }); listed = false; };
+  const unlist = () => {
+    if (listed) try { rmSync(join(session, 'drive.json'), { force: true }); } catch { /* the browser must still be closed */ }
+    listed = false;
+  };
   const stop = async (code) => {
     if (stopping) return;
     stopping = true;
