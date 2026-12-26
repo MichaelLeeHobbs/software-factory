@@ -15,6 +15,9 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ask, dropFolder, exec, parseFlags, pool, runFolder } from './lib.mjs';
+import { exitTable } from '../../bin/swf-cli.mjs';
+
+const EXIT = exitTable({ ok: 0, unfinished: 1, usage: 2 });
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WAYS = { desktop: { size: '1280x800', args: [] }, phone: { size: '390x844', args: ['--phone'] }, tablet: { size: '820x1180', args: ['--phone'], beside: true } };
@@ -207,11 +210,11 @@ export async function walk(o) {
   return { done, beside: extra };
 }
 
-export const exitCode = ({ done, beside }) => (Object.values(Object.keys(done).length ? done : beside).every((s) => s.ended === 'success') ? 0 : 1);
+export const exitCode = ({ done, beside }) => (Object.values(Object.keys(done).length ? done : beside).every((s) => s.ended === 'success') ? EXIT.ok : EXIT.unfinished);
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const f = parseFlags(process.argv.slice(2), ['net', 'json']);
-  if (!f._[0] || !f.task || !f.out || (f.only && !WAYS[f.only]) || (f.repeat !== undefined && !(Number.isInteger(Number(f.repeat)) && Number(f.repeat) >= 1))) { console.error('usage: node walk.mjs <screen> --task <walk.json> --out <folder>'); process.exit(2); }
+  if (!f._[0] || !f.task || !f.out || (f.only && !WAYS[f.only]) || (f.repeat !== undefined && !(Number.isInteger(Number(f.repeat)) && Number(f.repeat) >= 1))) { console.error('usage: node walk.mjs <screen> --task <walk.json> --out <folder>'); process.exit(EXIT.usage); }
   const screen = /^https?:/.test(f._[0]) ? f._[0] : resolve(f._[0].split('?')[0]) + (f._[0].includes('?') ? '?' + f._[0].split('?')[1] : '');
   const { done, beside } = await walk({ ...f, screen, task: JSON.parse(readFileSync(f.task, 'utf8')), label: f.label ?? f.out });
   console.log(f.json ? JSON.stringify({ ...done, ...beside }) : [...(Object.keys(done).length ? ['walk'] : []), ...Object.keys(beside)].map((n) => readFileSync(join(resolve(f.out), `${n}.md`), 'utf8')).join('\n'));

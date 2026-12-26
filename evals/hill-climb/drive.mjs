@@ -22,6 +22,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const self = fileURLToPath(import.meta.url);
+// Not exitTable(): climbs and walks run a lone copy of this file, where bin/swf-cli.mjs can't be imported.
+const CODES = Object.freeze({ ok: 0, failed: 1, usage: 2 });
 // climb.mjs sets this to true in a climb's copy, which sits in <climb folder>/tools/.
 const CONFINED = false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -307,7 +309,7 @@ async function serve(config) {
     rmSync(join(session, 'drive.json'), { force: true });
     process.exit(code);
   };
-  chrome.on('exit', () => stop(1));
+  chrome.on('exit', () => stop(CODES.failed));
 
   let port;
   for (let i = 0; i < 100 && !port; i++) { await sleep(100); try { port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n'); } catch { /* not up yet */ } }
@@ -335,7 +337,7 @@ async function serve(config) {
     if (o.method === 'Target.targetCreated' && o.params.targetInfo.type === 'page' && o.params.targetInfo.openerId) state.events.push({ kind: 'new-tab', text: o.params.targetInfo.url || 'a new tab opened' });
     if (o.method === 'Input.dragIntercepted') dragData = o.params.data;
   };
-  ws.onclose = () => stop(1);
+  ws.onclose = () => stop(CODES.failed);
 
   const { targetInfos } = await cdp('Target.getTargets', {}, null);
   const page = targetInfos.find((t) => t.type === 'page');
@@ -542,16 +544,16 @@ async function serve(config) {
   await sleep(net ? 3500 : 900);
   await settle();
 
-  let idle = setTimeout(() => stop(0), IDLE_MS);
+  let idle = setTimeout(() => stop(CODES.ok), IDLE_MS);
   let chain = Promise.resolve();
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (d) => (body += d));
     req.on('end', () => {
-      clearTimeout(idle); idle = setTimeout(() => stop(0), IDLE_MS);
+      clearTimeout(idle); idle = setTimeout(() => stop(CODES.ok), IDLE_MS);
       chain = chain.then(async () => {
         const { cmd, args, f } = JSON.parse(body);
-        if (cmd === 'close') { res.end(JSON.stringify({ ok: true, out: 'closed' })); setTimeout(() => stop(0), 50); return; }
+        if (cmd === 'close') { res.end(JSON.stringify({ ok: true, out: 'closed' })); setTimeout(() => stop(CODES.ok), 50); return; }
         try { res.end(JSON.stringify({ ok: true, out: await run(cmd, args, f) })); } catch (e) { res.end(JSON.stringify({ ok: false, usage: e.usage, out: e.message })); }
       });
     });
@@ -564,17 +566,17 @@ async function serve(config) {
 // An ordinary browser window with no debugging port, so nothing typed into it reaches this tool or a log. A climb
 // never signs in, and an agent has no terminal, so neither can open a window with the network on.
 async function signin(dir, url) {
-  if (CONFINED) { console.error('a climb signs in nowhere'); process.exit(1); }
-  if (!process.stdin.isTTY) { console.error('signin is for a person at a terminal'); process.exit(1); }
+  if (CONFINED) { console.error('a climb signs in nowhere'); process.exit(CODES.failed); }
+  if (!process.stdin.isTTY) { console.error('signin is for a person at a terminal'); process.exit(CODES.failed); }
   mkdirSync(dir, { recursive: true });
-  if (profileInUse(dir)) { console.error(`${dir} is open in a browser: close that browser first`); process.exit(1); }
+  if (profileInUse(dir)) { console.error(`${dir} is open in a browser: close that browser first`); process.exit(CODES.failed); }
   const browser = spawn(findBrowser(), ['--user-data-dir=' + dir, '--no-first-run', '--no-default-browser-check', url], { stdio: 'ignore' });
   console.log('Sign in in the window that opened, then close the whole browser. This tool sees nothing you type.');
   await new Promise((r) => browser.on('exit', r));
   // A launcher can hand over to a browser that is already running and exit at once.
   while (profileInUse(dir)) await sleep(1000);
   console.log(existsSync(join(dir, 'Local State')) ? `Saved. Walks use it with --profile ${dir}` : `${dir} holds no profile: the browser did not start`);
-  process.exit(existsSync(join(dir, 'Local State')) ? 0 : 1);
+  process.exit(existsSync(join(dir, 'Local State')) ? CODES.ok : CODES.failed);
 }
 
 async function main() {
@@ -582,13 +584,13 @@ async function main() {
   const [cmd, ...args] = f._;
   const session = resolve(f.session || 'session');
   if (cmd === '__serve') return serve(JSON.parse(readFileSync(join(session, 'config.json'), 'utf8')));
-  if (!cmd || (cmd === 'open' && !args[0]) || (cmd === 'signin' && !(args[0] && isUrl(args[1] ?? '')))) { console.error('usage: see the header of drive.mjs'); process.exit(2); }
+  if (!cmd || (cmd === 'open' && !args[0]) || (cmd === 'signin' && !(args[0] && isUrl(args[1] ?? '')))) { console.error('usage: see the header of drive.mjs'); process.exit(CODES.usage); }
   if (cmd === 'signin') return signin(resolve(args[0]), args[1]);
   const info = join(session, 'drive.json');
   if (cmd === 'open') {
     const [path, query] = args[0].split('?');
     let cfg = { target: isUrl(args[0]) ? args[0] : resolve(path) + (query === undefined ? '' : '?' + query), session, size: f.size || '1280x800', phone: f.phone, net: f.net, init: f.init && resolve(f.init), profile: f.profile && resolve(f.profile) };
-    try { cfg = confine(cfg); if (cfg.profile) checkProfile(cfg.profile); } catch (e) { console.error(e.message); process.exit(1); }
+    try { cfg = confine(cfg); if (cfg.profile) checkProfile(cfg.profile); } catch (e) { console.error(e.message); process.exit(CODES.failed); }
     mkdirSync(join(session, 'shots'), { recursive: true });
     rmSync(info, { force: true });
     rmSync(join(session, 'actions.jsonl'), { force: true });
@@ -597,13 +599,13 @@ async function main() {
     spawn(process.execPath, [self, '__serve', '--session', session], { detached: true, stdio: ['ignore', err, err], windowsHide: true, cwd: dirname(session) }).unref();
     for (let i = 0, n = cfg.net ? 750 : 600; i < n; i++) { if (existsSync(info)) { console.log('open'); return; } await sleep(100); }
     console.error('did not start: ' + readFileSync(join(session, 'daemon.log'), 'utf8').slice(0, 400));
-    process.exit(1);
+    process.exit(CODES.failed);
   }
-  if (!existsSync(info)) { console.error('no open screen in ' + session); process.exit(1); }
+  if (!existsSync(info)) { console.error('no open screen in ' + session); process.exit(CODES.failed); }
   const { port } = JSON.parse(readFileSync(info, 'utf8'));
   const r = await (await fetch('http://127.0.0.1:' + port, { method: 'POST', body: JSON.stringify({ cmd, args, f }) })).json();
   (r.ok ? console.log : console.error)(r.out);
-  process.exit(r.ok ? 0 : r.usage ? 2 : 1);
+  process.exit(r.ok ? CODES.ok : r.usage ? CODES.usage : CODES.failed);
 }
 
 await main();

@@ -17,6 +17,9 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ask, dropFolder, parseFlags, pool, runFolder } from './lib.mjs';
+import { exitTable } from '../../bin/swf-cli.mjs';
+
+const EXIT = exitTable({ ok: 0, void: 1, usage: 2 });
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const DIMENSIONS = ['look', 'flow', 'fields', 'features'];
@@ -260,11 +263,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const f = parseFlags(process.argv.slice(2), ['json', 'exemplar']);
   const [mode, b1, b2] = f._;
   const bad = !say[mode] || !b1 || (mode === 'pair' && !b2) || !f.task || !f.out || (f.evidence && !['full', 'states', 'stills'].includes(f.evidence));
-  if (bad) { console.error('usage: node judge.mjs pair|score|features <bundle> [bundle] --task <brief.md> --out <file.json>'); process.exit(2); }
+  if (bad) { console.error('usage: node judge.mjs pair|score|features <bundle> [bundle] --task <brief.md> --out <file.json>'); process.exit(EXIT.usage); }
   const o = { ...f, label: f.label ?? f.out };
   const r = mode === 'pair' ? await pair(b1, b2, o) : mode === 'score' ? await score(b1, o) : await features(b1, o);
   mkdirSync(dirname(resolve(f.out)), { recursive: true });
   writeFileSync(f.out, JSON.stringify(r, null, 2) + '\n');
   console.log(f.json ? JSON.stringify(r) : say[mode](r).join('\n'));
-  process.exit(r.void ? 1 : 0);
+  process.exit(r.void ? EXIT.void : EXIT.ok);
 }

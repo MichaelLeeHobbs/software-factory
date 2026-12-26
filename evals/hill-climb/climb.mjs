@@ -12,6 +12,9 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ask, dropFolder, parseFlags, runFolder } from './lib.mjs';
+import { exitTable } from '../../bin/swf-cli.mjs';
+
+const EXIT = exitTable({ ok: 0, unfinished: 1, usage: 2 });
 
 const here = dirname(fileURLToPath(import.meta.url));
 const skillFolder = resolve(here, '../../skills/hill-climb');
@@ -179,10 +182,10 @@ export async function climb(o) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const f = parseFlags(process.argv.slice(2), ['prepare', 'carry-on']);
   const task = f._[0];
-  if (!task || !existsSync(join(here, 'tasks', basename(task))) || !ARMS.includes(f.arm) || (!f.out && !f.prepare)) { console.error(`usage: node climb.mjs <task id> --arm <${ARMS.join('|')}> --out <results folder>`); process.exit(2); }
+  if (!task || !existsSync(join(here, 'tasks', basename(task))) || !ARMS.includes(f.arm) || (!f.out && !f.prepare)) { console.error(`usage: node climb.mjs <task id> --arm <${ARMS.join('|')}> --out <results folder>`); process.exit(EXIT.usage); }
   const r = await climb({ ...f, task, name: f.name ?? `${task}-${f.arm}`, budget: Number(f.budget ?? 14), rounds: Number(f.rounds ?? 10) });
-  if (f.prepare) { console.log(r.cwd); process.exit(0); }
+  if (f.prepare) { console.log(r.cwd); process.exit(EXIT.ok); }
   const done = existsSync(join(r.out, 'final/index.html'));
   console.log(`${r.label}: ${r.stop}, $${r.cost?.toFixed(2)}, ${Math.round(r.seconds / 60)} min, refused calls ${r.denied}, final page ${done ? 'written' : 'MISSING'}, transcripts ${r.kept ? 'kept' : 'NOT FOUND'}\n${(r.text || r.error || '').trim().split('\n').pop()}`);
-  process.exit(done && r.stop === 'success' ? 0 : 1);
+  process.exit(done && r.stop === 'success' ? EXIT.ok : EXIT.unfinished);
 }
