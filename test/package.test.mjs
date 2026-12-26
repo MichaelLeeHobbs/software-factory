@@ -25,3 +25,30 @@ describe('package.json', () => {
     assert.deepEqual(offenders, []);
   });
 });
+
+const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/test.yml'), 'utf8').replaceAll('\r\n', '\n');
+
+// What stops the Windows parts from adding up to one whole `npm test`, or null.
+function splitProblem(workflow) {
+  const shards = /^ +shard: \[(.+)\]$/m.exec(workflow)?.[1].split(', ').map(Number) ?? [];
+  if (!shards.length || shards.some((n, i) => n !== i + 1)) return `parts are [${shards}], not 1 to ${shards.length}`;
+  const glob = pkg.scripts.test.indexOf('"');
+  const want = `${pkg.scripts.test.slice(0, glob)}--test-shard=\${{ matrix.shard }}/${shards.length} ${pkg.scripts.test.slice(glob)}`;
+  return workflow.includes(`\n      - run: ${want}\n`) ? null : `no step runs: ${want}`;
+}
+
+describe('the test workflow', () => {
+  it('splits Windows into parts that add up to one npm test', () => assert.equal(splitProblem(WORKFLOW), null));
+
+  for (const [what, from, to, problem] of [
+    ['a part dropped from the list', 'shard: [1, 2, 3]', 'shard: [1, 2]', /^no step runs: .*\/2 /],
+    ['a part listed twice', 'shard: [1, 2, 3]', 'shard: [1, 2, 2]', /^parts are \[1,2,2\]/],
+    ['a fourth part nobody runs', 'matrix.shard }}/3', 'matrix.shard }}/4', /^no step runs: .*\/3 /],
+    ['a glob that differs from npm test', '"test/**/*.test.mjs"', '"test/*.test.mjs"', /^no step runs/],
+  ])
+    it(`refuses ${what}`, () => {
+      const broken = WORKFLOW.replace(from, to);
+      assert.notEqual(broken, WORKFLOW);
+      assert.match(splitProblem(broken), problem);
+    });
+});

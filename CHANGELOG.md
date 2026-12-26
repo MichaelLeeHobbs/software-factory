@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **This repo's Windows tests run on three GitHub runners at once.** They were the slow half of every PR's checks, at about 7 minutes. Each Windows run (Node 22 and 24) is now split into three parts with Node's own `--test-shard`, and every test still runs. A test fails if the parts stop adding up to one `npm test`. `npm test` on your machine and the Ubuntu jobs are unchanged.
+
+By hand: nothing.
+
 ## 0.92.0 (2026-12-26)
 
 - **`/swf:upkeep debt-ledger` no longer dates a new suppression as its older copy** (https://github.com/MichaelLeeHobbs/skills/issues/51). It told `git blame` to follow moved lines, so a second identical `eslint-disable` in a file got the first one's date and looked older than it was. Moved lines are no longer followed: when a comment that moved within its file is dated, it now counts from the move, so a newly dated age is a lower bound, as the report says. Dates an earlier run saved in `items.jsonl` stay until that item is dated again.
