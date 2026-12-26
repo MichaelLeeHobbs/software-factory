@@ -28,27 +28,35 @@ describe('package.json', () => {
 
 const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/test.yml'), 'utf8').replaceAll('\r\n', '\n');
 
-// What stops the Windows parts from adding up to one whole `npm test`, or null.
-function splitProblem(workflow) {
-  const shards = /^ +shard: \[(.+)\]$/m.exec(workflow)?.[1].split(', ').map(Number) ?? [];
-  if (!shards.length || shards.some((n, i) => n !== i + 1)) return `parts are [${shards}], not 1 to ${shards.length}`;
+const jobText = (workflow, name) => new RegExp(`^  ${name}:\\n((?:    .*\\n)+)`, 'm').exec(workflow)?.[1].replace(/^ *#.*\n/gm, '');
+
+// The Windows job is the Ubuntu one with `npm test` cut into parts 1 to n, so an `exclude`, an `if` or a Node version
+// only one of them has fails too.
+function checkSplit(workflow) {
+  const parts = /^ +shard: \[(.+)\]$/m.exec(workflow)?.[1].split(',').map((_, i) => i + 1) ?? [];
   const glob = pkg.scripts.test.indexOf('"');
-  const want = `${pkg.scripts.test.slice(0, glob)}--test-shard=\${{ matrix.shard }}/${shards.length} ${pkg.scripts.test.slice(glob)}`;
-  return workflow.includes(`\n      - run: ${want}\n`) ? null : `no step runs: ${want}`;
+  const part = `${pkg.scripts.test.slice(0, glob)}--test-shard=\${{ matrix.shard }}/${parts.length} ${pkg.scripts.test.slice(glob)}`;
+  const want = jobText(workflow, 'ubuntu')
+    .replace('ubuntu-latest', 'windows-latest')
+    .replace(/^( +)node: .*\n/m, (line, indent) => `${line}${indent}shard: [${parts.join(', ')}]\n`)
+    .replace('- run: npm test\n', () => `- run: ${part}\n`);
+  assert.equal(jobText(workflow, 'windows'), want);
 }
 
 describe('the test workflow', () => {
-  it('splits Windows into parts that add up to one npm test', () => assert.equal(splitProblem(WORKFLOW), null));
+  it('splits Windows into parts that add up to one npm test', () => checkSplit(WORKFLOW));
 
-  for (const [what, from, to, problem] of [
-    ['a part dropped from the list', 'shard: [1, 2, 3]', 'shard: [1, 2]', /^no step runs: .*\/2 /],
-    ['a part listed twice', 'shard: [1, 2, 3]', 'shard: [1, 2, 2]', /^parts are \[1,2,2\]/],
-    ['a fourth part nobody runs', 'matrix.shard }}/3', 'matrix.shard }}/4', /^no step runs: .*\/3 /],
-    ['a glob that differs from npm test', '"test/**/*.test.mjs"', '"test/*.test.mjs"', /^no step runs/],
+  it('may split it into another number of parts', () =>
+    checkSplit(WORKFLOW.replace(/shard: \[.+\]/, 'shard: [1, 2, 3, 4, 5]').replace(/(matrix\.shard }}\/)\d+/, '$15')));
+
+  for (const [what, from, to] of [
+    ['a part missing from the list', /, \d+\](\n    runs-on: windows)/, ']$1'],
+    ['a part listed twice', /shard: \[1, 2/, 'shard: [1, 1'],
+    ['a part excluded for one Node version', /( +)shard: .*\n/, '$&$1exclude: [{ node: 22, shard: 1 }]\n'],
+    ['a Windows job that can be skipped', '  windows:\n', "  windows:\n    if: github.actor == 'x'\n"],
+    ['no Windows job', '  windows:\n', '  other:\n'],
+    ['a glob that differs from npm test', '"test/**/', '"test/'],
+    ['the shard flag after the glob, where node ignores it', /(--test-shard=\S+ \S+ \S+) (".+")/, '$2 $1'],
   ])
-    it(`refuses ${what}`, () => {
-      const broken = WORKFLOW.replace(from, to);
-      assert.notEqual(broken, WORKFLOW);
-      assert.match(splitProblem(broken), problem);
-    });
+    it(`refuses ${what}`, () => assert.throws(() => checkSplit(WORKFLOW.replace(from, to)), assert.AssertionError));
 });
