@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **`/swf:hill-climb` has the remaining safeguards from Anthropic's eval guidance** (#263). It scrubs personal details from real inputs before it uses them. When progress stalls, it sorts the complaints without changing anything, treats a complaint that only one of two captures shows as noise, and adds captures or cases when no single fix could beat the noise. A climb for cost or speed now keeps quality above a floor. Where capture varies, the three baseline scores each get a fresh capture. The check that a climb hasn't gamed its score is now two blind comparisons, in opposite orders. A prompt, agent or feature that calls an LLM API over many inputs is sent to a dedicated eval tool: `/claude-api build-eval` and `/claude-api hillclimb` for the Claude API. These edits haven't been tested in a climb yet.
+
+By hand: nothing.
+
 ## 0.92.0 (2026-12-26)
 
 - **`/swf:upkeep debt-ledger` no longer dates a new suppression as its older copy** (https://github.com/MichaelLeeHobbs/skills/issues/51). It told `git blame` to follow moved lines, so a second identical `eslint-disable` in a file got the first one's date and looked older than it was. Moved lines are no longer followed: when a comment that moved within its file is dated, it now counts from the move, so a newly dated age is a lower bound, as the report says. Dates an earlier run saved in `items.jsonl` stay until that item is dated again.
