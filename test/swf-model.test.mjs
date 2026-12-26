@@ -423,7 +423,8 @@ describe('the fake claude', () => {
     return log;
   };
 
-  // A real process, held at the barrier after it logs its own line, so the other call's half line lands before its read.
+  // Held at the barrier after it logs its own line, so the half line lands before its read. A real process: a fake that
+  // throws under spawnScript ends the whole test file.
   it('counts the earlier calls while another call is halfway through its line', async () => {
     const log = countingEnv({ barrier: 2, barrierMs: 60000 });
     const child = spawn(process.execPath, [FAKE_CLAUDE, '-p'], { env: ctx.env });
@@ -431,7 +432,7 @@ describe('the fake claude', () => {
     const output = Promise.all([text(child.stdout), text(child.stderr)]);
     child.stdin.end('p');
     const logged = () => readFileSync(log, 'utf8').split('\n').length > 2;
-    while (!logged() && child.exitCode === null) await sleep(10);
+    while (!logged() && child.exitCode === null && child.signalCode === null) await sleep(10);
     appendFileSync(log, '{"args":["-p"],"prompt":"p","runn');
     writeFileSync(join(ctx.dir, 'released'), '');
     const [[status], [stdout, stderr]] = await Promise.all([closed, output]);
