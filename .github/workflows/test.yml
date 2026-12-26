@@ -6,14 +6,13 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  ubuntu:
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
         node: [22, 24]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -21,3 +20,19 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm test
+  windows:
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+        shard: [1, 2, 3]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      # Not `npm test -- --test-shard=…`: node ignores a flag after the glob, so each part would run the whole suite.
+      - run: node --test --test-concurrency=3 --test-shard=${{ matrix.shard }}/3 "test/**/*.test.mjs"

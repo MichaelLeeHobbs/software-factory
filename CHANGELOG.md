@@ -5,6 +5,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 ## Unreleased
 
 - **`/swf:hill-climb` has more safeguards for its score** (#263), from Anthropic's eval guidance and from this project's own climbs. It scrubs personal details from real inputs before it uses them. When progress stalls, it sorts the complaints without changing anything, treats a complaint that only one of two captures shows as noise, and adds captures or cases when the gaps left are too small for a fix to beat the noise. A climb for cost or speed now keeps quality above a floor. Where capture varies, the three baseline scores each get a fresh capture. The check that a climb hasn't gamed its score is now two blind comparisons, in opposite orders. A prompt, agent or feature that calls an LLM API over many inputs is sent to a dedicated eval tool: `/claude-api build-eval` and `/claude-api hillclimb` for the Claude API. These edits haven't been tested in a climb yet.
+- **This repo's Windows tests run on three GitHub runners at once.** They were the slow half of every PR's checks, at about 7 minutes. Each Windows run (Node 22 and 24) is now split into three parts with Node's own `--test-shard`, and every test still runs. A test fails if the parts stop adding up to one `npm test`. `npm test` on your machine and the Ubuntu jobs are unchanged.
 
 By hand: nothing.
 
