@@ -2,9 +2,9 @@
 name: hill-climb
 description: >-
   Improve something fuzzy (a UI, a prompt, copy, code) as a scored loop: one change a round, kept
-  only if a metric or a judge rates it better. Use for "hill climb this", "iterate until it
-  scores 8", "make this look like the reference". NOT for a one-shot edit or a do-not-merge moonshot
-  (swf:explore).
+  only if it measures better. Use for "hill climb this", "iterate until it scores 8", "make this
+  look like the reference". NOT for a one-shot edit, a moonshot (swf:explore) or a prompt run on
+  many inputs.
 metadata:
   group: "Building"
   summary: "Improve a screen, a prompt or copy as a scored loop, keeping only changes that measure better"
@@ -28,6 +28,14 @@ people could apply and get close to the same number.
 - If you cannot write either, stop. Ask the user what a good result looks like and get references.
 - If the starting version already scores near the top, there is no room to see a gain. Climb something
   else, such as its cost or speed, or stop.
+- **When you climb cost or speed**, that number is the score, and quality becomes a floor. Calibrate the quality
+  score too (Phase B), take it every round, on any held-back evidence too, and reject a change that puts it below
+  its best accepted score minus the noise floor. The comparison near the top does not apply. The gaming check
+  passes unless both judges prefer the baseline. In Phase D, cost or speed must beat its baseline, and quality
+  must only stay above its floor.
+- **A prompt, agent or feature that calls an LLM API over many inputs** belongs in a dedicated eval tool, which
+  builds the case set, the runner and the split. For the Claude API, use `/claude-api build-eval`, then
+  `/claude-api hillclimb`. Climb it here only if no such tool is available.
 
 ## Phase A: frame (frozen before round 1)
 
@@ -43,6 +51,7 @@ people could apply and get close to the same number.
 3. **Evidence.** What the judge sees each round: screenshots at the target sizes in named states, test
    output, a diff, the rendered text. Same capture, same settings, every round. Take inputs from real use first,
    then from reported problems, then write some by hand. Invent the rest only to fill a gap you can name.
+   Scrub personal details from real inputs and reports before you use or store them.
 4. **Held-back evidence.** Inputs, user goals or states that the climb is never shown. With
    many cases, split them at random into a climb set and a held-back set. With a single screen or page,
    write a second set of goals or states for it. Without this, a climb learns its own test. A metric
@@ -67,7 +76,8 @@ Changing the rubric mid-climb resets the baseline.
 Skip this only for a deterministic metric. A judge you have not calibrated produces numbers, not a score.
 
 1. **Noise floor.** Score the unchanged baseline 3 times with fresh judges. The spread is the noise
-   floor. A gain smaller than it is not a gain.
+   floor. A gain smaller than it is not a gain. Where capture varies (a walk through a screen, generated
+   output), take each of the three scores from a fresh capture, so that the spread includes it.
 2. **Range.** Score the reference (it should land near the top) and a deliberately damaged copy (it
    should land low). If the judge cannot separate them by several noise floors, rewrite the anchors and
    calibrate again.
@@ -111,6 +121,11 @@ Use its score alone: never read its failures. With a single screen or page, the 
 **After 2 flat rounds in a row**, do not just try again. Sort what the judges still complain about by cause:
 a real gap, a vague anchor, a fault in the evidence or its capture, a structure that small changes cannot
 fix, or noise. Only the first is worth another round as it stands.
+Sorting makes no change to the work and does not count toward the plateau rule. Where capture varies, capture the
+current best twice: a complaint that only one capture shows is noise. If the real gaps left are each too small for
+a fix to beat the noise floor, add captures or cases instead of rounds, never from the held-back set. Then take the
+baseline's three scores and the current best's score again: the noise floor and every criterion's floor restart
+from those.
 
 Tell the user the score line every few rounds (for example, 6.1, 6.4, 6.4, 7.0) so they can stop you.
 
@@ -124,12 +139,13 @@ disagreement usually points at a vague anchor.
 
 A loop optimises what is measured, not what was meant. Watch for changes that move the score while
 making the thing worse: text that flatters the rubric's words, hidden elements, a screenshot cropped to
-the good part, a test weakened to pass. Every 5 accepted rounds, and at the end, have one judge that has
+the good part, a test weakened to pass. Every 5 accepted rounds, and at the end, have two fresh judges that have
 never seen the rubric compare the baseline and the current best side by side and say which is better and
-why. Give it the held-back evidence for both, and let it answer "no difference". Take only its verdict
-into the climb, and save its reasons for the user, so the held-back failures never steer a change. If it does not prefer the
-current best, the climb has fitted its own evidence or its own rubric: go back to the last version that
-passed this check, and show the user.
+why. Do not tell them which is which, and give each the opposite order, as in
+[reference/compare-brief.md](reference/compare-brief.md). Give them the held-back evidence for both, and let them
+answer "same". Take only their verdict into the climb, and save their reasons for the user, so the held-back
+failures never steer a change. If they do not both prefer the current best, the climb has fitted its own evidence
+or its own rubric: go back to the last version that passed this check, and show the user.
 
 ## Phase D: confirm and hand back
 
@@ -146,12 +162,12 @@ passed this check, and show the user.
 
 Judge in a separate pass that starts from only the rubric, references and evidence. Write the score
 before you re-read the change you made. Calibrate harder: 5 baseline scores instead of 3, because a judge
-that shares your memory of the change is noisier. Near the top, make the blind comparison in two such
-passes, one in each order. If you cannot view images, climb only on deterministic
+that shares your memory of the change is noisier. Near the top, and in the gaming check, make the blind
+comparison in two such passes, one in each order. Leave the rubric out of the gaming check's passes. If you cannot view images, climb only on deterministic
 metrics, and say so rather than judging screenshots you cannot see.
 
 ## It is working if
 
 The final confirmed mean beats the baseline mean by more than the noise floor, on the climb's evidence and
-on any held-back evidence, every guardrail passes, the never-saw-the-rubric judge prefers the final version,
+on any held-back evidence, every guardrail passes, the final version passes the gaming check,
 and the log explains each accepted step with a change a reader can find in the checkpoints.
