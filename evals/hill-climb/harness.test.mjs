@@ -372,14 +372,21 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
     }
   });
 
-  test('a driver whose open gave up takes the profile copy down once it has started', async () => {
-    const d = startup('given-up');
-    const ended = run(['__serve', '--session', d.session], d.env);
-    for (let i = 0; i < 600 && !d.left().length; i++) await new Promise((r) => setTimeout(r, 50));
-    rmSync(join(d.session, 'config.json')); // what open does when it gives up
-    const r = await ended;
-    assert.equal(r.status, 1, r.out);
-    assert.deepEqual(d.left(), []);
+  test('a driver whose open gave up, or was followed by another, takes the profile copy down once it has started', async () => {
+    for (const [name, take, why] of [
+      ['given-up', (config) => rmSync(config), /ENOENT.*config\.json/], // what open does when it gives up
+      ['taken-over', (config) => writeFileSync(config, JSON.stringify({ id: 'of a later open' })), /a later open took this session/],
+    ]) {
+      const d = startup(name);
+      const ended = run(['__serve', '--session', d.session], d.env);
+      // The folder appears after the driver has read its settings.
+      for (let i = 0; i < 600 && !d.left().length; i++) await new Promise((r) => setTimeout(r, 50));
+      take(join(d.session, 'config.json'));
+      const r = await ended;
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, why);
+      assert.deepEqual(d.left(), [], name);
+    }
   });
 
   test('a password a page holds never reaches what a walk sees or records', async () => {
