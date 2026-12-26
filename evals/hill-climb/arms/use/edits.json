@@ -12,8 +12,8 @@
   {
     "find": ["3. Record the baseline as the mean of the three scores. Score the held-back evidence the same way."],
     "replace": [
-      "3. Record the baseline as the mean of the three scores. Score the held-back evidence the same way. Make one",
-      "   use record and run one feature check on the baseline before you score it."
+      "3. Record the baseline as the mean of the three scores. Score the held-back evidence the same way. Make a new",
+      "   use record for each of the three scores, and run one feature check on the baseline before you score it."
     ]
   },
   {
