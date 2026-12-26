@@ -264,7 +264,7 @@ describe('a climb opens nothing outside its own folder', () => {
 describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
   const profile = join(dir, 'profile');
-  const run = (args) => new Promise((done) => execFile(process.execPath, [join(here, 'drive.mjs'), ...args], { encoding: 'utf8' }, (e, stdout, stderr) => done({ status: e ? e.code : 0, out: stdout + stderr })));
+  const run = (args, env) => new Promise((done) => execFile(process.execPath, [join(here, 'drive.mjs'), ...args], { encoding: 'utf8', env, timeout: 90000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, out: stdout + stderr })));
   let server, base, saved;
   const signedIn = new Promise((r) => { saved = r; });
   // /get shows what the profile holds, then overwrites it, so a walk that wrote back to the profile would show.
@@ -337,6 +337,28 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
     assert.ok(!drivers.some(isAlive), 'a driver never exited');
     await open(sessions[0]);
     try { assert.equal(await who(sessions[0]), 'signed in as tester'); } finally { await drive(sessions[0], 'close'); }
+  });
+
+  test('a driver that fails while starting leaves no copy of the profile behind', async () => {
+    const temp = join(dir, 'startup-temp'), copied = join(dir, 'copied'), notBrowser = join(dir, 'not-a-browser');
+    mkdirSync(temp);
+    mkdirSync(copied);
+    writeFileSync(join(copied, 'Local State'), '{}');
+    writeFileSync(notBrowser, 'text');
+    writeFileSync(join(dir, 'p.html'), '<!doctype html>');
+    // One failure before there is a browser, one with the browser already running.
+    for (const [name, extra, env, why] of [
+      ['no-spawn', {}, { CHROME: notBrowser }, /spawn/],
+      ['no-script', { init: join(dir, 'no-such.js') }, {}, /ENOENT.*no-such\.js/],
+    ]) {
+      const session = join(dir, name);
+      mkdirSync(session);
+      writeFileSync(join(session, 'config.json'), JSON.stringify({ target: join(dir, 'p.html'), session, size: '1280x800', profile: copied, ...extra }));
+      const r = await run(['__serve', '--session', session], { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp, ...env });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, why);
+      assert.deepEqual(readdirSync(temp).filter((f) => f.startsWith('hc-drive-')), [], name);
+    }
   });
 
   test('a password a page holds never reaches what a walk sees or records', async () => {
