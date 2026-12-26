@@ -4,6 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
+- **This repo's Windows tests run on three GitHub runners at once.** They were the slow half of every PR's checks, at about 7 minutes. Each Windows run (Node 22 and 24) is now split into three parts with Node's own `--test-shard`, and every test still runs. A test fails if the parts stop adding up to one `npm test`. `npm test` on your machine and the Ubuntu jobs are unchanged.
 - **The hill-climb harness copes with a busy machine** (https://github.com/MichaelLeeHobbs/skills/issues/73, https://github.com/MichaelLeeHobbs/skills/issues/76). Tests that drive a real browser failed when other work was using the processor. The screen driver now waits up to 30 seconds for the browser to start, not 10. Its `close` command now removes the screen's listing before it answers, so an `open` that follows in the same folder can't be undone by the one before; the browser still finishes closing just after. A walk on a quiet machine takes as long as it did.
 
 By hand: nothing.

@@ -18,7 +18,7 @@ benches: none
 
 The format is in [docs/profile.md](docs/profile.md).
 
-The `test` workflow (`.github/workflows/test.yml`) runs the full `npm test` on every PR, on Ubuntu and Windows with Node 22 and 24. All four jobs green on the exact head being merged is the merge gate, for an issue PR into `next` and for the release PR into `main` alike. Before you push, `npm run test:changed` runs the tests `bin/swf-test-select.mjs` says your change can break.
+The `test` workflow (`.github/workflows/test.yml`) runs the full `npm test` on every PR, on Ubuntu and Windows with Node 22 and 24; each Windows run is split over three runners. Every job green on the exact head being merged is the merge gate, for an issue PR into `next` and for the release PR into `main` alike. Before you push, `npm run test:changed` runs the tests `bin/swf-test-select.mjs` says your change can break.
 
 ## Rules for this repo
 
