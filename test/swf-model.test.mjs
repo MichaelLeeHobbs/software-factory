@@ -1,7 +1,11 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
 import { toolCommand } from '../bin/swf-cli.mjs';
@@ -404,5 +408,42 @@ describe('the claude command', () => {
 
   it('exports nothing that starts claude without the gate: only check and run reach it', async () => {
     assert.deepEqual(Object.keys(await import('../bin/swf-model.mjs')).sort(), ['EXIT', 'ModelError', 'USAGE', 'callArgs', 'check', 'classifyCall', 'maxCap', 'run']);
+  });
+});
+
+describe('the fake claude', () => {
+  const earlier = JSON.stringify({ args: ['-p'], prompt: 'p', running: 1, pid: 0 }) + '\n';
+  const countingEnv = (state = {}) => {
+    ctx = fakeClaudeEnv({});
+    const module = join(ctx.dir, 'count.mjs');
+    writeFileSync(module, 'export default ({ n }) => `n=${n}`;\n');
+    ctx.setState({ ...state, match: [{ contains: 'p', module }] });
+    const log = join(ctx.dir, 'calls.jsonl');
+    writeFileSync(log, earlier);
+    return log;
+  };
+
+  // A real process, held at the barrier after it logs its own line, so the other call's half line lands before its read.
+  it('counts the earlier calls while another call is halfway through its line', async () => {
+    const log = countingEnv({ barrier: 2, barrierMs: 60000 });
+    const child = spawn(process.execPath, [FAKE_CLAUDE, '-p'], { env: ctx.env });
+    const closed = once(child, 'close');
+    const output = Promise.all([text(child.stdout), text(child.stderr)]);
+    child.stdin.end('p');
+    const logged = () => readFileSync(log, 'utf8').split('\n').length > 2;
+    while (!logged() && child.exitCode === null) await sleep(10);
+    appendFileSync(log, '{"args":["-p"],"prompt":"p","runn');
+    writeFileSync(join(ctx.dir, 'released'), '');
+    const [[status], [stdout, stderr]] = await Promise.all([closed, output]);
+    assert.equal(status, 0, stderr);
+    assert.equal(JSON.parse(stdout).result, 'n=1');
+  });
+
+  it('still fails on a broken line that has its newline', () => {
+    const log = countingEnv();
+    appendFileSync(log, '{"args":["-p"],"prompt":"p","runn\n');
+    const r = runScript(FAKE_CLAUDE, ['-p'], { env: ctx.env, input: 'p' });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /SyntaxError/);
   });
 });
