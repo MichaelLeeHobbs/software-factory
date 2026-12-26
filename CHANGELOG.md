@@ -2,7 +2,7 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
-## Unreleased
+## 0.92.0 (2026-12-26)
 
 - **`/swf:upkeep debt-ledger` no longer dates a new suppression as its older copy** (https://github.com/MichaelLeeHobbs/skills/issues/51). It told `git blame` to follow moved lines, so a second identical `eslint-disable` in a file got the first one's date and looked older than it was. Moved lines are no longer followed: when a comment that moved within its file is dated, it now counts from the move, so a newly dated age is a lower bound, as the report says. Dates an earlier run saved in `items.jsonl` stay until that item is dated again.
 - **An evening upkeep run is no longer marked unverified over its date** (https://github.com/MichaelLeeHobbs/skills/issues/50). The report header's date didn't say UTC, while the run record it is checked against does, so a run finished in the evening west of UTC could show two different days. Every report template, and the short reports for a run with nothing new to examine, now ask for the UTC date.
