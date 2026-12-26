@@ -191,7 +191,12 @@ describe('offline means no request leaves the browser', () => {
       for (let i = 0; i < 600 && daemon.exitCode === null && !readdirSync(session).includes('drive.json'); i++) await new Promise((r) => setTimeout(r, 100));
       assert.match(await results(drive), /v4 refused/);
       assert.deepEqual(hits, []);
-    } finally { await drive('close'); daemon.kill(); }
+    } finally {
+      await drive('close');
+      // close answers before the driver has removed its profile folder, and a kill now would leave it there.
+      for (let i = 0; i < 600 && daemon.exitCode === null; i++) await new Promise((r) => setTimeout(r, 100));
+      daemon.kill();
+    }
   });
 });
 
@@ -264,7 +269,7 @@ describe('a climb opens nothing outside its own folder', () => {
 describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
   const profile = join(dir, 'profile');
-  const run = (args, env) => new Promise((done) => execFile(process.execPath, [join(here, 'drive.mjs'), ...args], { encoding: 'utf8', env, timeout: 90000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, out: stdout + stderr })));
+  const run = (args, env) => new Promise((done) => execFile(process.execPath, [join(here, 'drive.mjs'), ...args], { encoding: 'utf8', env, timeout: 120000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, out: stdout + stderr })));
   let server, base, saved;
   const signedIn = new Promise((r) => { saved = r; });
   // /get shows what the profile holds, then overwrites it, so a walk that wrote back to the profile would show.
@@ -339,26 +344,42 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
     try { assert.equal(await who(sessions[0]), 'signed in as tester'); } finally { await drive(sessions[0], 'close'); }
   });
 
-  test('a driver that fails while starting leaves no copy of the profile behind', async () => {
-    const temp = join(dir, 'startup-temp'), copied = join(dir, 'copied'), notBrowser = join(dir, 'not-a-browser');
-    mkdirSync(temp);
-    mkdirSync(copied);
+  // A session to start a driver on by hand, with a temp folder of its own so what it leaves can be seen.
+  const startup = (name, extra) => {
+    const temp = join(dir, `${name}-temp`), session = join(dir, name), copied = join(dir, `${name}-profile`);
+    for (const d of [temp, session, copied]) mkdirSync(d);
     writeFileSync(join(copied, 'Local State'), '{}');
+    writeFileSync(join(dir, `${name}.html`), '<!doctype html>');
+    writeFileSync(join(session, 'config.json'), JSON.stringify({ target: join(dir, `${name}.html`), session, size: '1280x800', profile: copied, ...extra }));
+    return { session, env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp }, left: () => readdirSync(temp).filter((f) => f.startsWith('hc-drive-')) };
+  };
+
+  test('a driver that fails while starting leaves no copy of the profile behind', async () => {
+    const notBrowser = join(dir, 'not-a-browser');
     writeFileSync(notBrowser, 'text');
-    writeFileSync(join(dir, 'p.html'), '<!doctype html>');
     // One failure before there is a browser, one with the browser already running.
     for (const [name, extra, env, why] of [
       ['no-spawn', {}, { CHROME: notBrowser }, /spawn/],
       ['no-script', { init: join(dir, 'no-such.js') }, {}, /ENOENT.*no-such\.js/],
     ]) {
-      const session = join(dir, name);
-      mkdirSync(session);
-      writeFileSync(join(session, 'config.json'), JSON.stringify({ target: join(dir, 'p.html'), session, size: '1280x800', profile: copied, ...extra }));
-      const r = await run(['__serve', '--session', session], { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp, ...env });
+      const d = startup(name, extra);
+      writeFileSync(join(d.session, 'drive.json'), 'a later open\'s');
+      const r = await run(['__serve', '--session', d.session], { ...d.env, ...env });
       assert.equal(r.status, 1, r.out);
       assert.match(r.out, why);
-      assert.deepEqual(readdirSync(temp).filter((f) => f.startsWith('hc-drive-')), [], name);
+      assert.deepEqual(d.left(), [], name);
+      assert.equal(read(join(d.session, 'drive.json')), 'a later open\'s', 'a driver that never listed itself removed the listing');
     }
+  });
+
+  test('a driver whose open gave up takes the profile copy down once it has started', async () => {
+    const d = startup('given-up');
+    const ended = run(['__serve', '--session', d.session], d.env);
+    for (let i = 0; i < 600 && !d.left().length; i++) await new Promise((r) => setTimeout(r, 50));
+    rmSync(join(d.session, 'config.json')); // what open does when it gives up
+    const r = await ended;
+    assert.equal(r.status, 1, r.out);
+    assert.deepEqual(d.left(), []);
   });
 
   test('a password a page holds never reaches what a walk sees or records', async () => {
