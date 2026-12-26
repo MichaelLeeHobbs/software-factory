@@ -92,7 +92,7 @@ Show the Dev the result, with the list of contradicted claims. On a public repo 
 4. Start one fresh agent that had no part in the writing, with the brief in [references/judge.md](references/judge.md).
 5. Make one fix pass on what it found. A finding the fact sheet contradicts is refuted, not followed. Run the check again and push.
 
-Then stop. One judge's score is noisy, so don't chase it with a second round. If the Dev wants more and has the `hill-climb` skill, offer that.
+Then stop. One judge's score is noisy, so don't chase it with a second round. If the Dev wants more, offer `swf:hill-climb`.
 
 ## 7. Hand it over
 

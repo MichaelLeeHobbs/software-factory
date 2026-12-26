@@ -37,6 +37,12 @@ test('a fresh install gets a model and an effort for every job, and no owner cho
   assert.match(run('review').said, /^opus \(high effort\) for review\n/);
 });
 
+for (const [job, want] of [['writing', 'sonnet (high effort)'], ['documents', 'opus (xhigh effort)'], ['ui', 'opus (high effort)']])
+  test(`${job} starts on ${want} (#460)`, () => {
+    const { code, said } = run(job);
+    assert.deepEqual([code, said.split('\n')[0]], [0, `${want} for ${job}`]);
+  });
+
 test('the table and the owner text around it survive a rewrite, and a second one changes nothing', () => {
   const rows = [row('feature', 'opus (low effort)', { notes: 'mine' }), row('my-own-job', 'haiku')];
   const once = renderReference(rows, '- Retired: fable\n\nAsk me before a moonshot.');
@@ -101,8 +107,8 @@ test('a stuck worker steps up to a stronger model, then a higher effort, never p
   assert.deepEqual(steps('sonnet (medium effort)'), ['opus medium', 'opus high', 'opus xhigh'], 'no row uses fable or max');
   assert.deepEqual(steps('sonnet (medium effort)', '- Never: opus high'), ['opus medium', 'opus xhigh']);
   assert.deepEqual(steps('sonnet (high effort)', '- Retired: opus'), ['sonnet xhigh']);
-  const last = run('--after', 'opus (high effort)');
-  assert.deepEqual([last.code, last.said], [1, "No step up from opus (high effort) inside the owner's table and limits: stop and ask the human."]);
+  const last = run('--after', 'opus (xhigh effort)');
+  assert.deepEqual([last.code, last.said], [1, "No step up from opus (xhigh effort) inside the owner's table and limits: stop and ask the human."]);
 });
 
 test('no arguments, a missing table and a bad one', () => {

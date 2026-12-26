@@ -7,7 +7,7 @@ tool output record or a run table. A number with no record behind it is a failed
 ## Header
 
 ```
-Dependency overlap audit: <repo>  commit <hash> [dirty]  <date>
+Dependency overlap audit: <repo>  commit <hash> [dirty]  <UTC date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <new packages> new, <removed> removed, <families resolved> resolved | first run
 Inventory: <workspaces> workspaces, <packages> direct packages (<mapped> mapped)   Lockfile check: PASS | user's word

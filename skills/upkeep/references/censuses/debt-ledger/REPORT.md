@@ -8,7 +8,7 @@ the canary runs and never enter any other line. Show no comment text and no pers
 ## Header
 
 ```
-Debt ledger: <repo>  commit <hash>  <date>   spec 1
+Debt ledger: <repo>  commit <hash>  <UTC date>   spec 1
 Ledger: <folder in the repo> (committed: yes | no | unknown)   Work folder: <path outside the repo>
 Since last run: <reused> reused, <redated> re-dated, <added> added, <removed> removed, <renamed> renamed | first run
 Trend: comparable | not comparable (<reason>)

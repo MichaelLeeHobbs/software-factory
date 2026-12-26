@@ -1,6 +1,6 @@
 {
   "name": "swf",
-  "version": "0.91.0",
+  "version": "0.92.0",
   "description": "Software factory: the process from idea to verified change (capture, shape, triage, pick, build, review, merge, verify, learn), with shared rules and tracker and host adapters.",
   "author": { "name": "Michael Lee Hobbs" },
   "license": "MIT",

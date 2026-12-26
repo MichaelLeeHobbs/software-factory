@@ -80,7 +80,9 @@ if (args[0] === '-p') {
   const matched = state.match?.find((m) => prompt.includes(m.contains));
   let spec = state.byPrompt?.[prompt] ?? (matched ? { matched: matched.reply } : state.print);
   if (!state.byPrompt?.[prompt] && matched?.module) {
-    const same = readFileSync(join(dir, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.prompt === prompt);
+    // slice: text after the last newline is another call's line, still being written.
+    const lines = readFileSync(join(dir, 'calls.jsonl'), 'utf8').split('\n').slice(0, -1);
+    const same = lines.map((l) => JSON.parse(l)).filter((c) => c.prompt === prompt);
     const n = same.findIndex((c) => c.pid === process.pid);
     spec = { matched: (await import(pathToFileURL(matched.module).href)).default({ prompt, args, state, n }) };
   }

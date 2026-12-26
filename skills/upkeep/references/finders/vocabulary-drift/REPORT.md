@@ -10,7 +10,7 @@ the cap the owner approved (R8); `tally`'s `spend` and any other model-spend fig
 ## Header
 
 ```
-Vocabulary audit: <repo or package>  commit <hash>  <date>
+Vocabulary audit: <repo or package>  commit <hash>  <UTC date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <reuse> reused, <rejudge> rejudged, <added> added, <removed> removed | first run
 Coverage: <groups> surface/extension groups, <failed> failed (each with its `misses` of `allowed`), <problems> problems   PASS | FAIL

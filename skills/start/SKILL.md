@@ -59,6 +59,7 @@ One line each:
 - **Review:** every PR gets one fresh-context review before it opens. Someone else's PR: `swf:land-pr`.
 - **Merge:** the merge words, next step.
 - **A moonshot with a number to hit:** `swf:explore`: a benchmark, a budgeted do-not-merge branch, findings, and cards for what's worth keeping.
+- **A screen, a prompt or copy that should be better:** `swf:hill-climb`: a scored loop that keeps only the changes that measure better.
 - **Around it:** `swf:find-work` picks the next card, `swf:triage-card` judges one, `swf:where-we-stand` says where a session's work really stands.
 
 ## 4. Full send or full stop

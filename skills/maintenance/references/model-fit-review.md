@@ -18,7 +18,7 @@ It prints the 60 costliest sessions and subagents: id, kind, model family and ef
 
 For each listed unit, decide the **job** and the rest. A unit whose evidence already leads with an outcome needs no scoring: write `unknown` and the record step takes the proved outcome, unless a signal shows it struggled.
 
-- **job**, from its title or description, skill and parent: `cleanup` (worktree, branch, process or session housekeeping), `mechanical` (lint fixes, docs fixes, codemods, renames, bumps, a small change with nothing to decide), `triage` (sweeps, triage, read-only research), `feature` (a build or fix), `review`, `security-data` (security, data integrity, migrations, databases), `ci-cd` (CI/CD optimisation), `exploration` (hill-climb, open exploration), `design` (design and planning), `coordination` (managers, coordinators), `other`. A run-plan session whose brief has one slice takes that slice's job; one with more is `coordination`.
+- **job**, from its title or description, skill and parent: `cleanup` (worktree, branch, process or session housekeeping), `mechanical` (lint fixes, docs fixes, codemods, renames, bumps, a small change with nothing to decide), `triage` (sweeps, triage, read-only research), `feature` (a build or fix that isn't mostly screens), `ui` (building or restyling screens and front end), `review`, `security-data` (security, data integrity, migrations, databases), `ci-cd` (CI/CD optimisation), `exploration` (hill-climb, open exploration), `design` (design and planning), `writing` (short writing and explanations: a README, a guide, a message), `documents` (reports, decks and spreadsheets), `coordination` (managers, coordinators), `other`. A run-plan session whose brief has one slice takes that slice's job; one with more is `coordination`.
 - **outcome**, from evidence, never the session's own claim:
   - `success`: its PR merged, its card moved, its checks went green, or a manager verified its report.
   - `struggle`: it escalated to a stronger model, hit the same error after repeated tries, handed off mid-task, redid a big piece, the human corrected it, its review found real problems.
@@ -45,13 +45,13 @@ It looks again at the last 28 days' unknown units, since a pull request open the
 node ~/.claude/swf/bin/swf-model-fit.mjs record --facts <home>/model-fit/facts-<date>.json --in <home>/model-fit/classified-<date>.json --date <date>
 ```
 
-It seeds `<home>/model-fit.md` if it's missing, appends tonight's outcomes to `<home>/model-fit/outcomes.jsonl`, rewrites the Evidence column (outcomes per model and effort over the 28 days up to the ledger's newest night), and prints what the evidence suggests to the owner and the top 3 mismatches. A success that cost over 3 times the median of the job's other sessions (or subagents, for a subagent) counts as a struggle. It never changes Default, Brief style, Owner notes or the Limits section, and never suggests a model the limits retire. A rejected file names each bad entry: fix those and rerun. In a dry run, add `--dry-run` to both and write the classified file into `<home>/dry-run/`.
+It seeds `<home>/model-fit.md` if it's missing, adds a row for any job swf knows and the table lacks, appends tonight's outcomes to `<home>/model-fit/outcomes.jsonl`, rewrites the Evidence column (outcomes per model and effort over the 28 days up to the ledger's newest night), and prints what the evidence suggests to the owner and the top 3 mismatches. A success that cost over 3 times the median of the job's other sessions (or subagents, for a subagent) counts as a struggle. It never changes Default, Brief style, Owner notes or the Limits section, and never suggests a model the limits retire. A rejected file names each bad entry: fix those and rerun. In a dry run, add `--dry-run` to both and write the classified file into `<home>/dry-run/`.
 
 Never edit Default, Brief style, Owner notes or the limits yourself: those are the human's.
 
 ## Unattended run (nightly)
 
-Report in at most 6 lines: the rescore's first line, the record's first two (counts, what the evidence suggests), any line saying lookups failed, then its mismatches, each naming who launched it so the fix lands in that skill or brief. Nothing here goes under "For the human": the report's Model fit section carries it.
+Report in at most 6 lines: the rescore's first line and any `new rows:` it prints, the record's first two (counts, what the evidence suggests), any line saying lookups failed, then its mismatches, each naming who launched it so the fix lands in that skill or brief. Nothing here goes under "For the human": the report's Model fit section carries it.
 
 ## Interactive run
 

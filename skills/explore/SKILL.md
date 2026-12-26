@@ -1,9 +1,9 @@
 ---
 name: explore
 description: >-
-  A metric-driven moonshot: benchmark the complaint, set a target number, iterate on a do-not-merge
+  A metric-driven moonshot: benchmark the complaint, set a target, iterate on a do-not-merge
   branch within a budget, then file distill cards. Use for "explore how far we can push X", "make this
-  10x faster", "moonshot this". NOT for a known design (swf:shape-plan).
+  10x faster", "moonshot this". NOT for a known design (swf:shape-plan) or judged quality (swf:hill-climb).
 metadata:
   group: "Planning"
   summary: "A moonshot with a number to hit: benchmark, budgeted do-not-merge branch, findings, cards"

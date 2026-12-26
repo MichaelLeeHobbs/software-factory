@@ -210,17 +210,31 @@ test('a table an older version wrote, edited by hand, keeps every owner cell and
   writeFileSync(referencePath(home), old);
   const facts = ['1', '2', '3', '4', '5'].map((n) => unitFor(`c${n}`, 'haiku', 0.1));
   const res = record({ home, facts, classified: facts.map((u) => ({ id: u.id, job: 'cleanup', outcome: 'success' })), date: '2026-12-10' });
-  assert.deepEqual(res.changes, [], 'five clean haiku runs, and haiku is retired');
+  assert.deepEqual(res.changes.filter((c) => !c.startsWith('new rows: ')), [], 'five clean haiku runs, and haiku is retired');
   const want = {
     rows: [
       { job: 'cleanup', covers: 'my wording', default: 'sonnet (high effort)', brief: 'tight', evidence: 'haiku 5 ok (12-10 to 12-10)', notes: 'Sonnet High.' },
       { job: 'my-own-job', covers: 'mine', default: 'opus (xhigh effort)', brief: 'open goal', evidence: 'none yet', notes: '' },
+      ...seedRows().filter((r) => r.job !== 'cleanup'),
     ],
     owned: 'Limits (the owner, 2026-12-01): never max. No haiku for now.\n- Retired: haiku',
   };
   assert.deepEqual(parseReference(readFileSync(referencePath(home), 'utf8')), want);
   await rescore({ home, projectsDir: join(home, 'none'), gather: async () => ({ found: new Map(), lookups: 0, unread: 0 }) });
   assert.deepEqual(parseReference(readFileSync(referencePath(home), 'utf8')), want);
+});
+
+test('a table from before a job existed gains its row, says so once, and keeps every edit the owner made (#460)', () => {
+  const added = ['ui', 'writing', 'documents'];
+  const mine = { default: 'sonnet (low effort)', brief: 'my brief', notes: 'My note.' };
+  const rows = seedRows().filter((r) => !added.includes(r.job)).map((r) => (r.job === 'feature' ? { ...r, ...mine } : r));
+  const owned = '- Never: max\n\nAsk me before a moonshot.';
+  writeFileSync(referencePath(home), renderReference(rows, owned));
+  const night = { home, facts: [unitFor('s', 'opus', 1)], classified: [{ id: 's', job: 'ui', outcome: 'success' }], date: '2026-12-10' };
+  assert.deepEqual(record(night).changes, ['new rows: ui at opus (high effort), writing at sonnet (high effort), documents at opus (xhigh effort)']);
+  const seeds = seedRows().filter((r) => added.includes(r.job)).map((r) => (r.job === 'ui' ? { ...r, evidence: 'opus 1 ok (12-10 to 12-10)' } : r));
+  assert.deepEqual(parseReference(readFileSync(referencePath(home), 'utf8')), { rows: [...rows, ...seeds], owned });
+  assert.deepEqual(record(night).changes, []);
 });
 
 test('the evidence compares efforts where the transcripts show one', () => {

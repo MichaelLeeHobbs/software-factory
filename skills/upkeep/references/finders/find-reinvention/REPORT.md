@@ -12,7 +12,7 @@ decisions.
 
 ```
 <plan_line>
-Reinvention audit: <package>  commit <hash>  <date>
+Reinvention audit: <package>  commit <hash>  <UTC date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <current> files unchanged, <changed> changed, <never> new | first run
 Coverage: <coverage> over <files> files, <misses> missed of <allowed> allowed (<adjusted> adjusted of <adjusted_allowed> allowed: <reasons>)   PASS | FAIL

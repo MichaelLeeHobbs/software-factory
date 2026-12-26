@@ -9,7 +9,7 @@ the `line` `upkeep-spend.mjs` prints (SKILL.md R10; it starts `Spend:`), then th
 ## Header
 
 ```
-Pattern census: <package>  commit <hash>  <date>  definitions <version>
+Pattern census: <package>  commit <hash>  <UTC date>  definitions <version>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Jobs: <n> (<names>; <closed> closed, <partial> partial)   Patterns: confirmed | UNCONFIRMED
 Scanner cases: <passed> of <cases>   PASS | FAIL

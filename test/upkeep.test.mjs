@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXIT_NO_ROOM } from '../bin/swf-capacity.mjs';
+import { commitAll, git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
 
 const skill = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'upkeep');
 const fixtures = join(skill, 'assets', 'fixtures');
@@ -163,4 +165,57 @@ test("every entry that records `method` splits its Check into run failures, meth
     }
   assert.ok(checked >= 13, `only ${checked} entries record method`);
   assert.deepEqual(problems, [], 'SKILL.md R9: run failures, then Method (canary, coverage, process), then Empty');
+});
+
+const reportFiles = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? reportFiles(join(dir, e.name)) : e.name === 'REPORT.md' ? [join(dir, e.name)] : []));
+
+test("every report template's run date says UTC, the zone of the record's `at` it is checked against (MichaelLeeHobbs/skills#50)", () => {
+  const files = reportFiles(join(skill, 'references'));
+  assert.ok(files.length >= 14, `only ${files.length} REPORT.md files found`);
+  for (const file of files) {
+    const dated = readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => /commit <hash>|^Commit <full hash>/.test(l));
+    assert.equal(dated.length, 1, `${file}: expected one header line with the commit and run date`);
+    assert.match(dated[0], /<UTC date>|Run \d{4}-\d{2}-\d{2} \(UTC\)/, file);
+  }
+  const body = readFileSync(join(skill, 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+  for (const line of ['Carried from', 'No candidates:']) assert.match(body, new RegExp(`value (?:0 )?and today's UTC date \\(R10\\), then \`${line}`), `R0's "${line}" report`);
+});
+
+test("debt-ledger's blame command dates a second identical suppression by its own commit, and a moved one no older than it is (MichaelLeeHobbs/skills#51)", (t) => {
+  const doc = readFileSync(join(skill, 'references', 'censuses', 'debt-ledger.md'), 'utf8');
+  const command = /^git (blame .*)$/m.exec(doc)?.[1];
+  assert.ok(command, 'debt-ledger.md gives a git blame command');
+
+  const dir = mkdtempSync(join(tmpdir(), 'upkeep-blame-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  isolateGit(dir);
+  const root = join(dir, 'repo');
+  mkdirSync(root);
+  initRepo(root);
+  const commitOn = (day, lines) => {
+    writeFileSync(join(root, 'a.ts'), `${lines.join('\n')}\n`);
+    process.env.GIT_COMMITTER_DATE = `${day}T12:00:00Z`;
+    try {
+      return commitAll(root, day);
+    } finally {
+      delete process.env.GIT_COMMITTER_DATE;
+    }
+  };
+  const blamedOn = (commit, line) => {
+    const args = command.replaceAll('<line>', String(line)).replace('<commit>', commit).replace('<path>', 'a.ts').split(' ');
+    return new Date(Number(/^committer-time (\d+)$/m.exec(git(root, ...args))[1]) * 1000).toISOString().slice(0, 10);
+  };
+
+  const suppression = '// eslint-disable-next-line no-control-regex -- control characters are the point here';
+  const one = [suppression, 'export const first = /\\x00/;', 'export const other = 1;'];
+  commitOn('2026-01-01', one);
+  const copied = commitOn('2026-06-01', [...one, suppression, 'export const second = /\\x01/;']);
+  assert.equal(blamedOn(copied, 1), '2026-01-01');
+  assert.equal(blamedOn(copied, 4), '2026-06-01', 'the new copy has its own date, not the older copy\'s');
+
+  const kept = ['export const second = /\\x01/;', 'export const other = 1;', 'export const third = 3;'];
+  commitOn('2026-07-01', [suppression, ...kept]);
+  const moved = commitOn('2026-08-01', [...kept, suppression]);
+  assert.equal(blamedOn(moved, 4), '2026-08-01', 'a moved line dates from its move');
 });

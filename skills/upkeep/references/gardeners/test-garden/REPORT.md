@@ -8,7 +8,7 @@ line.
 ## Header
 
 ```
-Test garden: <repo>  commit <hash>  <date>
+Test garden: <repo>  commit <hash>  <UTC date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Lanes: slow <run | not run | FAILED>  flaky <...>  weak <...>  dupes <...>
 Inventory: <listed> tests in <files> files; never ran <n>, shortfall <n>, broken <n>, excepted <n>   PASS | FAIL

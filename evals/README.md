@@ -5,6 +5,7 @@ Model-scored checks, run by hand. None is part of `npm test`, which checks only 
 - [end-of-turn](end-of-turn/README.md): do the closing-message rules still work after a change?
 - [corrections](corrections/README.md): does a manager count the right messages as corrections?
 - [planning](planning/README.md): which wording of the planning rules gives better plans? Done, kept for its method.
+- [hill-climb](hill-climb/README.md): does a change to `swf:hill-climb` make better screens? Its own tests start a browser, so they are run by hand too.
 - [section-tests](section-tests/): does a section of the always-loaded rules earn its place? One folder a section, each with its result. Most of this page is how.
 - [Does a repo's CLAUDE.md change the code?](#does-a-repos-claudemd-change-the-code) One trial, at the end of this page: no difference seen.
 

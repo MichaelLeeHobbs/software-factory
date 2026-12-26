@@ -8,7 +8,7 @@ canaries from `verify --check canaries`. Canary captures never enter the tally.
 ## Header
 
 ```
-Type rhythm audit: <app>  commit <hash>  <date>   Mode: browser | static (findings unproven)
+Type rhythm audit: <app>  commit <hash>  <UTC date>   Mode: browser | static (findings unproven)
 Environment: <own build of <commit> | <host> (<test | production, approved by the user>)>   Tier: full | capped | static
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Since last run: <sizes in use then -> now, off-scale then -> now> | first run

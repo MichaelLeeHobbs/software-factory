@@ -8,7 +8,7 @@ record. Canary records never enter a count, a proposal or a decision.
 ## Header
 
 ```
-CSS override census: <package>  commit <hash>  <date>
+CSS override census: <package>  commit <hash>  <UTC date>
 Catalog: <folder in the repo>   Work folder: <path outside the repo>
 Coverage: <coverage> over <counted> files (<unparsed> unparsed, <allowed> allowed)   PASS | FAIL
 Rules: <rules> (<bad> bad selectors)   Skipped: <by reason>   Unexpanded: <n> @extend, <n> @include
