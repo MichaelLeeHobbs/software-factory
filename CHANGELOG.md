@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **The hill-climb harness copes with a busy machine** (https://github.com/MichaelLeeHobbs/skills/issues/73, https://github.com/MichaelLeeHobbs/skills/issues/76). Tests that drive a real browser failed when other work was using the processor. The screen driver now waits up to 30 seconds for the browser to start, not 10, so a walk on a loaded machine no longer gives up there. Its `close` command also finishes taking the screen down before it answers, so an `open` that follows in the same folder can't be undone by the one before. A walk on a quiet machine takes as long as it did.
+
+By hand: nothing.
+
 ## 0.92.0 (2026-12-26)
 
 - **`/swf:upkeep debt-ledger` no longer dates a new suppression as its older copy** (https://github.com/MichaelLeeHobbs/skills/issues/51). It told `git blame` to follow moved lines, so a second identical `eslint-disable` in a file got the first one's date and looked older than it was. Moved lines are no longer followed: when a comment that moved within its file is dated, it now counts from the move, so a newly dated age is a lower bound, as the report says. Dates an earlier run saved in `items.jsonl` stay until that item is dated again.

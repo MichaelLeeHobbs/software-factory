@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isAlive } from '../../bin/swf-sessions.mjs';
 import { ARMS, CLIMB_PERMISSIONS, applyEdits, buildSkill, climb, climbPrompt, finished, layOut, partsOf } from './climb.mjs';
 import { stopOf } from './lib.mjs';
 import { features, noiseFloor, pair, parseFeatures, parsePair, parseScore, pickStills, verdict, walkCount } from './judge.mjs';
@@ -115,11 +116,11 @@ describe('offline means no request leaves the browser', () => {
     s.on('error', () => done(null));
     s.listen(0, host, () => { servers.push(s); done(s.address().port); });
   });
-  // Waits for the page's own requests to settle, by what the page says, not by time.
-  const results = async (drive) => {
-    for (let i = 0; i < 40; i++) {
+  // Waits for the page's own requests to settle, by what the page says; the deadline only catches a hang.
+  const results = async (drive, settled = (t) => !t.includes('pending')) => {
+    for (const end = Date.now() + 60000; Date.now() < end;) {
       const t = (await drive('text')).out;
-      if (!t.includes('pending')) return t;
+      if (settled(t)) return t;
       await new Promise((r) => setTimeout(r, 250));
     }
     throw new Error('the page never finished its requests');
@@ -128,8 +129,10 @@ describe('offline means no request leaves the browser', () => {
   before(async () => {
     const v4 = await listen('127.0.0.1'), v6 = await listen('::1');
     const urls = { v4: `http://127.0.0.1:${v4}/`, public: 'http://192.0.2.1/', ...(v6 ? { v6: `http://[::1]:${v6}/` } : {}) };
+    // 15 s: a busy machine can take seconds to pass on a refusal, and a request that really went out to the public
+    // address is still waiting then, since Windows, the quickest to give up, takes about 21.
     page = `<!doctype html><body>${Object.keys(urls).map((k) => `<p id="${k}">${k} pending</p>`).join('')}<script>
-      for (const [k, u] of Object.entries(${JSON.stringify(urls)})) fetch(u, { mode: 'no-cors', signal: AbortSignal.timeout(4000) })
+      for (const [k, u] of Object.entries(${JSON.stringify(urls)})) fetch(u, { mode: 'no-cors', signal: AbortSignal.timeout(15000) })
         .then(() => 'reached', (e) => (e.name === 'TimeoutError' ? 'timed out' : 'refused'))
         .then((r) => { document.getElementById(k).textContent = k + ' ' + r; });
     </script>`;
@@ -160,7 +163,7 @@ describe('offline means no request leaves the browser', () => {
     hits.length = 0;
     assert.equal((await drive('open', join(dir, 'page.html'), '--net')).status, 0);
     try {
-      assert.match(await results(drive), /v4 reached/);
+      assert.match(await results(drive, (t) => !t.includes('v4 pending')), /v4 reached/);
       assert.ok(hits.includes('127.0.0.1'));
     } finally { await drive('close'); }
   });
@@ -185,7 +188,7 @@ describe('offline means no request leaves the browser', () => {
     const daemon = execFile(process.execPath, ['tools/drive.mjs', '__serve', '--session', session], { cwd: climbDir });
     const drive = (...a) => run(['tools/drive.mjs', ...a, '--session', session], climbDir);
     try {
-      for (let i = 0; i < 100 && !readdirSync(session).includes('drive.json'); i++) await new Promise((r) => setTimeout(r, 100));
+      for (let i = 0; i < 600 && daemon.exitCode === null && !readdirSync(session).includes('drive.json'); i++) await new Promise((r) => setTimeout(r, 100));
       assert.match(await results(drive), /v4 refused/);
       assert.deepEqual(hits, []);
     } finally { await drive('close'); daemon.kill(); }
@@ -195,7 +198,8 @@ describe('offline means no request leaves the browser', () => {
 describe('a climb opens nothing outside its own folder', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
   const cwd = join(dir, 'climb');
-  const drive = (...a) => spawnSync(process.execPath, ['tools/drive.mjs', ...a, '--session', join(cwd, 'session')], { cwd, encoding: 'utf8', timeout: 60000 });
+  // Longer than the driver's own 60 s wait in open, so a slow start ends in the driver's message, not a kill.
+  const drive = (...a) => spawnSync(process.execPath, ['tools/drive.mjs', ...a, '--session', join(cwd, 'session')], { cwd, encoding: 'utf8', timeout: 120000 });
   before(() => {
     mkdirSync(cwd);
     layOut(cwd, { task: 'payback', arm: 'baseline', rounds: 10 });
@@ -226,7 +230,8 @@ describe('a climb opens nothing outside its own folder', () => {
       setTimeout(() => { if (r.textContent === 'frame pending') r.textContent = 'frame blocked'; }, 2000);
     </script>`);
     for (const [page, want] of [['checkpoints/frame.html', /frame blocked/], ['checkpoints/go.html', /own page/]]) {
-      assert.equal(drive('open', page).status, 0, page);
+      const opened = drive('open', page);
+      assert.equal(opened.status, 0, `${page}: ${opened.stdout}${opened.stderr}`);
       try {
         let t = '';
         for (let i = 0; i < 20 && !want.test(t) && !/held out|outside loaded/.test(t); i++) {
@@ -260,12 +265,16 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
   const profile = join(dir, 'profile');
   const run = (args) => new Promise((done) => execFile(process.execPath, [join(here, 'drive.mjs'), ...args], { encoding: 'utf8' }, (e, stdout, stderr) => done({ status: e ? e.code : 0, out: stdout + stderr })));
-  let server, base;
+  let server, base, saved;
+  const signedIn = new Promise((r) => { saved = r; });
   // /get shows what the profile holds, then overwrites it, so a walk that wrote back to the profile would show.
   before(async () => {
-    server = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/pw' ? '<!doctype html><label>Password <input type=password value="hunter2-secret"></label>' : req.url === '/set'
-      ? '<!doctype html><script>localStorage.setItem("who", "signed in as tester")</script><p id="done">set</p>'
-      : '<!doctype html><p id="who"></p><script>who.textContent = localStorage.getItem("who") ?? "signed out"; localStorage.setItem("who", "changed by a walk")</script>'));
+    server = createServer((req, res) => {
+      if (req.url === '/saved') saved();
+      res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/pw' ? '<!doctype html><label>Password <input type=password value="hunter2-secret"></label>' : req.url === '/set'
+        ? '<!doctype html><script>localStorage.setItem("who", "signed in as tester"); fetch("/saved")</script><p id="done">set</p>'
+        : '<!doctype html><p id="who"></p><script>who.textContent = localStorage.getItem("who") ?? "signed out"; localStorage.setItem("who", "changed by a walk")</script>');
+    });
     base = await new Promise((r) => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));
   });
   after(() => { server.close(); dropTemp(dir); });
@@ -275,8 +284,9 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
     const browser = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean).find((p) => existsSync(p));
     const child = spawn(browser, ['--headless=new', '--no-first-run', '--remote-debugging-port=0', '--user-data-dir=' + profile, base + '/set'], { stdio: 'ignore' });
     let port;
-    for (let i = 0; i < 100 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = read(join(profile, 'DevToolsActivePort')).split('\n'); } catch { /* not up yet */ } }
-    await new Promise((r) => setTimeout(r, 1500));
+    for (let i = 0; i < 300 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { const lines = read(join(profile, 'DevToolsActivePort')).split('\n'); if (lines[1]) port = lines; } catch { /* not up yet */ } }
+    const late = new Promise((_, fail) => setTimeout(() => fail(new Error('the sign-in page never ran')), 30000).unref());
+    await Promise.race([signedIn, late]).catch((e) => { child.kill(); throw e; });
     return { close: async () => {
       const ws = new WebSocket(`ws://127.0.0.1:${port[0]}${port[1]}`);
       await new Promise((r) => { ws.onopen = r; });
@@ -308,13 +318,24 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
         await new Promise((r) => setTimeout(r, 250));
       }
     };
+    const open = async (s) => {
+      const r = await drive(s, 'open', base + '/get', '--net', '--profile', profile);
+      assert.equal(r.status, 0, r.out);
+    };
+    const listing = (s) => join(s, 'drive.json');
+    let drivers;
     try {
-      assert.equal((await drive(sessions[0], 'open', base + '/get', '--net', '--profile', profile)).status, 0);
+      await open(sessions[0]);
       assert.equal(await who(sessions[0]), 'signed in as tester');
-      assert.equal((await drive(sessions[1], 'open', base + '/get', '--net', '--profile', profile)).status, 0);
+      await open(sessions[1]);
       assert.equal(await who(sessions[1]), 'signed in as tester');
+      drivers = sessions.map((s) => JSON.parse(read(listing(s))).pid);
     } finally { for (const s of sessions) await drive(s, 'close'); }
-    assert.equal((await drive(sessions[0], 'open', base + '/get', '--net', '--profile', profile)).status, 0);
+    assert.deepEqual(sessions.map(listing).filter(existsSync), [], 'a driver that outlives close could remove the next open\'s listing');
+    // close answers while the drivers are still shutting down, which is when a walk could write back.
+    for (let i = 0; i < 600 && drivers.some(isAlive); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(!drivers.some(isAlive), 'a driver never exited');
+    await open(sessions[0]);
     try { assert.equal(await who(sessions[0]), 'signed in as tester'); } finally { await drive(sessions[0], 'close'); }
   });
 

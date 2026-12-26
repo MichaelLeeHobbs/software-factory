@@ -299,20 +299,23 @@ async function serve(config) {
   const chrome = spawn(findBrowser(), [...args, 'about:blank'], { stdio: 'ignore' });
   const logFile = join(session, 'actions.jsonl');
   const state = { n: 0, shots: 0, events: [], seenStates: new Map(), typed: new Map(), phone: !!phone, size };
-  let stopping = false;
+  let stopping = false, listed = true;
+  // Only once, and before close answers: a later removal could take the next open's drive.json.
+  const unlist = () => { if (listed) rmSync(join(session, 'drive.json'), { force: true }); listed = false; };
   const stop = async (code) => {
     if (stopping) return;
     stopping = true;
+    unlist();
     try { await cdp('Browser.close', {}, null); } catch { chrome.kill(); }
     await sleep(400);
     for (let i = 0; i < 5; i++) { try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); break; } catch { await sleep(300); } }
-    rmSync(join(session, 'drive.json'), { force: true });
     process.exit(code);
   };
   chrome.on('exit', () => stop(CODES.failed));
 
+  // 30 s, since a busy machine can take over 10 to start a browser. The file can be read before its second line is written.
   let port;
-  for (let i = 0; i < 100 && !port; i++) { await sleep(100); try { port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n'); } catch { /* not up yet */ } }
+  for (let i = 0; i < 300 && !port; i++) { await sleep(100); try { const lines = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n'); if (lines[1]) port = lines; } catch { /* not up yet */ } }
   if (!port) throw new Error('browser did not start');
   const ws = new WebSocket(`ws://127.0.0.1:${port[0]}${port[1]}`);
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error('cannot reach browser')); });
@@ -553,7 +556,7 @@ async function serve(config) {
       clearTimeout(idle); idle = setTimeout(() => stop(CODES.ok), IDLE_MS);
       chain = chain.then(async () => {
         const { cmd, args, f } = JSON.parse(body);
-        if (cmd === 'close') { res.end(JSON.stringify({ ok: true, out: 'closed' })); setTimeout(() => stop(CODES.ok), 50); return; }
+        if (cmd === 'close') { unlist(); res.end(JSON.stringify({ ok: true, out: 'closed' })); setTimeout(() => stop(CODES.ok), 50); return; }
         try { res.end(JSON.stringify({ ok: true, out: await run(cmd, args, f) })); } catch (e) { res.end(JSON.stringify({ ok: false, usage: e.usage, out: e.message })); }
       });
     });
