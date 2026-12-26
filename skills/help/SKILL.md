@@ -35,6 +35,7 @@ A skill started by "you or Claude" also runs when you ask for it in plain words;
 | `swf:batch` | Building | you or Claude | Propose a batch of small cards from the board, stop for your pick, build each on a cheap builder, ship them as one PR with per-card evidence |
 | `swf:write-tests` | Building | you or Claude | Write tests that prove something, and handle flaky ones |
 | `swf:readme` | Building | you or Claude | Write a README from the code, with a hook you pick and light and dark images |
+| `swf:hill-climb` | Building | you or Claude | Improve a screen, a prompt or copy as a scored loop, keeping only changes that measure better (costly) |
 | `swf:full-send` | Building | you or Claude | "Full send": take the task in hand to a merged PR once the merge gate passes |
 | `swf:full-stop` | Building | you or Claude | "Full stop": the same work, but never merge; hand off ready, waiting on approval, or blocked |
 | `swf:find-work` | Cards and PRs | you or Claude | Sort the board's open cards into tiers to pick from |

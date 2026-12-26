@@ -239,6 +239,16 @@ test("no skill, rule or scheduled task names a model without an effort, or one t
   assert.match(doc('skills/upkeep/SKILL.md'), /a cheaper model[\s\S]{0,120}swf-model-pick\.mjs triage[\s\S]{0,120}most capable model[\s\S]{0,120}swf-model-pick\.mjs review/);
 });
 
+test('the dispatch rule and the nightly classifier each list every job the picker knows, and no other (#460)', () => {
+  for (const [path, list] of [
+    ['rules/on-demand/dispatch.md', /the job one of (.*?)\. It prints/],
+    ['skills/maintenance/references/model-fit-review.md', /^- \*\*job\*\*, from its title.*?: (.*?)\. A run-plan session/m],
+  ]) {
+    const named = [...(doc(path).match(list)?.[1] ?? '').matchAll(/`([a-z-]+)`/g)].map((m) => m[1]);
+    assert.deepEqual(named.sort(), Object.keys(JOBS).sort(), path);
+  }
+});
+
 test('a slice is mechanical by its kind of work, however many files it touches', () => {
   const rule = doc('skills/shape-plan/references/run-brief.md').match(/^## Model rule\n([\s\S]*?)\n## /m)?.[1] ?? '';
   const mechanical = rule.match(/^- `mechanical`:.*$/m)?.[0] ?? '';
