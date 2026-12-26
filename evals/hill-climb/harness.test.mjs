@@ -191,7 +191,12 @@ describe('offline means no request leaves the browser', () => {
       for (let i = 0; i < 600 && daemon.exitCode === null && !readdirSync(session).includes('drive.json'); i++) await new Promise((r) => setTimeout(r, 100));
       assert.match(await results(drive), /v4 refused/);
       assert.deepEqual(hits, []);
-    } finally { await drive('close'); daemon.kill(); }
+    } finally {
+      await drive('close');
+      // close answers before the driver has removed its profile folder, and a kill now would leave it there.
+      for (let i = 0; i < 600 && daemon.exitCode === null; i++) await new Promise((r) => setTimeout(r, 100));
+      daemon.kill();
+    }
   });
 });
 
@@ -264,7 +269,7 @@ describe('a climb opens nothing outside its own folder', () => {
 describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
   const profile = join(dir, 'profile');
-  const run = (args) => new Promise((done) => execFile(process.execPath, [join(here, 'drive.mjs'), ...args], { encoding: 'utf8' }, (e, stdout, stderr) => done({ status: e ? e.code : 0, out: stdout + stderr })));
+  const run = (args, env) => new Promise((done) => execFile(process.execPath, [join(here, 'drive.mjs'), ...args], { encoding: 'utf8', env, timeout: 120000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, out: stdout + stderr })));
   let server, base, saved;
   const signedIn = new Promise((r) => { saved = r; });
   // /get shows what the profile holds, then overwrites it, so a walk that wrote back to the profile would show.
@@ -337,6 +342,51 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
     assert.ok(!drivers.some(isAlive), 'a driver never exited');
     await open(sessions[0]);
     try { assert.equal(await who(sessions[0]), 'signed in as tester'); } finally { await drive(sessions[0], 'close'); }
+  });
+
+  // A session to start a driver on by hand, with a temp folder of its own so what it leaves can be seen.
+  const startup = (name, extra) => {
+    const temp = join(dir, `${name}-temp`), session = join(dir, name), copied = join(dir, `${name}-profile`);
+    for (const d of [temp, session, copied]) mkdirSync(d);
+    writeFileSync(join(copied, 'Local State'), '{}');
+    writeFileSync(join(dir, `${name}.html`), '<!doctype html>');
+    writeFileSync(join(session, 'config.json'), JSON.stringify({ target: join(dir, `${name}.html`), session, size: '1280x800', profile: copied, ...extra }));
+    return { session, env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp }, left: () => readdirSync(temp).filter((f) => f.startsWith('hc-drive-')) };
+  };
+
+  test('a driver that fails while starting leaves no copy of the profile behind', async () => {
+    const notBrowser = join(dir, 'not-a-browser');
+    writeFileSync(notBrowser, 'text');
+    // One failure before there is a browser, one with the browser already running.
+    for (const [name, extra, env, why] of [
+      ['no-spawn', {}, { CHROME: notBrowser }, /spawn/],
+      ['no-script', { init: join(dir, 'no-such.js') }, {}, /ENOENT.*no-such\.js/],
+    ]) {
+      const d = startup(name, extra);
+      writeFileSync(join(d.session, 'drive.json'), 'a later open\'s');
+      const r = await run(['__serve', '--session', d.session], { ...d.env, ...env });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, why);
+      assert.deepEqual(d.left(), [], name);
+      assert.equal(read(join(d.session, 'drive.json')), 'a later open\'s', 'a driver that never listed itself removed the listing');
+    }
+  });
+
+  test('a driver whose open gave up, or was followed by another, takes the profile copy down once it has started', async () => {
+    for (const [name, take, why] of [
+      ['given-up', (config) => rmSync(config), /ENOENT.*config\.json/], // what open does when it gives up
+      ['taken-over', (config) => writeFileSync(config, JSON.stringify({ id: 'of a later open' })), /a later open took this session/],
+    ]) {
+      const d = startup(name);
+      const ended = run(['__serve', '--session', d.session], d.env);
+      // The folder appears after the driver has read its settings.
+      for (let i = 0; i < 600 && !d.left().length; i++) await new Promise((r) => setTimeout(r, 50));
+      take(join(d.session, 'config.json'));
+      const r = await ended;
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, why);
+      assert.deepEqual(d.left(), [], name);
+    }
   });
 
   test('a password a page holds never reaches what a walk sees or records', async () => {

@@ -13,7 +13,7 @@
 //
 // Exit 0 when the command ran, 1 when the page or browser refused it, 2 on a usage error.
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
@@ -291,15 +291,8 @@ async function serve(config) {
   const { target, session, size, phone, net, init } = cfg;
   const url = await screenUrl(target);
   const profile = mkdtempSync(join(tmpdir(), 'hc-drive-'));
-  if (cfg.profile) {
-    try { checkProfile(cfg.profile); copyProfile(cfg.profile, profile); } catch (e) { rmSync(profile, { recursive: true, force: true }); throw e; }
-  }
-  const args = ['--headless=new', '--hide-scrollbars', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--mute-audio', '--lang=en-US', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--window-size=1280,900'];
-  if (!net) args.push(...(await offlineArgs(url)));
-  const chrome = spawn(findBrowser(), [...args, 'about:blank'], { stdio: 'ignore' });
-  const logFile = join(session, 'actions.jsonl');
-  const state = { n: 0, shots: 0, events: [], seenStates: new Map(), typed: new Map(), phone: !!phone, size };
-  let stopping = false, listed = true;
+  // listed: this driver wrote drive.json. One that never did must leave the file alone: it may be a later open's.
+  let chrome, stopping = false, listed = false;
   // Only once, and before close answers: a later removal could take the next open's drive.json.
   const unlist = () => {
     if (listed) try { rmSync(join(session, 'drive.json'), { force: true }); } catch { /* the browser must still be closed */ }
@@ -309,12 +302,21 @@ async function serve(config) {
     if (stopping) return;
     stopping = true;
     unlist();
-    try { await cdp('Browser.close', {}, null); } catch { chrome.kill(); }
+    try { await cdp('Browser.close', {}, null); } catch { chrome?.kill(); }
     await sleep(400);
     for (let i = 0; i < 5; i++) { try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); break; } catch { await sleep(300); } }
     process.exit(code);
   };
+  // The profile may hold a sign-in, so any uncaught error from here on takes the browser and the copy with it.
+  process.on('uncaughtException', (e) => { console.error(e); stop(CODES.failed); });
+
+  if (cfg.profile) { checkProfile(cfg.profile); copyProfile(cfg.profile, profile); }
+  const args = ['--headless=new', '--hide-scrollbars', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--mute-audio', '--lang=en-US', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--window-size=1280,900'];
+  if (!net) args.push(...(await offlineArgs(url)));
+  chrome = spawn(findBrowser(), [...args, 'about:blank'], { stdio: 'ignore' });
   chrome.on('exit', () => stop(CODES.failed));
+  const logFile = join(session, 'actions.jsonl');
+  const state = { n: 0, shots: 0, events: [], seenStates: new Map(), typed: new Map(), phone: !!phone, size };
 
   // 30 s, since a busy machine can take over 10 to start a browser. The file can be read before its second line is written.
   let port;
@@ -564,7 +566,12 @@ async function serve(config) {
       });
     });
   });
-  server.listen(0, '127.0.0.1', () => writeFileSync(join(session, 'drive.json'), JSON.stringify({ port: server.address().port, pid: process.pid, chrome: chrome.pid })));
+  server.listen(0, '127.0.0.1', () => {
+    // open removes config.json when it gives up, and a later open writes its own: then nobody is waiting for this screen.
+    if (JSON.parse(readFileSync(join(session, 'config.json'), 'utf8')).id !== config.id) throw new Error('a later open took this session');
+    listed = true;
+    writeFileSync(join(session, 'drive.json'), JSON.stringify({ port: server.address().port, pid: process.pid, chrome: chrome.pid }));
+  });
 }
 
 // ---------------------------------------------------------------- client
@@ -600,10 +607,12 @@ async function main() {
     mkdirSync(join(session, 'shots'), { recursive: true });
     rmSync(info, { force: true });
     rmSync(join(session, 'actions.jsonl'), { force: true });
-    writeFileSync(join(session, 'config.json'), JSON.stringify(cfg));
+    writeFileSync(join(session, 'config.json'), JSON.stringify({ ...cfg, id: randomUUID() }));
     const err = openSync(join(session, 'daemon.log'), 'w');
     spawn(process.execPath, [self, '__serve', '--session', session], { detached: true, stdio: ['ignore', err, err], windowsHide: true, cwd: dirname(session) }).unref();
     for (let i = 0, n = cfg.net ? 750 : 600; i < n; i++) { if (existsSync(info)) { console.log('open'); return; } await sleep(100); }
+    // A driver still starting stops when it finds this gone, and takes its browser and profile copy with it.
+    rmSync(join(session, 'config.json'), { force: true });
     console.error('did not start: ' + readFileSync(join(session, 'daemon.log'), 'utf8').slice(0, 400));
     process.exit(CODES.failed);
   }
