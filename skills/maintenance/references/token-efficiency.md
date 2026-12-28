@@ -24,6 +24,7 @@ Pick the 3 to 5 sessions or patterns that matter most: the largest shares, the c
 
 Waste to look for:
 
+- **Repeated waste, looked for first:** the same job done poorly and rerun many times, in one session or across several: a check started over after each small fix, a search every session repeats, a subagent brief that keeps failing the same way. One run alone can be too small to notice, so count every one and add them together before you judge its size.
 - **Startup floor:** every session and subagent pays it before its first useful call. When it rises, name the sources that grew: a new plugin, connector or MCP server usually, which the human can turn off for Code sessions.
 - **Context bloat:** huge tool outputs read into context (full test logs, whole lockfiles, big page dumps) where a redirect-to-file plus grep would do; the scan's big-output table says which call patterns cost most, and the on-demand `search` rule is the standing guidance for them. For peak context, report the scan's "Over the context ceiling" line and flag only the sessions it counts: never pick a ceiling yourself. A session's own auto-compact point can be higher than that ceiling, and the scan can't see one set in the session's Context menu, as a manager's is: never recommend handing off or compacting before it, and when you don't know it, report the peak without that advice.
 - **Repetition:** the same file read many times, the same command rerun, the same research done in several sessions or repos, a check whose result was already known.
@@ -46,12 +47,20 @@ Every change meant to make agents cheaper or better gets measured, so nobody has
 
 ## 4. Recommend
 
-At most 5 recommendations, ranked by dollars saved. Each names:
+At most 5 recommendations, ranked by dollars saved, and none is a good result: most quiet nights have nothing worth asking about. Each names:
 
 - one concrete change: a specific skill file, CLAUDE.md line, script, hook, model choice or habit;
 - the evidence: session titles and numbers;
-- a rough saving per day or per run;
+- a rough saving, as its share of the weekly limit (below), never in dollars;
 - who would do it: a skill edit, a lint rule, a repo change, or the human's habit.
+
+A finding counts only when it reaches the minimum, `maintenance.tokenMinPercent` percent of the weekly limit (default 1): what it would save over a week at its current rate or, for a one-off, what it cost. A script decides, not you. Write every candidate, last night's open `tokens:` items and answered ones included, to `<home>/efficiency/data/<date>-findings.json` (`[]` when there are none) and run, as its own Bash call:
+
+```
+node ~/.claude/swf/bin/swf-token-findings.mjs < <home>/efficiency/data/<date>-findings.json
+```
+
+`--help` gives the format: weighted tokens from the scan's JSON, one number for each time it happened. Its first line says how many findings reach the minimum, or that none does. The `- [tokens: ...]` lines after it are the only recommendations and the only `tokens` items: use them as printed, the five that cost most when there are more. Whatever it leaves out is left out everywhere, with no list and no count, and an open item it leaves out closes, even one the human answered. When it says the size of the weekly limit is unknown, say so and don't estimate a share.
 
 Prefer a check or a script over a prose rule ("corrections become checks, not prose"). Read the last 3 reports first; where a recommendation repeats one that hasn't been acted on, say so instead of restating it.
 
@@ -59,19 +68,19 @@ Prefer a check or a script over a prose rule ("corrections become checks, not pr
 
 Write `<home>/efficiency/<date>.md`, at most about 40 lines, plain English:
 
-1. One headline line: the total, the change from yesterday, and the biggest single lever (a `**Floor up:**` jump counts as one). When the scan's headline names a model with no price, so does this one, with its share.
+1. One headline line: the total, the change from yesterday, and the findings script's first line, with the biggest finding it kept (a `**Floor up:**` jump is a finding too, and needs the minimum like any other). When the scan's headline names a model with no price, so does this one, with its share.
 2. The top 10 rows of the scan's table.
 3. **Startup floor:** the median, its change against the previous week, and the median session's top 3 sources; with `**Floor up:**`, the sources that grew.
 4. **Big outputs:** their estimated cost and share of the total, and the top 3 call patterns.
 5. **Context ceiling:** the scan's line: the ceiling, where it came from, and how many sessions peaked over it.
 6. The explanations from step 2, 2 to 4 lines each.
 7. **Before and after:** one line per change still measuring or newly settled: the change, its metric, before → after, days each side. Leave the section out when nothing is open.
-8. The recommendations.
-9. A short "Still open from earlier reports" list, if any.
+8. The recommendations, or the one line that says there are none.
+9. A short "Still open from earlier reports" list, if any still reach the minimum.
 
 ## Interactive and unattended runs
 
-Both are the same: the step only writes reports. **Unattended run:** end with the headline line as your report. **Interactive:** show the headline and recommendations, and offer to file the top one as a card.
+Both are the same: the step only writes reports. **Unattended run:** end with the headline line and the `- [tokens: ...]` lines as your report. **Interactive:** show the headline and recommendations, and offer to file the top one, if there is one, as a card.
 
 ## Hard limits
 
