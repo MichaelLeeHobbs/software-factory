@@ -17,7 +17,7 @@ Start every agent that edits files on a branch other than the one your own workt
 
 ## The block
 
-Paste the block below, word for word, into the brief of every builder and every reviewer or checker you start (a read-only one starts in your own worktree, so that is its working copy). Each line answers a refused or failed call seen in real runs. Drop a line only when the agent lacks that capability outright (no browser, no shell), and name the dropped line in the brief. Where the host brief is stricter, it wins: a read-only reviewer writes nothing in the tree it reviews, so its screenshots and scratch files go only in its scratch folder.
+Paste the block below, word for word, into the brief of every builder and every reviewer or checker you start (a read-only one starts in your own worktree, so that is its working copy). Each line answers a refused, failed or costly call seen in real runs. Drop a line only when the agent lacks that capability outright (no browser, no shell), and name the dropped line in the brief. Where the host brief is stricter, it wins: a read-only reviewer writes nothing in the tree it reviews, so its screenshots and scratch files go only in its scratch folder.
 
 ```
 ## Isolated agent rules
@@ -25,7 +25,7 @@ Paste the block below, word for word, into the brief of every builder and every 
 - One command per shell call, with absolute paths: `git -C <working copy> ...`, `pnpm --dir <working copy> ...` (or your package manager's equivalent). No `cd`, `&&`, `;`, pipes, loops, variables or `$(...)`, and no redirect on a git call. Isolation guards refuse what they cannot verify.
 - Read a file before you write or edit it, and read it again after a formatter, autofix or codemod has run on it.
 - Write files with the Write and Edit tools, never a shell heredoc or `echo >`.
-- Never wait in an unbounded loop. Your prompt cache lasts 5 minutes: after a longer gap between messages, your next call pays for your whole context again. So keep the commands in one message under 4 minutes together, slow ones one per message. Start a longer run in the background with a time limit, then, instead of ending your turn, wait with one blocking command per message, 4 minutes at most (`node -e "setTimeout(() => {}, 230000)"`, tool timeout 240000), and check the run after each.
+- Never wait in an unbounded loop. A gap of over 5 minutes between messages loses your prompt cache, and your next call pays for your whole context again. So keep the commands in one message under 4 minutes together, and don't end your turn to wait for a background run: wait with one blocking command per message (`node -e "setTimeout(() => {}, 170000)"`, tool timeout 175000) until its exit notice arrives. Only for a run that takes over an hour, end your turn: its exit wakes you.
 - Copy, then delete, when moving a file between folders that may sit on different drives (a temp folder and the working copy often do). A rename across drives fails.
 - The Grep tool rejects look-around (`(?!`, `(?<=`). Drop it and filter the hits instead.
 - Browser screenshots: save where the browser tool allows, often only inside your working copy, and confirm the file exists. View them at reduced scale or cropped to the region you are checking, never a full-page image whole. For text, read a page snapshot instead.
