@@ -12,6 +12,7 @@ import {
   assessStart,
   claimStart,
   EXIT_NO_ROOM,
+  leaveQueue,
   limits,
   parseArgs,
   parseVmStat,
@@ -258,6 +259,19 @@ test("an unreadable record of suites in progress doesn't block a start; it warns
   assert.match(out.warning, /suites in progress unreadable/);
 });
 
+test("--repo says so when the folder doesn't exist or its profile has errors, and stays quiet for a repo with no profile", () => {
+  const root = mkdtempSync(join(tmpdir(), 'swf-capacity-repos-'));
+  const start = (dir) => assessStart(dir, [], { ...ENV, SWF_CONFIG: join(root, 'config.json') });
+  const missing = start(join(root, 'nowhere'));
+  assert.equal(missing.room, true);
+  assert.match(missing.warning, /nowhere's profile, so it has no cap: no such folder/);
+  const broken = start(profiledRepo(root, 'api', ['max parallel: two']));
+  assert.equal(broken.room, true);
+  assert.match(broken.warning, /api's profile, so it has no cap: .*max parallel/);
+  mkdirSync(join(root, 'plain'));
+  assert.equal(start(join(root, 'plain')).warning, undefined);
+});
+
 test('the CLI refuses an argument it does not know, and a bad --wait before it waits', () => {
   assert.equal(runCli({ args: ['--rep', 'x'] }).status, 2);
   const res = runCli({ args: ['--wait', '0'] });
@@ -280,7 +294,7 @@ const OPEN = { room: true, reasons: [], summary: '' };
 // Time moves only while the wait sleeps, or by `checkMs` in each check.
 const fakeWait = ({ checkMs = 0, start = 1_000_000_000_000 } = {}) => {
   const clock = { at: start, checks: 0, pauses: [] };
-  const run = (minutes, answer, claim = () => true) =>
+  const run = (minutes, answer, claim = () => true, leave = () => {}) =>
     waitForRoom({
       minutes,
       check: async () => {
@@ -288,6 +302,7 @@ const fakeWait = ({ checkMs = 0, start = 1_000_000_000_000 } = {}) => {
         return answer(++clock.checks, clock.at - start);
       },
       claim,
+      leave,
       now: () => clock.at,
       pause: async (ms) => {
         clock.pauses.push(ms);
@@ -321,7 +336,7 @@ test('a wait that finds room another session took first keeps waiting, and says 
   const lost = fakeWait();
   const out = await lost.run(1, () => OPEN, () => false);
   assert.equal(out.room, false);
-  assert.deepEqual(out.reasons, ['another waiting session was just let through']);
+  assert.deepEqual(out.reasons, ['another waiting session goes first']);
   const retried = fakeWait();
   let claims = 0;
   assert.equal(await retried.run(5, () => OPEN, () => ++claims === 3), OPEN);
@@ -341,17 +356,75 @@ test('starts are let through one per window, and a check begun before a start sh
   assert.equal(readdirSync(dir).length, 1, 'old records are deleted');
 });
 
-test("a session isn't held by its own last step; its other folders, its waits open side by side and other sessions still are", () => {
+test("a session isn't held by its own last step; a wait opened just after it, its other folders and other sessions still are", () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'swf-capacity-starts-')), 'starts');
   const t = 1_000_000_000_000;
-  const claim = (at, step) => claimStart(dir, at, { now: () => at, step });
   const me = { sessionId: 'me', cwd: 'c:/a' };
-  assert.equal(claim(t, { ...me, waitBegan: t - 5000 }), true);
-  assert.equal(claim(t + 1000, { ...me, waitBegan: t - 5000 }), false, 'a second wait that was already open');
-  assert.equal(claim(t + 1000, { ...me, cwd: 'c:/b', waitBegan: t + 500 }), false, 'a builder in its own worktree');
-  assert.equal(claim(t + 1000, { ...me, sessionId: 'other', waitBegan: t + 500 }), false);
-  assert.equal(claim(t + 1000, { ...me, sessionId: null, waitBegan: t + 500 }), false, 'an unknown session');
-  assert.equal(claim(t + 1000, { ...me, waitBegan: t + 500 }), true, 'its next step');
+  let n = 0;
+  const claim = (at, wait) => {
+    const id = `w${n++}`;
+    const won = claimStart(dir, at, { now: () => at, wait: { id, ...me, ...wait } });
+    leaveQueue(dir, id);
+    return won;
+  };
+  assert.equal(claim(t, { began: t - 5000 }), true);
+  assert.equal(claim(t + 30_000, { began: t - 5000 }), false, 'a second wait that was already open');
+  assert.equal(claim(t + 30_000, { began: t + 14_999 }), false, "a builder sharing the folder, before the first one's load shows");
+  assert.equal(claim(t + 30_000, { cwd: 'c:/b', began: t + 15_000 }), false, 'a builder in its own worktree');
+  assert.equal(claim(t + 30_000, { sessionId: 'other', began: t + 15_000 }), false);
+  assert.equal(claim(t + 30_000, { sessionId: null, began: t + 15_000 }), false, 'an unknown session');
+  assert.equal(claim(t + 30_000, { began: t + 15_000 }), true, 'its next step');
+});
+
+test("a session running quick steps back to back can't hold another session's wait for good", () => {
+  for (const gap of [15_000, 30_000, 45_000, 60_000, 90_000]) {
+    const dir = join(mkdtempSync(join(tmpdir(), 'swf-capacity-starts-')), 'starts');
+    const t = 1_000_000_000_000;
+    const looper = { id: 'looper', sessionId: 'a', cwd: 'c:/a', began: t, next: t };
+    const other = { id: 'other', sessionId: 'b', cwd: 'c:/b', began: t + 5000, next: t + 5000 };
+    const through = { looper: 0, other: null };
+    while (through.other === null && Math.min(looper.next, other.next) < t + 60 * MINUTE) {
+      const w = looper.next <= other.next ? looper : other;
+      const done = w.next + 15_000;
+      const won = claimStart(dir, w.next, { now: () => done, wait: w });
+      if (won && w === other) through.other = done - other.began;
+      else if (won) {
+        through.looper++;
+        w.began = w.next = done + gap;
+      } else w.next = done + 30_000;
+    }
+    assert.ok(through.looper >= 1 && through.other !== null && through.other <= 3 * MINUTE, `${gap / 1000}s between steps: ${JSON.stringify(through)}`);
+  }
+});
+
+test('a claim gives way to an older wait that found room, until that wait leaves or goes quiet', () => {
+  const t = 1_000_000_000_000;
+  const setUp = () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'swf-capacity-starts-')), 'starts');
+    const claim = (at, id, began) => claimStart(dir, at, { now: () => at, wait: { id, began, sessionId: id, cwd: 'c:/a' } });
+    assert.equal(claim(t, 'first', t), true);
+    assert.equal(claim(t + 30_000, 'older', t + 1000), false);
+    return { dir, claim };
+  };
+  const later = t + 70_000;
+  const waiting = setUp();
+  assert.equal(waiting.claim(later, 'younger', t + 2000), false);
+  assert.equal(waiting.claim(later, 'older', t + 1000), true, 'the younger wait behind it holds nothing');
+
+  const left = setUp();
+  leaveQueue(left.dir, 'older');
+  assert.equal(left.claim(later, 'younger', t + 2000), true);
+
+  const killed = setUp();
+  assert.equal(killed.claim(t + 119_999, 'younger', t + 2000), false);
+  assert.equal(killed.claim(t + 120_000, 'younger', t + 2000), true);
+});
+
+test('a wait leaves the queue on a check with no room and at its deadline, and stays in it between lost claims', async () => {
+  const log = [];
+  const { clock, run } = fakeWait();
+  await run(1.5, (n) => (n === 2 ? HELD : OPEN), () => (log.push(`claim ${clock.checks}`), false), () => log.push(`leave ${clock.checks}`));
+  assert.deepEqual(log, ['claim 1', 'leave 2', 'claim 3', 'leave 3']);
 });
 
 test("a session start in a repo and a heavy step don't hold each other, nor do starts in two repos", () => {
@@ -407,5 +480,6 @@ test('the CLI with --wait exits 0 on room and records the start, so a second wai
   assert.equal(JSON.parse(first.stdout).room, true);
   const second = waitOnce(SNAPSHOT, '0.001');
   assert.equal(second.status, EXIT_NO_ROOM, second.stderr);
-  assert.deepEqual(JSON.parse(second.stdout).reasons, ['another waiting session was just let through']);
+  assert.deepEqual(JSON.parse(second.stdout).reasons, ['another waiting session goes first']);
+  assert.equal(readdirSync(join(root, 'capacity-starts')).length, 1, 'the wait that ended left the queue');
 });

@@ -129,7 +129,9 @@ export function assessStart(repo, sessions, env = process.env, alive = undefined
       return fallback;
     }
   };
-  const { key, name, maxParallel } = attempt(`couldn't read ${repo}'s profile, so it has no cap`, () => repoLoad(repo, null), { key: repo, name: repo, maxParallel: null });
+  const noCap = `couldn't read ${repo}'s profile, so it has no cap`;
+  const { key, name, maxParallel, problem } = attempt(noCap, () => repoLoad(repo, null), { key: repo, name: repo, maxParallel: null });
+  if (problem) warnings.push(`${noCap}: ${problem}`);
   const working = new Set();
   if (maxParallel) {
     const self = env.CLAUDE_CODE_SESSION_ID;
@@ -178,41 +180,67 @@ const MAX_WAIT_MINUTES = 720;
 
 export const startsDir = (env = process.env) => join(dirname(configPath(env)), 'capacity-starts');
 
+// A step's own load shows this soon after it is let through, so a wait opened later measures it.
+const OWN_STEP_MS = 15_000;
+// Longer than a waiter's pause and its next check together. A record not refreshed for this long is a dead wait's.
+const QUEUE_STALE_MS = 90_000;
+
 // Lets one waiter through per START_WINDOW_MS; false when another got there first. Each writes its record before it
 // looks for others, so two can never both win; when they both lose, the next check settles it. `checkedAt` is when this
 // waiter's check began: a start within a window before that may not have shown in it. Heavy steps (`repo` null) and
-// session starts in a repo don't hold each other. `step` is { sessionId, cwd, waitBegan }: a heavy step isn't held by one
-// the same session was let through for in the same folder before this wait began, which is that session's step before
-// this one. Waits it has open side by side (builders sharing its folder) still go one at a time.
-export function claimStart(dir, checkedAt, { now = Date.now, repo = null, step = null } = {}) {
+// session starts in a repo don't hold each other.
+// `wait` is { id, began, sessionId, cwd }. A waiter that finds room but loses the claim queues, and a claim gives way to
+// an older queued wait, or a session running quick steps back to back would hold every other session for good. A wait
+// that found no room isn't queued: it would hold others for room it can't use.
+// A heavy step isn't held by one the same session was let through for in the same folder OWN_STEP_MS or more before this
+// wait began: that is its own step before this one, or a builder sharing the folder whose load this check measured.
+export function claimStart(dir, checkedAt, { now = Date.now, repo = null, wait = null } = {}) {
   mkdirSync(dir, { recursive: true });
   const mine = `${randomUUID()}.json`;
-  replaceFile(join(dir, mine), JSON.stringify({ at: now(), repo, sessionId: step?.sessionId ?? null, cwd: step?.cwd ?? null }) + '\n');
-  const own = (r) => step?.sessionId && r.sessionId === step.sessionId && r.cwd === step.cwd && r.at < step.waitBegan;
+  const queued = wait && `${wait.id}.json`;
+  const owner = { repo, sessionId: wait?.sessionId ?? null, cwd: wait?.cwd ?? null };
+  replaceFile(join(dir, mine), JSON.stringify({ at: now(), ...owner }) + '\n');
+  const own = (r) => !repo && wait?.sessionId && r.sessionId === wait.sessionId && r.cwd === wait.cwd && r.at + OWN_STEP_MS <= wait.began;
+  const ahead = (r, name) => now() - r.at < QUEUE_STALE_MS && (!wait || r.began < wait.began || (r.began === wait.began && name < queued));
   let taken = false;
-  for (const name of readdirSync(dir).filter((f) => f.endsWith('.json') && f !== mine)) {
+  for (const name of readdirSync(dir).filter((f) => f.endsWith('.json') && f !== mine && f !== queued)) {
     const record = readJson(join(dir, name));
-    if (record?.at > checkedAt - START_WINDOW_MS) taken ||= (record.repo ?? null) === repo && !own(record);
-    else if (record?.at < checkedAt - 60 * START_WINDOW_MS) rmSync(join(dir, name), { force: true });
+    if (record?.at < checkedAt - 60 * START_WINDOW_MS) rmSync(join(dir, name), { force: true });
+    else if (record && (record.repo ?? null) === repo) {
+      taken ||= record.began === undefined ? record.at > checkedAt - START_WINDOW_MS && !own(record) : ahead(record, name);
+    }
   }
-  if (taken) rmSync(join(dir, mine), { force: true });
+  if (taken) {
+    rmSync(join(dir, mine), { force: true });
+    if (queued) replaceFile(join(dir, queued), JSON.stringify({ at: now(), began: wait.began, ...owner }) + '\n');
+  } else if (queued) leaveQueue(dir, wait.id);
   return !taken;
 }
 
-export async function waitForRoom({ minutes, check, claim, now = Date.now, pause = sleep, random = Math.random }) {
-  const waitBegan = now();
-  const deadline = waitBegan + minutes * 60_000;
+export function leaveQueue(dir, id) {
+  try {
+    rmSync(join(dir, `${id}.json`), { force: true });
+  } catch {
+    // It goes stale by itself in QUEUE_STALE_MS.
+  }
+}
+
+// `leave` runs whenever this wait isn't queued for a claim it lost: on a check with no room, and when the wait ends.
+export async function waitForRoom({ minutes, check, claim, leave = () => {}, now = Date.now, pause = sleep, random = Math.random }) {
+  const began = now();
+  const deadline = began + minutes * 60_000;
   for (;;) {
     const checkedAt = now();
     let result = await check();
     if (result.room) {
-      if (claim(checkedAt, waitBegan)) return result;
-      const reason = 'another waiting session was just let through';
+      if (claim(checkedAt, began)) return result;
+      const reason = 'another waiting session goes first';
       result = { ...result, room: false, reasons: [reason], summary: reason };
-    }
+    } else leave();
     // Uneven, so waits started together don't keep checking together.
     await pause(Math.max(0, Math.min(WAIT_INTERVAL_MS * (0.8 + 0.4 * random()), deadline - now())));
     if (now() >= deadline) {
+      leave();
       return { ...result, next: `The wait of ${minutes} min ended with no room. Tell whoever gave you this work it's held and why (the summary); to go on waiting, run the same command again.` };
     }
   }
@@ -239,17 +267,17 @@ async function main(args, env = process.env) {
   const check = args.repo ? async () => assessStart(args.repo, runningSessions(env), env) : () => measure(env);
   if (args.wait === null) return check();
   const repo = args.repo && repoIdentity(args.repo).key;
-  const claim = (checkedAt, waitBegan) => {
+  const id = randomUUID();
+  const claim = (checkedAt, began) => {
     try {
-      const step = repo ? null : { sessionId: env.CLAUDE_CODE_SESSION_ID ?? null, cwd: process.cwd(), waitBegan };
-      return claimStart(startsDir(env), checkedAt, { repo, step });
+      return claimStart(startsDir(env), checkedAt, { repo, wait: { id, began, sessionId: env.CLAUDE_CODE_SESSION_ID ?? null, cwd: process.cwd() } });
     } catch (err) {
       // Two starts at once beat a wait that never ends.
       process.stderr.write(`swf-capacity: couldn't record this start, so another waiting session may start with it: ${err.message}\n`);
       return true;
     }
   };
-  return waitForRoom({ minutes: args.wait, check, claim });
+  return waitForRoom({ minutes: args.wait, check, claim, leave: () => leaveQueue(startsDir(env), id) });
 }
 
 if (isMain(import.meta.url)) {

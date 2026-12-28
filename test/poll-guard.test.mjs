@@ -172,6 +172,7 @@ test('a loop around the room check is refused in the background too, once, namin
   const loop = `for i in $(seq 1 60); do ${ROOM} && break; done`;
   const reason = hook(loop, { background: true });
   assert.match(reason, /swf-capacity\.mjs --wait <minutes>/);
+  assert.match(reason, /keeping its `--repo`/, 'a wait for a place in a repo must not become a wait on CPU');
   assert.match(reason, /exits 2 .* install script/);
   assert.equal(hook(loop, { background: true }), null, 'the retry passes');
   assert.ok(hook(`${loop}; true`), 'and in the foreground');

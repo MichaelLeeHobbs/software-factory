@@ -165,19 +165,23 @@ export function identityFromCommonDir(commonDir, fallback, platform = process.pl
 export const repoIdentity = (dir) => identityFromCommonDir(git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']), dir);
 export const repoKey = (dir) => repoIdentity(dir).key;
 
-// The repo profile's `load:` line wins over what was measured; a repo never measured counts as light.
+// The repo profile's `load:` line wins over what was measured; a repo never measured counts as light. `problem` says why a
+// profile wasn't used, when there is no such folder or the profile has errors; a repo with none has no problem.
 export function repoLoad(dir, store) {
   const { key, name } = repoIdentity(dir);
   const profile = readProfile(dir);
   const override = profile.ok ? profile.profile : {};
   const measured = learnedClass(store?.repos?.[key]);
   const loadClass = override.load ?? measured ?? 'light';
+  const broken = profile.ok || profile.proposal ? null : profile.errors.map((e) => e.message).join('; ');
+  const problem = existsSync(dir) ? broken : 'no such folder';
   return {
     key,
     name,
     class: loadClass,
     source: override.load ? 'profile' : measured ? 'measured' : 'unmeasured',
     maxParallel: override.maxParallel ?? null,
+    ...(problem && { problem }),
   };
 }
 

@@ -294,8 +294,9 @@ header that steps and calibration passes were not independent.
 
 **The machine is shared.** A wave whose agents only read (readers, mappers, judges) starts without a
 check. Before each install, build, test run or batch of renders, and before starting a browser or dev
-server, run `node ~/.claude/swf/bin/swf-capacity.mjs --wait 240`, the room check, as a background
-command. One wait covers a series run back to back (mutants, timing reruns).
+server, run `node ~/.claude/swf/bin/swf-capacity.mjs --wait 110`, the room check, as a background
+command with `timeout` 7200000 (ms; a background command is stopped at its timeout). One
+wait covers a series run back to back (mutants, timing reruns).
 - Exit 0: start the step.
 - Exit 3 (no room in that time, its `summary` says why): stop there and report the reason.
 - Exit 1 (a bad `capacity` key in the config): name the key, then go on as if there were room. Exit 2:
