@@ -13,9 +13,8 @@ import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { exitTable, isMain, localDate, replaceFile, repoRoot } from './swf-cli.mjs';
 import { Unreadable, fetchOriginBase, fileAt, git } from './swf-profile.mjs';
-import { recentRepos } from './swf-review-findings.mjs';
 import { count } from './swf-verb.mjs';
-import { repoRoots } from './upkeep-due.mjs';
+import { UsageError, reposToCheck } from './upkeep-due.mjs';
 
 const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
@@ -23,7 +22,6 @@ const RECORD = '.claude/skill-sizes.json';
 const GROWTH_PERCENT = 20;
 const USAGE = 'usage: swf-skill-size.mjs due [<repo>...] [--recent] | record <skill folder>... [--start] [--date <YYYY-MM-DD>]';
 
-class UsageError extends Error {}
 class RecordError extends Error {}
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -101,14 +99,8 @@ const itemLine = (root, { skill, words, was }) =>
   `- [skills: grown ${basename(root)} ${skill}] ${root} at ${skill}: ${words} words, ${Math.floor((words * 100) / was.words) - 100}% more than the ${was.words} ${was.reviewed ? `at its last review (${was.reviewed})` : `it started from on ${was.started}, and it was never reviewed`}. ` +
   'Run "/swf:maintenance review this skill\'s growth" there: the review trims it by pull request, or records that there is nothing to cut.';
 
-async function due(argv, { recent = () => recentRepos() } = {}) {
-  const dirs = argv.filter((a) => a !== '--recent');
-  const unknown = dirs.find((a) => a.startsWith('-'));
-  if (unknown) throw new UsageError(`unknown option ${unknown}; ${USAGE}`);
-  const withRecent = argv.includes('--recent');
-  if (!dirs.length && !withRecent) throw new UsageError(`name a repo or pass --recent; ${USAGE}`);
-  const roots = repoRoots([...dirs, ...(withRecent ? await recent() : [])]);
-  const out = dirs.filter((d) => !repoRoots([d]).length).map((d) => `skipped ${d}: no git repo there`);
+async function due(argv, { recent } = {}) {
+  const { roots, skipped: out } = await reposToCheck(argv, { usage: USAGE, recent });
   const total = { repos: 0, recorded: 0, grown: 0, unrecorded: 0, stale: 0, skipped: out.length };
   for (const root of roots) {
     let r;
