@@ -14,13 +14,12 @@
 // files are still exactly the ones that item showed (#477). Prints JSON; `because` is "copies" or "answered" when
 // that is what let it go. Exit 0: removed. Exit 2: kept, `reason`
 // says why. Exit 1: it couldn't check. Exit 64: bad arguments.
-import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, maintenanceHome, readConfig } from './swf-config.mjs';
 import { filesMarkOf, keyOf, readFeedback } from './swf-open-items.mjs';
-import { CleanError, itemLabel, listWorktrees, onlyIgnoredKeeps, worktreeClean } from './swf-worktree-clean.mjs';
+import { CleanError, firstLine, itemLabel, listWorktrees, onlyIgnoredKeeps, runGit, worktreeClean } from './swf-worktree-clean.mjs';
 import { recordFiles, walk } from './swf-worktree-files.mjs';
 import { isInside, longPath, norm } from './swf-worktree-owners.mjs';
 
@@ -29,10 +28,8 @@ export const EXIT_KEPT = EXIT.kept;
 
 export class RemoveError extends Error {}
 
-const run = (args, timeout = 60000) => spawnSync('git', args, { encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
-const firstLine = (r) => (r.error?.message ?? r.stderr ?? '').trim().split('\n')[0];
 
-const gitRemove = (repo, wt, { force = false } = {}) => run(['-C', repo, 'worktree', 'remove', ...(force ? ['--force'] : []), wt], 10 * 60000);
+const gitRemove = (repo, wt, { force = false } = {}) => runGit(['-C', repo, 'worktree', 'remove', ...(force ? ['--force'] : []), wt], 10 * 60000);
 
 // Removes the link itself. Windows needs rmdir for a directory symlink that unlink refuses; rmdir on a link never
 // touches its target.
@@ -93,12 +90,12 @@ export function removeWorktree(repo, wt, { builder = false, feedback = null, ext
 
   let clean;
   try {
-    clean = worktreeClean(worktree, { extra });
+    clean = worktreeClean(worktree, { extra, compare: !builder });
   } catch (e) {
     if (e instanceof CleanError) throw new RemoveError(e.message);
     throw e;
   }
-  let because = !builder && clean.copies.length ? 'copies' : null;
+  let because = clean.copies.length ? 'copies' : null;
   if (builder ? clean.changes.length : !clean.clean) {
     if (!feedback || !onlyIgnoredKeeps(clean)) return kept(worktree, 'not clean', { clean });
     const answer = answerProblem(feedback, list[0].path, worktree, clean);
@@ -106,7 +103,7 @@ export function removeWorktree(repo, wt, { builder = false, feedback = null, ext
     because = 'answered';
   }
 
-  const tracked = run(['-C', worktree, 'ls-files', '-z']);
+  const tracked = runGit(['-C', worktree, 'ls-files', '-z']);
   if (tracked.error || tracked.status !== 0) throw new RemoveError(`git ls-files failed in ${worktree}: ${firstLine(tracked)}`);
   const trackedPaths = new Set(tracked.stdout.split('\0').filter(Boolean));
   const before = new Set();

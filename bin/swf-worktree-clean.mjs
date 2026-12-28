@@ -74,11 +74,11 @@ function isFolderLink(path) {
 }
 const asFolder = (dir) => (e) => (e.xy === '!!' && !e.path.endsWith('/') && isFolderLink(join(dir, e.path)) ? { ...e, path: `${e.path}/` } : e);
 
-const git = (args, timeout) => spawnSync('git', args, { encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
-const firstLine = (r) => (r.error?.message ?? r.stderr ?? '').trim().split('\n')[0];
+export const runGit = (args, timeout = 60000) => spawnSync('git', args, { encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+export const firstLine = (r) => (r.error?.message ?? r.stderr ?? '').trim().split('\n')[0];
 
 export function listWorktrees(repo, { timeout = 60000 } = {}) {
-  const r = git(['-C', repo, 'worktree', 'list', '--porcelain'], timeout);
+  const r = runGit(['-C', repo, 'worktree', 'list', '--porcelain'], timeout);
   if (r.error || r.status !== 0) throw new CleanError(`git worktree list failed in ${repo}: ${firstLine(r)}`);
   const list = [];
   for (const field of r.stdout.split(/\r?\n/)) {
@@ -94,8 +94,9 @@ function exactCopies(dir, paths, timeout) {
   if (!paths.length) return [];
   const [main, ...linked] = listWorktrees(dir, { timeout });
   const here = norm(longPath(dir));
-  if (main.bare || !linked.some((w) => norm(longPath(w.path)) === here)) return [];
-  return paths.filter((path) => isExactCopy(dir, path, main.path, linked.map((w) => w.path)));
+  const places = linked.map((w) => norm(longPath(w.path)));
+  if (main.bare || !places.includes(here)) return [];
+  return paths.filter((path) => isExactCopy(dir, path, main.path, places));
 }
 
 export const itemLabel = (main, worktree) => {
@@ -109,16 +110,17 @@ export const onlyIgnoredKeeps = (clean) => !clean.submodules && !clean.changes.l
 export function askItem(dir, clean) {
   if (!onlyIgnoredKeeps(clean)) return null;
   const { id, problem, shown } = recordFiles(dir, clean.otherIgnored);
-  const end = id ? filesMark(id) : `(can't be removed unattended: ${problem})`;
-  return `- [${itemLabel(listWorktrees(dir)[0].path, dir)}] remove would delete ${shown} ${end}`;
+  const end = id ? `; "do" deletes them with the worktree ${filesMark(id)}` : ` (can't be removed unattended: ${problem})`;
+  return `- [${itemLabel(listWorktrees(dir)[0].path, dir)}] remove would delete ${shown}${end}`;
 }
 
-export function worktreeClean(dir, { extra = [], timeout = 60000 } = {}) {
+// `compare: false` skips the exact copies, for a caller that ignores untracked and ignored files anyway.
+export function worktreeClean(dir, { extra = [], timeout = 60000, compare = true } = {}) {
   if (!existsSync(dir)) throw new CleanError(`${dir} does not exist.`);
-  const r = git(['-C', dir, 'status', '--porcelain=v1', '--ignored=matching', '--untracked-files=normal', '-z'], timeout);
+  const r = runGit(['-C', dir, 'status', '--porcelain=v1', '--ignored=matching', '--untracked-files=normal', '-z'], timeout);
   if (r.error || r.status !== 0) throw new CleanError(`git status failed in ${dir}: ${firstLine(r)}`);
   const found = classify(parseStatus(r.stdout).map(asFolder(dir)), extra);
-  const copies = exactCopies(dir, found.otherIgnored, timeout);
+  const copies = compare ? exactCopies(dir, found.otherIgnored, timeout) : [];
   found.otherIgnored = found.otherIgnored.filter((path) => !copies.includes(path));
   // git refuses to remove a worktree that holds submodules, so it is never a candidate.
   const submodules = existsSync(join(dir, '.gitmodules'));

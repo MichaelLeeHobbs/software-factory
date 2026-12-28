@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { main as openItems } from '../bin/swf-open-items.mjs';
+import { filesMarkOf, main as openItems, readState } from '../bin/swf-open-items.mjs';
 import { askItem, worktreeClean } from '../bin/swf-worktree-clean.mjs';
 import { main, removeWorktree } from '../bin/swf-worktree-remove.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
@@ -99,7 +99,11 @@ const night = (date) => {
   return { removal: removal.json, report: out.join('\n') };
 };
 const LABEL = 'worktrees: ignored files wt/feat';
-const answer = (verdict, date, ...more) => assert.equal(openItems(['--answer', LABEL, '--verdict', verdict, '--date', date, '--home', home, ...more], '', () => {}), 0);
+// Answers the item as the latest report shows it, unless `more` names other files.
+const answer = (verdict, date, ...more) => {
+  const id = verdict === 'do' && filesMarkOf(readState(home)[LABEL]?.text);
+  assert.equal(openItems(['--answer', LABEL, '--verdict', verdict, '--date', date, '--home', home, ...(id ? ['--files', id] : []), ...more], '', () => {}), 0);
+};
 
 test('exact copies of the main checkout\'s files are removed without asking, and the main checkout keeps its own', () => {
   put('tmp/.env', 'KEY=1\n');
@@ -126,7 +130,7 @@ test('a "do" on an ignored-files item is carried out the next night, and the ite
   assert.match(next.report, /1 item from earlier nights cleared/);
 });
 
-test('a new, changed or unreadable file since the "do" keeps the worktree and asks again, and only a new "do" counts', () => {
+test('a new or changed file, or a link, since the "do" keeps the worktree and asks again, and only a new "do" counts', () => {
   put('tmp/notes.md');
   night('2026-12-08');
   const changes = [() => put('tmp/new.md'), () => put('tmp/notes.md', 'changed\n'), () => junction('tmp/link')];
@@ -147,7 +151,7 @@ test('files that change while the item waits for an answer are shown again befor
   put('tmp/notes.md');
   night('2026-12-08');
   put('tmp/more.md');
-  assert.match(night('2026-12-09').report, /1\. \[worktrees: ignored files wt\/feat\] remove would delete tmp\/ \(2 files\) .*\(its files changed; first raised 12-08\)/);
+  assert.match(night('2026-12-09').report, /1\. \[worktrees: ignored files wt\/feat\] remove would delete tmp\/ \(2 files\).* \(its files changed; first raised 12-08\)/);
   assert.match(night('2026-12-10').report, /## For the human\nNothing new\./);
   answer('do', '2026-12-10');
   assert.equal(night('2026-12-11').removal.because, 'answered');
@@ -189,6 +193,23 @@ test('a "do" never covers a tracked change, an untracked file, a lock or another
   writeFileSync(join(other, 'tmp', 'notes.md'), 'x\n');
   assert.equal(run(['--answered', repo, other]).json.answer, 'no "do" is on record for it');
   assert.equal(run(['--answered', repo, wt]).json.because, 'answered', 'with nothing else in the way it goes');
+});
+
+test('a "do" on one repo\'s item removes no worktree of another repo with the same folder names and the same files', () => {
+  put('tmp/notes.md');
+  night('2026-12-08');
+  answer('do', '2026-12-08');
+  mkdirSync(join(dir, 'second'));
+  const { wt: twin, commit } = cloneWithOrigin(join(dir, 'second'));
+  commit('.gitignore', 'node_modules\ndist/\ntmp\n.claude/worktrees/\n', 'ignores');
+  const other = join(twin, '.claude', 'worktrees', 'feat');
+  git(twin, 'worktree', 'add', '--quiet', '-b', 'feat', other);
+  mkdirSync(join(other, 'tmp'));
+  writeFileSync(join(other, 'tmp', 'notes.md'), 'x\n');
+  const r = run(['--answered', twin, other]);
+  assert.equal(r.json.removed, false);
+  assert.match(r.json.answer, /not the ones shown/, 'the label is the same, so only the id tells them apart');
+  assert.equal(run(['--answered', repo, wt]).json.because, 'answered');
 });
 
 test('an answers file that cannot be read removes nothing', () => {

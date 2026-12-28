@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -121,15 +122,30 @@ test('a link on either side is no copy, and neither is a file the main checkout 
   mkdirSync(join(nested, 'tmp', 'nested', 'tmp'), { recursive: true });
   writeFileSync(join(nested, 'tmp', 'nested', 'tmp', 'only.txt'), 'the only copy\n');
   writeFileSync(join(nested, 'tmp', 'only.txt'), 'the only copy\n');
+  writeFileSync(join(repo, 'tmp', 'only.txt'), 'the only copy\n');
   assert.deepEqual(run([nested]).json.otherIgnored, ['tmp/'], 'the "main checkout" file is the worktree\'s own');
 });
 
-test('a file that cannot be read is no copy', { skip: process.platform === 'win32' || process.getuid?.() === 0 ? 'needs POSIX modes and a non-root user' : false }, () => {
+// Windows has no mode that stops its owner reading a file, so a real icacls denies it to everyone.
+const lock = (file) => {
+  if (process.platform !== 'win32') return chmodSync(file, 0);
+  const r = spawnSync('icacls', [file, '/deny', '*S-1-1-0:(RD)'], { encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+};
+
+test('a file that cannot be read on either side is no copy, and the item says so when it is in the worktree', { skip: process.getuid?.() === 0 ? 'root reads everything' : false }, () => {
   for (const place of [put, putMain]) place('tmp/.env');
-  chmodSync(join(repo, 'tmp', '.env'), 0);
-  const r = run([wt]);
-  assert.equal(r.code, 2);
-  assert.deepEqual(r.json.otherIgnored, ['tmp/']);
+  lock(join(repo, 'tmp', '.env'));
+  const main = run(['--item', wt]);
+  assert.equal(main.code, 2);
+  assert.deepEqual(main.json.otherIgnored, ['tmp/']);
+  assert.match(main.json.item, /\(files [0-9a-f]{16}\)$/);
+  rmSync(join(repo, 'tmp'), { recursive: true });
+  putMain('tmp/.env');
+  lock(join(wt, 'tmp', '.env'));
+  const mine = run(['--item', wt]);
+  assert.deepEqual(mine.json.otherIgnored, ['tmp/']);
+  assert.match(mine.json.item, /remove would delete tmp\/ \(1 file\) \(can't be removed unattended: tmp\/ can't be read \(E[A-Z]+\)\)$/);
 });
 
 test('the main checkout is never judged a copy of itself', () => {
@@ -143,7 +159,7 @@ test('--item names every file it asks about, with an id that any new or changed 
   put('.idea/x');
   const item = () => run(['--item', wt]).json.item;
   const first = item();
-  const id = /^- \[worktrees: ignored files wt\/linked\] remove would delete \.idea\/ \(1 file\), tmp\/ \(2 files\) \(files ([0-9a-f]{16})\)$/.exec(first)?.[1];
+  const id = /^- \[worktrees: ignored files wt\/linked\] remove would delete \.idea\/ \(1 file\), tmp\/ \(2 files\); "do" deletes them with the worktree \(files ([0-9a-f]{16})\)$/.exec(first)?.[1];
   assert.ok(id, first);
   assert.equal(item(), first);
   put('tmp/a.txt', 'y\n');

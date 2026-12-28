@@ -79,16 +79,24 @@ function filesOf(root, listed) {
   return files;
 }
 
+// Past these a nightly check would spend minutes reading files, so the human removes such a worktree by hand.
+const MOST_FILES = 20_000;
+const MOST_BYTES = 2 * 1024 ** 3;
+const tooMuch = (count, bytes) => count > MOST_FILES || bytes > MOST_BYTES;
+const sizeOf = (files) => files.reduce((n, f) => n + f.size, 0);
+
 // Whether every file of an ignored path has the same bytes at the same place in the main checkout. False on any doubt.
-// A place inside a linked worktree is no safe copy: that worktree, perhaps this one, can be removed too.
+// A place inside a linked worktree is no safe copy: that worktree, perhaps this one, can be removed too. `linked` is
+// every linked worktree's path after longPath and norm, resolved once by the caller: per file it takes minutes.
 export function isExactCopy(worktree, listed, main, linked) {
   try {
     const files = filesOf(worktree, listed);
     return (
       files.length > 0 &&
+      !tooMuch(files.length, sizeOf(files)) &&
       files.every(({ path }) => {
         const there = norm(longPath(join(main, path)));
-        if (linked.some((w) => isInside(there, norm(longPath(w))))) return false;
+        if (linked.some((w) => isInside(there, w))) return false;
         return plainStat(main, path)?.isFile() === true && sameBytes(join(worktree, path), join(main, path));
       })
     );
@@ -97,11 +105,8 @@ export function isExactCopy(worktree, listed, main, linked) {
   }
 }
 
-// Past these a nightly check would spend minutes reading files, so the human removes such a worktree by hand.
-const MOST_FILES = 20_000;
-const MOST_BYTES = 2 * 1024 ** 3;
 // Every path has to be in the question for a "do" to cover it, and a longer list isn't read.
-export const MOST_SHOWN = 10;
+const MOST_SHOWN = 10;
 
 // The question's list of ignored paths, and an id for exactly these files with these contents in this worktree. `id` is
 // null, and `problem` says why, when they can't all be shown or read.
@@ -116,8 +121,8 @@ export function recordFiles(worktree, listed) {
       if (/[\0-\x1f]/.test(path)) throw new Error('a path holds a control character');
       const files = problem ? [] : filesOf(worktree, path);
       if (!problem && path.endsWith('/')) count = ` (${files.length} file${files.length === 1 ? '' : 's'})`;
-      bytes += files.reduce((n, f) => n + f.size, 0);
-      if (record.length + files.length > MOST_FILES || bytes > MOST_BYTES) throw new Error('too much to read');
+      bytes += sizeOf(files);
+      if (tooMuch(record.length + files.length, bytes)) throw new Error('too much to read');
       for (const f of files) {
         const hash = createHash('sha256');
         eachChunk(join(worktree, f.path), (chunk) => hash.update(chunk));
