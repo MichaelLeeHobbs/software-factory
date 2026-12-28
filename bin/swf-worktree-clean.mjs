@@ -1,18 +1,25 @@
 #!/usr/bin/env node
 // Whether `git worktree remove` (no --force) would lose nothing in a worktree: no tracked changes, no untracked
 // files, and every ignored path disposable. Remove deletes ignored files, and people keep notes in git-ignored
-// folders such as tmp/, so ignored paths are allowed only from a list of generated output (issue #154).
+// folders such as tmp/, so ignored paths are allowed only from a list of generated output (issue #154), or as exact
+// copies of the main checkout's files at the same paths (`copies`, #477).
 //
-//   node swf-worktree-clean.mjs <worktree>
+//   node swf-worktree-clean.mjs [--item] <worktree>
 //
+// --item adds `item`, the nightly report's line for a worktree that only other ignored files keep, else null. The line
+// ends with an id of those files as they are now, which lets a "do" on it be carried out (swf-worktree-remove
+// --answered), or says why it has none.
 // Prints JSON. Exit 0: clean. Exit 2: not clean, with what is there. Exit 1: it couldn't tell; the message says why.
 // Exit 64: bad arguments.
 // Extra disposable patterns come from `maintenance.disposableIgnored` in the swf config.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, statSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { basename, join, posix } from 'node:path';
 import { exitTable, globToRegExp, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
+import { filesMark } from './swf-open-items.mjs';
+import { isExactCopy, recordFiles } from './swf-worktree-files.mjs';
+import { isInside, longPath, norm } from './swf-worktree-owners.mjs';
 
 export const EXIT = exitTable({ ok: 0, failed: 1, notClean: 2, usage: 64 });
 export const EXIT_NOT_CLEAN = EXIT.notClean;
@@ -67,25 +74,69 @@ function isFolderLink(path) {
 }
 const asFolder = (dir) => (e) => (e.xy === '!!' && !e.path.endsWith('/') && isFolderLink(join(dir, e.path)) ? { ...e, path: `${e.path}/` } : e);
 
+const git = (args, timeout) => spawnSync('git', args, { encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+const firstLine = (r) => (r.error?.message ?? r.stderr ?? '').trim().split('\n')[0];
+
+export function listWorktrees(repo, { timeout = 60000 } = {}) {
+  const r = git(['-C', repo, 'worktree', 'list', '--porcelain'], timeout);
+  if (r.error || r.status !== 0) throw new CleanError(`git worktree list failed in ${repo}: ${firstLine(r)}`);
+  const list = [];
+  for (const field of r.stdout.split(/\r?\n/)) {
+    if (field.startsWith('worktree ')) list.push({ path: field.slice(9), locked: false, bare: false });
+    else if (field === 'locked' || field.startsWith('locked ')) list.at(-1).locked = true;
+    else if (field === 'bare') list.at(-1).bare = true;
+  }
+  return list;
+}
+
+// The ignored paths that are exact copies: none in the main checkout itself, or in a folder git doesn't list.
+function exactCopies(dir, paths, timeout) {
+  if (!paths.length) return [];
+  const [main, ...linked] = listWorktrees(dir, { timeout });
+  const here = norm(longPath(dir));
+  if (main.bare || !linked.some((w) => norm(longPath(w.path)) === here)) return [];
+  return paths.filter((path) => isExactCopy(dir, path, main.path, linked.map((w) => w.path)));
+}
+
+export const itemLabel = (main, worktree) => {
+  const [home, here] = [`${norm(longPath(main))}/.claude/worktrees`, norm(longPath(worktree))];
+  const name = isInside(here, home) && here !== home ? longPath(worktree).replaceAll('\\', '/').replace(/\/+$/, '').slice(home.length + 1) : basename(worktree);
+  return `worktrees: ignored files ${basename(main)}/${name}`;
+};
+
+export const onlyIgnoredKeeps = (clean) => !clean.submodules && !clean.changes.length && !clean.untracked.length && clean.otherIgnored.length > 0;
+
+export function askItem(dir, clean) {
+  if (!onlyIgnoredKeeps(clean)) return null;
+  const { id, problem, shown } = recordFiles(dir, clean.otherIgnored);
+  const end = id ? filesMark(id) : `(can't be removed unattended: ${problem})`;
+  return `- [${itemLabel(listWorktrees(dir)[0].path, dir)}] remove would delete ${shown} ${end}`;
+}
+
 export function worktreeClean(dir, { extra = [], timeout = 60000 } = {}) {
   if (!existsSync(dir)) throw new CleanError(`${dir} does not exist.`);
-  const r = spawnSync('git', ['-C', dir, 'status', '--porcelain=v1', '--ignored=matching', '--untracked-files=normal', '-z'], { encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
-  if (r.error || r.status !== 0) throw new CleanError(`git status failed in ${dir}: ${(r.error?.message ?? r.stderr ?? '').trim().split('\n')[0]}`);
+  const r = git(['-C', dir, 'status', '--porcelain=v1', '--ignored=matching', '--untracked-files=normal', '-z'], timeout);
+  if (r.error || r.status !== 0) throw new CleanError(`git status failed in ${dir}: ${firstLine(r)}`);
   const found = classify(parseStatus(r.stdout).map(asFolder(dir)), extra);
+  const copies = exactCopies(dir, found.otherIgnored, timeout);
+  found.otherIgnored = found.otherIgnored.filter((path) => !copies.includes(path));
   // git refuses to remove a worktree that holds submodules, so it is never a candidate.
   const submodules = existsSync(join(dir, '.gitmodules'));
   const clean = !submodules && !found.changes.length && !found.untracked.length && !found.otherIgnored.length;
-  return { dir, clean, submodules, ...found };
+  return { dir, clean, submodules, ...found, copies };
 }
 
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env) {
-  if (argv.length !== 1 || !argv[0] || argv[0].startsWith('--')) {
-    err('usage: swf-worktree-clean.mjs <worktree>');
+  const item = argv[0] === '--item';
+  const [dir, ...rest] = item ? argv.slice(1) : argv;
+  if (rest.length || !dir || dir.startsWith('--')) {
+    err('usage: swf-worktree-clean.mjs [--item] <worktree>');
     return EXIT.usage;
   }
   try {
     const extra = readConfig(configPath(env)).maintenance?.disposableIgnored ?? [];
-    const result = worktreeClean(argv[0], { extra });
+    const result = worktreeClean(dir, { extra });
+    if (item) result.item = askItem(dir, result);
     out(JSON.stringify(result, null, 2));
     return result.clean ? EXIT.ok : EXIT.notClean;
   } catch (e) {

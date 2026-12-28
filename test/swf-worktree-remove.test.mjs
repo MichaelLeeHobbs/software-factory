@@ -3,6 +3,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import { main as openItems } from '../bin/swf-open-items.mjs';
+import { askItem, worktreeClean } from '../bin/swf-worktree-clean.mjs';
 import { main, removeWorktree } from '../bin/swf-worktree-remove.mjs';
 import { cloneWithOrigin, git } from './fixtures/git-sandbox.mjs';
 import { SHORT_SKIP, shortPath } from './fixtures/short-path.mjs';
@@ -11,6 +13,8 @@ let dir;
 let repo;
 let wt;
 let outside;
+let home;
+let env;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'swf-worktree-remove-'));
   let commit;
@@ -21,6 +25,10 @@ beforeEach(() => {
   wt = join(repo, '.claude', 'worktrees', 'feat');
   git(repo, 'worktree', 'add', '--quiet', '-b', 'feat', wt);
   outside = join(dir, 'other-checkout');
+  home = join(dir, 'maintenance');
+  mkdirSync(home);
+  env = { ...process.env, SWF_CONFIG: join(dir, 'config.json') };
+  writeFileSync(env.SWF_CONFIG, JSON.stringify({ maintenance: { home } }));
   mkdirSync(join(outside, 'deep'), { recursive: true });
   writeFileSync(join(outside, 'precious.txt'), 'only copy\n');
   writeFileSync(join(outside, 'deep', 'notes.md'), 'evidence\n');
@@ -43,7 +51,7 @@ const registered = () => git(repo, 'worktree', 'list', '--porcelain').includes('
 const run = (args, opts) => {
   const out = [];
   const err = [];
-  const code = main(args, (s) => out.push(s), (s) => err.push(s), process.env, opts);
+  const code = main(args, (s) => out.push(s), (s) => err.push(s), env, opts);
   return { code, json: out[0] && JSON.parse(out[0]), err: err.join('\n') };
 };
 
@@ -80,6 +88,116 @@ test('a junctioned tmp/ fails the clean check: nothing is unlinked or deleted, a
   assert.ok(lstatSync(join(wt, 'tmp')).isSymbolicLink());
   assert.ok(registered());
   outsideIntact();
+});
+
+// One night of the prune for one worktree: a "do" on record is tried first, and what is still there is raised.
+const night = (date) => {
+  const removal = run(['--answered', repo, wt]);
+  const item = existsSync(wt) ? askItem(wt, worktreeClean(wt)) : '';
+  const out = [];
+  assert.equal(openItems(['--date', date, '--home', home], item, (s) => out.push(s)), 0);
+  return { removal: removal.json, report: out.join('\n') };
+};
+const LABEL = 'worktrees: ignored files wt/feat';
+const answer = (verdict, date, ...more) => assert.equal(openItems(['--answer', LABEL, '--verdict', verdict, '--date', date, '--home', home, ...more], '', () => {}), 0);
+
+test('exact copies of the main checkout\'s files are removed without asking, and the main checkout keeps its own', () => {
+  put('tmp/.env', 'KEY=1\n');
+  mkdirSync(join(repo, 'tmp'));
+  writeFileSync(join(repo, 'tmp', '.env'), 'KEY=1\n');
+  const r = run([repo, wt]);
+  assert.equal(r.code, 0, JSON.stringify(r.json ?? r.err));
+  assert.equal(r.json.because, 'copies');
+  assert.ok(!existsSync(wt));
+  assert.equal(readFileSync(join(repo, 'tmp', '.env'), 'utf8'), 'KEY=1\n');
+});
+
+test('a "do" on an ignored-files item is carried out the next night, and the item clears', () => {
+  put('tmp/notes.md');
+  assert.match(night('2026-12-08').report, /1\. \[worktrees: ignored files wt\/feat\] remove would delete tmp\/ \(1 file\)/);
+  assert.equal(night('2026-12-09').removal.answer, 'no "do" is on record for it');
+  answer('do', '2026-12-09');
+  assert.equal(run([repo, wt]).json.reason, 'not clean', 'without --answered a "do" changes nothing');
+  const next = night('2026-12-10');
+  assert.equal(next.removal.removed, true, JSON.stringify(next.removal));
+  assert.equal(next.removal.because, 'answered');
+  assert.ok(!registered());
+  assert.match(next.report, /## Still open\nNothing\./);
+  assert.match(next.report, /1 item from earlier nights cleared/);
+});
+
+test('a new, changed or unreadable file since the "do" keeps the worktree and asks again, and only a new "do" counts', () => {
+  put('tmp/notes.md');
+  night('2026-12-08');
+  const changes = [() => put('tmp/new.md'), () => put('tmp/notes.md', 'changed\n'), () => junction('tmp/link')];
+  for (const [i, change] of changes.entries()) {
+    answer('do', '2026-12-08', '--instruction', 'delete it');
+    change();
+    const { removal, report } = night('2026-12-09');
+    assert.equal(removal.removed, false);
+    assert.match(removal.answer, i === 2 ? /can't be checked: tmp\/link is a link/ : /not the ones shown/);
+    assert.match(report, /1\. \[worktrees: ignored files wt\/feat\] .*\(you said do 12-08 \("delete it"\), and its files changed since/);
+    assert.equal(night('2026-12-10').removal.answer, 'no "do" is on record for it');
+  }
+  assert.ok(registered());
+  outsideIntact();
+});
+
+test('files that change while the item waits for an answer are shown again before a "do" can cover them', () => {
+  put('tmp/notes.md');
+  night('2026-12-08');
+  put('tmp/more.md');
+  assert.match(night('2026-12-09').report, /1\. \[worktrees: ignored files wt\/feat\] remove would delete tmp\/ \(2 files\) .*\(its files changed; first raised 12-08\)/);
+  assert.match(night('2026-12-10').report, /## For the human\nNothing new\./);
+  answer('do', '2026-12-10');
+  assert.equal(night('2026-12-11').removal.because, 'answered');
+});
+
+test('no other answer, and no "do" from before files were recorded, removes anything', () => {
+  put('tmp/notes.md');
+  for (const verdict of ['wontfix', 'snooze', 'done']) {
+    night('2026-12-08');
+    answer(verdict, '2026-12-08');
+    assert.equal(run(['--answered', repo, wt]).json.answer, 'no "do" is on record for it', verdict);
+    rmSync(home, { recursive: true });
+  }
+  const old = `- [${LABEL}] remove would delete tmp/; its session is archived.`;
+  openItems(['--date', '2026-12-08', '--home', home], old, () => {});
+  answer('do', '2026-12-08');
+  const { removal, report } = night('2026-12-09');
+  assert.equal(removal.answer, 'its "do" was answered before its files were recorded');
+  assert.match(report, /\(you said do 12-08, before its files were recorded/);
+  assert.ok(registered());
+});
+
+test('a "do" never covers a tracked change, an untracked file, a lock or another worktree\'s files', () => {
+  put('tmp/notes.md');
+  night('2026-12-08');
+  answer('do', '2026-12-08');
+  put('new.txt');
+  assert.equal(run(['--answered', repo, wt]).json.reason, 'not clean');
+  unlinkSync(join(wt, 'new.txt'));
+  put('.gitignore', 'node_modules\ndist/\ntmp\n.claude/worktrees/\n# edited\n');
+  assert.equal(run(['--answered', repo, wt]).json.reason, 'not clean');
+  git(wt, 'checkout', '--quiet', '.gitignore');
+  git(repo, 'worktree', 'lock', wt);
+  assert.equal(run(['--answered', repo, wt]).json.reason, 'locked');
+  git(repo, 'worktree', 'unlock', wt);
+  const other = join(repo, '.claude', 'worktrees', 'other');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'other', other);
+  mkdirSync(join(other, 'tmp'));
+  writeFileSync(join(other, 'tmp', 'notes.md'), 'x\n');
+  assert.equal(run(['--answered', repo, other]).json.answer, 'no "do" is on record for it');
+  assert.equal(run(['--answered', repo, wt]).json.because, 'answered', 'with nothing else in the way it goes');
+});
+
+test('an answers file that cannot be read removes nothing', () => {
+  put('tmp/notes.md');
+  writeFileSync(join(home, 'feedback.json'), '{');
+  const r = run(['--answered', repo, wt]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /feedback\.json is not valid JSON/);
+  assert.ok(registered());
 });
 
 test('a folder git leaves behind is finished here, unlinking a link in it instead of following it', () => {
@@ -269,7 +387,7 @@ test('git is asked to force only for a builder worktree', () => {
 });
 
 test('missing or empty arguments and other usage errors exit 64, and a folder that is not a repo 1', () => {
-  for (const args of [[], [repo, ''], ['', wt], ['--builder', repo, '']]) {
+  for (const args of [[], [repo, ''], ['', wt], ['--builder', repo, ''], ['--answered', repo], ['--builder', '--answered', repo, wt]]) {
     const r = run(args);
     assert.equal(r.code, 64, args.join(' '));
     assert.match(r.err, /^usage: swf-worktree-remove\.mjs/);

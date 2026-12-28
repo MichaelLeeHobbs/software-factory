@@ -14,6 +14,8 @@
 // label starts with the prefix even though tonight didn't list them (a step that failed tonight). An explanation that
 // opens with "(worse)" says the thing is clearly worse than when the human answered won't do, and raises it again.
 // --answers prints the answers a step must respect, with what each item said when it was answered.
+// An explanation can end with filesMark, an id of the files it asks about (#477). When that id changes the item is shown
+// in full again and a "do" on it no longer holds, so an answer always covers the files the human was last shown.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
@@ -26,6 +28,9 @@ export class ItemsError extends Error {}
 const PRUNE_AFTER_DAYS = 30;
 const ITEM = /^\s*-\s*\[([^\]]+)\]\s*(.*)$/;
 export const keyOf = (label) => label.replace(/\s+/g, ' ').trim().toLowerCase();
+
+export const filesMark = (id) => `(files ${id})`;
+export const filesMarkOf = (text) => /\(files ([0-9a-f]{16})\)\s*$/.exec(text ?? '')?.[1] ?? null;
 
 export function parseItems(text) {
   const items = new Map();
@@ -83,6 +88,13 @@ function raisedAgain(answer, date, worse) {
   return null;
 }
 
+function filesChanged(answer, text) {
+  const shown = filesMarkOf(answer.was);
+  if (answer.verdict !== 'do' || shown === filesMarkOf(text)) return null;
+  const said = `you said do ${short(answer.date)}${answer.instruction ? ` ("${answer.instruction}")` : ''}`;
+  return shown ? `${said}, and its files changed since` : `${said}, before its files were recorded`;
+}
+
 export function update(state, items, date, carry = [], feedback = {}) {
   const next = {};
   const answers = {};
@@ -109,7 +121,7 @@ export function update(state, items, date, carry = [], feedback = {}) {
   for (const [key, { label, text: raw }] of items) {
     const answer = feedback[key];
     const text = raw.replace(WORSE, '');
-    const again = answer && raisedAgain(answer, date, WORSE.test(raw));
+    const again = answer && (raisedAgain(answer, date, WORSE.test(raw)) ?? filesChanged(answer, text));
     if (again) {
       const since = answer.verdict === 'done' ? date : answer.since;
       next[key] = { label, since, text };
@@ -118,7 +130,10 @@ export function update(state, items, date, carry = [], feedback = {}) {
     }
     if (answer && hide(key, label, answer)) continue;
     const was = state[key] ?? answer;
-    if (was && was.since <= date) {
+    if (was && was.since <= date && !answer && filesMarkOf(was.text) !== filesMarkOf(text)) {
+      next[key] = { label, since: was.since, text };
+      fresh.push({ label, text: `${text} (${filesMarkOf(was.text) ? 'its files changed' : 'its files are now recorded'}; first raised ${short(was.since)})` });
+    } else if (was && was.since <= date) {
       next[key] = { label, since: was.since, text };
       if (answer) {
         const { goneSince, ...kept } = answer;
@@ -160,7 +175,7 @@ export function update(state, items, date, carry = [], feedback = {}) {
 }
 
 const doNote = ({ answer, untried }) =>
-  answer ? `: you said do ${short(answer.date)}${answer.instruction ? ` ("${answer.instruction}")` : ''}, ${untried ? 'its step failed tonight' : 'not actionable unattended'}` : '';
+  answer ? `: you said do ${short(answer.date)}${answer.instruction ? ` ("${answer.instruction}")` : ''}, ${untried ? 'its step failed tonight' : filesMarkOf(answer.was) ? 'not carried out tonight' : 'not actionable unattended'}` : '';
 
 // One number runs through both lists, so the human can answer "2 snooze, 5 won't do".
 export function render({ fresh, still, parked, hidden, cleared }) {
