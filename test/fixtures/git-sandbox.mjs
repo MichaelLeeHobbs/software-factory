@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -23,10 +23,7 @@ let templatesDir;
 // Fills `dir` with what `build(folder)` makes. build runs once per key in a test file and later calls copy its result,
 // so a repo every test starts from costs its git calls once (#271). It must leave no path to its own folder behind.
 export function fromTemplate(key, dir, build) {
-  if (!templatesDir) {
-    templatesDir = mkdtempSync(join(tmpdir(), 'swf-templates-'));
-    process.on('exit', () => rmSync(templatesDir, { recursive: true, force: true }));
-  }
+  templatesDir ??= mkdtempSync(join(tmpdir(), 'swf-templates-'));
   if (!templates.has(key)) {
     const folder = mkdtempSync(join(templatesDir, 't-'));
     build(folder);

@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -52,6 +53,9 @@ describe('swf-model check', () => {
     const [call] = ctx.calls();
     assert.deepEqual(call.args, callArgs('haiku'));
     assert.equal(call.prompt, 'Reply with the word OK.');
+    assert.match(call.cwd, /swf-model-[A-Za-z0-9]{6}$/, 'Claude starts in a folder of its own, not in temp itself');
+    assert.equal(call.found, 0);
+    assert.ok(!existsSync(call.cwd), 'the folder is removed after the call');
     assert.equal(ctx.calls().length, 1);
     assertNoAccount(r);
   });

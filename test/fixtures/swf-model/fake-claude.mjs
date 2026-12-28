@@ -12,7 +12,8 @@
 //               calls with the same prompt
 //   usage:      the usage object every success result carries (default: 250 weighted tokens)
 //   barrier:    hold each -p call until this many are running at once, or barrierMs pass (default 10000)
-// Each -p call appends {args, prompt, running, pid} to calls.jsonl beside the state file.
+// Each -p call appends {args, prompt, running, pid, cwd, found} to calls.jsonl beside the state file, found being how
+// many entries its working folder held.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -68,7 +69,7 @@ if (args[0] === '-p') {
   const me = join(active, String(process.pid));
   writeFileSync(me, '');
   const running = readdirSync(active).length;
-  appendFileSync(join(dir, 'calls.jsonl'), JSON.stringify({ args, prompt, running, pid: process.pid }) + '\n');
+  appendFileSync(join(dir, 'calls.jsonl'), JSON.stringify({ args, prompt, running, pid: process.pid, cwd: process.cwd(), found: readdirSync(process.cwd()).length }) + '\n');
   if (state.barrier) {
     const released = join(dir, 'released');
     const until = Date.now() + (state.barrierMs ?? 10000);

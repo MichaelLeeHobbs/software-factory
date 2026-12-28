@@ -1,4 +1,5 @@
 // The checks for repeated review findings that a tool can decide (#358, skills/maintenance/references/finding-checks.md).
+import './fixtures/own-temp.mjs';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

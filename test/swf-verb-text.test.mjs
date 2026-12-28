@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { addMentions, bodyIs, bodyRepeats, isNamed, markdownGap, markdownRepeats, mentionBound, strictGap } from '../bin/swf-verb-text.mjs';
