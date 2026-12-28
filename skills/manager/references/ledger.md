@@ -24,8 +24,8 @@ type: general
 | - dashboard-timeout | reports | - | | claude | pr | held | | 11:25 | dashboard times out on 90 days; done: loads under 2 s; start in the human's next turn |
 | - flaky-login-test | app | [flaky-login-test](#local_…) | | claude | doc | running | | 11:10 | child, not a card; corrections 3 (2026-12-05T21:40:03.551Z, 2026-12-06T16:48:09Z in local_0a1b2c…, 2026-12-06T17:02:41.118Z) to 2026-12-06T17:02:41.118Z, offered; from 2026-12-05/acme-rebuild |
 | - postmortem: flaky-login-test | - | | | human | doc | blocked | | 11:12 | decision 3; about [flaky-login-test](#local_…); corrected 2026-12-05T21:40:03.551Z, 2026-12-06T16:48:09Z in local_0a1b2c…, 2026-12-06T17:02:41.118Z |
-| APP-1020 Import retry limit | app | - | | human | pr | held | | 11:40 | decision 4; from [import-triage](#local_…) |
-| APP-1021 Import error text | app | - | | human | pr | held | | 11:40 | decision 4; from [import-triage](#local_…) |
+| APP-1020 Import retry limit | app | - | | human | pr | held | | 11:40 | decision 4; handed over by import-triage |
+| APP-1021 Import error text | app | - | | human | pr | held | | 11:40 | decision 4; handed over by import-triage |
 | APP-1002 Vendor feed format | app | [app-1002](#local_…) | | outside | doc | waiting outside | | 11:20 | vendor support ticket; answer expected 2026-12-09 |
 | APP-1010 Add export button | app | [app-1010](#local_…) | | claude | pr | queued | | 11:30 | queue 1 |
 
