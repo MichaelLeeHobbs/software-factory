@@ -27,6 +27,16 @@ export function repoRoot(dir) {
   return top ? resolve(mainCheckout(top) ?? top) : null;
 }
 
+// The repos holding `dirs`, each once; a folder that is gone or in no repo is left out.
+export function repoRoots(dirs) {
+  const roots = new Map();
+  for (const dir of dirs) {
+    const root = repoRoot(dir);
+    if (root && !roots.has(norm(root))) roots.set(norm(root), root);
+  }
+  return [...roots.values()];
+}
+
 // The test-purge scopes in `root`'s ledger whose cases grew past their due point since their last run. A scope
 // due for another reason (a failed or dirty last run, a commit not on HEAD) is the scorecard's to show, not a
 // nightly item.
@@ -67,15 +77,11 @@ export async function main(argv = process.argv.slice(2), { recent = () => recent
     else dirs.push(arg);
   }
   if (!dirs.length && !withRecent) throw new DueError(`name a repo or pass --recent; ${USAGE}`);
-  const roots = new Map();
-  for (const dir of [...dirs, ...(withRecent ? await recent() : [])]) {
-    const root = repoRoot(dir);
-    if (root && !roots.has(norm(root))) roots.set(norm(root), root);
-  }
+  const roots = repoRoots([...dirs, ...(withRecent ? await recent() : [])]);
   const out = [];
   let scopes = 0;
   let due = 0;
-  for (const root of roots.values()) {
+  for (const root of roots) {
     let r;
     try {
       r = purgeDue(root);
@@ -89,7 +95,7 @@ export async function main(argv = process.argv.slice(2), { recent = () => recent
     due += r.due.length;
     out.push(...r.due.map((d) => itemLine(root, d)));
   }
-  out.push(`checked ${roots.size} repo${roots.size === 1 ? '' : 's'}, ${scopes} ${ENTRY} scope${scopes === 1 ? '' : 's'}, ${due} due`);
+  out.push(`checked ${roots.length} repo${roots.length === 1 ? '' : 's'}, ${scopes} ${ENTRY} scope${scopes === 1 ? '' : 's'}, ${due} due`);
   return out.join('\n');
 }
 
