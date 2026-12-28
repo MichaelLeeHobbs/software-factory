@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **The nightly token review only raises findings worth your time** (#476). A finding now has to reach 1% of the weekly limit, by what it would save in a week or, for a one-off, what it cost. Change the minimum with `maintenance.tokenMinPercent`. Each finding is shown as that percent, not in dollars, and a night with nothing big enough says so in one line. Repeats of the same waste are looked for first and added together before they are measured. An open token item below the minimum closes. The share needs the size of your weekly limit, from `plan.weeklyTokens` or a measured upkeep run. Until there is one, findings are still raised, with their share marked unknown.
+
+By hand: set `plan.weeklyTokens` in `~/.claude/swf/config.json` (weighted tokens in a full weekly limit) if you want the nightly report's 1% minimum to apply before an upkeep run has measured your limit.
+
 ## 0.93.0 (2026-12-28)
 
 - **`/swf:hill-climb` has more safeguards for its score** (#263), from Anthropic's eval guidance and from this project's own climbs. It scrubs personal details from real inputs before it uses them. When progress stalls, it sorts the complaints without changing anything, treats a complaint that only one of two captures shows as noise, and adds captures or cases when the gaps left are too small for a fix to beat the noise. A climb for cost or speed now keeps quality above a floor. Where capture varies, the three baseline scores each get a fresh capture. The check that a climb hasn't gamed its score is now two blind comparisons, in opposite orders. A prompt, agent or feature that calls an LLM API over many inputs is sent to a dedicated eval tool: `/claude-api build-eval` and `/claude-api hillclimb` for the Claude API. These edits haven't been tested in a climb yet.
