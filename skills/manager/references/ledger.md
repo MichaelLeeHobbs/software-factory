@@ -40,7 +40,7 @@ type: general
 
 told 11:30
 
-1. APP-1010 Add export button, in [app-1010](#local_…). Queued 11:30: 6 other Claude Code sessions working (limit 6).
+1. APP-1010 Add export button, in [app-1010](#local_…). Queued 11:30: 2 sessions working in app (its profile's max parallel is 2).
 
 ## Decided
 
@@ -142,7 +142,7 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 | `proposed` | Offered as a session card in a turn the human didn't start (runs.md section 4); becomes `running` once they click it. Who is `human`. |
 | `held` | Work that turned up in a turn the human didn't start and that a card can't carry (runs.md section 4); no session yet. Notes hold the brief; you start or offer it in the human's next turn. Who is `claude`. A card another session handed you that needs the human's go is `held` too, but who `human`, Notes `decision <n>`: an open ask until they answer. |
 | `parked` | Started in the human's turn but held at the gate until you send `Go` (runs.md section 1). Who is `claude`. |
-| `queued` | Started in the human's turn but held at the gate for room on the machine until you send `Go` (runs.md, Room on the machine); listed under **Queue**, in order. Who is `claude`. |
+| `queued` | Started in the human's turn but held at the gate by its repo's `max parallel` until you send `Go` (runs.md, Starts under `max parallel`); listed under **Queue**, in order. Who is `claude`. |
 | `running` | Started, no verified report waiting on anyone. Who is `claude`. |
 | `waiting outside` | Nothing to do until someone outside the factory answers; Notes say who and when. Who is `outside`. |
 | `blocked` | Stopped on a question that's the human's: in the child (Notes `answer in child: <topic>`), or yours under Decisions pending (Notes `decision <n>`). Who is `human`. |

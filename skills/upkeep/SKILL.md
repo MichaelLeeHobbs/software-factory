@@ -292,24 +292,19 @@ With one model, use it for everything. Start workers in waves no larger than you
 agent's concurrency limit. If you cannot start fresh contexts, continue in one and say in the report
 header that steps and calibration passes were not independent.
 
-**The machine is shared.** Right before each wave, and before starting a browser or dev server, run
-`node ~/.claude/swf/bin/swf-capacity.mjs --repo <repo>`, the room check the manager runs before it
-starts a session: CPU, free memory and working sessions across the whole machine, and the repo's load
-class against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps. For a wave whose agents
-run no install, build, typecheck, test or render (readers, mappers, judges), add `--read-only`: only
-free memory and the machine's headless worker count can hold it.
-- Exit 0: start the wave.
-- Exit 3 (no room, its `summary` says why): drop to one worker at a time. While any of yours run,
-  start none; when they have finished, start a wave of one, and check again before each wave. Name
-  the reasons in the report header. Never poll or sleep waiting for room: a wave of one goes ahead.
-  Follow this, not the check's `next` line.
+**The machine is shared.** A wave whose agents only read (readers, mappers, judges) starts without a
+check. Before each install, build, test run or batch of renders, and before starting a browser or dev
+server, run `node ~/.claude/swf/bin/swf-capacity.mjs --wait 240`, the room check, as a background
+command. One wait covers a series run back to back (mutants, timing reruns).
+- Exit 0: start the step.
+- Exit 3 (no room in that time, its `summary` says why): stop there and report the reason.
 - Exit 1 (a bad `capacity` key in the config): name the key, then go on as if there were room. Exit 2:
   fix the arguments and rerun.
 
 **The load-wrapper line**, which every agent that runs a test or build command gets (R1's branch
 agent's brief carries it word for word): `Run every test, build or render-build command through node
 ~/.claude/swf/bin/swf-load.mjs run --repo <repo> [--no-record] -- "<the whole command, quoted as one
-argument>", from wherever it runs, so other sessions' room checks count it; add --no-record to
+argument>", from wherever it runs, so its repo's max parallel counts it; add --no-record to
 everything but a run of the whole suite, and run a whole suite or a build on its own.` It passes the
 exit code through. A build, one file, a subset or a mutant's run would read light and teach the
 repo's load profile the wrong class; a whole suite beside another heavy step reads high.

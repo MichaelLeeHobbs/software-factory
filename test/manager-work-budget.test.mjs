@@ -115,6 +115,7 @@ test('report checks and bookkeeping do not count: gh, twg, git, the ledger, fact
     call('Bash', { command: 'node ~/.claude/swf/bin/swf-manager-ledger.mjs open --owner local_x' }),
     call('Bash', { command: 'node "C:/Users/me/.claude/swf/bin/swf-profile.mjs" --repo C:/repo' }),
     call('Bash', { command: 'node ~/.claude/swf/bin/swf-capacity.mjs' }),
+    call('Bash', { command: 'node ~/.claude/swf/bin/swf-load.mjs show --repo C:/repo' }),
     call('Bash', { command: 'node ~/.claude/swf/bin/swf-session-extract.mjs --session local_x --human --since 2026-12-08T13:00:00.000Z' }),
     call('Read', { file_path: join(env.home, '2026-12-08', 'general.md') }),
     call('Edit', { file_path: join(env.home, '2026-12-08', 'general.md'), old_string: 'a', new_string: 'b' }),
@@ -150,6 +151,7 @@ test('the Jira and Bitbucket adapters checks do not count, nor PowerShell call f
 
 const researchCommands = [
   'node C:/scratch/scan-transcripts.mjs',
+  'node ~/.claude/swf/bin/swf-load.mjs run -- "npm test"',
   'grep -c list_events ~/.claude/projects/x/*.jsonl',
   'gh issue view 82 && node C:/scratch/compare.mjs',
   'gh issue comment 82 --body "$(cat a.md | node C:/scratch/compare.mjs)"',
