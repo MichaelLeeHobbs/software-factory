@@ -47,22 +47,29 @@ Every change meant to make agents cheaper or better gets measured, so nobody has
 
 ## 4. Recommend
 
-At most 5 recommendations, ranked by dollars saved, and none is a good result: most quiet nights have nothing worth asking about. Each names:
+At most 5 new recommendations, ranked by dollars saved, and none is a good result: most quiet nights have nothing worth asking about. Each names:
 
 - one concrete change: a specific skill file, CLAUDE.md line, script, hook, model choice or habit;
 - the evidence: session titles and numbers;
 - a rough saving, as its share of the weekly limit (below), never in dollars;
 - who would do it: a skill edit, a lint rule, a repo change, or the human's habit.
 
-A finding counts only when it reaches the minimum, `maintenance.tokenMinPercent` percent of the weekly limit (default 1): what it would save over a week at its current rate or, for a one-off, what it cost. A script decides, not you. Write every candidate, last night's open `tokens:` items and answered ones included, to `<home>/efficiency/data/<date>-findings.json` (`[]` when there are none) and run, as its own Bash call:
+Prefer a check or a script over a prose rule ("corrections become checks, not prose"). Read the last 3 reports first; where a recommendation repeats one that hasn't been acted on, say so instead of restating it.
+
+**The minimum.** A finding counts only when it reaches `maintenance.tokenMinPercent` percent of the weekly limit (default 1): what it would save over a week at its current rate or, for a one-off, what it cost. A script decides, not you. Write to `<home>/efficiency/data/<date>-findings.json` your new recommendations and every `tokens:` item in `<home>/open-items.json` and `<home>/feedback.json` that is still true, measured again tonight (`[]` when there are none), and run, as its own Bash call:
 
 ```
 node ~/.claude/swf/bin/swf-token-findings.mjs < <home>/efficiency/data/<date>-findings.json
 ```
 
-`--help` gives the format: weighted tokens from the scan's JSON, one number for each time it happened. Its first line says how many findings reach the minimum, or that none does. The `- [tokens: ...]` lines after it are the only recommendations and the only `tokens` items: use them as printed, the five that cost most when there are more. Whatever it leaves out is left out everywhere, with no list and no count, and an open item it leaves out closes, even one the human answered. When it says the size of the weekly limit is unknown, say so and don't estimate a share.
+`--help` gives the format. It takes weighted tokens, one number for each time the waste happened. Where the scan's JSON gives no weighted figure, work it out:
 
-Prefer a check or a script over a prose rule ("corrections become checks, not prose"). Read the last 3 reports first; where a recommendation repeats one that hasn't been acted on, say so instead of restating it.
+- **From dollars** (big outputs, part of a session): dollars × weighted ÷ dollars of the same session, or `total` ÷ `dollars` of the whole scan for a pattern across sessions.
+- **Startup floor:** for each session or subagent it hit, the growth in tokens × (1.25 + 0.1 × its later calls), since the growth is written to the cache once and read back by every later call.
+
+The script's first line says how many findings reach the minimum, or that none does. The `- [tokens: ...]` lines after it are the `tokens` items: return every one, as printed. A finding it leaves out is no recommendation, no item, no "still open" line and no headline, and isn't listed or counted as left out; an open item it leaves out closes, even one the human answered. The measurements and explanations (sections 2 to 7 of the report below) stay as they are. When it says the size of the weekly limit is unknown, say so and don't estimate a share.
+
+Exit 2 means the findings file is wrong: fix what the message names and run it again. On exit 1, or when it still fails, the step has failed: write the report without recommendations and end with `failed: <its message>` and no items, so the nightly run keeps the open `tokens` items instead of closing them.
 
 ## 5. Write it down
 
@@ -80,7 +87,7 @@ Write `<home>/efficiency/<date>.md`, at most about 40 lines, plain English:
 
 ## Interactive and unattended runs
 
-Both are the same: the step only writes reports. **Unattended run:** end with the headline line and the `- [tokens: ...]` lines as your report. **Interactive:** show the headline and recommendations, and offer to file the top one, if there is one, as a card.
+Both are the same: the step only writes reports. **Unattended run:** end with the headline line and the `- [tokens: ...]` lines as your report, or the `failed:` line. **Interactive:** show the headline and recommendations, and offer to file the top one, if there is one, as a card.
 
 ## Hard limits
 

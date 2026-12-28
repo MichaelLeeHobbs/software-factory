@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { exitTable, isMain } from './swf-cli.mjs';
 import { configPath, readConfig } from './swf-config.mjs';
+import { keyOf } from './swf-open-items.mjs';
 import { tokensPerPercent } from './upkeep-plan.mjs';
 
 const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
@@ -19,7 +20,7 @@ then those findings as report items, in the order given. The ones below it are n
   {"label": "tokens: <thing and kind>", "text": "<one line>", "tokens": [<n>, ...], "days": <n>}
   {"label": "tokens: <thing and kind>", "text": "<one line>", "tokens": [<n>, ...], "once": true}
 
-tokens  weighted tokens as the usage scan counts them (never dollars), one number for each
+tokens  weighted tokens as the usage scan counts them (never dollars), one whole number for each
         time it happened: what the fix would have saved that time, or with "once" what the
         one-off cost. They are added up before the minimum is applied, so give every repeat,
         in any session. A finding that saves no tokens is [0].
@@ -29,7 +30,8 @@ once    it won't happen again, so the total counts as it is.
 
 The minimum is maintenance.tokenMinPercent in the swf config, a percent of the weekly limit
 (default ${DEFAULT_MIN_PERCENT}; 0 keeps everything). Tokens per percent come from plan.weeklyTokens in the config,
-else from measured upkeep runs (upkeep-plan.mjs). With neither, a finding that saves tokens is
+else from measured upkeep runs (upkeep-plan.mjs), which put a share somewhat too high because
+other sessions' use counts in the reading. With neither, a finding that saves tokens is
 printed with its share marked unknown, since nothing shows it is below the minimum.
 
 Exit codes: 0 ok, 1 a config or log file can't be used, 2 usage or bad findings.`;
@@ -58,9 +60,9 @@ export function parseFindings(text) {
     const bad = (why) => new FindingsError(`finding ${i + 1}: ${why}`);
     if (typeof f?.label !== 'string' || !/^tokens: [^[\]\r\n]+$/.test(f.label)) throw bad('label must start with "tokens: " and hold no brackets or line breaks');
     if (typeof f.text !== 'string' || !f.text.trim()) throw bad('text must say what to change');
-    if (!Array.isArray(f.tokens) || !f.tokens.length || !f.tokens.every(amount)) throw bad('tokens must list weighted tokens, one number of 0 or more for each time it happened');
+    if (!Array.isArray(f.tokens) || !f.tokens.length || !f.tokens.every((n) => amount(n) && Number.isInteger(n))) throw bad('tokens must list weighted tokens, never dollars: one whole number of 0 or more for each time it happened');
     if (f.once === true ? f.days !== undefined : !(amount(f.days) && f.days > 0)) throw bad('give either days (how many days its tokens cover, above 0) or "once": true');
-    const key = f.label.toLowerCase();
+    const key = keyOf(f.label);
     if (seen.has(key)) throw bad(`"${f.label}" is listed twice; put every repeat in one finding's tokens`);
     seen.add(key);
   }

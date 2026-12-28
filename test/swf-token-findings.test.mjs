@@ -96,10 +96,12 @@ test('empty input, or a finding the tool cannot measure, is refused, not dropped
     [[{ ...finding('x', [1]), text: ' ' }], /text must say/],
     [[finding('x', [])], /tokens must list/],
     [[finding('x', ['$3'])], /tokens must list/],
+    [[finding('x', [42.5])], /tokens must list weighted tokens, never dollars/],
     [[finding('x', [1], {})], /either days/],
     [[finding('x', [1], { days: 0 })], /either days/],
     [[finding('x', [1], { days: 1, once: true })], /either days/],
     [[finding('x', [1]), finding('X', [1])], /finding 2: "tokens: X" is listed twice/],
+    [[finding('a b', [1]), finding('a  b', [1])], /finding 2: "tokens: a  b" is listed twice/],
   ];
   for (const [input, message] of cases) {
     const { code, out, err } = run(input);

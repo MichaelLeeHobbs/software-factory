@@ -95,7 +95,7 @@ Run these in order, one at a time, each with the Agent tool (general-purpose, fo
 10. `waits-on`
 11. `overreach`
 
-One step failing must not stop the later ones. If a subagent errors, times out or returns nothing useful, record `failed: <reason in a few words>` for that step and go on.
+One step failing must not stop the later ones. If a subagent errors, times out, ends with `failed:` or returns nothing useful, record `failed: <reason in a few words>` for that step and go on.
 
 ### Report
 
