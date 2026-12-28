@@ -173,7 +173,7 @@ export function repoLoad(dir, store) {
   const override = profile.ok ? profile.profile : {};
   const measured = learnedClass(store?.repos?.[key]);
   const loadClass = override.load ?? measured ?? 'light';
-  const broken = profile.ok || profile.proposal ? null : profile.errors.map((e) => e.message).join('; ');
+  const broken = profile.ok || profile.missing ? null : profile.errors.map((e) => e.message).join('; ');
   const problem = existsSync(dir) ? broken : 'no such folder';
   return {
     key,

@@ -582,7 +582,7 @@ export function readProfile(repoDir = process.cwd()) {
   const message = present.length
     ? `no \`## Factory profile\` section in ${present.join(' or ')}`
     : `no CLAUDE.md or AGENTS.md at the repo root (${root})`;
-  return { root, source: result.source, file: join(root, result.source), ok: false, errors: [{ message }], proposal: proposeProfile(remoteUrl) };
+  return { root, source: result.source, file: join(root, result.source), ok: false, missing: true, errors: [{ message }], proposal: proposeProfile(remoteUrl) };
 }
 
 export const originDefault = (root) => (git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || null;
