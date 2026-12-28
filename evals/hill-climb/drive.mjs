@@ -5,7 +5,8 @@
 //   node drive.mjs signin <profile dir> <url>   (a person at a terminal signs a profile in by hand, once)
 //
 // --profile opens a copy of a profile signed in with signin, so a walk can reach a screen behind a sign-in. The copy is
-// thrown away at close: the walk never changes the profile, and two walks can use it at once.
+// thrown away at close: the walk never changes the profile, and two walks can use it at once. A driver that was killed
+// leaves its copy in the temp folder, so open also clears old ones that no browser is using, in the background.
 //
 // Commands: look | click <ref> | at <x> <y> | type <ref> <text> | choose <ref> <option> | slide <ref> <value>
 //           key <name> | drag <ref> <ref|x,y> | scroll <up|down> [ref] | note <dead-end|wrong-field|unclear> <text>
@@ -14,10 +15,11 @@
 // Exit 0 when the command ran, 1 when the page or browser refused it, 2 on a usage error.
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { constants, setPriority, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -69,6 +71,38 @@ function profileInUse(dir) {
   const lock = join(dir, 'lockfile');
   if (existsSync(lock)) { try { closeSync(openSync(lock, 'r+')); } catch { return true; } }
   try { process.kill(Number(readlinkSync(join(dir, 'SingletonLock')).split('-').pop()), 0); return true; } catch { return false; }
+}
+
+// A day, because a folder exists before its browser locks it: the copy and the browser's start come first.
+const LEFTOVER_MS = 24 * 60 * 60 * 1000;
+
+// Whether a killed driver left this behind: a real folder of this user's, not a link, old, and in no browser's use.
+function isLeftover(dir) {
+  try {
+    const s = lstatSync(dir);
+    return s.isDirectory() && (!process.getuid || s.uid === process.getuid()) && Date.now() - s.mtimeMs > LEFTOVER_MS && !profileInUse(dir);
+  } catch { return false; }
+}
+
+// The name is exactly what mkdtempSync makes from hc-drive- in serve().
+const driveFolders = () => readdirSync(tmpdir()).filter((n) => /^hc-drive-[A-Za-z0-9]{6}$/.test(n)).map((n) => join(tmpdir(), n));
+
+async function sweep() {
+  try { setPriority(constants.priority.PRIORITY_LOW); } catch { /* it only runs less politely */ }
+  for (const dir of driveFolders()) {
+    if (isLeftover(dir)) try { await rm(dir, { recursive: true, force: true }); } catch { /* a later open tries again */ }
+  }
+}
+
+// In a process of its own: there can be many gigabytes to remove, and neither open nor the walk may wait for it. Its
+// working folder is temp, since Windows can't remove a folder that is some process's working folder.
+function startSweep() {
+  try {
+    if (!driveFolders().some(isLeftover)) return;
+    const child = spawn(process.execPath, [self, '__sweep'], { detached: true, stdio: 'ignore', windowsHide: true, cwd: tmpdir() });
+    child.on('error', () => {});
+    child.unref();
+  } catch { /* the screen is open, which is what was asked for */ }
 }
 
 function checkProfile(dir) {
@@ -597,6 +631,7 @@ async function main() {
   const [cmd, ...args] = f._;
   const session = resolve(f.session || 'session');
   if (cmd === '__serve') return serve(JSON.parse(readFileSync(join(session, 'config.json'), 'utf8')));
+  if (cmd === '__sweep') return sweep();
   if (!cmd || (cmd === 'open' && !args[0]) || (cmd === 'signin' && !(args[0] && isUrl(args[1] ?? '')))) { console.error('usage: see the header of drive.mjs'); process.exit(CODES.usage); }
   if (cmd === 'signin') return signin(resolve(args[0]), args[1]);
   const info = join(session, 'drive.json');
@@ -610,7 +645,7 @@ async function main() {
     writeFileSync(join(session, 'config.json'), JSON.stringify({ ...cfg, id: randomUUID() }));
     const err = openSync(join(session, 'daemon.log'), 'w');
     spawn(process.execPath, [self, '__serve', '--session', session], { detached: true, stdio: ['ignore', err, err], windowsHide: true, cwd: dirname(session) }).unref();
-    for (let i = 0, n = cfg.net ? 750 : 600; i < n; i++) { if (existsSync(info)) { console.log('open'); return; } await sleep(100); }
+    for (let i = 0, n = cfg.net ? 750 : 600; i < n; i++) { if (existsSync(info)) { startSweep(); console.log('open'); return; } await sleep(100); }
     // A driver still starting stops when it finds this gone, and takes its browser and profile copy with it.
     rmSync(join(session, 'config.json'), { force: true });
     console.error('did not start: ' + readFileSync(join(session, 'daemon.log'), 'utf8').slice(0, 400));
