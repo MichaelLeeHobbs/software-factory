@@ -54,7 +54,7 @@ At most 5 new recommendations, ranked by dollars saved, and none is a good resul
 - a rough saving, as its share of the weekly limit (below), never in dollars;
 - who would do it: a skill edit, a lint rule, a repo change, or the human's habit.
 
-Prefer a check or a script over a prose rule ("corrections become checks, not prose"). Read the last 3 reports first; where a recommendation repeats one that hasn't been acted on, say so instead of restating it.
+Prefer a check or a script over a prose rule ("corrections become checks, not prose"), and place any prose by `~/.claude/swf/on-demand/lessons.md`. Read the last 3 reports first; where a recommendation repeats one that hasn't been acted on, say so instead of restating it.
 
 **The minimum.** A finding counts only when it reaches `maintenance.tokenMinPercent` percent of the weekly limit (default 1): what it would save over a week at its current rate or, for a one-off, what it cost. A script decides, not you. Write to `<home>/efficiency/data/<date>-findings.json` your new recommendations and every `tokens:` item in `<home>/open-items.json` and `<home>/feedback.json` that is still true, measured again tonight (`[]` when there are none), and run, as its own Bash call:
 

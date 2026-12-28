@@ -71,6 +71,14 @@ test('repo-config: a plugin install, a .gitignore edit or an append to it', () =
   assert.deepEqual(rulesIn(bash('echo tmp/ >> .gitignore', { session_id: 'a' })), ['repo-config']);
 });
 
+test("lessons: an edit to a skill's text, a context file, a repo's rules or a memory file, never a product doc or a skill's script", () => {
+  const edited = (file_path, id) => rulesIn(run('Edit', { file_path }, { session_id: id })).join();
+  const steering = ['D:\\src\\app\\.claude\\skills\\ship\\SKILL.md', 'D:/src/app/skills/ship/references/steps.md', 'CLAUDE.md', 'D:/src/app/AGENTS.md', 'D:/src/app/.claude/rules/api.md', 'D:/src/app/.claude/agents/builder.md', 'D:/src/app/.claude/commands/ship.md', 'D:/src/app/.claude/agent-memory/builder/MEMORY.md', 'C:/Users/me/.claude/projects/D--src-app/memory/release.md', 'C:/Users/me/.claude-work/projects/D--src-app/memory/MEMORY.md'];
+  assert.deepEqual(steering.filter((p, i) => edited(p, `l${i}`) !== 'lessons'), []);
+  const other = ['D:/src/app/docs/skills.md', 'D:/src/app/README.md', 'D:/src/app/docs/memory/heap.md', 'D:/src/app/skills/ship/run.mjs'];
+  assert.deepEqual(other.filter((p, i) => edited(p, `o${i}`)), []);
+});
+
 test('leftovers: a card or PR read gets nothing, a close, merge, filing or opened PR does, a Jira transition only once it reports a finish status', () => {
   for (const c of ['twg jira workitem view --id APP-1', 'gh issue view 12', 'gh pr view 12', 'git commit -m "then gh issue close 3"', 'gh issue list --search "gh pr merge"', ...['ready', 'start', 'reopen', 'edit', 'comment', 'search', 'read', 'set', 'label', 'unlabel', 'assign', 'claim', 'release', 'link', 'nest', 'tie'].map((v) => `node ~/.claude/swf/bin/swf-card.mjs ${v} APP-1`), ...['read-change 12', 'search-changes --state open', 'update-change 12 --title x', 'comment-change 12 --body-file b.md'].map((v) => `node ~/.claude/swf/bin/swf-change.mjs ${v}`), 'gh pr list --search "gh pr create"', 'gh pr diff 12', 'gh pr checks 12', 'twg bb pull-requests get 12', 'twg bb pull-requests query --state OPEN', 'twg bb pull-requests comment create --pull-request 12 --text x']) {
     assert.equal(bash(c), null, c);
@@ -335,6 +343,7 @@ test('each on-demand rule is delivered whole, minus its "Read before" line', () 
     deps: ['Bash', { command: 'npm i zod' }],
     'repo-config': ['Edit', { file_path: 'D:/r/.claude/settings.json' }],
     leftovers: ['Bash', { command: 'gh issue close 3' }],
+    lessons: ['Edit', { file_path: 'D:/r/skills/ship/SKILL.md' }],
     tests: ['Edit', { file_path: 'D:/r/test/a.test.mjs' }],
     sessions: ['mcp__ccd_session__start_session', { title: 'x', prompt: 'y' }],
     dispatch: ['Agent', { description: 'Map the routes', prompt: 'y' }],

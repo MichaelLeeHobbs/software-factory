@@ -388,7 +388,8 @@ an edit to HTML, CSS or a component file, tests aside (ui), a repo config change
 (repo-config: settings, .gitignore, .mcp.json, plugin installs), a PR opened, a card moved to
 its finish state or a follow-up filed (leftovers: swf-card file, close or review, a Jira
 transition twg reports as Done, Review, Closed or Resolved, a GitHub issue closed, a PR opened
-or merged with gh, swf-change or twg, a card created), a write to a test file (tests), another session
+or merged with gh, swf-change or twg, a card created), a write to a test file (tests), an edit to
+a skill, a CLAUDE.md or AGENTS.md, .claude/rules or a memory file (lessons), another session
 started (sessions), a subagent
 started to review a change whose brief lacks the repeated-finding checks (review), a
 script that burns CPU on several processes or workers (machine-load), or a first big output
