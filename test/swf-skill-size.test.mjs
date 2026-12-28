@@ -93,24 +93,48 @@ test('a CRLF working tree records the count its LF commit is checked at', async 
 test("the check reads origin's base branch, not a checkout that is behind it, and says so when it can't fetch", async () => {
   const { origin, wt } = cloneWithOrigin(dir);
   git(wt, 'remote', 'set-head', 'origin', 'main');
+  put('CLAUDE.md', '## Factory profile\n\n```\ntracker: github-issues\nhost: github acme/app\nfinish: closed\nbase branch: next\n```\n', wt);
+  commitAll(wt, 'profile');
+  git(wt, 'push', '--quiet', 'origin', 'main', 'main:next');
+  git(wt, 'checkout', '--quiet', '-b', 'next', 'origin/next');
   put('skills/a/SKILL.md', words(100), wt);
   await record(join(wt, 'skills/a'));
   commitAll(wt, 'reviewed');
-  git(wt, 'push', '--quiet', 'origin', 'main');
+  git(wt, 'push', '--quiet', 'origin', 'next');
   const other = join(dir, 'other');
-  git(dir, 'clone', '--quiet', origin, other);
+  git(dir, 'clone', '--quiet', '-b', 'next', origin, other);
   put('skills/a/SKILL.md', words(130), other);
   commitAll(other, 'grow');
-  git(other, 'push', '--quiet', 'origin', 'main');
+  git(other, 'push', '--quiet', 'origin', 'next');
   assert.match(await main(['due', wt]), /: 130 words, 30% more than the 100 /);
 
   put('skills/a/SKILL.md', words(100), other);
   commitAll(other, 'trim');
-  git(other, 'push', '--quiet', 'origin', 'main');
+  git(other, 'push', '--quiet', 'origin', 'next');
   rmSync(origin, { recursive: true, force: true });
   const offline = await main(['due', wt]);
-  assert.match(offline, /^note .*wt: read as last fetched: couldn't fetch `main` from origin$/m);
+  assert.match(offline, /^note .*wt: couldn't fetch origin\/next, so it was checked as last fetched$/m);
+  assert.match(offline, /; 1 repo checked as last fetched$/);
   assert.match(offline, /: 130 words, 30% more/);
+});
+
+test("a profile only the checkout has doesn't turn the check to the checkout's own commit", async () => {
+  const { origin, wt } = cloneWithOrigin(dir);
+  git(wt, 'remote', 'set-head', 'origin', 'main');
+  const other = join(dir, 'other');
+  git(dir, 'clone', '--quiet', origin, other);
+  put('skills/a/SKILL.md', words(200), other);
+  put(RECORD, JSON.stringify({ 'skills/a': { words: 100, reviewed: '2026-01-02' } }), other);
+  commitAll(other, 'grow');
+  git(other, 'push', '--quiet', 'origin', 'main');
+  put('CLAUDE.md', '## Factory profile\n\n```\ntracker: github-issues\nhost: github acme/app\nfinish: closed\n```\n', wt);
+  assert.match(await main(['due', wt]), /: 200 words, 100% more than the 100 /);
+});
+
+test('a named folder in no repo is reported as skipped; a recent one that is gone is not', async () => {
+  const gone = join(dir, 'gone');
+  assert.equal(await main(['due', gone]), `skipped ${gone}: no git repo there\nchecked 0 repos, 0 recorded skills, 0 grown; 0 skills with no recorded size, not checked; 1 skipped`);
+  assert.equal(await main(['due', '--recent'], { recent: () => [gone] }), 'checked 0 repos, 0 recorded skills, 0 grown; 0 skills with no recorded size, not checked');
 });
 
 test("a repo whose record can't be read, and a recorded skill that is gone, are named, and the rest is still checked", async () => {
@@ -125,7 +149,7 @@ test("a repo whose record can't be read, and a recorded skill that is gone, are 
   assert.equal(out[0], `skipped ${broken}: ${RECORD}: "skills/a" needs "words", a whole number above 0, and "reviewed", a YYYY-MM-DD date`);
   assert.equal(out[1], `skipped ${root} at skills/moved: ${RECORD} lists it, but HEAD has no SKILL.md there; if it moved, rename its line, else delete it`);
   assert.match(out[2], /^- \[skills: grown app skills\/a\]/);
-  assert.equal(out[3], 'checked 2 repos, 1 recorded skill, 1 grown; 0 skills with no recorded size, not checked');
+  assert.equal(out[3], 'checked 1 repo, 1 recorded skill, 1 grown; 0 skills with no recorded size, not checked; 2 skipped');
   assert.equal(out.length, 4);
 });
 
@@ -156,7 +180,7 @@ test('a size that could not be committed or counted is refused, and nothing is w
   assert.equal(readFileSync(join(root, RECORD), 'utf8'), '{ half');
 });
 
-test('a bad argument exits 2 and a refused record exits 1', () => {
+test('no arguments or a bad one exits 2 with the usage, and a refused record exits 1', () => {
   for (const args of [[], ['prune'], ['due'], ['due', '--all'], ['record'], ['record', 'x', '--date', 'today']]) {
     const r = runScript(script, args);
     assert.equal(r.status, 2, args.join(' '));

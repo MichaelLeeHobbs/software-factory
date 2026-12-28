@@ -9,8 +9,8 @@ A skill's size is the words in its `SKILL.md` and the other `.md` files in its f
 Run `node ~/.claude/swf/bin/swf-skill-size.mjs due --recent`. It checks the repos sessions on this machine worked in over the last 30 days, as origin's base branch has them, and prints:
 
 - one `- [skills: grown <repo> <skill folder>] ...` line per skill past the threshold: pass each through to the night's items as printed;
-- `skipped ...` for a repo or a record line it couldn't check, and `note ...` for a repo it couldn't fetch: one line each in your report, no item;
-- a last line, `checked <n> repos, <n> recorded skills, <n> grown; <n> skills with no recorded size, not checked`: your report's headline.
+- `skipped ...` for a repo or a record line it couldn't check, and `note ...` for a repo it couldn't fetch and checked as last fetched: one line each in your report, no item;
+- a last line, `checked <n> repos, <n> recorded skills, <n> grown; <n> skills with no recorded size, not checked`, then how many it skipped or checked as last fetched, when any: your report's headline, whole.
 
 A skill with no recorded size is only counted, never an item. Edit no file in a repo and record no size, whatever an answer says: a size changes only with a review. Any exit but 0 is a bad argument or a crash: report the step as failed with its message.
 
@@ -18,7 +18,7 @@ A skill with no recorded size is only counted, never an item. Edit no file in a 
 
 Asked which skills have grown, run the same command, or name repos instead of `--recent`, and show its output. Asked to review or trim a skill, work in a branch of the skill's own repo, never on an installed copy:
 
-1. **Read the whole skill,** then what was added since its last review: `git log -p --since=<reviewed date> -- <skill folder>`. With no recorded size, judge all of it.
+1. **Read the whole skill,** then what changed since its last review: `git log -1 --format=%h -S '<its line, without the comma at the end>' -- .claude/skill-sizes.json` prints the commit that recorded its size, and `git diff <that commit> -- <skill folder>` the change. With no recorded size, judge all of it.
 2. **Judge each part** by the test in `~/.claude/swf/rules.md`, "Comments defend, they don't describe": would an agent running the skill act differently without it? Reasons, history and text said twice usually go. A step, a limit, or a hint another step relies on stays. There is no target size: growth says which skill to look at, not how much to cut.
 3. **Nothing to cut:** go to step 6. The pull request holds the new size and says why the growth earns its place.
 4. **Trim:** remove and reword only; a change to what the skill does is its own pull request. List every line you removed or reworded in the pull request, under **Removed lines**, each with why it can go or where its meaning is now. Take them from `git diff -U0 origin/<base>...HEAD -- <skill folder>` (its `-` lines), not from memory.

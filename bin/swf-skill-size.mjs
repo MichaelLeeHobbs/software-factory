@@ -12,8 +12,9 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { exitTable, isMain, localDate, replaceFile, repoRoot } from './swf-cli.mjs';
-import { Unreadable, fileAt, git, readOriginProfile } from './swf-profile.mjs';
+import { Unreadable, fetchOriginBase, fileAt, git } from './swf-profile.mjs';
 import { recentRepos } from './swf-review-findings.mjs';
+import { count } from './swf-verb.mjs';
 import { repoRoots } from './upkeep-due.mjs';
 
 const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
@@ -26,7 +27,6 @@ class UsageError extends Error {}
 class RecordError extends Error {}
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 const countWords = (text) => text.split(/\s+/).filter(Boolean).length;
 
@@ -45,7 +45,7 @@ function parseRecord(text) {
   try {
     sizes = JSON.parse(text);
   } catch (e) {
-    throw new RecordError(`${RECORD} is not valid JSON (${e.message})`);
+    throw new RecordError(`${RECORD} is not valid JSON (${e.message.split('\n')[0]})`);
   }
   if (!sizes || typeof sizes !== 'object' || Array.isArray(sizes)) throw new RecordError(`${RECORD} is not a JSON object`);
   for (const [skill, was] of Object.entries(sizes)) {
@@ -59,18 +59,16 @@ const renderRecord = (sizes) => {
   return `{\n${lines.join(',\n')}\n}\n`;
 };
 
-// The commit to read a repo at: origin's base branch as just fetched, else as last fetched, else HEAD, with why.
+// The commit to read a repo at: origin's base branch as just fetched, else as last fetched (`stale`), or HEAD with no origin.
 function readAt(root) {
   if (!git(root, ['config', '--get', 'remote.origin.url'])) return { rev: 'HEAD', name: 'HEAD' };
-  const fetched = readOriginProfile(root);
-  if (fetched.commit) return { rev: fetched.commit, name: `origin/${fetched.branch}` };
-  const last = readOriginProfile(root, { fetch: false });
-  if (last.commit) return { rev: last.commit, name: `origin/${last.branch}`, why: `read as last fetched: ${fetched.fallback}` };
-  return { rev: 'HEAD', name: 'HEAD', why: `read at the checkout's HEAD: ${fetched.fallback}` };
+  const { base, commit, fetched } = fetchOriginBase(root);
+  if (!commit) throw new Unreadable(base ? `couldn't fetch origin/${base}, and it was never fetched here` : "origin's base branch isn't known here, and origin couldn't be asked");
+  return { rev: commit, name: `origin/${base}`, stale: !fetched };
 }
 
 function skillGrowth(root) {
-  const { rev, name, why } = readAt(root);
+  const { rev, name, stale = false } = readAt(root);
   const listing = git(root, ['ls-tree', '-r', '-z', rev]);
   if (listing === null) throw new Unreadable(`couldn't list the files at ${name}`);
   const blobs = new Map([...listing.matchAll(/100\d{3} blob (\w+)\t([^\0]+)/g)].map(([, sha, path]) => [path, sha]));
@@ -93,7 +91,7 @@ function skillGrowth(root) {
     const words = skillFiles(paths, skill).reduce((sum, path) => sum + wordsIn(path), 0);
     if (words * 100 >= was.words * (100 + GROWTH_PERCENT)) grown.push({ skill, words, was });
   }
-  return { name, why, grown, gone, recorded: Object.keys(sizes).length - gone.length, unrecorded: skills.filter((s) => !Object.hasOwn(sizes, s)).length };
+  return { name, stale, grown, gone, recorded: Object.keys(sizes).length - gone.length, unrecorded: skills.filter((s) => !Object.hasOwn(sizes, s)).length };
 }
 
 const itemLine = (root, { skill, words, was }) =>
@@ -107,8 +105,8 @@ async function due(argv, { recent = () => recentRepos() } = {}) {
   const withRecent = argv.includes('--recent');
   if (!dirs.length && !withRecent) throw new UsageError(`name a repo or pass --recent; ${USAGE}`);
   const roots = repoRoots([...dirs, ...(withRecent ? await recent() : [])]);
-  const out = [];
-  const total = { recorded: 0, grown: 0, unrecorded: 0 };
+  const out = dirs.filter((d) => !repoRoots([d]).length).map((d) => `skipped ${d}: no git repo there`);
+  const total = { repos: 0, recorded: 0, grown: 0, unrecorded: 0, stale: 0, skipped: out.length };
   for (const root of roots) {
     let r;
     try {
@@ -116,16 +114,24 @@ async function due(argv, { recent = () => recentRepos() } = {}) {
     } catch (e) {
       // One repo's broken record or git must not hide every other repo's items.
       out.push(`skipped ${root}: ${e.message}`);
+      total.skipped++;
       continue;
     }
-    if (r.why && r.recorded + r.gone.length) out.push(`note ${root}: ${r.why}`);
+    if (r.stale) out.push(`note ${root}: couldn't fetch ${r.name}, so it was checked as last fetched`);
     out.push(...r.gone.map((skill) => `skipped ${root} at ${skill}: ${RECORD} lists it, but ${r.name} has no SKILL.md there; if it moved, rename its line, else delete it`));
     out.push(...r.grown.map((g) => itemLine(root, g)));
+    total.repos++;
+    total.stale += r.stale ? 1 : 0;
+    total.skipped += r.gone.length;
     total.recorded += r.recorded;
     total.grown += r.grown.length;
     total.unrecorded += r.unrecorded;
   }
-  out.push(`checked ${count(roots.length, 'repo')}, ${count(total.recorded, 'recorded skill')}, ${total.grown} grown; ${count(total.unrecorded, 'skill')} with no recorded size, not checked`);
+  out.push(
+    `checked ${count(total.repos, 'repo')}, ${count(total.recorded, 'recorded skill')}, ${total.grown} grown; ${count(total.unrecorded, 'skill')} with no recorded size, not checked` +
+      (total.skipped ? `; ${total.skipped} skipped` : '') +
+      (total.stale ? `; ${count(total.stale, 'repo')} checked as last fetched` : '')
+  );
   return out.join('\n');
 }
 
