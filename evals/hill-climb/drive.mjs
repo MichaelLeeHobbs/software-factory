@@ -88,7 +88,7 @@ function isLeftover(dir) {
 const driveFolders = () => readdirSync(tmpdir()).filter((n) => /^hc-drive-[A-Za-z0-9]{6}$/.test(n)).map((n) => join(tmpdir(), n));
 
 async function sweep() {
-  try { setPriority(constants.priority.PRIORITY_LOW); } catch { /* it only runs less politely */ }
+  try { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* it only runs less politely */ }
   for (const dir of driveFolders()) {
     if (isLeftover(dir)) try { await rm(dir, { recursive: true, force: true }); } catch { /* a later open tries again */ }
   }
