@@ -66,6 +66,20 @@ test('recording again after a review that cut nothing clears the skill, and leav
   assert.equal(await main(['due', root]), 'checked 1 repo, 2 recorded skills, 0 grown; 0 skills with no recorded size, not checked');
 });
 
+test('a starting size is named as one until a review replaces it, and never replaces a size', async () => {
+  put('skills/a/SKILL.md', words(100));
+  put('skills/b/SKILL.md', words(10));
+  assert.equal(await record(join(root, 'skills/a'), '--start'), `recorded skills/a: 100 words\nCommit ${RECORD}.`);
+  assert.deepEqual(sizes(), { 'skills/a': { words: 100, started: '2026-01-02' } });
+  put('skills/a/SKILL.md', words(120));
+  commitAll(root, 'grow');
+  assert.match(await main(['due', root]), /: 120 words, 20% more than the 100 it started from on 2026-01-02, and it was never reviewed\. Run /);
+  await assert.rejects(record(join(root, 'skills/b'), join(root, 'skills/a'), '--start'), /skills\/a already has a size: only a review changes it/);
+  assert.deepEqual(sizes(), { 'skills/a': { words: 100, started: '2026-01-02' } });
+  assert.match(await record(join(root, 'skills/a')), /^recorded skills\/a: 120 words \(was 100, started 2026-01-02\)$/m);
+  assert.deepEqual(sizes(), { 'skills/a': { words: 120, reviewed: '2026-01-02' } });
+});
+
 test("a skill's size is its instructions in any folder, not its assets, its scripts, other files or a skill nested in it", async () => {
   put('.claude/skills/a/SKILL.md', words(10));
   put('.claude/skills/a/forms.md', words(20));
@@ -146,7 +160,7 @@ test("a repo whose record can't be read, and a recorded skill that is gone, are 
   put(RECORD, JSON.stringify({ 'skills/a': { words: 100, reviewed: '2026-01-02' }, 'skills/moved': { words: 5, reviewed: '2026-01-02' } }));
   commitAll(root, 'c');
   const out = (await main(['due', '--recent'], { recent: () => [broken, root, join(root, 'skills')] })).split('\n');
-  assert.equal(out[0], `skipped ${broken}: ${RECORD}: "skills/a" needs "words", a whole number above 0, and "reviewed", a YYYY-MM-DD date`);
+  assert.equal(out[0], `skipped ${broken}: ${RECORD}: "skills/a" needs "words", a whole number above 0, and either "reviewed" or "started", a YYYY-MM-DD date`);
   assert.equal(out[1], `skipped ${root} at skills/moved: ${RECORD} lists it, but HEAD has no SKILL.md there; if it moved, rename its line, else delete it`);
   assert.match(out[2], /^- \[skills: grown app skills\/a\]/);
   assert.equal(out[3], 'checked 1 repo, 1 recorded skill, 1 grown; 0 skills with no recorded size, not checked; 2 skipped');

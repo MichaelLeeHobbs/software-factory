@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Which skills outgrew their last review, for the nightly (#475), and the committed record of the size each was
-// last reviewed at: `.claude/skill-sizes.json` in the skill's own repo, one line per skill folder.
+// last reviewed at, or started from: `.claude/skill-sizes.json` in the skill's own repo, one line per skill folder.
 //
 //   node ~/.claude/swf/bin/swf-skill-size.mjs due [<repo>...] [--recent]
-//   node ~/.claude/swf/bin/swf-skill-size.mjs record <skill folder>... [--date <YYYY-MM-DD>]
+//   node ~/.claude/swf/bin/swf-skill-size.mjs record <skill folder>... [--start] [--date <YYYY-MM-DD>]
 //
 // `due` changes no file in a repo. It reads origin's base branch, fetched first, since a checkout may be far behind.
 // --recent adds the repos sessions on this machine worked in over the last 30 days. `record` writes the sizes the
 // working tree has now, after a review: only skills/maintenance/references/skill-growth.md says when.
-// Exit 1: nothing was recorded, and why. Exit 2: a bad argument.
+// --start records a starting size, for a skill nobody has reviewed. Exit 1: nothing was recorded, and why. Exit 2: a bad argument.
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { exitTable, isMain, localDate, replaceFile, repoRoot } from './swf-cli.mjs';
@@ -21,7 +21,7 @@ const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
 const RECORD = '.claude/skill-sizes.json';
 const GROWTH_PERCENT = 20;
-const USAGE = 'usage: swf-skill-size.mjs due [<repo>...] [--recent] | record <skill folder>... [--date <YYYY-MM-DD>]';
+const USAGE = 'usage: swf-skill-size.mjs due [<repo>...] [--recent] | record <skill folder>... [--start] [--date <YYYY-MM-DD>]';
 
 class UsageError extends Error {}
 class RecordError extends Error {}
@@ -49,13 +49,16 @@ function parseRecord(text) {
   }
   if (!sizes || typeof sizes !== 'object' || Array.isArray(sizes)) throw new RecordError(`${RECORD} is not a JSON object`);
   for (const [skill, was] of Object.entries(sizes)) {
-    if (!Number.isInteger(was?.words) || was.words < 1 || !DATE.test(was.reviewed)) throw new RecordError(`${RECORD}: ${JSON.stringify(skill)} needs "words", a whole number above 0, and "reviewed", a YYYY-MM-DD date`);
+    if (!Number.isInteger(was?.words) || was.words < 1 || ('reviewed' in was && 'started' in was) || !DATE.test(was.reviewed ?? was.started)) throw new RecordError(`${RECORD}: ${JSON.stringify(skill)} needs "words", a whole number above 0, and either "reviewed" or "started", a YYYY-MM-DD date`);
   }
   return sizes;
 }
 
 const renderRecord = (sizes) => {
-  const lines = Object.keys(sizes).sort().map((skill) => `  ${JSON.stringify(skill)}: { "words": ${sizes[skill].words}, "reviewed": "${sizes[skill].reviewed}" }`);
+  const lines = Object.keys(sizes).sort().map((skill) => {
+    const { words, reviewed, started } = sizes[skill];
+    return `  ${JSON.stringify(skill)}: { "words": ${words}, ${reviewed ? `"reviewed": "${reviewed}"` : `"started": "${started}"`} }`;
+  });
   return `{\n${lines.join(',\n')}\n}\n`;
 };
 
@@ -95,7 +98,7 @@ function skillGrowth(root) {
 }
 
 const itemLine = (root, { skill, words, was }) =>
-  `- [skills: grown ${basename(root)} ${skill}] ${root} at ${skill}: ${words} words, ${Math.floor((words * 100) / was.words) - 100}% more than the ${was.words} at its last review (${was.reviewed}). ` +
+  `- [skills: grown ${basename(root)} ${skill}] ${root} at ${skill}: ${words} words, ${Math.floor((words * 100) / was.words) - 100}% more than the ${was.words} ${was.reviewed ? `at its last review (${was.reviewed})` : `it started from on ${was.started}, and it was never reviewed`}. ` +
   'Run "/swf:maintenance review this skill\'s growth" there: the review trims it by pull request, or records that there is nothing to cut.';
 
 async function due(argv, { recent = () => recentRepos() } = {}) {
@@ -153,11 +156,13 @@ function measure(folder) {
 function record(argv, { today = localDate() } = {}) {
   const folders = [];
   let date = today;
+  let start = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--date') {
       date = argv[++i];
       if (!DATE.test(date ?? '')) throw new UsageError(`--date needs a YYYY-MM-DD date; ${USAGE}`);
-    } else if (argv[i].startsWith('-')) throw new UsageError(`unknown option ${argv[i]}; ${USAGE}`);
+    } else if (argv[i] === '--start') start = true;
+    else if (argv[i].startsWith('-')) throw new UsageError(`unknown option ${argv[i]}; ${USAGE}`);
     else folders.push(argv[i]);
   }
   if (!folders.length) throw new UsageError(`name a skill folder; ${USAGE}`);
@@ -167,14 +172,16 @@ function record(argv, { today = localDate() } = {}) {
   const file = join(root, RECORD);
   if (git(root, ['check-ignore', '-q', '--', RECORD]) !== null) throw new RecordError(`git ignores ${RECORD} in ${root}, so the size would stay on this machine: un-ignore it first`);
   const sizes = existsSync(file) ? parseRecord(readFileSync(file, 'utf8')) : {};
+  const known = start ? measured.find(({ skill }) => Object.hasOwn(sizes, skill)) : null;
+  if (known) throw new RecordError(`${known.skill} already has a size: only a review changes it`);
   const out = measured.map(({ skill, words }) => {
     const was = sizes[skill];
-    sizes[skill] = { words, reviewed: date };
-    return `recorded ${skill}: ${words} words${was ? ` (was ${was.words}, reviewed ${was.reviewed})` : ''}`;
+    sizes[skill] = start ? { words, started: date } : { words, reviewed: date };
+    return `recorded ${skill}: ${words} words${was ? ` (was ${was.words}, ${was.reviewed ? `reviewed ${was.reviewed}` : `started ${was.started}`})` : ''}`;
   });
   mkdirSync(dirname(file), { recursive: true });
   replaceFile(file, renderRecord(sizes));
-  return [...out, `Commit ${RECORD} with the review's change.`].join('\n');
+  return [...out, `Commit ${RECORD}${start ? '' : " with the review's change"}.`].join('\n');
 }
 
 export async function main([command, ...argv] = process.argv.slice(2), opts) {
