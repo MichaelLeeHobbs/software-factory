@@ -1,18 +1,18 @@
 ---
 name: maintenance
 description: >-
-  Machine housekeeping: the nightly run (tokens, rules, reviews, stray processes, prunes, model fit,
-  overreach) or one step on demand. Use for "run maintenance", "where did my tokens go?", "stray
-  processes", "prune worktrees", "prune branches", "which model fits?". NOT for one session's
-  cleanup.
+  Machine housekeeping: the nightly run (tokens, rules, processes, prunes, model fit, overreach) or
+  one step on demand. Use for "run maintenance", "where did my tokens go?", "stray processes",
+  "prune worktrees or branches", "which model fits?", "review a skill's growth". NOT for one
+  session's cleanup.
 metadata:
   group: "Upkeep"
-  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, whether twg has what the Jira and Bitbucket verbs need, issue drafts for raw twg calls no verb covers, cards whose Waits on condition is met, and what sessions did beyond the ask"
+  summary: "Nightly token review, repeated review findings, stray-process cleanup, worktree and branch prune, model fit, which test suites are due a purge, which skills outgrew their last review, whether twg has what the Jira and Bitbucket verbs need, issue drafts for raw twg calls no verb covers, cards whose Waits on condition is met, and what sessions did beyond the ask"
 ---
 
 # Maintenance
 
-Eleven steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
+Twelve steps keep a machine that runs many Claude Code sessions cheap, tidy and following its rules. Each step's full instructions are a reference file:
 
 | Step | Reference | Acts on |
 |---|---|---|
@@ -23,6 +23,7 @@ Eleven steps keep a machine that runs many Claude Code sessions cheap, tidy and 
 | Worktree prune | [references/worktree-prune.md](references/worktree-prune.md) | removes finished Claude worktrees, then deletes local branches whose work is on the base branch |
 | Model fit review | [references/model-fit-review.md](references/model-fit-review.md) | writes `model-fit.md` and `model-fit/` only |
 | Upkeep due | [references/upkeep-due.md](references/upkeep-due.md) | reads upkeep ledgers, raises an item for a scope due a test purge |
+| Skill growth | [references/skill-growth.md](references/skill-growth.md) | reads the skill sizes repos commit, raises an item for a skill 20% bigger than at its last review; on demand, reviews or trims one by pull request |
 | twg doctor | [references/twg-doctor.md](references/twg-doctor.md) | runs `swf-card.mjs doctor`, raises an item for each gap |
 | Gap drafts | [references/gap-drafts.md](references/gap-drafts.md) | drafts an issue for each logged raw twg call no verb or open issue covers, files nothing |
 | Waits on | [references/waits-on.md](references/waits-on.md) | reads open cards' `Waits on:` lines and the PRs and releases they name, raises a card whose condition is met |
@@ -82,7 +83,7 @@ Started by the `swf-nightly-maintenance` scheduled task, or by the human ("run t
 
 ### Steps
 
-Run these in order, one at a time, each with the Agent tool (general-purpose, foreground), on the `cleanup` job's pick for the stray-process and prune steps and the `triage` job's for the rest (`node ~/.claude/swf/bin/swf-model-pick.mjs <job>`). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open. Before you write them, run `node ~/.claude/swf/bin/swf-open-items.mjs --answers '<prefix>:' --home <home>` (one `--answers` per prefix of yours) for the human's answers, and keep raising an answered item with its same label while it is true (a `tokens` item only while it also reaches the minimum): the report tool applies the answer. Two answers change what you do. For a `won't do` whose thing is now clearly worse than its "it read then" line (not just a day older), start the explanation with `(worse)` and say what changed. For a `do`, carry out the instruction when your Unattended run rules already allow that action, and say so in your report; when they don't, change nothing and raise the item again." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`), `model-fit`, `upkeep`, `twg`, `gaps`, `waits` and `overreach`.
+Run these in order, one at a time, each with the Agent tool (general-purpose, foreground), on the `cleanup` job's pick for the stray-process and prune steps and the `triage` job's for the rest (`node ~/.claude/swf/bin/swf-model-pick.mjs <job>`). Each brief is: "Load the `swf:maintenance` skill, read its reference `references/<step>.md`, and follow its **Unattended run** rules. Today's local date is `<date>`; the maintenance home is `<home>`. Your final message is your report; keep it to the length the reference asks for. Write each item for the human as `- [<label>] <one line>`, the label starting with `<prefix>: ` and naming the thing and its kind, never a count or a date, so it stays the same while the item is open. Before you write them, run `node ~/.claude/swf/bin/swf-open-items.mjs --answers '<prefix>:' --home <home>` (one `--answers` per prefix of yours) for the human's answers, and keep raising an answered item with its same label while it is true (a `tokens` item only while it also reaches the minimum): the report tool applies the answer. Two answers change what you do. For a `won't do` whose thing is now clearly worse than its "it read then" line (not just a day older), start the explanation with `(worse)` and say what changed. For a `do`, carry out the instruction when your Unattended run rules already allow that action, and say so in your report; when they don't, change nothing and raise the item again." (plus the DRY RUN line when it applies). The prefixes are `tokens`, `rules`, `reviews`, `processes`, `worktrees` (which also uses `branches`), `model-fit`, `upkeep`, `skills`, `twg`, `gaps`, `waits` and `overreach`.
 
 1. `token-efficiency`
 2. `rules-compliance`
@@ -91,10 +92,11 @@ Run these in order, one at a time, each with the Agent tool (general-purpose, fo
 5. `worktree-prune`
 6. `model-fit-review` (after the token efficiency step, whose usage scan it reads)
 7. `upkeep-due`
-8. `twg-doctor`
-9. `gap-drafts`
-10. `waits-on`
-11. `overreach`
+8. `skill-growth`
+9. `twg-doctor`
+10. `gap-drafts`
+11. `waits-on`
+12. `overreach`
 
 One step failing must not stop the later ones. If a subagent errors, times out, ends with `failed:` or returns nothing useful, record `failed: <reason in a few words>` for that step and go on.
 
@@ -112,6 +114,7 @@ Write `<home>/<date>.md`, at most about 30 lines, plain English, each line leadi
 - Stray processes: <1-2 lines>
 - Worktree prune: <removed count with how many went as exact copies and how many on the human's "do", kept count, branches deleted, 1-3 lines>
 - Upkeep due: <its checked line>
+- Skill growth: <its headline>
 - twg doctor: <its headline, or skipped>
 - Gap drafts: <its headline>
 - Waits on: <its headline>
