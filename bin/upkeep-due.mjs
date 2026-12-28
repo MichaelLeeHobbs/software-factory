@@ -14,7 +14,7 @@ import { git } from './swf-profile.mjs';
 import { recentRepos } from './swf-review-findings.mjs';
 import { count } from './swf-verb.mjs';
 import { norm } from './swf-worktree-owners.mjs';
-import { CatalogHomeError, DUE, catalogHome, mainCheckout, readJsonl, suiteGrowthText } from './upkeep-lib.mjs';
+import { CatalogHomeError, DUE, catalogHome, mainCheckout, readJsonl, readLines, suiteGrowthText } from './upkeep-lib.mjs';
 
 const EXIT = exitTable({ ok: 0, usage: 2 });
 
@@ -59,7 +59,9 @@ export function purgeDue(root, { now = Date.now() } = {}) {
     if (e instanceof CatalogHomeError) return { skipped: [e.message] };
     throw e;
   }
-  const ledger = readJsonl(join(home, 'ledger.jsonl')).filter((rec) => rec && typeof rec === 'object' && !Array.isArray(rec));
+  const file = join(home, 'ledger.jsonl');
+  const ledger = readJsonl(file).filter((rec) => rec && typeof rec === 'object' && !Array.isArray(rec));
+  const broken = readLines(file).length - ledger.length;
   const raw = [...new Set(ledger.filter((rec) => rec.skill === ENTRY && typeof rec.scope === 'string').map((rec) => rec.scope))];
   const bad = raw.filter((s) => packageOf(s) === null).sort();
   const scopes = [...new Set(raw.map(packageOf).filter((s) => s !== null))].sort();
@@ -68,7 +70,9 @@ export function purgeDue(root, { now = Date.now() } = {}) {
     const gate = dueReason({ root, entry: ENTRY, pkg: scope, ledger, now });
     if (gate?.growth?.due) due.push({ scope, ...gate });
   }
-  return { scopes: scopes.length, due, skipped: bad.map((s) => `${ENTRY} scope ${JSON.stringify(s)} in its ledger is not a repo folder`) };
+  const skipped = bad.map((s) => `${ENTRY} scope ${JSON.stringify(s)} in its ledger is not a repo folder`);
+  if (broken) skipped.push(`${count(broken, 'line')} in its ledger can't be read as a JSON object`);
+  return { scopes: scopes.length, due, skipped };
 }
 
 export function itemLine(root, { scope, growth, commit }) {

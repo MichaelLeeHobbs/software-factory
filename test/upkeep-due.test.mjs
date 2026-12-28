@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { main } from '../bin/upkeep-due.mjs';
+import { CatalogHomeError } from '../bin/upkeep-lib.mjs';
 import { commitAll, git, initRepo, isolateGit } from './fixtures/git-sandbox.mjs';
 import { runScript } from './fixtures/run-script.mjs';
 
@@ -93,16 +94,27 @@ test('a worktree counts as its main checkout; a named folder in no repo is repor
   assert.match(both, /\nchecked 1 repo, 1 test-purge scope, 1 due$/);
 });
 
-test('a repo whose ledger home is unsettled is skipped, not counted as checked, and the other repos still are', async () => {
+test("a repo that can't be checked is skipped with the reason and not counted, and the other repos still are", async () => {
   cases('web/test/a.test.js', 100);
   purged('web', commit());
-  const two = join(dir, 'two');
-  initRepo(two);
+  const [two, unreadable] = ['two', 'unreadable'].map((name) => {
+    initRepo(join(dir, name));
+    return realpathSync.native(join(dir, name));
+  });
   for (const home of ['a/clean-code', 'b/clean-code']) mkdirSync(join(two, home), { recursive: true });
-  const out = (await main([two, root])).split('\n');
-  assert.equal(out.length, 2);
-  assert.ok(out[0].startsWith(`skipped ${realpathSync.native(two)}: `), out[0]);
-  assert.equal(out[1], 'checked 1 repo, 1 test-purge scope, 0 due; 1 skipped');
+  mkdirSync(join(unreadable, '.clean-code', 'ledger.jsonl'), { recursive: true });
+  const out = (await main([two, unreadable, root])).split('\n');
+  assert.equal(out[0], `skipped ${two}: ${new CatalogHomeError([join(two, 'a', 'clean-code'), join(two, 'b', 'clean-code')]).message}`);
+  assert.ok(out[1].startsWith(`skipped ${unreadable}: EISDIR`), out[1]);
+  assert.equal(out[2], 'checked 1 repo, 1 test-purge scope, 0 due; 2 skipped');
+  assert.equal(out.length, 3);
+});
+
+test("a ledger line that can't be read is named as skipped, and the good lines still count", async () => {
+  cases('web/test/a.test.js', 100);
+  purged('web', commit());
+  appendFileSync(join(root, '.claude', 'clean-code', 'ledger.jsonl'), '{ half\n[]\n');
+  assert.equal(await main([root]), `skipped ${realpathSync.native(root)}: 2 lines in its ledger can't be read as a JSON object\nchecked 1 repo, 1 test-purge scope, 0 due; 1 skipped`);
 });
 
 test('the CLI names its usage on no arguments or an unknown one', () => {
