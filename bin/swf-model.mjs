@@ -265,8 +265,9 @@ function callModel({ prompt, system, model, env, timeout = CALL_TIMEOUT_MS }) {
   }).finally(() => {
     try {
       rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });
-    } catch {
-      // An empty folder left behind must not cost the answer.
+    } catch (e) {
+      // Said, not thrown: an empty folder left behind must not cost the answer.
+      process.stderr.write(`swf-model: could not remove ${cwd} (${e.code ?? e.message})\n`);
     }
   });
 }

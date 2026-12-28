@@ -98,7 +98,9 @@ describe("a test process's own temp folder", () => {
   it('says so, and still passes, when the folder will not go', () => {
     const w = world();
     const refuse = `import { syncBuiltinESMExports } from 'node:module'; ${PREAMBLE} fs.rmSync = () => { throw Object.assign(new Error('held'), { code: 'EBUSY' }); }; syncBuiltinESMExports();`;
-    const r = run(w, refuse);
+    const sandbox = new URL('./fixtures/git-sandbox.mjs', import.meta.url).href;
+    // A template repo too: what else removes a folder at exit must not fail the run either.
+    const r = run(w, `${refuse} const { fromTemplate } = await import(${JSON.stringify(sandbox)}); fromTemplate('t', path.join(os.tmpdir(), 'copy'), () => {});`);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stderr, /^own-temp: could not remove .*swf-test-runs.* \(EBUSY\)/);
     assert.equal(w.runs().length, 1);
