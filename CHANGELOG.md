@@ -2,6 +2,12 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **A lesson goes where the people who need it will read it, and replaces the line it corrects** (part of #475). A new on-demand rule, `lessons`, reaches an agent when it edits a skill, a `CLAUDE.md` or `AGENTS.md`, a repo's `.claude/rules/` or a memory file. It says where each kind of lesson goes (the repo's docs, the skill's own repo, a proposal for swf, or private), and to rewrite the line that was wrong instead of adding one, with the reason in the pull request. `/swf:session-postmortem` and the nightly overreach step place their proposals by it. The always-loaded rules don't grow.
+
+By hand: nothing.
+
 ## 0.93.0 (2026-12-28)
 
 - **`/swf:hill-climb` has more safeguards for its score** (#263), from Anthropic's eval guidance and from this project's own climbs. It scrubs personal details from real inputs before it uses them. When progress stalls, it sorts the complaints without changing anything, treats a complaint that only one of two captures shows as noise, and adds captures or cases when the gaps left are too small for a fix to beat the noise. A climb for cost or speed now keeps quality above a floor. Where capture varies, the three baseline scores each get a fresh capture. The check that a climb hasn't gamed its score is now two blind comparisons, in opposite orders. A prompt, agent or feature that calls an LLM API over many inputs is sent to a dedicated eval tool: `/claude-api build-eval` and `/claude-api hillclimb` for the Claude API. These edits haven't been tested in a climb yet.
