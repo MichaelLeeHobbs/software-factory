@@ -152,7 +152,7 @@ export function assessStart(repo, sessions, env = process.env, alive = undefined
   const full = maxParallel && n >= maxParallel;
   return {
     ...verdict(full ? [{ reason: `${count} working in ${name} (its profile's max parallel is ${maxParallel})`, plain: `${name} already has ${count} working, its limit` }] : []),
-    repo: { name, key, maxParallel, working: n },
+    repo: { name, key, maxParallel, working: maxParallel ? n : null },
     ...(warnings.length > 0 && { warning: warnings.join('; ') }),
   };
 }
