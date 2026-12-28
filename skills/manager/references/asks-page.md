@@ -65,7 +65,7 @@ At every wake, digest and pickup, `list` `human-answers` (no `out_dir`: the coll
 
 ## Without the page
 
-Your ledger is the list. Every ask still gets its `[ask <askId> <kind> <option ids>]` tag (no version), is said once in chat, and from then on your turns link the ledger instead of the page: `**N open asks:** [your ledger](<its absolute path>)`, keeping the `<` and `>` around the path so a space in it doesn't break the link. Its **Decisions pending** and its who `human` rows are the asks. Nothing is read back: the human answers in chat.
+Your ledger is the list. Every ask still gets its `[ask <askId> <kind> <option ids>]` tag (no version), is said once in chat (handed-over cards twice), and from then on your turns link the ledger instead of the page: `**N open asks:** [your ledger](<its absolute path>)`, keeping the `<` and `>` around the path so a space in it doesn't break the link. Its **Decisions pending** and its who `human` rows are the asks. Nothing is read back: the human answers in chat.
 
 ## Upkeep
 
