@@ -5,8 +5,9 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 ## Unreleased
 
 - **A manager no longer loses sight of cards another session hands it** (#478). A card that needs your go to start is now an open ask: the manager says it in its next report to you, names it when you ask "anything need me?", and passes it to the next day's manager until you answer. Several cards handed over together are one question.
+- **The nightly token review only raises findings worth your time** (#476). A finding now has to reach 1% of the weekly limit, by what it would save in a week or, for a one-off, what it cost. Change the minimum with `maintenance.tokenMinPercent`. Each finding is shown as that percent, not in dollars, and a night with nothing big enough says so in one line. Repeats of the same waste are looked for first and added together before they are measured. An open token item below the minimum closes. The share needs the size of your weekly limit, from `plan.weeklyTokens` or a measured upkeep run. Until there is one, findings are still raised, with their share marked unknown.
 
-By hand: nothing.
+By hand: set `plan.weeklyTokens` in `~/.claude/swf/config.json` (weighted tokens in a full weekly limit) if you want the nightly report's 1% minimum to apply before an upkeep run has measured your limit.
 
 ## 0.93.0 (2026-12-28)
 
