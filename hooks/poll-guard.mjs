@@ -136,7 +136,7 @@ const RETRY = 'If this command is not a wait, send it again unchanged: this chec
 
 const ROOM_REASON = [
   'This command rechecks the machine for room by hand, in a loop or after a sleep.',
-  'Run one background command instead: `node ~/.claude/swf/bin/swf-capacity.mjs --repo <repo> --wait <minutes>`. It checks on its own interval, exits 0 when there is room and 3 when the minutes are up, and its exit wakes you, so end the turn or do other work.',
+  'Run the same check once as a background command with `--wait <minutes>` added, keeping its `--repo` if it has one: `node ~/.claude/swf/bin/swf-capacity.mjs --wait <minutes>`. It checks on its own interval, exits 0 when there is room and 3 when the minutes are up, and its exit wakes you, so end the turn or do other work.',
   "If it exits 2 and its usage line has no `--wait`, the installed copy is older than this plugin: tell the human to run swf's install script (README, Upgrading), and that the work is held until then.",
   RETRY,
 ].join(' ');
