@@ -297,6 +297,11 @@ export function gitCall(words, dir) {
   return words[i] ? { dir: at, verb: words[i], args: words.slice(i + 1) } : null;
 }
 
+// Text an agent is steered by or remembers. Other docs are left out: most edits to one carry no lesson.
+const CONTEXT_FILE = /(?:^|\/)(?:CLAUDE(?:\.local)?|AGENTS|SKILL)\.md$/;
+const INSTRUCTION_DIR = /(?:^|\/)(?:skills\/[^/]+|\.claude\/(?:rules|agents|commands)|\.claude[^/]*\/(?:projects\/[^/]+\/memory|agent-memory(?:-local)?))\//;
+const isInstructionPath = (p) => CONTEXT_FILE.test(slash(p)) || (PROSE.test(p) && INSTRUCTION_DIR.test(slash(p)));
+
 // The words of the first simple command that adds, removes or bumps a dependency, or null.
 const dependencySegment = (command) => simpleCommands(withoutHeredocs(command)).find(changesDependencies) ?? null;
 
@@ -519,6 +524,7 @@ export const RULES = {
       return GITIGNORE_APPEND.test(shellCommand(c)) ? '>> .gitignore' : null;
     },
   },
+  lessons: { call: (c) => (isInstructionPath(editedPath(c)) ? fileLabel(c) : null) },
   sessions: { call: (c) => (isSessionStart(c.name) ? 'start_session' : null), refuse: true },
   dispatch: {
     call: (c) => {
