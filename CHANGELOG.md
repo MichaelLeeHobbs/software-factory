@@ -5,8 +5,9 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 ## Unreleased
 
 - **A lesson goes where the people who need it will read it, and replaces the line it corrects** (part of #475). A new on-demand rule, `lessons`, reaches an agent when it edits a skill, a `CLAUDE.md` or `AGENTS.md`, a repo's `.claude/rules/` or a memory file. It says where each kind of lesson goes (the repo's docs, the skill's own repo, a proposal for swf, or private), and to rewrite the line that was wrong instead of adding one, with the reason in the pull request. `/swf:session-postmortem` and the nightly overreach and token steps place their proposals by it, and `/swf:sweep-sessions` no longer turns your personal preferences into a repo's skill. The always-loaded rules don't grow.
+- **The nightly token review only raises findings worth your time** (#476). A finding now has to reach 1% of the weekly limit, by what it would save in a week or, for a one-off, what it cost. Change the minimum with `maintenance.tokenMinPercent`. Each finding is shown as that percent, not in dollars, and a night with nothing big enough says so in one line. Repeats of the same waste are looked for first and added together before they are measured. An open token item below the minimum closes. The share needs the size of your weekly limit, from `plan.weeklyTokens` or a measured upkeep run. Until there is one, findings are still raised, with their share marked unknown.
 
-By hand: nothing.
+By hand: set `plan.weeklyTokens` in `~/.claude/swf/config.json` (weighted tokens in a full weekly limit) if you want the nightly report's 1% minimum to apply before an upkeep run has measured your limit.
 
 ## 0.93.0 (2026-12-28)
 
