@@ -1,12 +1,13 @@
 // node --test evals/hill-climb/harness.test.mjs      No model calls. Needs Chrome or Edge, and fails without one.
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isAlive } from '../../bin/swf-sessions.mjs';
 import { ARMS, CLIMB_PERMISSIONS, applyEdits, buildSkill, climb, climbPrompt, finished, layOut, partsOf } from './climb.mjs';
 import { stopOf } from './lib.mjs';
 import { features, noiseFloor, pair, parseFeatures, parsePair, parseScore, pickStills, verdict, walkCount } from './judge.mjs';
@@ -16,6 +17,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (p) => readFileSync(p, 'utf8');
 // A browser's crash handler can hold a temp folder a moment after the browser exits; the system clears temp.
 const dropTemp = (dir) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* see above */ } };
+
+// open clears old hc-drive-* folders out of temp, so every driver here gets a temp of its own, never the developer's.
+const ownTemp = mkdtempSync(join(tmpdir(), 'hc-t-'));
+for (const k of ['TEMP', 'TMP', 'TMPDIR']) process.env[k] = ownTemp;
+after(() => dropTemp(ownTemp));
 
 describe('driving a screen', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
@@ -115,11 +121,11 @@ describe('offline means no request leaves the browser', () => {
     s.on('error', () => done(null));
     s.listen(0, host, () => { servers.push(s); done(s.address().port); });
   });
-  // Waits for the page's own requests to settle, by what the page says, not by time.
-  const results = async (drive) => {
-    for (let i = 0; i < 40; i++) {
+  // Waits for the page's own requests to settle, by what the page says; the deadline only catches a hang.
+  const results = async (drive, settled = (t) => !t.includes('pending')) => {
+    for (const end = Date.now() + 60000; Date.now() < end;) {
       const t = (await drive('text')).out;
-      if (!t.includes('pending')) return t;
+      if (settled(t)) return t;
       await new Promise((r) => setTimeout(r, 250));
     }
     throw new Error('the page never finished its requests');
@@ -128,8 +134,10 @@ describe('offline means no request leaves the browser', () => {
   before(async () => {
     const v4 = await listen('127.0.0.1'), v6 = await listen('::1');
     const urls = { v4: `http://127.0.0.1:${v4}/`, public: 'http://192.0.2.1/', ...(v6 ? { v6: `http://[::1]:${v6}/` } : {}) };
+    // 15 s: a busy machine can take seconds to pass on a refusal, and a request that really went out to the public
+    // address is still waiting then, since Windows, the quickest to give up, takes about 21.
     page = `<!doctype html><body>${Object.keys(urls).map((k) => `<p id="${k}">${k} pending</p>`).join('')}<script>
-      for (const [k, u] of Object.entries(${JSON.stringify(urls)})) fetch(u, { mode: 'no-cors', signal: AbortSignal.timeout(4000) })
+      for (const [k, u] of Object.entries(${JSON.stringify(urls)})) fetch(u, { mode: 'no-cors', signal: AbortSignal.timeout(15000) })
         .then(() => 'reached', (e) => (e.name === 'TimeoutError' ? 'timed out' : 'refused'))
         .then((r) => { document.getElementById(k).textContent = k + ' ' + r; });
     </script>`;
@@ -160,7 +168,7 @@ describe('offline means no request leaves the browser', () => {
     hits.length = 0;
     assert.equal((await drive('open', join(dir, 'page.html'), '--net')).status, 0);
     try {
-      assert.match(await results(drive), /v4 reached/);
+      assert.match(await results(drive, (t) => !t.includes('v4 pending')), /v4 reached/);
       assert.ok(hits.includes('127.0.0.1'));
     } finally { await drive('close'); }
   });
@@ -185,17 +193,23 @@ describe('offline means no request leaves the browser', () => {
     const daemon = execFile(process.execPath, ['tools/drive.mjs', '__serve', '--session', session], { cwd: climbDir });
     const drive = (...a) => run(['tools/drive.mjs', ...a, '--session', session], climbDir);
     try {
-      for (let i = 0; i < 100 && !readdirSync(session).includes('drive.json'); i++) await new Promise((r) => setTimeout(r, 100));
+      for (let i = 0; i < 600 && daemon.exitCode === null && !readdirSync(session).includes('drive.json'); i++) await new Promise((r) => setTimeout(r, 100));
       assert.match(await results(drive), /v4 refused/);
       assert.deepEqual(hits, []);
-    } finally { await drive('close'); daemon.kill(); }
+    } finally {
+      await drive('close');
+      // close answers before the driver has removed its profile folder, and a kill now would leave it there.
+      for (let i = 0; i < 600 && daemon.exitCode === null; i++) await new Promise((r) => setTimeout(r, 100));
+      daemon.kill();
+    }
   });
 });
 
 describe('a climb opens nothing outside its own folder', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
   const cwd = join(dir, 'climb');
-  const drive = (...a) => spawnSync(process.execPath, ['tools/drive.mjs', ...a, '--session', join(cwd, 'session')], { cwd, encoding: 'utf8', timeout: 60000 });
+  // Longer than the driver's own 60 s wait in open, so a slow start ends in the driver's message, not a kill.
+  const drive = (...a) => spawnSync(process.execPath, ['tools/drive.mjs', ...a, '--session', join(cwd, 'session')], { cwd, encoding: 'utf8', timeout: 120000 });
   before(() => {
     mkdirSync(cwd);
     layOut(cwd, { task: 'payback', arm: 'baseline', rounds: 10 });
@@ -226,7 +240,8 @@ describe('a climb opens nothing outside its own folder', () => {
       setTimeout(() => { if (r.textContent === 'frame pending') r.textContent = 'frame blocked'; }, 2000);
     </script>`);
     for (const [page, want] of [['checkpoints/frame.html', /frame blocked/], ['checkpoints/go.html', /own page/]]) {
-      assert.equal(drive('open', page).status, 0, page);
+      const opened = drive('open', page);
+      assert.equal(opened.status, 0, `${page}: ${opened.stdout}${opened.stderr}`);
       try {
         let t = '';
         for (let i = 0; i < 20 && !want.test(t) && !/held out|outside loaded/.test(t); i++) {
@@ -259,13 +274,17 @@ describe('a climb opens nothing outside its own folder', () => {
 describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
   const profile = join(dir, 'profile');
-  const run = (args) => new Promise((done) => execFile(process.execPath, [join(here, 'drive.mjs'), ...args], { encoding: 'utf8' }, (e, stdout, stderr) => done({ status: e ? e.code : 0, out: stdout + stderr })));
-  let server, base;
+  const run = (args, env) => new Promise((done) => execFile(process.execPath, [join(here, 'drive.mjs'), ...args], { encoding: 'utf8', env, timeout: 120000 }, (e, stdout, stderr) => done({ status: e ? e.code : 0, out: stdout + stderr })));
+  let server, base, saved;
+  const signedIn = new Promise((r) => { saved = r; });
   // /get shows what the profile holds, then overwrites it, so a walk that wrote back to the profile would show.
   before(async () => {
-    server = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/pw' ? '<!doctype html><label>Password <input type=password value="hunter2-secret"></label>' : req.url === '/set'
-      ? '<!doctype html><script>localStorage.setItem("who", "signed in as tester")</script><p id="done">set</p>'
-      : '<!doctype html><p id="who"></p><script>who.textContent = localStorage.getItem("who") ?? "signed out"; localStorage.setItem("who", "changed by a walk")</script>'));
+    server = createServer((req, res) => {
+      if (req.url === '/saved') saved();
+      res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/pw' ? '<!doctype html><label>Password <input type=password value="hunter2-secret"></label>' : req.url === '/set'
+        ? '<!doctype html><script>localStorage.setItem("who", "signed in as tester"); fetch("/saved")</script><p id="done">set</p>'
+        : '<!doctype html><p id="who"></p><script>who.textContent = localStorage.getItem("who") ?? "signed out"; localStorage.setItem("who", "changed by a walk")</script>');
+    });
     base = await new Promise((r) => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));
   });
   after(() => { server.close(); dropTemp(dir); });
@@ -275,8 +294,9 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
     const browser = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean).find((p) => existsSync(p));
     const child = spawn(browser, ['--headless=new', '--no-first-run', '--remote-debugging-port=0', '--user-data-dir=' + profile, base + '/set'], { stdio: 'ignore' });
     let port;
-    for (let i = 0; i < 100 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = read(join(profile, 'DevToolsActivePort')).split('\n'); } catch { /* not up yet */ } }
-    await new Promise((r) => setTimeout(r, 1500));
+    for (let i = 0; i < 300 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { const lines = read(join(profile, 'DevToolsActivePort')).split('\n'); if (lines[1]) port = lines; } catch { /* not up yet */ } }
+    const late = new Promise((_, fail) => setTimeout(() => fail(new Error('the sign-in page never ran')), 30000).unref());
+    await Promise.race([signedIn, late]).catch((e) => { child.kill(); throw e; });
     return { close: async () => {
       const ws = new WebSocket(`ws://127.0.0.1:${port[0]}${port[1]}`);
       await new Promise((r) => { ws.onopen = r; });
@@ -308,14 +328,70 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
         await new Promise((r) => setTimeout(r, 250));
       }
     };
+    const open = async (s) => {
+      const r = await drive(s, 'open', base + '/get', '--net', '--profile', profile);
+      assert.equal(r.status, 0, r.out);
+    };
+    const listing = (s) => join(s, 'drive.json');
+    let drivers;
     try {
-      assert.equal((await drive(sessions[0], 'open', base + '/get', '--net', '--profile', profile)).status, 0);
+      await open(sessions[0]);
       assert.equal(await who(sessions[0]), 'signed in as tester');
-      assert.equal((await drive(sessions[1], 'open', base + '/get', '--net', '--profile', profile)).status, 0);
+      await open(sessions[1]);
       assert.equal(await who(sessions[1]), 'signed in as tester');
+      drivers = sessions.map((s) => JSON.parse(read(listing(s))).pid);
     } finally { for (const s of sessions) await drive(s, 'close'); }
-    assert.equal((await drive(sessions[0], 'open', base + '/get', '--net', '--profile', profile)).status, 0);
+    assert.deepEqual(sessions.map(listing).filter(existsSync), [], 'a driver that outlives close could remove the next open\'s listing');
+    // close answers while the drivers are still shutting down, which is when a walk could write back.
+    for (let i = 0; i < 600 && drivers.some(isAlive); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(!drivers.some(isAlive), 'a driver never exited');
+    await open(sessions[0]);
     try { assert.equal(await who(sessions[0]), 'signed in as tester'); } finally { await drive(sessions[0], 'close'); }
+  });
+
+  // A session to start a driver on by hand, with a temp folder of its own so what it leaves can be seen.
+  const startup = (name, extra) => {
+    const temp = join(dir, `${name}-temp`), session = join(dir, name), copied = join(dir, `${name}-profile`);
+    for (const d of [temp, session, copied]) mkdirSync(d);
+    writeFileSync(join(copied, 'Local State'), '{}');
+    writeFileSync(join(dir, `${name}.html`), '<!doctype html>');
+    writeFileSync(join(session, 'config.json'), JSON.stringify({ target: join(dir, `${name}.html`), session, size: '1280x800', profile: copied, ...extra }));
+    return { session, env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp }, left: () => readdirSync(temp).filter((f) => f.startsWith('hc-drive-')) };
+  };
+
+  test('a driver that fails while starting leaves no copy of the profile behind', async () => {
+    const notBrowser = join(dir, 'not-a-browser');
+    writeFileSync(notBrowser, 'text');
+    // One failure before there is a browser, one with the browser already running.
+    for (const [name, extra, env, why] of [
+      ['no-spawn', {}, { CHROME: notBrowser }, /spawn/],
+      ['no-script', { init: join(dir, 'no-such.js') }, {}, /ENOENT.*no-such\.js/],
+    ]) {
+      const d = startup(name, extra);
+      writeFileSync(join(d.session, 'drive.json'), 'a later open\'s');
+      const r = await run(['__serve', '--session', d.session], { ...d.env, ...env });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, why);
+      assert.deepEqual(d.left(), [], name);
+      assert.equal(read(join(d.session, 'drive.json')), 'a later open\'s', 'a driver that never listed itself removed the listing');
+    }
+  });
+
+  test('a driver whose open gave up, or was followed by another, takes the profile copy down once it has started', async () => {
+    for (const [name, take, why] of [
+      ['given-up', (config) => rmSync(config), /ENOENT.*config\.json/], // what open does when it gives up
+      ['taken-over', (config) => writeFileSync(config, JSON.stringify({ id: 'of a later open' })), /a later open took this session/],
+    ]) {
+      const d = startup(name);
+      const ended = run(['__serve', '--session', d.session], d.env);
+      // The folder appears after the driver has read its settings.
+      for (let i = 0; i < 600 && !d.left().length; i++) await new Promise((r) => setTimeout(r, 50));
+      take(join(d.session, 'config.json'));
+      const r = await ended;
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, why);
+      assert.deepEqual(d.left(), [], name);
+    }
   });
 
   test('a password a page holds never reaches what a walk sees or records', async () => {
@@ -332,6 +408,89 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
     const r = spawnSync(process.execPath, [join(here, 'drive.mjs'), 'signin', join(dir, 'new'), 'https://example.com/'], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
     assert.equal(r.status, 1);
     assert.match(r.stderr, /a person at a terminal/);
+  });
+});
+
+describe('open clears out the folders killed drivers left in temp', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
+  const HOUR = 60 * 60 * 1000;
+  const age = (p, hours) => { const t = new Date(Date.now() - hours * HOUR); lutimesSync(p, t, t); };
+  const setup = (name) => {
+    const temp = join(dir, name);
+    mkdirSync(temp);
+    writeFileSync(join(dir, 'page.html'), '<!doctype html><button>Go</button>');
+    const env = { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp };
+    return {
+      temp,
+      at: (n) => join(temp, n),
+      drive: (...a) => spawnSync(process.execPath, [join(here, 'drive.mjs'), ...a], { encoding: 'utf8', env, timeout: 120000 }),
+      folder: (n, hours) => { const p = join(temp, n); mkdirSync(join(p, 'Default'), { recursive: true }); writeFileSync(join(p, 'Default', 'Cookies'), 'signed in'); age(p, hours); return p; },
+      open(s) { const r = this.drive('open', join(dir, 'page.html'), '--session', join(dir, s)); assert.equal(r.status, 0, r.stdout + r.stderr); },
+      close(s) { this.drive('close', '--session', join(dir, s)); },
+    };
+  };
+  const gone = async (p) => { for (let i = 0; i < 300 && existsSync(p); i++) await new Promise((r) => setTimeout(r, 100)); return !existsSync(p); };
+  after(() => dropTemp(dir));
+
+  test('an old unused one goes; one that is recent, open in a browser, a link or named otherwise stays', async () => {
+    const t = setup('sweep');
+    t.open('live');
+    try {
+      const live = t.at(readdirSync(t.temp).find((f) => f.startsWith('hc-drive-')));
+      const outside = join(dir, 'outside');
+      mkdirSync(outside);
+      writeFileSync(join(outside, 'kept.txt'), 'kept');
+      const old = t.folder('hc-drive-Old000', 25);
+      symlinkSync(outside, join(old, 'link'), 'junction');
+      // What a killed browser leaves: a lock nobody holds, or one naming a process that has ended.
+      if (process.platform === 'win32') writeFileSync(join(old, 'lockfile'), '');
+      else symlinkSync(`host-${spawnSync(process.execPath, ['-e', '']).pid}`, join(old, 'SingletonLock'));
+      age(old, 25);
+      t.folder('hc-drive-New000', 20);
+      for (const n of ['hc-drive-notes', 'hc-drive-Old0001', 'hc-drive-Old-00', 'my-hc-drive-Old000', 'hc-test-Old000']) t.folder(n, 999);
+      writeFileSync(t.at('hc-drive-File00'), '');
+      symlinkSync(outside, t.at('hc-drive-Link00'), 'junction');
+      for (const n of ['hc-drive-File00', 'hc-drive-Link00']) age(t.at(n), 999);
+      age(outside, 999);
+      const before = readdirSync(t.temp).filter((n) => n.includes('hc-') && n !== 'hc-drive-Old000'); // browsers drop files of their own here
+
+      t.open('next');
+      try {
+        assert.ok(await gone(old), 'open never cleared the old folder');
+        // open's sweep runs on by itself; this one is waited for, so nothing below is judged too early. Again until the
+        // live folder looked old throughout: its browser can touch it, and then its age protects it, not the lock.
+        const looksOld = () => !existsSync(live) || Date.now() - lstatSync(live).mtimeMs > 48 * HOUR;
+        let judged = false;
+        for (let i = 0; i < 20 && !judged; i++) { age(live, 999); assert.equal(t.drive('__sweep').status, 0); judged = looksOld(); }
+        assert.ok(judged, 'the live folder never looked old for a whole sweep');
+        const left = readdirSync(t.temp);
+        assert.deepEqual(before.filter((n) => !left.includes(n)), []);
+        assert.ok(existsSync(join(live, 'Local State')));
+        assert.equal(read(join(outside, 'kept.txt')), 'kept');
+        const look = t.drive('look', '--session', join(dir, 'live'));
+        assert.match(look.stdout, /"Go"/, look.stderr);
+      } finally { t.close('next'); }
+    } finally { t.close('live'); }
+  });
+
+  test('one that cannot be removed fails neither open nor the removal of the others', async () => {
+    const t = setup('stuck');
+    const stuck = t.folder('hc-drive-000000', 999), other = t.folder('hc-drive-zzzzzz', 999);
+    // Windows can't remove a process's working folder; elsewhere a folder without write permission keeps its files.
+    const holder = process.platform === 'win32' ? spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { cwd: join(stuck, 'Default'), stdio: ['ignore', 'pipe', 'ignore'] }) : null;
+    if (holder) await new Promise((r) => holder.stdout.once('data', r)); else chmodSync(join(stuck, 'Default'), 0o500);
+    try {
+      t.open('beside');
+      try {
+        assert.ok(await gone(other), 'the folder after the stuck one was not cleared');
+        age(stuck, 999);
+        const r = t.drive('__sweep');
+        assert.deepEqual([r.status, r.stderr], [0, '']);
+        assert.ok(existsSync(stuck), 'the folder was meant to be impossible to remove');
+      } finally { t.close('beside'); }
+    } finally {
+      if (holder) { holder.kill(); await new Promise((r) => (holder.exitCode ?? holder.signalCode) === null ? holder.once('exit', r) : r()); } else chmodSync(join(stuck, 'Default'), 0o700);
+    }
   });
 });
 
