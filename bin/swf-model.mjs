@@ -2,9 +2,9 @@
 // The only script that starts `claude` (decision 5 of issue #16; test/swf-model.test.mjs enforces it). Only `check`
 // and `run` are exported: both pass the sign-in gate, and `run` carries the cap and the usage log.
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { exitTable, isMain, toolCommand } from './swf-cli.mjs';
 import { configPath, readConfig, usageLogPath } from './swf-config.mjs';
@@ -234,10 +234,12 @@ const tokensOf = (usage = {}) => ({
 function callModel({ prompt, system, model, env, timeout = CALL_TIMEOUT_MS }) {
   const [cmd, prefix] = claudeCommand(env);
   const done = (r) => ({ ...r, cmd });
+  // Outside any repo, so no project files load, and empty, so there is nothing to scan.
+  const cwd = mkdtempSync(join(tmpdir(), 'swf-model-'));
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(cmd, [...prefix, ...callArgs(model, system)], { env, cwd: tmpdir(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawn(cmd, [...prefix, ...callArgs(model, system)], { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (error) {
       resolve(done(classifyCall({ error })));
       return;
@@ -260,6 +262,12 @@ function callModel({ prompt, system, model, env, timeout = CALL_TIMEOUT_MS }) {
       resolve(done(classifyCall({ error: spawnError, status, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') })));
     });
     child.stdin.end(prompt);
+  }).finally(() => {
+    try {
+      rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // An empty folder left behind must not cost the answer.
+    }
   });
 }
 

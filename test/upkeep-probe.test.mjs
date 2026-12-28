@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
