@@ -1,7 +1,7 @@
 // node --test evals/hill-climb/harness.test.mjs      No model calls. Needs Chrome or Edge, and fails without one.
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -17,6 +17,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (p) => readFileSync(p, 'utf8');
 // A browser's crash handler can hold a temp folder a moment after the browser exits; the system clears temp.
 const dropTemp = (dir) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* see above */ } };
+
+// open clears old hc-drive-* folders out of temp, so every driver here gets a temp of its own, never the developer's.
+const ownTemp = mkdtempSync(join(tmpdir(), 'hc-t-'));
+for (const k of ['TEMP', 'TMP', 'TMPDIR']) process.env[k] = ownTemp;
+after(() => dropTemp(ownTemp));
 
 describe('driving a screen', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
@@ -403,6 +408,89 @@ describe('a walk behind a sign-in uses a copy of a signed-in profile', () => {
     const r = spawnSync(process.execPath, [join(here, 'drive.mjs'), 'signin', join(dir, 'new'), 'https://example.com/'], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
     assert.equal(r.status, 1);
     assert.match(r.stderr, /a person at a terminal/);
+  });
+});
+
+describe('open clears out the folders killed drivers left in temp', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hc-test-'));
+  const HOUR = 60 * 60 * 1000;
+  const age = (p, hours) => { const t = new Date(Date.now() - hours * HOUR); lutimesSync(p, t, t); };
+  const setup = (name) => {
+    const temp = join(dir, name);
+    mkdirSync(temp);
+    writeFileSync(join(dir, 'page.html'), '<!doctype html><button>Go</button>');
+    const env = { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp };
+    return {
+      temp,
+      at: (n) => join(temp, n),
+      drive: (...a) => spawnSync(process.execPath, [join(here, 'drive.mjs'), ...a], { encoding: 'utf8', env, timeout: 120000 }),
+      folder: (n, hours) => { const p = join(temp, n); mkdirSync(join(p, 'Default'), { recursive: true }); writeFileSync(join(p, 'Default', 'Cookies'), 'signed in'); age(p, hours); return p; },
+      open(s) { const r = this.drive('open', join(dir, 'page.html'), '--session', join(dir, s)); assert.equal(r.status, 0, r.stdout + r.stderr); },
+      close(s) { this.drive('close', '--session', join(dir, s)); },
+    };
+  };
+  const gone = async (p) => { for (let i = 0; i < 300 && existsSync(p); i++) await new Promise((r) => setTimeout(r, 100)); return !existsSync(p); };
+  after(() => dropTemp(dir));
+
+  test('an old unused one goes; one that is recent, open in a browser, a link or named otherwise stays', async () => {
+    const t = setup('sweep');
+    t.open('live');
+    try {
+      const live = t.at(readdirSync(t.temp).find((f) => f.startsWith('hc-drive-')));
+      const outside = join(dir, 'outside');
+      mkdirSync(outside);
+      writeFileSync(join(outside, 'kept.txt'), 'kept');
+      const old = t.folder('hc-drive-Old000', 25);
+      symlinkSync(outside, join(old, 'link'), 'junction');
+      // What a killed browser leaves: a lock nobody holds, or one naming a process that has ended.
+      if (process.platform === 'win32') writeFileSync(join(old, 'lockfile'), '');
+      else symlinkSync(`host-${spawnSync(process.execPath, ['-e', '']).pid}`, join(old, 'SingletonLock'));
+      age(old, 25);
+      t.folder('hc-drive-New000', 20);
+      for (const n of ['hc-drive-notes', 'hc-drive-Old0001', 'hc-drive-Old-00', 'my-hc-drive-Old000', 'hc-test-Old000']) t.folder(n, 999);
+      writeFileSync(t.at('hc-drive-File00'), '');
+      symlinkSync(outside, t.at('hc-drive-Link00'), 'junction');
+      for (const n of ['hc-drive-File00', 'hc-drive-Link00']) age(t.at(n), 999);
+      age(outside, 999);
+      const before = readdirSync(t.temp).filter((n) => n.includes('hc-') && n !== 'hc-drive-Old000'); // browsers drop files of their own here
+
+      t.open('next');
+      try {
+        assert.ok(await gone(old), 'open never cleared the old folder');
+        // open's sweep runs on by itself; this one is waited for, so nothing below is judged too early. Again until the
+        // live folder looked old throughout: its browser can touch it, and then its age protects it, not the lock.
+        const looksOld = () => !existsSync(live) || Date.now() - lstatSync(live).mtimeMs > 48 * HOUR;
+        let judged = false;
+        for (let i = 0; i < 20 && !judged; i++) { age(live, 999); assert.equal(t.drive('__sweep').status, 0); judged = looksOld(); }
+        assert.ok(judged, 'the live folder never looked old for a whole sweep');
+        const left = readdirSync(t.temp);
+        assert.deepEqual(before.filter((n) => !left.includes(n)), []);
+        assert.ok(existsSync(join(live, 'Local State')));
+        assert.equal(read(join(outside, 'kept.txt')), 'kept');
+        const look = t.drive('look', '--session', join(dir, 'live'));
+        assert.match(look.stdout, /"Go"/, look.stderr);
+      } finally { t.close('next'); }
+    } finally { t.close('live'); }
+  });
+
+  test('one that cannot be removed fails neither open nor the removal of the others', async () => {
+    const t = setup('stuck');
+    const stuck = t.folder('hc-drive-000000', 999), other = t.folder('hc-drive-zzzzzz', 999);
+    // Windows can't remove a process's working folder; elsewhere a folder without write permission keeps its files.
+    const holder = process.platform === 'win32' ? spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { cwd: join(stuck, 'Default'), stdio: ['ignore', 'pipe', 'ignore'] }) : null;
+    if (holder) await new Promise((r) => holder.stdout.once('data', r)); else chmodSync(join(stuck, 'Default'), 0o500);
+    try {
+      t.open('beside');
+      try {
+        assert.ok(await gone(other), 'the folder after the stuck one was not cleared');
+        age(stuck, 999);
+        const r = t.drive('__sweep');
+        assert.deepEqual([r.status, r.stderr], [0, '']);
+        assert.ok(existsSync(stuck), 'the folder was meant to be impossible to remove');
+      } finally { t.close('beside'); }
+    } finally {
+      if (holder) { holder.kill(); await new Promise((r) => (holder.exitCode ?? holder.signalCode) === null ? holder.once('exit', r) : r()); } else chmodSync(join(stuck, 'Default'), 0o700);
+    }
   });
 });
 
