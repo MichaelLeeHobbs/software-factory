@@ -15,6 +15,8 @@ A card request that survives also decides the PR: it closes the card only once t
 
 What else survives goes on that follow-up card: assign it to the human, name the closing card and PR in its description, and link the two (say so if the link fails). Nothing left: say that. Every leftover ends fixed, on that card, or, for a card request, on its own card left open with a comment saying what is left. A comment on a closing card, "for the next change" or "noted in the PR" is not an owner; nobody reads those again. Parked ideas are the one exception, since they aren't work that has to happen.
 
+Cards you hand to a general or scoped manager to start go in one message naming them all. Once it is delivered, the manager asks the human for the go, so your report doesn't: list the cards as usual and say they went to the manager.
+
 ## A step that waits on a condition
 
 "The flag stays off until security signs off APP-12", "turn the job on after the backfill runs", "enable it once the partner confirms": the step is rightly deferred, and nobody owns it. It gets a card of its own, apart from the one follow-up:

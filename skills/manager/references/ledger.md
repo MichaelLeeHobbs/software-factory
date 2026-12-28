@@ -24,6 +24,8 @@ type: general
 | - dashboard-timeout | reports | - | | claude | pr | held | | 11:25 | dashboard times out on 90 days; done: loads under 2 s; start in the human's next turn |
 | - flaky-login-test | app | [flaky-login-test](#local_…) | | claude | doc | running | | 11:10 | child, not a card; corrections 3 (2026-12-05T21:40:03.551Z, 2026-12-06T16:48:09Z in local_0a1b2c…, 2026-12-06T17:02:41.118Z) to 2026-12-06T17:02:41.118Z, offered; from 2026-12-05/acme-rebuild |
 | - postmortem: flaky-login-test | - | | | human | doc | blocked | | 11:12 | decision 3; about [flaky-login-test](#local_…); corrected 2026-12-05T21:40:03.551Z, 2026-12-06T16:48:09Z in local_0a1b2c…, 2026-12-06T17:02:41.118Z |
+| APP-1020 Import retry limit | app | - | | human | pr | held | | 11:40 | decision 4; handed over by import-triage |
+| APP-1021 Import error text | app | - | | human | pr | held | | 11:40 | decision 4; handed over by import-triage |
 | APP-1002 Vendor feed format | app | [app-1002](#local_…) | | outside | doc | waiting outside | | 11:20 | vendor support ticket; answer expected 2026-12-09 |
 | APP-1010 Add export button | app | [app-1010](#local_…) | | claude | pr | queued | | 11:30 | queue 1 |
 
@@ -49,6 +51,7 @@ told 11:30
 1. APP-1003 and APP-1004 change the same screen: which runs first? a. APP-1003, b. APP-1004. My pick: a, APP-1004 reads its new field. Unblocks both runs. [ask a7f3c1 choice a,b v1]
 2. APP-1001: keep the card? yes or no. My pick: no, the jobs stopped running in October. Unblocks the APP-1001 triage. [ask 9e02bd yesno yes,no v1]
 3. [flaky-login-test](#local_…) needed 3 corrections: run a session postmortem on it? yes or no. My pick: yes, all three were about the same missed limit. [ask 77d0aa chat v1]
+4. [import-triage](#local_…) handed over APP-1020 Import retry limit and APP-1021 Import error text: start them? a. both, b. APP-1020 only, c. neither. My pick: a, they touch different files. [ask 5be210 chat v1]
 
 ## Corrections
 
@@ -105,7 +108,7 @@ Every row carries both, set when the child starts and kept current in the same w
 | `human` | It waits on the human. Notes start with what they owe: `decision <n>`, `answer in child: <topic>`, `merge`, `merge typed in child`, `click card`, `sign-in` or `prod approval`. |
 | `outside` | It waits on someone outside the factory (a vendor, another team, a customer) and can't move for hours or days. Notes start with who and when an answer is expected. It needs no check-in (runs.md section 4); one past its date goes in the next digest. |
 
-"Anything need me?" is the rows where Who is `human` and Notes hold no `snoozed`, and nothing else. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
+"Anything need me?" is the rows where Who is `human` and Notes hold no `snoozed`, and nothing else; rows naming the same `decision <n>` are one ask. A `human` row with no reason in Notes is a ledger error: find the reason or set it back to `claude`.
 
 - A question waits in the child or under Decisions pending, the run is green and its merge needs the human's yes, or it needs a sign-in or approval: `human`.
 - The answer is relayed, the brief answers the question, or the merge is done: `claude`.
@@ -137,7 +140,7 @@ A card that ends in a decision and then a build (triage, then run-plan) gets a n
 | State | Means |
 |---|---|
 | `proposed` | Offered as a session card in a turn the human didn't start (runs.md section 4); becomes `running` once they click it. Who is `human`. |
-| `held` | Work that turned up in a turn the human didn't start and that a card can't carry (runs.md section 4); no session yet. Notes hold the brief; you start or offer it in the human's next turn. Who is `claude`. |
+| `held` | Work that turned up in a turn the human didn't start and that a card can't carry (runs.md section 4); no session yet. Notes hold the brief; you start or offer it in the human's next turn. Who is `claude`. A card another session handed you that needs the human's go is `held` too, but who `human`, Notes `decision <n>`: an open ask until they answer. |
 | `parked` | Started in the human's turn but held at the gate until you send `Go` (runs.md section 1). Who is `claude`. |
 | `queued` | Started in the human's turn but held at the gate for room on the machine until you send `Go` (runs.md, Room on the machine); listed under **Queue**, in order. Who is `claude`. |
 | `running` | Started, no verified report waiting on anyone. Who is `claude`. |
