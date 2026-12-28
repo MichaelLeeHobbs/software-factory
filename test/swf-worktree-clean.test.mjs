@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -57,6 +58,130 @@ test('a folder named disposable in the config is disposable', () => {
   const config = join(dir, 'cfg.json');
   writeFileSync(config, JSON.stringify({ maintenance: { disposableIgnored: ['tmp/'] } }));
   assert.equal(run([wt], { ...process.env, SWF_CONFIG: config }).code, 0);
+});
+
+const putMain = (rel, text = 'x\n') => {
+  mkdirSync(dirname(join(repo, rel)), { recursive: true });
+  writeFileSync(join(repo, rel), text);
+};
+
+test('an ignored file or folder that is an exact copy of the main checkout\'s does not keep the worktree', () => {
+  for (const place of [put, putMain]) {
+    place('tmp/.env', 'KEY=1\n');
+    place('tmp/deep/big.bin', 'a'.repeat(3 * 1024 * 1024));
+    place('.idea/empty', '');
+  }
+  const r = run([wt]);
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.deepEqual(r.json.copies.sort(), ['.idea/', 'tmp/']);
+  assert.deepEqual(r.json.otherIgnored, []);
+});
+
+test('one differing byte, an extra byte, or no such file in the main checkout keeps the worktree', () => {
+  const big = 'a'.repeat(3 * 1024 * 1024);
+  const cases = [
+    [`${big}b`, `${big}c`],
+    ['KEY=1\n', 'KEY=1\n\n'],
+    ['KEY=1\n', null],
+  ];
+  for (const [mine, theirs] of cases) {
+    put('tmp/.env', mine);
+    if (theirs === null) rmSync(join(repo, 'tmp'), { recursive: true });
+    else putMain('tmp/.env', theirs);
+    const r = run([wt]);
+    assert.equal(r.code, 2);
+    assert.deepEqual(r.json.otherIgnored, ['tmp/']);
+    assert.deepEqual(r.json.copies, []);
+  }
+});
+
+test('a copied file beside one that is not keeps the folder', () => {
+  for (const place of [put, putMain]) place('tmp/.env');
+  put('tmp/notes.md');
+  assert.deepEqual(run([wt]).json.otherIgnored, ['tmp/']);
+});
+
+test('a link on either side is no copy, and neither is a file the main checkout reaches inside a linked worktree', () => {
+  const outside = join(dir, 'outside');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'a.txt'), 'x\n');
+  put('tmp/sub/a.txt');
+  mkdirSync(join(repo, 'tmp'));
+  symlinkSync(outside, join(repo, 'tmp', 'sub'), 'junction');
+  assert.deepEqual(run([wt]).json.otherIgnored, ['tmp/'], 'the main side is a link');
+  rmSync(join(repo, 'tmp'), { recursive: true });
+  rmSync(join(wt, 'tmp'), { recursive: true });
+
+  putMain('tmp/sub/a.txt');
+  mkdirSync(join(wt, 'tmp'));
+  symlinkSync(outside, join(wt, 'tmp', 'sub'), 'junction');
+  assert.deepEqual(run([wt]).json.otherIgnored, ['tmp/'], 'the worktree side is a link');
+
+  const nested = join(repo, 'tmp', 'nested');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'nested', nested);
+  mkdirSync(join(nested, 'tmp', 'nested', 'tmp'), { recursive: true });
+  writeFileSync(join(nested, 'tmp', 'nested', 'tmp', 'only.txt'), 'the only copy\n');
+  writeFileSync(join(nested, 'tmp', 'only.txt'), 'the only copy\n');
+  writeFileSync(join(repo, 'tmp', 'only.txt'), 'the only copy\n');
+  assert.deepEqual(run([nested]).json.otherIgnored, ['tmp/'], 'the "main checkout" file is the worktree\'s own');
+});
+
+// Windows has no mode that stops its owner reading a file, so a real icacls denies it to everyone.
+const lock = (file) => {
+  if (process.platform !== 'win32') return chmodSync(file, 0);
+  const r = spawnSync('icacls', [file, '/deny', '*S-1-1-0:(RD)'], { encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+};
+
+test('a file that cannot be read on either side is no copy, and the item says so when it is in the worktree', { skip: process.getuid?.() === 0 ? 'root reads everything' : false }, () => {
+  for (const place of [put, putMain]) place('tmp/.env');
+  lock(join(repo, 'tmp', '.env'));
+  const main = run(['--item', wt]);
+  assert.equal(main.code, 2);
+  assert.deepEqual(main.json.otherIgnored, ['tmp/']);
+  assert.match(main.json.item, /\(files [0-9a-f]{16}\)$/);
+  rmSync(join(repo, 'tmp'), { recursive: true });
+  putMain('tmp/.env');
+  lock(join(wt, 'tmp', '.env'));
+  const mine = run(['--item', wt]);
+  assert.deepEqual(mine.json.otherIgnored, ['tmp/']);
+  assert.match(mine.json.item, /remove would delete tmp\/ \(1 file\) \(can't be removed unattended: tmp\/ can't be read \(E[A-Z]+\)\)$/);
+});
+
+test('the main checkout is never judged a copy of itself', () => {
+  putMain('tmp/notes.md');
+  assert.deepEqual(run([repo]).json.otherIgnored, ['tmp/']);
+});
+
+test('--item names every file it asks about, with an id that any new or changed file changes', () => {
+  put('tmp/a.txt');
+  put('tmp/b/c.txt');
+  put('.idea/x');
+  const item = () => run(['--item', wt]).json.item;
+  const first = item();
+  const id = /^- \[worktrees: ignored files wt\/linked\] remove would delete \.idea\/ \(1 file\), tmp\/ \(2 files\); "do" deletes them with the worktree \(files ([0-9a-f]{16})\)$/.exec(first)?.[1];
+  assert.ok(id, first);
+  assert.equal(item(), first);
+  put('tmp/a.txt', 'y\n');
+  assert.notEqual(item(), first);
+  put('tmp/a.txt');
+  assert.equal(item(), first, 'the same bytes give the same id, whatever the date');
+  put('tmp/new.txt');
+  assert.doesNotMatch(item(), new RegExp(id));
+});
+
+test('--item gives no id when it cannot show or record every file, and no item when something else keeps the worktree', () => {
+  put('tmp/.git', 'gitdir: elsewhere\n');
+  assert.match(run(['--item', wt]).json.item, /\(can't be removed unattended: tmp is another git checkout\)$/);
+  rmSync(join(wt, 'tmp'), { recursive: true });
+  mkdirSync(join(wt, 'tmp'));
+  symlinkSync(dir, join(wt, 'tmp', 'out'), 'junction');
+  assert.match(run(['--item', wt]).json.item, /tmp\/ \(can't be removed unattended: tmp\/out is a link or not a regular file\)$/);
+  rmSync(join(wt, 'tmp'), { recursive: true });
+  for (let i = 0; i < 11; i++) put(`p${i}/.idea/x`);
+  assert.match(run(['--item', wt]).json.item, /p8\/\.idea\/ and 1 more \(can't be removed unattended: more than 10 paths\)$/);
+  put('new.txt');
+  assert.equal(run(['--item', wt]).json.item, null);
 });
 
 test('an ignored link to a folder that exists counts as that folder', () => {
