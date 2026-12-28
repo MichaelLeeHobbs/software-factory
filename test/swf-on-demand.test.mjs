@@ -73,7 +73,7 @@ test('repo-config: a plugin install, a .gitignore edit or an append to it', () =
 
 test("lessons: an edit to a skill's text, a context file, a repo's rules or a memory file, never a product doc or a skill's script", () => {
   const edited = (file_path, id) => rulesIn(run('Edit', { file_path }, { session_id: id })).join();
-  const steering = ['D:\\src\\app\\.claude\\skills\\ship\\SKILL.md', 'D:/src/app/skills/ship/references/steps.md', 'CLAUDE.md', 'D:/src/app/AGENTS.md', 'D:/src/app/.claude/rules/api.md', 'C:/Users/me/.claude/projects/D--src-app/memory/release.md', 'C:/Users/me/.claude-02/projects/D--src-app/memory/MEMORY.md'];
+  const steering = ['D:\\src\\app\\.claude\\skills\\ship\\SKILL.md', 'D:/src/app/skills/ship/references/steps.md', 'CLAUDE.md', 'D:/src/app/AGENTS.md', 'D:/src/app/.claude/rules/api.md', 'D:/src/app/.claude/agents/builder.md', 'D:/src/app/.claude/commands/ship.md', 'D:/src/app/.claude/agent-memory/builder/MEMORY.md', 'C:/Users/me/.claude/projects/D--src-app/memory/release.md', 'C:/Users/me/.claude-02/projects/D--src-app/memory/MEMORY.md'];
   assert.deepEqual(steering.filter((p, i) => edited(p, `l${i}`) !== 'lessons'), []);
   const other = ['D:/src/app/docs/skills.md', 'D:/src/app/README.md', 'D:/src/app/docs/memory/heap.md', 'D:/src/app/skills/ship/run.mjs'];
   assert.deepEqual(other.filter((p, i) => edited(p, `o${i}`)), []);

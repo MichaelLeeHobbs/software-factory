@@ -8,7 +8,7 @@ A lesson a tool can enforce is a check first (rules.md, "Corrections become chec
 | --- | --- |
 | A fact about the product | The repo's docs, in the same change |
 | A better way to do a job | The skill's own repo, by pull request |
-| True in every repo | A proposal for swf |
-| A personal preference | Private, unless the human says to share it |
+| True in every repo, whoever owns it | A proposal for swf |
+| A personal preference, or a note on this machine or current work | Private, unless the human says to share it |
 
-**Replace, don't add.** A lesson changes a skill only where the skill was wrong or missing a step: rewrite that line instead of adding another. The reason goes in the pull request, and stays in the skill only if it passes the test in rules.md, "Comments defend, they don't describe".
+**Replace, don't add.** A lesson changes a skill only where the skill was wrong (rewrite that line, never add another beside it) or missed a step (add the step, nothing else). The reason goes in the pull request, and stays in the skill only if it passes the test in rules.md, "Comments defend, they don't describe".

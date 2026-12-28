@@ -4,7 +4,7 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-- **A lesson goes where the people who need it will read it, and replaces the line it corrects** (part of #475). A new on-demand rule, `lessons`, reaches an agent when it edits a skill, a `CLAUDE.md` or `AGENTS.md`, a repo's `.claude/rules/` or a memory file. It says where each kind of lesson goes (the repo's docs, the skill's own repo, a proposal for swf, or private), and to rewrite the line that was wrong instead of adding one, with the reason in the pull request. `/swf:session-postmortem` and the nightly overreach step place their proposals by it. The always-loaded rules don't grow.
+- **A lesson goes where the people who need it will read it, and replaces the line it corrects** (part of #475). A new on-demand rule, `lessons`, reaches an agent when it edits a skill, a `CLAUDE.md` or `AGENTS.md`, a repo's `.claude/rules/` or a memory file. It says where each kind of lesson goes (the repo's docs, the skill's own repo, a proposal for swf, or private), and to rewrite the line that was wrong instead of adding one, with the reason in the pull request. `/swf:session-postmortem` and the nightly overreach and token steps place their proposals by it, and `/swf:sweep-sessions` no longer turns your personal preferences into a repo's skill. The always-loaded rules don't grow.
 
 By hand: nothing.
 

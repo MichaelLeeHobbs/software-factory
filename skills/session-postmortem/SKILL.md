@@ -71,7 +71,7 @@ The human's theory is one candidate. Name at least one rival, and the evidence t
 
 Propose a fix only when the cause was **costly** (lost work, something wrong shipped or published, hours of the human's time) or **seen again** in step 6, an earlier correction included. Otherwise record it as "seen once", for the next postmortem to find. When nothing in the factory would have changed the run, propose nothing and say so.
 
-Prefer a tool or a check to prose ("Corrections become checks" in `~/.claude/swf/rules.md`). Place each lesson by `~/.claude/swf/on-demand/lessons.md`, and rewrite the line that failed instead of adding one. One already saved somewhere narrower than the problem, such as one project's memory, moves to where everyone affected reads it. Re-read the text at the base branch's current commit first: a line already fixed is reported as fixed, not proposed. Each proposal has:
+Prefer a tool or a check to prose ("Corrections become checks" in `~/.claude/swf/rules.md`). Place and word each lesson by `~/.claude/swf/on-demand/lessons.md`. One already saved somewhere narrower than the problem, such as one project's memory, moves to where everyone affected reads it. Re-read the text at the base branch's current commit first: a line already fixed is reported as fixed, not proposed. Each proposal has:
 
 - the exact file and section, and who owns it
 - the current text, at that commit

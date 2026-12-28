@@ -53,7 +53,7 @@ At most 5 recommendations, ranked by dollars saved. Each names:
 - a rough saving per day or per run;
 - who would do it: a skill edit, a lint rule, a repo change, or the human's habit.
 
-Prefer a check or a script over a prose rule ("corrections become checks, not prose"). Read the last 3 reports first; where a recommendation repeats one that hasn't been acted on, say so instead of restating it.
+Prefer a check or a script over a prose rule ("corrections become checks, not prose"), and place any prose by `~/.claude/swf/on-demand/lessons.md`. Read the last 3 reports first; where a recommendation repeats one that hasn't been acted on, say so instead of restating it.
 
 ## 5. Write it down
 
