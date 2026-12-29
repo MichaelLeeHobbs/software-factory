@@ -5,18 +5,22 @@
 // first (the link alone, never its target), then git removes the worktree, and a folder git leaves behind is deleted
 // here only when it holds nothing that wasn't there before git ran.
 //
-//   node swf-worktree-remove.mjs [--builder] <repo> <worktree>
+//   node swf-worktree-remove.mjs [--builder | --answered] <repo> <worktree>
 //
 // Only a worktree inside <repo>/.claude/worktrees/ that git lists unlocked, and that swf-worktree-clean passes, is
 // touched. --builder is for a builder agent's worktree (issue #223): its untracked and ignored files are scratch and go
-// with it, so only a tracked change keeps it; work inside a submodule shows as one. Prints JSON. Exit 0: removed. Exit 2: kept, `reason`
+// with it, so only a tracked change keeps it; work inside a submodule shows as one. --answered also removes a worktree
+// that only other ignored files keep, when the human answered "do" to its item (swf-worktree-clean --item) and those
+// files are still exactly the ones that item showed (#477). Prints JSON; `because` is "copies" or "answered" when
+// that is what let it go. Exit 0: removed. Exit 2: kept, `reason`
 // says why. Exit 1: it couldn't check. Exit 64: bad arguments.
-import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { exitTable, isMain } from './swf-cli.mjs';
-import { configPath, readConfig } from './swf-config.mjs';
-import { CleanError, worktreeClean } from './swf-worktree-clean.mjs';
+import { configPath, maintenanceHome, readConfig } from './swf-config.mjs';
+import { filesMarkOf, keyOf, readFeedback } from './swf-open-items.mjs';
+import { CleanError, firstLine, itemLabel, listWorktrees, onlyIgnoredKeeps, runGit, worktreeClean } from './swf-worktree-clean.mjs';
+import { recordFiles, walk } from './swf-worktree-files.mjs';
 import { isInside, longPath, norm } from './swf-worktree-owners.mjs';
 
 export const EXIT = exitTable({ ok: 0, failed: 1, kept: 2, usage: 64 });
@@ -24,31 +28,8 @@ export const EXIT_KEPT = EXIT.kept;
 
 export class RemoveError extends Error {}
 
-const run = (args, timeout = 60000) => spawnSync('git', args, { encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
-const firstLine = (r) => (r.error?.message ?? r.stderr ?? '').trim().split('\n')[0];
 
-const gitRemove = (repo, wt, { force = false } = {}) => run(['-C', repo, 'worktree', 'remove', ...(force ? ['--force'] : []), wt], 10 * 60000);
-
-export function listWorktrees(repo) {
-  const r = run(['-C', repo, 'worktree', 'list', '--porcelain']);
-  if (r.error || r.status !== 0) throw new RemoveError(`git worktree list failed in ${repo}: ${firstLine(r)}`);
-  const list = [];
-  for (const field of r.stdout.split(/\r?\n/)) {
-    if (field.startsWith('worktree ')) list.push({ path: field.slice(9), locked: false });
-    else if (field === 'locked' || field.startsWith('locked ')) list.at(-1).locked = true;
-  }
-  return list;
-}
-
-// Never follows a link: readdir reports a junction, a symlink and a WSL symlink as links on Windows.
-export function walk(dir, visit, rel = '') {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const path = rel ? `${rel}/${e.name}` : e.name;
-    const link = e.isSymbolicLink();
-    visit(path, link);
-    if (e.isDirectory() && !link) walk(join(dir, e.name), visit, path);
-  }
-}
+const gitRemove = (repo, wt, { force = false } = {}) => runGit(['-C', repo, 'worktree', 'remove', ...(force ? ['--force'] : []), wt], 10 * 60000);
 
 // Removes the link itself. Windows needs rmdir for a directory symlink that unlink refuses; rmdir on a link never
 // touches its target.
@@ -83,7 +64,19 @@ export function removeTree(dir) {
 
 const kept = (worktree, reason, more = {}) => ({ worktree, removed: false, reason, ...more });
 
-export function removeWorktree(repo, wt, { builder = false, extra = [], remove = gitRemove, finish = removeTree } = {}) {
+// Why the human's answer doesn't cover what is in the worktree now, or null when it does.
+function answerProblem(feedback, main, worktree, clean) {
+  const answer = feedback[keyOf(itemLabel(main, worktree))];
+  if (answer?.verdict !== 'do') return 'no "do" is on record for it';
+  const shown = filesMarkOf(answer.was);
+  if (!shown) return 'its "do" was answered before its files were recorded';
+  const now = recordFiles(worktree, clean.otherIgnored);
+  if (!now.id) return `its files can't be checked: ${now.problem}`;
+  return now.id === shown ? null : 'its files are not the ones shown when "do" was answered';
+}
+
+// `feedback` is the human's answers, given only when the caller may act on one.
+export function removeWorktree(repo, wt, { builder = false, feedback = null, extra = [], remove = gitRemove, finish = removeTree } = {}) {
   const list = listWorktrees(repo);
   const given = norm(longPath(wt));
   const entry = list.find((w) => norm(longPath(w.path)) === given);
@@ -97,14 +90,20 @@ export function removeWorktree(repo, wt, { builder = false, extra = [], remove =
 
   let clean;
   try {
-    clean = worktreeClean(worktree, { extra });
+    clean = worktreeClean(worktree, { extra, compare: !builder });
   } catch (e) {
     if (e instanceof CleanError) throw new RemoveError(e.message);
     throw e;
   }
-  if (builder ? clean.changes.length : !clean.clean) return kept(worktree, 'not clean', { clean });
+  let because = clean.copies.length ? 'copies' : null;
+  if (builder ? clean.changes.length : !clean.clean) {
+    if (!feedback || !onlyIgnoredKeeps(clean)) return kept(worktree, 'not clean', { clean });
+    const answer = answerProblem(feedback, list[0].path, worktree, clean);
+    if (answer) return kept(worktree, 'not clean', { answer, clean });
+    because = 'answered';
+  }
 
-  const tracked = run(['-C', worktree, 'ls-files', '-z']);
+  const tracked = runGit(['-C', worktree, 'ls-files', '-z']);
   if (tracked.error || tracked.status !== 0) throw new RemoveError(`git ls-files failed in ${worktree}: ${firstLine(tracked)}`);
   const trackedPaths = new Set(tracked.stdout.split('\0').filter(Boolean));
   const before = new Set();
@@ -126,7 +125,7 @@ export function removeWorktree(repo, wt, { builder = false, extra = [], remove =
     return leftBehind(`could not tell whether git still lists it: ${e.message}`);
   }
   if (registered) return kept(worktree, `git refused: ${firstLine(r) || `exit ${r.status}`}`, { unlinked: links.length });
-  if (!existsSync(worktree)) return { worktree, removed: true, how: 'git', unlinked: links.length };
+  if (!existsSync(worktree)) return { worktree, removed: true, how: 'git', because, unlinked: links.length };
 
   if (lstatSync(worktree).isSymbolicLink()) return leftBehind('folder left behind is a link');
   const added = [];
@@ -139,23 +138,24 @@ export function removeWorktree(repo, wt, { builder = false, extra = [], remove =
   } catch (e) {
     return leftBehind(`could not delete the folder git left: ${e.message}`);
   }
-  return { worktree, removed: true, how: 'git left the folder; removed here', unlinked: links.length };
+  return { worktree, removed: true, how: 'git left the folder; removed here', because, unlinked: links.length };
 }
 
 export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s) => process.stderr.write(s + '\n'), env = process.env, opts = {}) {
   const builder = argv[0] === '--builder';
-  const paths = builder ? argv.slice(1) : argv;
+  const answered = argv[0] === '--answered';
+  const paths = builder || answered ? argv.slice(1) : argv;
   if (paths.length !== 2 || paths.some((a) => !a || a.startsWith('--'))) {
-    err('usage: swf-worktree-remove.mjs [--builder] <repo> <worktree>');
+    err('usage: swf-worktree-remove.mjs [--builder | --answered] <repo> <worktree>');
     return EXIT.usage;
   }
   try {
     const extra = readConfig(configPath(env)).maintenance?.disposableIgnored ?? [];
-    const result = removeWorktree(paths[0], paths[1], { builder, extra, ...opts });
+    const result = removeWorktree(paths[0], paths[1], { builder, feedback: answered ? readFeedback(maintenanceHome(env)) : null, extra, ...opts });
     out(JSON.stringify(result, null, 2));
     return result.removed ? EXIT.ok : EXIT.kept;
   } catch (e) {
-    err(e instanceof RemoveError ? e.message : `could not remove: ${e?.message ?? e}`);
+    err(e instanceof RemoveError || e instanceof CleanError ? e.message : `could not remove: ${e?.message ?? e}`);
     return EXIT.failed;
   }
 }

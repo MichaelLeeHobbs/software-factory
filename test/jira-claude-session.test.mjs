@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import { strict as assert } from 'node:assert';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';

@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

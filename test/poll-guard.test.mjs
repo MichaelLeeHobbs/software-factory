@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -49,7 +50,7 @@ test("Bash: a sleep then a read of a background task's output file is a poll", (
   }
 });
 
-const ROOM = 'node ~/.claude/swf/bin/swf-capacity.mjs --repo .';
+const ROOM = 'node ~/.claude/swf/bin/swf-capacity.mjs';
 
 test('a loop or a long sleep around the room check is its own poll, with or without a sleep in the loop', () => {
   for (const command of [
@@ -171,7 +172,8 @@ test('a background poll passes: its exit notifies the session', () => {
 test('a loop around the room check is refused in the background too, once, naming --wait and what to do with an older script', () => {
   const loop = `for i in $(seq 1 60); do ${ROOM} && break; done`;
   const reason = hook(loop, { background: true });
-  assert.match(reason, /swf-capacity\.mjs --repo <repo> --wait <minutes>/);
+  assert.match(reason, /swf-capacity\.mjs --wait <minutes>/);
+  assert.match(reason, /keeping its `--repo`/, 'a wait for a place in a repo must not become a wait on CPU');
   assert.match(reason, /exits 2 .* install script/);
   assert.equal(hook(loop, { background: true }), null, 'the retry passes');
   assert.ok(hook(`${loop}; true`), 'and in the foreground');

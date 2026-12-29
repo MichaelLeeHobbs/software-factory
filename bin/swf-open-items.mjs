@@ -6,7 +6,7 @@
 //
 //   node swf-open-items.mjs --date <YYYY-MM-DD> [--home <dir>] [--carry <label prefix>]... [--dry-run] < items.txt
 //   node swf-open-items.mjs --answer <label>... --verdict <done|wontfix|snooze|do> [--reason <text>]
-//        [--until <YYYY-MM-DD>] [--instruction <text>] [--date <YYYY-MM-DD>] [--home <dir>]
+//        [--until <YYYY-MM-DD>] [--instruction <text>] [--files <id>]... [--date <YYYY-MM-DD>] [--home <dir>]
 //   node swf-open-items.mjs --answers <label prefix>... [--home <dir>]
 //
 // items.txt holds tonight's items as `- [<label>] <explanation>`; other lines are ignored. A label names the thing and
@@ -14,6 +14,9 @@
 // label starts with the prefix even though tonight didn't list them (a step that failed tonight). An explanation that
 // opens with "(worse)" says the thing is clearly worse than when the human answered won't do, and raises it again.
 // --answers prints the answers a step must respect, with what each item said when it was answered.
+// An explanation can end with filesMark, an id of the files it asks about (#477). When that id changes the item is shown
+// in full again and a "do" on it no longer holds. A "do" on such an item needs --files with the id from the report
+// being answered, and is refused when the item has another by now: that report never showed those files.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { exitTable, isMain, localDate, replaceFile } from './swf-cli.mjs';
@@ -26,6 +29,9 @@ export class ItemsError extends Error {}
 const PRUNE_AFTER_DAYS = 30;
 const ITEM = /^\s*-\s*\[([^\]]+)\]\s*(.*)$/;
 export const keyOf = (label) => label.replace(/\s+/g, ' ').trim().toLowerCase();
+
+export const filesMark = (id) => `(files ${id})`;
+export const filesMarkOf = (text) => /\(files ([0-9a-f]{16})\)\s*$/.exec(text ?? '')?.[1] ?? null;
 
 export function parseItems(text) {
   const items = new Map();
@@ -83,6 +89,13 @@ function raisedAgain(answer, date, worse) {
   return null;
 }
 
+function filesChanged(answer, text) {
+  const shown = filesMarkOf(answer.was);
+  if (answer.verdict !== 'do' || shown === filesMarkOf(text)) return null;
+  const said = `you said do ${short(answer.date)}${answer.instruction ? ` ("${answer.instruction}")` : ''}`;
+  return shown ? `${said}, and its files changed since` : `${said}, before its files were recorded`;
+}
+
 export function update(state, items, date, carry = [], feedback = {}) {
   const next = {};
   const answers = {};
@@ -109,7 +122,7 @@ export function update(state, items, date, carry = [], feedback = {}) {
   for (const [key, { label, text: raw }] of items) {
     const answer = feedback[key];
     const text = raw.replace(WORSE, '');
-    const again = answer && raisedAgain(answer, date, WORSE.test(raw));
+    const again = answer && (raisedAgain(answer, date, WORSE.test(raw)) ?? filesChanged(answer, text));
     if (again) {
       const since = answer.verdict === 'done' ? date : answer.since;
       next[key] = { label, since, text };
@@ -118,13 +131,16 @@ export function update(state, items, date, carry = [], feedback = {}) {
     }
     if (answer && hide(key, label, answer)) continue;
     const was = state[key] ?? answer;
-    if (was && was.since <= date) {
+    if (was && was.since <= date && !answer && filesMarkOf(was.text) !== filesMarkOf(text)) {
+      next[key] = { label, since: was.since, text };
+      fresh.push({ label, text: `${text} (${filesMarkOf(was.text) ? 'its files changed' : 'its files are now recorded'}; first raised ${short(was.since)})` });
+    } else if (was && was.since <= date) {
       next[key] = { label, since: was.since, text };
       if (answer) {
         const { goneSince, ...kept } = answer;
         answers[key] = kept;
       }
-      still.push({ label, since: was.since, answer });
+      still.push({ label, since: was.since, answer, files: filesMarkOf(text) });
     } else {
       next[key] = { label, since: date, text };
       fresh.push({ label, text });
@@ -136,7 +152,7 @@ export function update(state, items, date, carry = [], feedback = {}) {
     if (isCarried(key) && answer.verdict !== 'done') {
       if (raisedAgain(answer, date, false)) {
         next[key] = { label: answer.label, since: answer.since, text: answer.was };
-        still.push({ label: answer.label, since: answer.since });
+        still.push({ label: answer.label, since: answer.since, files: filesMarkOf(answer.was) });
       } else if (!hide(key, answer.label, answer)) answers[key] = answer;
       continue;
     }
@@ -150,7 +166,7 @@ export function update(state, items, date, carry = [], feedback = {}) {
     if (next[key] || (feedback[key] && feedback[key].verdict !== 'do')) continue;
     if (isCarried(key)) {
       next[key] = was;
-      still.push({ label: was.label, since: was.since, answer: answers[key], untried: true });
+      still.push({ label: was.label, since: was.since, answer: answers[key], untried: true, files: filesMarkOf(was.text) });
     } else cleared++;
   }
   const oldestFirst = (a, b) => a.since.localeCompare(b.since) || a.label.localeCompare(b.label);
@@ -160,7 +176,7 @@ export function update(state, items, date, carry = [], feedback = {}) {
 }
 
 const doNote = ({ answer, untried }) =>
-  answer ? `: you said do ${short(answer.date)}${answer.instruction ? ` ("${answer.instruction}")` : ''}, ${untried ? 'its step failed tonight' : 'not actionable unattended'}` : '';
+  answer ? `: you said do ${short(answer.date)}${answer.instruction ? ` ("${answer.instruction}")` : ''}, ${untried ? 'its step failed tonight' : filesMarkOf(answer.was) ? 'not carried out tonight' : 'not actionable unattended'}` : '';
 
 // One number runs through both lists, so the human can answer "2 snooze, 5 won't do".
 export function render({ fresh, still, parked, hidden, cleared }) {
@@ -168,7 +184,7 @@ export function render({ fresh, still, parked, hidden, cleared }) {
   const out = ['## For the human'];
   out.push(...(fresh.length ? fresh.map((i) => `${++n}. [${i.label}] ${i.text}`) : ['Nothing new.']));
   out.push('', '## Still open');
-  out.push(...(still.length ? still.map((i) => `${++n}. ${i.label} (since ${short(i.since)})${doNote(i)}`) : ['Nothing.']));
+  out.push(...(still.length ? still.map((i) => `${++n}. ${i.label} (since ${short(i.since)})${i.files ? ` ${filesMark(i.files)}` : ''}${doNote(i)}`) : ['Nothing.']));
   const tail = [];
   if (parked.length) tail.push(`**Parked:** ${parked.map((i) => `${i.label} (since ${short(i.since)})`).join('; ')}`);
   if (hidden.wontfix) tail.push(`${hidden.wontfix} ask${hidden.wontfix === 1 ? '' : 's'} answered won't do.`);
@@ -179,7 +195,7 @@ export function render({ fresh, still, parked, hidden, cleared }) {
 }
 
 // Records one verdict for every label, or throws and changes nothing when any label is not an item's.
-export function answer({ state, feedback }, labels, { verdict, reason, until, instruction, date }) {
+export function answer({ state, feedback }, labels, { verdict, reason, until, instruction, files = [], date }) {
   const next = { state: { ...state }, feedback: { ...feedback } };
   const unknown = labels.filter((label) => !state[keyOf(label)] && !feedback[keyOf(label)]);
   if (unknown.length) {
@@ -191,6 +207,16 @@ export function answer({ state, feedback }, labels, { verdict, reason, until, in
       return `no open or answered item is labelled "${label}".${near.length ? ` Nearest:\n${near.map((l) => `  ${l}`).join('\n')}` : ''}`;
     });
     throw new ItemsError(`${lines.join('\n')}\nNothing was recorded.`);
+  }
+  if (verdict === 'do') {
+    const now = labels.map((label) => ({ label, text: state[keyOf(label)]?.text ?? feedback[keyOf(label)]?.was }));
+    const unseen = now.filter(({ text }) => filesMarkOf(text) && !files.includes(filesMarkOf(text)));
+    if (unseen.length) {
+      const lines = unseen.map(({ label, text }) => `  [${label}] ${text}`);
+      throw new ItemsError(`a "do" covers only the files the human was shown: pass --files <id> with the id the report they are answering has for the item. When that id is not the one here, show them this and ask again:\n${lines.join('\n')}\nNothing was recorded.`);
+    }
+    const extra = files.filter((id) => !now.some(({ text }) => filesMarkOf(text) === id));
+    if (extra.length) throw new ItemsError(`--files ${extra.join(', ')} is no id of an item being answered.\nNothing was recorded.`);
   }
   for (const label of labels) {
     const key = keyOf(label);
@@ -216,16 +242,16 @@ const describe = (a) =>
 
 const USAGE =
   'usage: swf-open-items.mjs --date YYYY-MM-DD [--home <dir>] [--carry <label prefix>]... [--dry-run] < items.txt\n' +
-  '       swf-open-items.mjs --answer <label>... --verdict <done|wontfix|snooze|do> [--reason <text>] [--until YYYY-MM-DD] [--instruction <text>]\n' +
+  '       swf-open-items.mjs --answer <label>... --verdict <done|wontfix|snooze|do> [--reason <text>] [--until YYYY-MM-DD] [--instruction <text>] [--files <id>]...\n' +
   '       swf-open-items.mjs --answers <label prefix>...';
-const LISTS = new Set(['carry', 'answer', 'answers']);
+const LISTS = new Set(['carry', 'answer', 'answers', 'files']);
 const VALUES = new Set(['date', 'home', 'verdict', 'reason', 'until', 'instruction']);
 const VERDICTS = { done: 'done', wontfix: 'wontfix', wontdo: 'wontfix', snooze: 'snooze', do: 'do' };
 const ANSWER_ONLY = ['verdict', 'reason', 'until', 'instruction'];
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s ?? '') && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 
 function parseArgs(argv) {
-  const opts = { carry: [], answer: [], answers: [], dryRun: false };
+  const opts = { carry: [], answer: [], answers: [], files: [], dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const name = argv[i].startsWith('--') ? argv[i].slice(2) : '';
     if (name === 'dry-run') opts.dryRun = true;
@@ -238,7 +264,7 @@ function parseArgs(argv) {
   }
   if (opts.answer.length && (opts.answers.length || opts.carry.length)) throw new ItemsError(USAGE);
   if (!opts.answer.length) {
-    const stray = ANSWER_ONLY.find((name) => opts[name] !== undefined);
+    const stray = opts.files.length ? 'files' : ANSWER_ONLY.find((name) => opts[name] !== undefined);
     if (stray) throw new ItemsError(`--${stray} goes with --answer <label>.`);
     if (!opts.answers.length && !isDate(opts.date)) throw new ItemsError(USAGE);
     return opts;
@@ -249,6 +275,7 @@ function parseArgs(argv) {
   if (!opts.verdict) throw new ItemsError('--verdict must be done, wontfix, snooze or do.');
   if (opts.until !== undefined && opts.verdict !== 'snooze') throw new ItemsError('--until goes with --verdict snooze.');
   if (opts.instruction !== undefined && opts.verdict !== 'do') throw new ItemsError('--instruction goes with --verdict do.');
+  if (opts.files.length && opts.verdict !== 'do') throw new ItemsError('--files goes with --verdict do.');
   if (opts.until !== undefined && !(isDate(opts.until) && opts.until > opts.date)) throw new ItemsError(`--until ${opts.until} is not a YYYY-MM-DD date after ${opts.date}.`);
   return opts;
 }

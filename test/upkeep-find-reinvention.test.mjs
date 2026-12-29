@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import { spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

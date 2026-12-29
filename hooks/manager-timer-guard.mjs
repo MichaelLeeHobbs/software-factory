@@ -2,7 +2,7 @@
 // while a child is still working, or its ledger has a `running` or `queued` row, and no
 // "Manager check-in" one-shot is due within SHORT_WAIT_MINUTES: the app wakes a parent only
 // once every child is idle, never for a child whose turn failed, and nothing wakes it when
-// the machine has room for a queued start.
+// a queued start's repo is back under its `max parallel`.
 // With none of those, it may not end a turn on a recurring check-in: every other open row moves on a
 // child's message or the human's, which wake the manager without a poll (#254).
 // Any error or missing data lets the turn end: this hook must never trap a session.
@@ -128,7 +128,7 @@ const decide = (input) => {
       : 'no pending check-in timer';
     const reason =
       `Manager timer guard: ${what} and ${timer}. The app wakes you only when every ` +
-      `child is idle, and never when a child's turn fails or the machine has room for a queued start, so that work would sit. Before ending ` +
+      `child is idle, and never when a child's turn fails or a queued start could begin, so that work would sit. Before ending ` +
       `this turn, call CronCreate with recurring: false, a cron 20-30 minutes from now off the :00/:30 marks, ` +
       `and the prompt "${CHECKIN_PROMPT}". Then end the turn.`;
     return { reason, turn };

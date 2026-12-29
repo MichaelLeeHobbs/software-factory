@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -185,6 +186,26 @@ test('one call answers several items, and an unknown label fails loudly and reco
   assert.deepEqual(readState(home), {});
 });
 
+test('a "do" on files takes only the id of the report being answered, and every report shows that id', () => {
+  const [old, now] = ['0123456789abcdef', 'fedcba9876543210'];
+  const files = (id) => `- [worktrees: ignored files app/a] remove would delete tmp/ (files ${id})\n`;
+  const label = 'worktrees: ignored files app/a';
+  night('2026-12-08', files(old));
+  assert.match(night('2026-12-09', files(old)), /1\. worktrees: ignored files app\/a \(since 12-08\) \(files 0123456789abcdef\)$/);
+  night('2026-12-10', files(now));
+  for (const given of [[], ['--files', old]]) {
+    const r = say('--answer', label, '--verdict', 'do', ...given);
+    assert.equal(r.code, 1);
+    assert.match(r.err, /covers only the files the human was shown[\s\S]*\[worktrees: ignored files app\/a\] remove would delete tmp\/ \(files fedcba9876543210\)\nNothing was recorded\./);
+  }
+  const stray = say('--answer', label, '--verdict', 'do', '--files', now, '--files', old);
+  assert.equal(stray.code, 1);
+  assert.match(stray.err, /--files 0123456789abcdef is no id of an item being answered/);
+  assert.deepEqual(readFeedback(home), {});
+  assert.equal(say('--answer', label, '--verdict', 'do', '--files', now).code, 0);
+  assert.equal(Object.values(readFeedback(home))[0].verdict, 'do');
+});
+
 test('an option that does not fit the verdict is refused', () => {
   night('2026-12-08', A);
   for (const [argv, message] of [
@@ -195,6 +216,7 @@ test('an option that does not fit the verdict is refused', () => {
     [['--verdict', 'snooze', '--until', '2026-02-31'], /not a YYYY-MM-DD date after/],
     [['--verdict', 'snooze', '--date', '2026-12-09', '--until', '2026-12-09'], /not a YYYY-MM-DD date after/],
     [['--verdict', 'done', '--carry', 'worktrees:'], /^usage:/],
+    [['--verdict', 'done', '--files', '0123456789abcdef'], /--files goes with --verdict do/],
   ]) {
     const result = say('--answer', 'worktrees: kept app/a', ...argv);
     assert.equal(result.code, 2, argv.join(' '));

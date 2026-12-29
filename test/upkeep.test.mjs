@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -77,10 +78,10 @@ test('the entry count in SKILL.md matches the index rows', () => {
   assert.equal(claimed, rows.length, `SKILL.md says "${m[1]}" but the index has ${rows.length} rows`);
 });
 
-test('upkeep checks the machine has room before each wave and runs heavy steps through the load wrapper (#87)', () => {
+test('upkeep waits for room before each heavy step and runs heavy steps through the load wrapper (#87)', () => {
   const router = readFileSync(join(skill, 'SKILL.md'), 'utf8');
   const r4 = router.slice(router.indexOf('**R4.'), router.indexOf('**R5.'));
-  assert.match(r4, /Right before each wave[^]*swf-capacity\.mjs --repo <repo>/);
+  assert.match(r4, /Before each install, build, test run[^]*swf-capacity\.mjs --wait \d+`/);
   assert.match(r4, new RegExp(`Exit ${EXIT_NO_ROOM} \\(no room`));
   assert.match(r4, /\*\*The load-wrapper line\*\*[^]*swf-load\.mjs run --repo <repo> \[--no-record\] --/);
   const r1 = router.slice(router.indexOf('**R1.'), router.indexOf('**R2.'));

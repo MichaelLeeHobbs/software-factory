@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -72,7 +73,7 @@ function write(root, rel, text) {
   writeFileSync(join(root, rel), text);
 }
 
-const splitName = `${'deep-folder-name/'.repeat(8)}a-path-ustar-splits-into-prefix-and-name.txt`;
+const splitName = `${'deep-folder-name/'.repeat(6)}a-path-ustar-splits-into-prefix-and-name.txt`;
 const paxName = `pax/${'n'.repeat(110)}.txt`;
 
 test('export writes the recorded commit, not the live tree, and links installed packages without touching them', () => {

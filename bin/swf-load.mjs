@@ -5,8 +5,8 @@
 //   node swf-load.mjs show [--repo <dir>]                  print the repo's load class and its recorded runs
 // `run` takes the command as one quoted argument (`-- "npm ci && npm test"`), so the calling shell can't split it,
 // runs it through $SHELL when that is bash, zsh or sh (Git Bash on Windows) and the system shell otherwise, and
-// exits with its code; recording never changes it. --no-record still marks the step as running, so the room check
-// counts it, but keeps its reading out of the profile: a repo's class is its full suite's, and a part of the suite
+// exits with its code; recording never changes it. --no-record still marks the step as running, so a repo's
+// `max parallel` counts it, but keeps its reading out of the profile: a repo's class is its full suite's, and a part of the suite
 // (one file, a rerun) would read light and pull it down. Profiles live in load-profiles.json beside
 // ~/.claude/swf/config.json (or beside the file SWF_CONFIG names).
 import { execFileSync, spawn } from 'node:child_process';
@@ -24,6 +24,8 @@ const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 export const CLASSES = ['light', 'heavy', 'very heavy'];
 const GB = 1024 ** 3;
 const KEEP = 5;
+// Set for the step `run` starts, so a room check inside it doesn't wait for the load the step itself makes.
+export const HEAVY_STEP_ENV = 'SWF_HEAVY_STEP';
 const INTERVAL_MS = 5000;
 const BASELINE_MS = 1000;
 // A step this short can pin every core without hurting anyone: the next one starts after it's done.
@@ -101,8 +103,8 @@ export function learnedClass(entry) {
 
 export const loadProfilesPath = (env = process.env) => join(dirname(configPath(env)), 'load-profiles.json');
 
-// One file per `run` in progress. A session running its suite in the background goes idle, so the room check
-// counts these as well as the working sessions.
+// One file per `run` in progress. A session running its suite in the background goes idle, so the `max parallel`
+// check counts these as well as the working sessions.
 export const runningDir = (env = process.env) => join(dirname(configPath(env)), 'load-running');
 
 export function runningSteps(dir, alive = isAlive, now = Date.now()) {
@@ -163,19 +165,23 @@ export function identityFromCommonDir(commonDir, fallback, platform = process.pl
 export const repoIdentity = (dir) => identityFromCommonDir(git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']), dir);
 export const repoKey = (dir) => repoIdentity(dir).key;
 
-// The repo profile's `load:` line wins over what was measured; a repo never measured counts as light.
+// The repo profile's `load:` line wins over what was measured; a repo never measured counts as light. `problem` says why a
+// profile wasn't used, when there is no such folder or the profile has errors; a repo with none has no problem.
 export function repoLoad(dir, store) {
   const { key, name } = repoIdentity(dir);
   const profile = readProfile(dir);
   const override = profile.ok ? profile.profile : {};
   const measured = learnedClass(store?.repos?.[key]);
   const loadClass = override.load ?? measured ?? 'light';
+  const broken = profile.ok || profile.missing ? null : profile.errors.map((e) => e.message).join('; ');
+  const problem = existsSync(dir) ? broken : 'no such folder';
   return {
     key,
     name,
     class: loadClass,
     source: override.load ? 'profile' : measured ? 'measured' : 'unmeasured',
     maxParallel: override.maxParallel ?? null,
+    ...(problem && { problem }),
   };
 }
 
@@ -211,7 +217,7 @@ export async function runMeasured(command, { sampler = machineSampler(), interva
   const baseline = sampler.read();
   const samples = [];
   const started = now();
-  const child = spawn(command, { shell, stdio: 'inherit', windowsHide: true, detached: process.platform !== 'win32' });
+  const child = spawn(command, { shell, env: { ...process.env, [HEAVY_STEP_ENV]: '1' }, stdio: 'inherit', windowsHide: true, detached: process.platform !== 'win32' });
   const forward = (signal) => killTree(child, signal);
   process.on('SIGINT', forward);
   process.on('SIGTERM', forward);
@@ -286,25 +292,19 @@ async function main(argv, env = process.env) {
   }
   const shell = pickShell(env);
   const command = commandLine(opts.command, shell);
-  let load;
-  try {
-    load = repoLoad(opts.repo, readStore(path));
-  } catch {
-    load = repoLoad(opts.repo, { repos: {} });
-  }
+  const { key, name } = repoIdentity(opts.repo);
   let stepFile = null;
   try {
     stepFile = registerStep(runningDir(env), {
       pid: process.pid,
       sessionId: env.CLAUDE_CODE_SESSION_ID ?? null,
-      key: load.key,
-      name: load.name,
-      class: load.class,
+      key,
+      name,
       command: command.slice(0, 200),
       startedAt: new Date().toISOString(),
     });
   } catch (err) {
-    process.stderr.write(`swf-load: couldn't mark the step as running, so the room check won't see it: ${err.message}\n`);
+    process.stderr.write(`swf-load: couldn't mark the step as running, so its repo's max parallel won't count it: ${err.message}\n`);
   }
   let result;
   try {
@@ -329,7 +329,6 @@ async function main(argv, env = process.env) {
     return code;
   }
   try {
-    const { key } = load;
     let store;
     try {
       store = readStore(path);

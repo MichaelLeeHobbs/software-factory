@@ -582,7 +582,7 @@ export function readProfile(repoDir = process.cwd()) {
   const message = present.length
     ? `no \`## Factory profile\` section in ${present.join(' or ')}`
     : `no CLAUDE.md or AGENTS.md at the repo root (${root})`;
-  return { root, source: result.source, file: join(root, result.source), ok: false, errors: [{ message }], proposal: proposeProfile(remoteUrl) };
+  return { root, source: result.source, file: join(root, result.source), ok: false, missing: true, errors: [{ message }], proposal: proposeProfile(remoteUrl) };
 }
 
 export const originDefault = (root) => (git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || null;
@@ -700,6 +700,19 @@ export function readOriginProfile(repoDir = process.cwd(), { fetch = true } = {}
     ? `no \`## Factory profile\` section in ${present.join(' or ')} on origin/${got.branch}`
     : `no CLAUDE.md or AGENTS.md on origin/${got.branch}`;
   return { root, source: result.source, file: join(root, result.source), ok: false, errors: [{ message }], proposal: proposeProfile(remoteUrl), ...where };
+}
+
+// The commit origin's base branch is at, for a check over checkouts that may be far behind: `base` as the profile on
+// origin names it, else origin's default, null when neither is known; `commit`, null when the checkout has none;
+// `fetched`, false when origin couldn't be read now and `commit` is what the last fetch left. When origin can't be
+// read, the profile it had at the last fetch outranks the checkout's own, which may be older.
+export function fetchOriginBase(root) {
+  const now = readOriginProfile(root);
+  const read = now.from === 'origin' ? now : readOriginProfile(root, { fetch: false });
+  const base = (read.ok && read.profile.baseBranch) || read.branch || originDefault(root);
+  const fetched = Boolean(base) && fetchBranch(root, base);
+  const commit = (base && git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}^{commit}`])) || null;
+  return { base, commit, fetched };
 }
 
 // The merge-gating keys come from the profile on origin/<base>, so a change can't loosen the gate it is

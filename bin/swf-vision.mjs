@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { daysBefore, exitTable, isMain, localDate } from './swf-cli.mjs';
 import { configPath } from './swf-config.mjs';
 import { readStore, repoIdentity, writeStore } from './swf-load.mjs';
-import { fetchBranch, fileAt, git, originDefault, readOriginProfile, Unreadable } from './swf-profile.mjs';
+import { fetchOriginBase, fileAt, git, Unreadable } from './swf-profile.mjs';
 
 const EXIT = exitTable({ ok: 0, failed: 1, usage: 2 });
 
@@ -35,19 +35,10 @@ function fromCommit(root, commit) {
 const topOf = (dir) => git(resolve(dir), ['rev-parse', '--show-toplevel']);
 const NO_REPO = 'git finds no repo here';
 
-// When origin can't be read now, the profile it had at the last fetch outranks the checkout's own, which may be older.
-function baseOf(root) {
-  const now = readOriginProfile(root);
-  const read = now.from === 'origin' ? now : readOriginProfile(root, { fetch: false });
-  return (read.ok && read.profile.baseBranch) || read.branch || originDefault(root);
-}
-
 function readSource(root) {
   const inTree = (why) => ({ source: `working tree (${why})`, ...fromTree(root) });
   if (!git(root, ['config', '--get', 'remote.origin.url'])) return inTree('the repo has no `origin`');
-  const base = baseOf(root);
-  const fetched = Boolean(base) && fetchBranch(root, base);
-  const commit = base && git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}^{commit}`]);
+  const { base, commit, fetched } = fetchOriginBase(root);
   if (!commit) {
     const why = base ? `no \`origin/${base}\` here` : "origin's base branch isn't known";
     const read = inTree(why);

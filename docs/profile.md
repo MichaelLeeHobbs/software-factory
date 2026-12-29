@@ -41,8 +41,8 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 | `verify` | a command or a path to a skill or doc, or `none` | no | not declared | How an agent runs the app or the end-to-end tests to see a change working. |
 | `seed data` | a command or a path to a skill or doc, or `none` | no | not declared | How to get realistic data that holds no real personal, health or customer records (PHI- and PII-safe). |
 | `benches` | a command or a path to a skill or doc, or `none` | no | not declared | Which benchmarks exist and how to run them. |
-| `load` | `light`, `heavy` or `very heavy` | no | learned | How hard the repo's verify step works this machine. Left out, the factory learns it from the runs `swf-load.mjs run` measures (light until one is measured). Set it only when you know better than the measurement. |
-| `max parallel` | a whole number, 1 or more | no | no cap | At most this many Claude Code sessions working in this repo at once, whatever its load class. |
+| `load` | `light`, `heavy` or `very heavy` | no | learned | How hard the repo's full suite works this machine. Left out, the factory learns it from the runs `swf-load.mjs run` measures (light until one is measured). Set it only when you know better than the measurement. |
+| `max parallel` | a whole number, 1 or more | no | no cap | At most this many Claude Code sessions working in this repo at once. |
 | `builders` | `isolated` or `shared` | no | `isolated` | Where run-plan's and batch's builders work. `isolated`: each in a worktree the Agent tool makes, on its own branch. `shared`: all in the coordinator's worktree, uncommitted, on disjoint files; the coordinator commits each card in turn. Pick `shared` when a fresh worktree is costly to set up (a long install or build before anything runs) or the agent runtime has no worktree isolation. |
 | `max builders` | a whole number, 1 or more | no | by load class: light 4, heavy 2, very heavy 1 | At most this many builders running at once in one run-plan or batch run. The load class is the one `load` sets or the factory learned from measured runs on this machine (`node ~/.claude/swf/bin/swf-load.mjs show --repo <dir>`). |
 | `generated` | `<path or glob> -> <command>`; may repeat, one file or glob per line | no | none | A generated file builders must never edit (a lockfile, snapshots, a lint baseline), and the command that regenerates it. The batch regenerates each once, after its last card merges. Paths are repo-relative, with no leading `/`; `*` stays inside one folder, `**` crosses folders, and a whole folder is `<folder>/**`. |
@@ -60,7 +60,7 @@ Only the first fenced block under the heading is read. Keys are lowercase; a val
 
 `base branch` is read by every skill that cuts a branch, opens or merges a change, or checks that work landed (through the host adapter's merge steps and swf:verbs), and by `swf-test-delta.mjs`, `swf-unpushed.mjs` and `swf-branch-prune.mjs` as their default base. A merge decision still reads the gate from the change's own target branch.
 
-`load` and `max parallel` are read by the manager's room check (`swf-capacity.mjs --repo <dir>`) before it starts a session in the repo. A heavy or very heavy repo counts against the `capacity.maxHeavy` and `capacity.maxVeryHeavy` caps (README, Configuration), and its sessions are told to run the full suite once, at the end.
+`max parallel` is read before a session starts in the repo, by a manager or a session it started (`swf-capacity.mjs --repo <dir>`). No other start waits, and what a session may run is decided at each heavy step, by CPU and free memory (`swf-capacity.mjs --wait <minutes>`; README, Configuration). `load` sets the default for `max builders`, and a manager tells its sessions in a heavy or very heavy repo to run the full suite once, at the end.
 
 ## Merge decisions read the base branch
 

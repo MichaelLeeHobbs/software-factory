@@ -1,3 +1,4 @@
+import './fixtures/own-temp.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -9,6 +10,7 @@ import {
   classify,
   commandLine,
   exitCodeOf,
+  HEAVY_STEP_ENV,
   identityFromCommonDir,
   learnedClass,
   pickShell,
@@ -216,9 +218,14 @@ test('the CLI marks the step as running, with its session, only while the comman
     });
     assert.equal(res.status, 0, res.stderr);
     const step = JSON.parse(res.stdout.trim());
-    assert.deepEqual({ sessionId: step.sessionId, class: step.class, key: step.key }, { sessionId: 'sess-1', class: 'heavy', key: repoKey(repo) }, flags.join(' '));
+    assert.deepEqual({ sessionId: step.sessionId, key: step.key }, { sessionId: 'sess-1', key: repoKey(repo) }, flags.join(' '));
     assert.deepEqual(readdirSync(running), []);
   }
+});
+
+test('a command under the wrapper is told it is inside a heavy step', () => {
+  const res = runCli(['run', '--repo', profiled([]), '--no-record', '--', ...node(`console.log(process.env.${HEAVY_STEP_ENV})`)]);
+  assert.equal(res.stdout.trim(), '1', res.stderr);
 });
 
 test('only steps whose process is alive count as running', () => {

@@ -40,7 +40,7 @@ One document per ask, `asks/<askId>`, written only by managers. `askId` is six r
 | A yes/no that is not a go-ahead (keep the card, or won't do) | `yesno` | Yes / No (ids `yes`, `no`) |
 | Who `human` for a step only the human can do (Notes `click card`, `sign-in`) | `todo` | Done (id `done`): "I did my part, please check" |
 | Who `human` for a question waiting in a child (Notes `answer in child: <topic>`) | `todo` | "Answer the question waiting in <session title>: <topic>", and Done |
-| Who `human` for a go-ahead: Notes `merge`, `merge typed in child`, `prod approval`, an archive of another session, a session postmortem, or any merge that needs a yes, deploy, production change, deletion or outward-facing step | `chat` | the ask and "Answer in the manager's chat", no buttons |
+| Who `human` for a go-ahead: Notes `merge`, `merge typed in child`, `prod approval`, an archive of another session, a session postmortem, a start of handed-over cards (Notes `decision <n>`), or any merge that needs a yes, deploy, production change, deletion or outward-facing step | `chat` | the ask and "Answer in the manager's chat", no buttons |
 
 Archives are `chat`: you run them only on the human's yes in a turn they started. When unsure whether an ask is a go-ahead, it's `chat`. A row never approves anything a chat ask covers.
 
@@ -65,7 +65,7 @@ At every wake, digest and pickup, `list` `human-answers` (no `out_dir`: the coll
 
 ## Without the page
 
-Your ledger is the list. Every ask still gets its `[ask <askId> <kind> <option ids>]` tag (no version), is said once in chat, and from then on your turns link the ledger instead of the page: `**N open asks:** [your ledger](<its absolute path>)`, keeping the `<` and `>` around the path so a space in it doesn't break the link. Its **Decisions pending** and its who `human` rows are the asks. Nothing is read back: the human answers in chat.
+Your ledger is the list. Every ask still gets its `[ask <askId> <kind> <option ids>]` tag (no version), is said once in chat (handed-over cards twice), and from then on your turns link the ledger instead of the page: `**N open asks:** [your ledger](<its absolute path>)`, keeping the `<` and `>` around the path so a space in it doesn't break the link. Its **Decisions pending** and its who `human` rows are the asks. Nothing is read back: the human answers in chat.
 
 ## Upkeep
 

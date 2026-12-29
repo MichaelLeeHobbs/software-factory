@@ -61,7 +61,7 @@ Start with the narrow ones: fewer launches, then a Dev Drive. They leave every f
 |---|---|---|---|
 | Fewer launches | The only lever that reduces both `MsMpEng`'s launch cost and the sensor's | None | Not tested: Defender's CPU wasn't compared before and after. See [#270](https://github.com/MichaelLeeHobbs/software-factory/issues/270) (five PreToolUse hook processes per shell call, since cut to one) and [#271](https://github.com/MichaelLeeHobbs/software-factory/issues/271) (`npm test` at about 92 launches a second, since cut to about half as many processes) |
 | Dev Drive in performance mode | The main lever for file I/O; nothing per process launch | Low: files are still scanned, just not blocking | In use on the managed Windows 11 machine; no before and after recorded |
-| Load caps (the capacity gate) and stray-process cleanup | Keep Defender's share from stacking onto a saturated machine; orphaned node trees stop churning files | None | Not tested |
+| The room check before each heavy step and stray-process cleanup | Keep Defender's share from stacking onto a saturated machine; orphaned node trees stop churning files | None | Not tested |
 | For scheduled scans: a CPU cap (`AvgCPULoadFactor`), low CPU priority, idle-only at night | Keeps them out of working hours | Low | Not tested |
 | Process exclusions for `node.exe`, `git`, `bash` and `conhost.exe` | Cut `MsMpEng`'s cost per launch; nothing for the sensor | **Highest**: see below | On the unmanaged Windows 10 machine: 21–33 ms per launch down to 8–9 ms with node, git and bash, and to 2.5–5 ms with `conhost.exe` added. Dev-folder path exclusions were on throughout |
 
