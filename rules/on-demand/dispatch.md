@@ -10,7 +10,7 @@ Read before starting a subagent, a session or a headless `claude -p` run.
   - it sets something other work builds on: a public API, a shared contract, a stored format;
   - the goal is loose, so the worker has to make design choices alone.
 
-  Size, file count, urgency and importance don't make a task hard. In doubt, take the pick: a stuck worker steps up.
+  Size, file count, urgency and importance don't make a task hard. In doubt, take the pick, since a stuck worker steps up; but a mistake nothing would catch never looks stuck, so there take high.
 - **`xhigh` and `max` only when the human asked,** in their own words for this work or by naming one in their table. Never choose, suggest or write one into a brief yourself.
 - **A `/swf:run-plan` session's pick** (this is the rule's one home; elsewhere cite it) comes from the **Slices** table in the card's run brief:
   - One row: that slice's own pick, `swf-model-pick.mjs <job> --cell "<the row's Model cell>"`, or without `--cell` when the brief has none. Name the job from the row's title and files and the card's goal, by the Model rule in `swf:shape-plan`'s `references/run-brief.md`.

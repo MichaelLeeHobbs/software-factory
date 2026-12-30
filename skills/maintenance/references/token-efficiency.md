@@ -30,7 +30,7 @@ Waste to look for:
 - **Repetition:** the same file read many times, the same command rerun, the same research done in several sessions or repos, a check whose result was already known.
 - **Fan-out cost:** subagents given a big share of a session's tokens for work the parent could have done in a few calls, or several agents re-reading the same files.
 - **Cache churn:** high cache writes relative to reads, from long idle gaps (sessions waiting on the human), prefix changes or model switches.
-- **Model fit:** a model or effort above the job's pick (`swf-model-pick.mjs <job>`), such as on mechanical work (lint fixes, renames, lockfile bumps, polling), or a model doing what a script could.
+- **Model fit:** a model or effort above the job's pick (`swf-model-pick.mjs <job>`), such as on mechanical work (lint fixes, renames, lockfile bumps, polling), or a model doing what a script could. High effort on a hard task and a stuck worker's step up are not waste (`~/.claude/swf/on-demand/dispatch.md`).
 - **Skill or rule design:** a skill or CLAUDE.md rule that makes every run do expensive steps, long rulebooks loaded on every turn, loops caused by unclear instructions.
 - **Process:** work redone after a late correction, sessions blocked on the human for hours, manual waits a script could replace.
 

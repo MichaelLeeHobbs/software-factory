@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join, dirname, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { JOBS } from '../bin/swf-model-pick.mjs';
+import { JOBS, effortIn, family, seedRows } from '../bin/swf-model-pick.mjs';
 import { githubSlug } from '../bin/swf-readme.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -250,11 +250,13 @@ test('the dispatch rule and the nightly classifier each list every job the picke
   }
 });
 
-test('only the dispatch rule says when a task is hard and who may ask for xhigh, and both places that pick for a builder point there (#490)', () => {
+test('the dispatch rule says when a task is hard and who may ask for xhigh, and both places that pick for a builder point there (#490)', () => {
   const rule = doc('rules/on-demand/dispatch.md');
   assert.match(rule, /^- \*\*High is for hard work\.\*\*.*--cell "<the pick's model> \(high effort\)".*\n(?: {2}- .*\n){2,}/m);
+  const named = [...(rule.match(/^- \*\*High is for hard work\.\*\* (.*?) start at medium effort/m)?.[1] ?? '').matchAll(/`([a-z-]+)`/g)].map((m) => m[1]);
+  assert.deepEqual(named, seedRows().filter((r) => family(r.default) === 'opus' && effortIn(r.default) === 'medium').map((r) => r.job), 'the jobs it names are the ones that start there');
   assert.match(rule, /^- \*\*`xhigh` and `max` only when the human asked/m);
-  assert.match(doc('skills/shape-plan/references/run-brief.md'), /A hard slice gets high effort.*on-demand\/dispatch\.md/);
+  assert.match(doc('skills/shape-plan/references/run-brief.md'), /A hard `feature` or `ui` slice gets high effort.*on-demand\/dispatch\.md/);
   assert.match(doc('skills/run-plan/references/builder-brief.md'), /hard-work check in `~\/\.claude\/swf\/on-demand\/dispatch\.md`/);
 });
 

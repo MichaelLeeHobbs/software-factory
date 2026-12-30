@@ -4,9 +4,9 @@ Changes collect under `## Unreleased` until a release bumps `version` in `.claud
 
 ## Unreleased
 
-- **Ordinary work now starts at medium effort, and high is kept for harder work** (#490). On a fresh install, `feature`, `ui` and `other` start on Opus at medium effort, where they started at high. In a small test of 8 finished build tasks, medium cost about 19% less than high with no clear loss in quality. The other Opus jobs stay at high, and Sonnet's jobs are unchanged. The dispatch rule now says when a task counts as hard, so whoever starts the work can ask for high.
+- **Ordinary work now starts at medium effort, and high is kept for harder work** (#490). On swf's own table, `feature`, `ui` and `other` start on Opus at medium effort, where they started at high. In a small test of 8 finished build tasks, medium cost about 19% less than high with no clear loss in quality. The other Opus jobs stay at high, and Sonnet's jobs are unchanged. The dispatch rule now says when a task counts as hard, so whoever starts the work can ask for high.
 - **swf never picks extra high effort by itself** (#490). `documents` now starts on Opus at high, not extra high, and on swf's own table a worker stuck on Opus at high stops and asks you, where it used to step up to extra high. A Default of yours that names `xhigh` or `max` still works, and still lets a stuck worker step up that far.
-- **Your own table stays as it is.** An existing `model-fit.md` keeps its Defaults, brief styles, notes and limits, so none of these new picks reach it by themselves.
+- **Your own rows stay as they are.** Every row already in your `model-fit.md` keeps its Default, brief style and notes, and your limits stay. The new picks apply by themselves only where you have no row: a job your table lacks, or no `model-fit.md` at all.
 
 By hand: if you already have a `model-fit.md` in your maintenance home and want these picks, set the Default of `feature`, `ui` and `other` to `opus (medium effort)` and of `documents` to `opus (high effort)`. swf itself may have written the `xhigh` in your `documents` row, and while it is there a stuck worker on any job can step up to extra high.
 

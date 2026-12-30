@@ -61,7 +61,7 @@ The **Model** cell holds the model and the effort the builder runs at: `opus (hi
 - `documents`: a report, deck or spreadsheet.
 - `feature`: any other build or fix.
 
-A hard slice gets high effort, and no slice goes above that unless the human asked: `~/.claude/swf/on-demand/dispatch.md` says when a slice is hard and how to ask for the pick. File count alone never makes a slice `feature`; a stuck builder steps up (`run-plan` step 5). The builder starts inside the owner's limits as they stand that day, whatever the cell says (`~/.claude/swf/on-demand/dispatch.md`).
+A hard `feature` or `ui` slice gets high effort, and no slice goes above that unless the human asked: `~/.claude/swf/on-demand/dispatch.md` says when a slice is hard and how to ask for the pick. File count alone never makes a slice `feature`; a stuck builder steps up (`run-plan` step 5). The builder starts inside the owner's limits as they stand that day, whatever the cell says (`~/.claude/swf/on-demand/dispatch.md`).
 
 ## Rules
 
