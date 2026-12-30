@@ -16,7 +16,7 @@ import {
   rescore,
   suggestion,
 } from '../bin/swf-model-fit.mjs';
-import { parseReference, referencePath, renderReference, seedRows } from '../bin/swf-model-pick.mjs';
+import { parseReference, pick, referencePath, renderReference, seedRows } from '../bin/swf-model-pick.mjs';
 
 let home;
 beforeEach(() => {
@@ -232,10 +232,25 @@ test('a table from before a job existed gains its row, says so once, and keeps e
   const owned = '- Never: max\n\nAsk me before a moonshot.';
   writeFileSync(referencePath(home), renderReference(rows, owned));
   const night = { home, facts: [unitFor('s', 'opus', 1)], classified: [{ id: 's', job: 'ui', outcome: 'success' }], date: '2026-12-10' };
-  assert.deepEqual(record(night).changes, ['new rows: ui at opus (high effort), writing at sonnet (high effort), documents at opus (xhigh effort)']);
+  assert.deepEqual(record(night).changes, ['new rows: ui at opus (medium effort), writing at sonnet (high effort), documents at opus (high effort)']);
   const seeds = seedRows().filter((r) => added.includes(r.job)).map((r) => (r.job === 'ui' ? { ...r, evidence: 'opus 1 ok (12-10 to 12-10)' } : r));
   assert.deepEqual(parseReference(readFileSync(referencePath(home), 'utf8')), { rows: [...rows, ...seeds], owned });
   assert.deepEqual(record(night).changes, []);
+});
+
+test("a table seeded before the picks changed keeps every Default, brief style, note and limit, and its picks (#490)", () => {
+  const before = { feature: 'opus (high effort)', ui: 'opus (high effort)', other: 'opus (high effort)', documents: 'opus (xhigh effort)' };
+  const rows = seedRows().map((r) => ({ ...r, default: before[r.job] ?? r.default, ...(r.job === 'feature' ? { brief: 'my brief', notes: 'My note.' } : {}) }));
+  const owned = '- Never: max\n\nAsk me before a moonshot.';
+  writeFileSync(referencePath(home), renderReference(rows, owned));
+  const res = record({ home, facts: [unitFor('s', 'opus', 1)], classified: [{ id: 's', job: 'feature', outcome: 'success' }], date: '2026-12-10' });
+  assert.deepEqual(res.changes, []);
+  const table = parseReference(readFileSync(referencePath(home), 'utf8'));
+  assert.deepEqual(table, { rows: rows.map((r) => (r.job === 'feature' ? { ...r, evidence: 'opus 1 ok (12-10 to 12-10)' } : r)), owned });
+  for (const [job, want] of Object.entries(before)) {
+    const { model, effort } = pick(job, table);
+    assert.equal(`${model} (${effort} effort)`, want, job);
+  }
 });
 
 test('the evidence compares efforts where the transcripts show one', () => {

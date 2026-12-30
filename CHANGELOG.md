@@ -2,6 +2,14 @@
 
 Changes collect under `## Unreleased` until a release bumps `version` in `.claude-plugin/plugin.json` and renames that section to the version; sections are newest first. Each section ends with one `By hand:` line: what to do after the README's [Upgrading](README.md#upgrading) steps, or `nothing`. The install script prints the `By hand:` lines of every release it brings in, and swf's session-start notice repeats them until the install script has run. Releases before 0.21.0 are in the closed issues and pull requests.
 
+## Unreleased
+
+- **Ordinary work now starts at medium effort, and high is kept for harder work** (#490). On swf's own table, `feature`, `ui` and `other` start on Opus at medium effort, where they started at high. In a small test of 8 finished build tasks, medium cost about 19% less than high with no clear loss in quality. The other Opus jobs stay at high, and Sonnet's jobs are unchanged. The dispatch rule now says when a task counts as hard, so whoever starts the work can ask for high.
+- **swf never picks extra high effort by itself** (#490). `documents` now starts on Opus at high, not extra high, and on swf's own table a worker stuck on Opus at high stops and asks you, where it used to step up to extra high. A Default of yours that names `xhigh` or `max` still works, and still lets a stuck worker step up that far.
+- **Your own rows stay as they are.** Every row already in your `model-fit.md` keeps its Default, brief style and notes, and your limits stay. The new picks apply by themselves only where you have no row: a job your table lacks, or no `model-fit.md` at all.
+
+By hand: if you already have a `model-fit.md` in your maintenance home and want these picks, set the Default of `feature`, `ui` and `other` to `opus (medium effort)` and of `documents` to `opus (high effort)`. swf itself may have written the `xhigh` in your `documents` row, and while it is there a stuck worker on any job can step up to extra high.
+
 ## 0.94.0 (2026-12-28)
 
 - **Test runs no longer fill your temp folder.** Each test file works in a temp folder of its own and removes it when it ends, and the next run removes what a killed one left. `swf-model` now starts Claude in a new empty folder and removes it, where it used the temp folder itself. Folders older runs left stay where they are.
