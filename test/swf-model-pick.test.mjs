@@ -38,11 +38,30 @@ test('a fresh install gets a model and an effort for every job, and no owner cho
   assert.match(run('review').said, /^opus \(high effort\) for review\n/);
 });
 
-for (const [job, want] of [['writing', 'sonnet (high effort)'], ['documents', 'opus (xhigh effort)'], ['ui', 'opus (high effort)']])
-  test(`${job} starts on ${want} (#460)`, () => {
-    const { code, said } = run(job);
-    assert.deepEqual([code, said.split('\n')[0]], [0, `${want} for ${job}`]);
-  });
+for (const [want, jobs] of [
+  ['sonnet (medium effort)', ['cleanup', 'mechanical', 'triage']],
+  ['sonnet (high effort)', ['writing']],
+  ['opus (medium effort)', ['feature', 'ui', 'other']],
+  ['opus (high effort)', ['review', 'security-data', 'ci-cd', 'exploration', 'design', 'documents', 'coordination']],
+])
+  for (const job of jobs)
+    test(`with no table of the owner's, ${job} starts on ${want} (#490)`, () => {
+      const { code, said } = run(job);
+      assert.deepEqual([code, said.split('\n')[0]], [0, `${want} for ${job}`]);
+    });
+
+test("on swf's own picks a hard task gets high, and a stuck worker stops there, never at xhigh (#490)", () => {
+  assert.match(run('feature', '--cell', 'opus (high effort)').said, /^opus \(high effort\) for feature\n/);
+  assert.equal(run('--after', 'sonnet (medium effort)').said, 'opus (medium effort)');
+  assert.equal(run('--after', 'opus (medium effort)').said, 'opus (high effort)');
+  assert.equal(run('--after', 'opus (high effort)').code, 1);
+});
+
+test("an owner's row that names xhigh is picked as written, and lets a stuck worker reach it (#490)", () => {
+  writeFileSync(referencePath(home), renderReference(seedRows().map((r) => (r.job === 'design' ? { ...r, default: 'opus (xhigh effort)' } : r))));
+  assert.match(run('design').said, /^opus \(xhigh effort\) for design\n/);
+  assert.equal(run('--after', 'opus (high effort)').said, 'opus (xhigh effort)');
+});
 
 test('the table and the owner text around it survive a rewrite, and a second one changes nothing', () => {
   const rows = [row('feature', 'opus (low effort)', { notes: 'mine' }), row('my-own-job', 'haiku')];

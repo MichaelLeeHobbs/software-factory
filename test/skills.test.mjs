@@ -250,6 +250,14 @@ test('the dispatch rule and the nightly classifier each list every job the picke
   }
 });
 
+test('only the dispatch rule says when a task is hard and who may ask for xhigh, and both places that pick for a builder point there (#490)', () => {
+  const rule = doc('rules/on-demand/dispatch.md');
+  assert.match(rule, /^- \*\*High is for hard work\.\*\*.*--cell "<the pick's model> \(high effort\)".*\n(?: {2}- .*\n){2,}/m);
+  assert.match(rule, /^- \*\*`xhigh` and `max` only when the human asked/m);
+  assert.match(doc('skills/shape-plan/references/run-brief.md'), /A hard slice gets high effort.*on-demand\/dispatch\.md/);
+  assert.match(doc('skills/run-plan/references/builder-brief.md'), /hard-work check in `~\/\.claude\/swf\/on-demand\/dispatch\.md`/);
+});
+
 test('a slice is mechanical by its kind of work, however many files it touches', () => {
   const rule = doc('skills/shape-plan/references/run-brief.md').match(/^## Model rule\n([\s\S]*?)\n## /m)?.[1] ?? '';
   const mechanical = rule.match(/^- `mechanical`:.*$/m)?.[0] ?? '';

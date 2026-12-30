@@ -20,7 +20,7 @@ Every builder gets all of this. A builder loads the human's and the repo's CLAUD
 
 ## Model and effort
 
-Give the builder's Agent call both `model` and `effort`, from `node ~/.claude/swf/bin/swf-model-pick.mjs <job> --cell "<the slice's Model cell>"`, the job by the run brief's [model rule](../../shape-plan/references/run-brief.md#model-rule). It keeps the cell inside the owner's limits, and fills in what an older brief leaves out. A batch card without a run brief, or an empty cell: the same command without `--cell`.
+Give the builder's Agent call both `model` and `effort`, from `node ~/.claude/swf/bin/swf-model-pick.mjs <job> --cell "<the slice's Model cell>"`, the job by the run brief's [model rule](../../shape-plan/references/run-brief.md#model-rule). It keeps the cell inside the owner's limits, and fills in what an older brief leaves out. A batch card without a run brief, or an empty cell: the same command without `--cell`, then the hard-work check in `~/.claude/swf/on-demand/dispatch.md`.
 
 ## When a result comes back
 

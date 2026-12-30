@@ -31,22 +31,24 @@ export const JOBS = {
 };
 
 const ROUTINE = 'sonnet (medium effort)';
+const BUILD = 'opus (medium effort)';
 const JUDGEMENT = 'opus (high effort)';
+// No row above high: xhigh and max are only ever the owner's ask (#490).
 const SEED = {
   cleanup: [ROUTINE, 'tight'],
   mechanical: [ROUTINE, 'tight'],
   triage: [ROUTINE, 'tight'],
-  feature: [JUDGEMENT, 'tight'],
-  ui: [JUDGEMENT, 'tight'],
+  feature: [BUILD, 'tight'],
+  ui: [BUILD, 'tight'],
   review: [JUDGEMENT, 'tight'],
   'security-data': [JUDGEMENT, 'tight'],
   'ci-cd': [JUDGEMENT, 'open goal, few restrictions'],
   exploration: [JUDGEMENT, 'open goal'],
   design: [JUDGEMENT, 'open goal'],
   writing: ['sonnet (high effort)', 'tight'],
-  documents: ['opus (xhigh effort)', 'tight'],
+  documents: [JUDGEMENT, 'tight'],
   coordination: [JUDGEMENT, 'tight'],
-  other: [JUDGEMENT, 'tight'],
+  other: [BUILD, 'tight'],
 };
 
 export class FitError extends Error {}
@@ -76,7 +78,7 @@ const ABOVE = [
   '',
   "Which model and effort to give which job. Every dispatch asks `swf-model-pick.mjs <job>`, which reads this file. Edit Default (`opus (high effort)`), Brief style, Owner notes and the Limits section by hand, with no `|` inside a cell: the nightly run never changes them. It rewrites the Evidence column from the outcomes it counts, and this text, and adds a row for any job swf knows that the table lacks; its report says where the evidence points to another model.",
   '',
-  `Models by price and strength: ${TIERS.map((t) => `\`${t}\``).join(' < ')}. Efforts: ${EFFORTS.map((e) => `\`${e}\``).join(' < ')}. Brief style is what worked: a tight brief (exact steps, limits) or an open goal with few restrictions.`,
+  `Models by price and strength: ${TIERS.map((t) => `\`${t}\``).join(' < ')}. Efforts: ${EFFORTS.map((e) => `\`${e}\``).join(' < ')}. swf's own picks stop at \`high\`: a Default that names \`xhigh\` or \`max\` counts as you asking for it, and also lets a stuck worker on any job step up that far. Brief style is what worked: a tight brief (exact steps, limits) or an open goal with few restrictions.`,
   '',
 ];
 const BELOW = [
